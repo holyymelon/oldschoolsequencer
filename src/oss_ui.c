@@ -1,37 +1,39 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* OLDSCHOOL's screens and panel. All of the screen is ours (HB_F_SCREEN) and so are all keys and buttons
+/* OLDSCHOOL's screens and panel, design 2. All of the screen is ours (HB_F_SCREEN), and all keys and buttons
  * (HB_F_PANEL; HOME held still opens fm1-dock's picker).
  *
- *   SEQ     the lanes: their chains, their steps as bars (height = pitch), what each module did
- *   LANE    one lane in the VIEW chosen in SETTINGS: LIST, GRID, BARS or ROLL; the keys write steps
- *   EDIT    one module of the chain: its type, its knobs
- *   INSERT  a module to add
- *   SET     tempo, clock, view, swing
- *   VOICE   the synth's five pages
- *   HELP    every control (GLO held)
+ * The rules: every button is a page, pressed again it turns to its next page; the 4 knobs always turn the 4 values
+ * drawn in a row in their order; SEL goes one level deeper and back; GLO held is FUNC, the second job of everything.
  *
- * A step's note: solid = played as written; the written note dim and the played one solid = a module changed it;
- * an outline = a module dropped it; small = a module added it.
+ *   SEQ     TRACKS: every track as a sentence and its notes; the knobs: the chosen track's main knobs
+ *           again: TRACK SET (steps, divider, output, mute)
+ *   EDIT    a TRACK: its RHYTHM, PITCH and FX stacks; SELECT picks a module or a link, ALGO its type, the knobs its
+ *           values; again: its next page (an FX's last page is WHEN)
+ *   SEL     DEEP: what the chosen module or link does, and how
+ *   ARP     NOTES: the track's steps in the chosen view (LIST, GRID, BARS, ROLL); again: the next view
+ *   ENV     the VOICE's pages
+ *   GLO     SETTINGS (tapped), CONTROLS (held alone); FUNC (held with another control)
  *
- * Each frame is painted whole into fb (RGB565, byte-swapped as the panel takes it); only the 16-pixel bands
- * whose content changed go to the panel. */
+ * A step's note: solid = as written; the written note dim and the played one solid = changed; an outline = dropped;
+ * small = added. Each frame is painted whole into fb (RGB565, byte-swapped as the panel takes it); only the
+ * 16-pixel bands whose content changed go to the panel. */
 #include "oss.h"
 #include "oss_font.h"
 
 #define SWAP565(r, g, b) ((uint16_t)(HB_RGB(r, g, b) >> 8 | HB_RGB(r, g, b) << 8))
 /* the palette: four greens, as the first handheld had them (change it here) */
 #define C0 SWAP565(0x0F, 0x38, 0x0F)                    /* darkest: text, bars */
-#define C1 SWAP565(0x30, 0x62, 0x30)                    /* dark: quiet text, small bars */
-#define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* light: empty bars, rules */
+#define C1 SWAP565(0x30, 0x62, 0x30)                    /* dark: quiet text */
+#define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* light: rules, empty */
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
-enum { S_SEQ, S_LANE, S_EDIT, S_INSERT, S_SET, S_VOICE, S_HELP };
-static uint32_t scr = S_SEQ, back_to = S_SEQ;
-static uint32_t sel_lane, cursor, sel_mod, mod_page, ins_type = M_EUCLID, voice_page, rec_on;
+enum { S_TRACKS, S_TRACKSET, S_TRACK, S_DEEP, S_NOTES, S_SET, S_VOICE, S_HELP };
+static uint32_t scr = S_TRACKS, back_to = S_TRACKS;
+static uint32_t sel, item, page, cursor, zoom, voice_page, set_page, rec_on;
 static int32_t octave;
-static uint8_t key_note[27];                            /* the note each key started, so OCT moves while held are safe */
-static uint32_t fx_held, fx_used, glo_held, glo_long, glo_ms;
-static char toast_msg[28];
+static uint8_t key_note[27];
+static uint32_t glo_held, glo_used, glo_long, glo_ms, arp_fill, cursor_ms;
+static char toast_msg[32];
 static uint32_t toast_until, dirty = 1u, last_paint, led_play = 2u, led_rec = 2u;
 
 /* ---- drawing ---- */
@@ -56,9 +58,9 @@ static void frame(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
     box(x, y, w, 1, c); box(x, y + h - 1, w, 1, c); box(x, y, 1, h, c); box(x + w - 1, y, 1, h, c);
 }
 
-static int32_t say(int32_t x, int32_t y, const char *s, uint16_t fg)   /* 5 x 7 at 1 x 1, 6 px a character */
+static int32_t glyphs_at(int32_t x, int32_t y, const char *s, uint16_t fg, int32_t k, int32_t adv)   /* 5 x 7 at k x k */
 {
-    for (; *s; s++, x += 6) {
+    for (; *s; s++, x += adv) {
         char ch = *s;
         const uint8_t *gl;
         int32_t i, j;
@@ -68,16 +70,17 @@ static int32_t say(int32_t x, int32_t y, const char *s, uint16_t fg)   /* 5 x 7 
         for (j = 0; j < 7; j++)
             for (i = 0; i < 5; i++)
                 if (gl[j] & (0x10u >> i))
-                    box(x + i, y + j, 1, 1, fg);
+                    box(x + i * k, y + j * k, k, k, fg);
     }
     return x;
 }
-
+static int32_t glyphs(int32_t x, int32_t y, const char *s, uint16_t fg, int32_t k) { return glyphs_at(x, y, s, fg, k, 6 * k); }
+static int32_t say(int32_t x, int32_t y, const char *s, uint16_t fg) { return glyphs(x, y, s, fg, 1); }
 static int32_t width(const char *s) { int32_t n = 0; while (*s++) n++; return n ? n * 6 - 1 : 0; }
 static void say_r(int32_t xr, int32_t y, const char *s, uint16_t fg) { say(xr - width(s), y, s, fg); }
 
 static char *cat(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
-static char *num(char *d, uint32_t v, uint32_t digits)  /* zero-padded to digits (0: as long as it is) */
+static char *num(char *d, uint32_t v, uint32_t digits)
 {
     char t[10];
     uint32_t n = 0;
@@ -94,9 +97,8 @@ static void header(const char *left)
     say(4, 2, left, C3);
     r[0] = 0;
     if (rec_on) p = cat(p, "REC ");
-    if (octave) { p = cat(p, octave > 0 ? "O+" : "O-"); p = num(p, (uint32_t)(octave > 0 ? octave : -octave), 0); p = cat(p, " "); }
-    p = num(p, set.tempo, 0);
-    p = cat(p, set.clock ? " USB " : " BPM ");
+    if (fill_on) p = cat(p, "FILL ");
+    if (octave) { p = cat(p, octave > 0 ? "OCT +" : "OCT -"); p = num(p, (uint32_t)(octave > 0 ? octave : -octave), 0); p = cat(p, " "); }
     cat(p, running ? "PLAY" : "STOP");
     say_r(236, 2, r, C3);
 }
@@ -106,10 +108,7 @@ static void footer(const char *const *items, uint32_t n)   /* pairs: a button's 
     uint32_t i;
     int32_t x = 3;
     box(0, 229, 240, 11, C0);
-    if (toast_msg[0] && last_paint < toast_until) {
-        say(4, 231, toast_msg, C3);
-        return;
-    }
+    if (toast_msg[0] && last_paint < toast_until) { say(4, 231, toast_msg, C3); return; }
     for (i = 0; i + 1u < n; i += 2u) {
         int32_t bw = width(items[i]) + 4;
         box(x, 230, bw, 9, C3);
@@ -127,502 +126,716 @@ static void toast(const char *s)
     dirty = 1u;
 }
 
-/* ---- a step's note in each view ---- */
-static uint32_t lane_len(uint32_t li) { uint32_t l = lanes[li].len; return l < 1u ? 1u : l > NSTEP ? NSTEP : l; }
-
-static void range(uint32_t li, uint32_t *lo, uint32_t *hi)   /* the pitches the lane uses */
+/* the four knobs' values, in a row, in their order: a name above, the value big. A long value may use the
+ * empty columns after it; if it can't fit big, it's drawn small, never cut and never into its neighbour. */
+static void knob_row(int32_t y, const char *const *names, const char *const *values)
 {
-    uint32_t s, a = 127u, b = 0u;
-    for (s = 0; s < lane_len(li); s++) {
-        const disp_t *d = &disp[li][s];
-        if (d->kind == K_NONE) continue;
-        if (d->written <= 127u) { if (d->written < a) a = d->written; if (d->written > b) b = d->written; }
-        if (d->played <= 127u) { if (d->played < a) a = d->played; if (d->played > b) b = d->played; }
-    }
-    if (a > b) { a = 48u; b = 60u; }
-    *lo = a; *hi = b;
-}
-
-/* bars: x, the strip's top y, height h, the cells' width cw; lo..hi the pitches shown */
-static void bars(uint32_t li, int32_t x, int32_t y, int32_t h, int32_t cw, uint32_t lo, uint32_t hi, int marks)
-{
-    uint32_t s, span = hi - lo + 1u;
-    int32_t base = y + h - 1;
-    for (s = 0; s < NSTEP; s++) {
-        const disp_t *d = &disp[li][s];
-        int32_t cx = x + (int32_t)s * cw, w = cw - 2, hw, hp;
-        if (s >= lane_len(li)) { box(cx + w / 2, base - 1, 1, 1, C2); continue; }
-        if (s % 4u == 0u) box(cx - 1, y, 1, h, C2);
-        hw = d->written <= 127u ? 3 + (int32_t)((d->written - lo) * (uint32_t)(h - 4) / span) : 0;
-        hp = d->played <= 127u ? 3 + (int32_t)((d->played - lo) * (uint32_t)(h - 4) / span) : 0;
-        switch (d->kind) {
-        case K_WRITTEN: box(cx, base - hp, w, hp, C0); break;
-        case K_CHANGED:
-            box(cx, base - hp, w, hp, C0);
-            box(cx + 1, base - hw, w - 2, 2, hw <= hp ? C3 : C1);   /* a notch where it was written */
-            break;
-        case K_DROPPED: frame(cx, base - hw, w, hw, C1); break;
-        case K_ADDED: box(cx + w / 4, base - hp, w - w / 2, hp, C0); break;
-        default: box(cx + w / 2, base - 1, 1, 1, C1); break;
+    uint32_t i, j;
+    for (i = 0; i < 4u; i++) box(4 + (int32_t)i * 59, y, 55, 1, C2);
+    for (i = 0; i < 4u; i++) {
+        int32_t x = 4 + (int32_t)i * 59, room = 55, n = 0;
+        const char *v = values[i];
+        if (!names[i] || !names[i][0]) continue;
+        for (j = i + 1u; j < 4u && (!names[j] || !names[j][0]); j++) room += 59;
+        while (v[n]) n++;
+        say(x, y + 4, names[i], C1);
+        if (n * 12 - 2 <= room) glyphs(x, y + 14, v, C0, 2);
+        else if (n * 11 - 1 <= room) glyphs_at(x, y + 14, v, C0, 2, 11);    /* (a pixel closer) */
+        else {
+            char cut[16];
+            int32_t m = (room + 1) / 6;
+            for (j = 0; j < 15u && (int32_t)j < m && v[j]; j++) cut[j] = v[j];
+            cut[j] = 0;
+            say(x, y + 18, cut, C0);
         }
-        if (marks && running && pos[li] == s) box(cx, base + 2, w, 2, C0);
     }
 }
 
-static const char *by_name(uint32_t t) { return t < M_NTYPES && t ? MODS[t].abbr : ""; }
-
-static void now_line(uint32_t li, int32_t xr, int32_t y, uint16_t c)   /* "C-3 > D#3 TRN" for the step playing */
+static void pagedots(int32_t y, uint32_t n, uint32_t cur)
 {
-    char b[24], n1[4], n2[4], *p = b;
-    const disp_t *d = &disp[li][pos[li] % NSTEP];
-    b[0] = 0;
-    if (!running || d->kind == K_NONE) { say_r(xr, y, "---", c); return; }
-    if (d->kind == K_ADDED) { p = cat(p, "+ "); p = cat(p, note_name(d->played, n2)); }
-    else if (d->kind == K_DROPPED) { p = cat(p, note_name(d->written, n1)); p = cat(p, " X"); }
-    else {
-        p = cat(p, note_name(d->written, n1));
-        if (d->kind == K_CHANGED) { p = cat(p, " > "); p = cat(p, note_name(d->played, n2)); }
+    uint32_t i;
+    int32_t x = 236 - (int32_t)n * 8;
+    if (n < 2u) return;
+    for (i = 0; i < n; i++) { if (i == cur) box(x + (int32_t)i * 8, y, 6, 6, C0); else frame(x + (int32_t)i * 8, y, 6, 6, C1); }
+}
+
+/* ---- the track's parts ---- */
+static uint32_t ntr(void) { return set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks; }
+static const char *by_name(uint32_t by) { return by ? slot_info(by >> 4, by & 15u)->name : ""; }
+
+typedef struct { uint8_t kind, idx, link, add; } item_t;   /* a module, the link before it, or "+" */
+
+static uint32_t items_of(uint32_t t, item_t *it)
+{
+    uint32_t kind, n = 0, i;
+    for (kind = 0; kind < 3u; kind++) {
+        uint32_t used = stack_used(t, kind);
+        for (i = 0; i < used; i++) {
+            if (i && kind != KIND_FX) { item_t l = {(uint8_t)kind, (uint8_t)i, 1, 0}; it[n++] = l; }
+            { item_t m = {(uint8_t)kind, (uint8_t)i, 0, 0}; it[n++] = m; }
+        }
+        if (used < stack_size(kind)) { item_t a = {(uint8_t)kind, (uint8_t)used, 0, 1}; it[n++] = a; }
     }
-    if (d->by) { p = cat(p, " "); cat(p, by_name(d->by)); }
+    return n;
+}
+
+static item_t cur_item(uint32_t *n_out)
+{
+    item_t it[24];
+    uint32_t n = items_of(sel, it);
+    if (item >= n) item = n - 1u;
+    if (n_out) *n_out = n;
+    return it[item];
+}
+
+static const char *link_name(uint32_t kind, const slot_t *s) { return kind == KIND_RH ? RLINK_NAME[s->link % L_RN] : PLINK_NAME[s->link % L_PN]; }
+
+static void sentence(uint32_t t, char *b, uint32_t room)   /* "EUCLID XOR RANDOM + RANDOM > CHANCE" */
+{
+    uint32_t kind, i;
+    char tmp[96], *p = tmp;
+    *p = 0;
+    for (kind = 0; kind < 3u; kind++) {
+        uint32_t used = stack_used(t, kind);
+        for (i = 0; i < used; i++) {
+            const slot_t *s = slot_of(t, kind, i);
+            if (kind == KIND_PI && i == 0 && p != tmp) p = cat(p, " + ");
+            if (kind == KIND_FX) p = cat(p, " > ");
+            else if (i) { p = cat(p, " "); p = cat(p, link_name(kind, s)); p = cat(p, " "); }
+            p = cat(p, slot_info(kind, s->type)->name);
+        }
+    }
+    if ((uint32_t)(p - tmp) > room) { tmp[room - 2u] = '.'; tmp[room - 1u] = '.'; tmp[room] = 0; }
+    cat(b, tmp);
+}
+
+/* the steps window: 16 (or zoom) steps around the playhead or the cursor */
+static uint32_t win_start(uint32_t t, uint32_t span)
+{
+    uint32_t len = track_len(t), at = running && H->ms() - cursor_ms > 3000u ? pos[t] : cursor;
+    if (t != sel && running) at = pos[t];
+    if (span >= len) return 0;
+    return at / span * span;
+}
+
+/* bars: one track's steps from `start`, `span` of them, in a box; height = pitch */
+static void bars(uint32_t t, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t start, uint32_t span, int marks)
+{
+    uint32_t s, lo = 127u, hi = 0u, len = track_len(t);
+    int32_t base = y + h - 1;
+    for (s = 0; s < len; s++) {                         /* the pitches the track uses */
+        const disp_t *d = &disp[t][s];
+        if (d->kind == K_NONE) continue;
+        if (d->written <= 127u) { if (d->written < lo) lo = d->written; if (d->written > hi) hi = d->written; }
+        if (d->played <= 127u) { if (d->played < lo) lo = d->played; if (d->played > hi) hi = d->played; }
+    }
+    if (lo > hi) { lo = 48u; hi = 60u; }
+    if (lo > 2u) lo -= 2u; else lo = 0;
+    if (hi - lo < 12u) hi = lo + 12u;
+    for (s = 0; s < span; s++) {
+        uint32_t st = start + s;
+        const disp_t *d = &disp[t][st % MAXSTEP];
+        int32_t cx = x + (int32_t)(s * (uint32_t)w / span), cw = x + (int32_t)((s + 1u) * (uint32_t)w / span) - cx;
+        int32_t bw = cw > 3 ? cw - 2 : cw > 1 ? cw - 1 : 1, hw, hp;
+        if (st >= len) { if (cw > 2) box(cx + bw / 2, base, 1, 1, C2); continue; }
+        if (st % 4u == 0u && cw > 4) box(cx - 1, y, 1, h, C2);
+        hw = d->written <= 127u ? 2 + (int32_t)((d->written - lo) * (uint32_t)(h - 3) / (hi - lo + 1u)) : 0;
+        hp = d->played <= 127u ? 2 + (int32_t)((d->played - lo) * (uint32_t)(h - 3) / (hi - lo + 1u)) : 0;
+        switch (d->kind) {
+        case K_WRITTEN: box(cx, base - hp + 1, bw, hp, C0); break;
+        case K_CHANGED:
+            box(cx, base - hp + 1, bw, hp, C0);
+            if (bw > 2) box(cx + 1, base - hw + 1, bw - 2, 2, hw <= hp ? C3 : C1);
+            break;
+        case K_DROPPED: if (bw > 2) frame(cx, base - hw + 1, bw, hw, C1); else box(cx, base, bw, 1, C1); break;
+        case K_ADDED: box(cx + bw / 4, base - hp + 1, bw - bw / 2 > 0 ? bw - bw / 2 : 1, hp, C0); break;
+        default: if (cw > 2) box(cx + bw / 2, base, 1, 1, C1); break;
+        }
+        if (marks && running && pos[t] == st) box(cx, base + 2, bw, 2, C0);
+    }
+}
+
+/* the step playing, in words: "7: C3 > G3 BY SHIFT", "9: D#3 DROPPED BY CHANCE", "12: F3 ADDED BY RANDOM" */
+static void now_line(uint32_t t, int32_t xr, int32_t y, uint16_t c)
+{
+    char b[40], n1[5], n2[5], *p = b;
+    const disp_t *d = &disp[t][pos[t] % MAXSTEP];
+    if (!running) return;
+    p = num(p, pos[t] + 1u, 0);
+    p = cat(p, ": ");
+    switch (d->kind) {
+    case K_NONE: cat(p, "REST"); say_r(xr, y, b, c); return;
+    case K_ADDED: p = cat(p, note_name(d->played, n2)); p = cat(p, " ADDED"); break;
+    case K_DROPPED: p = cat(p, note_name(d->written, n1)); p = cat(p, " DROPPED"); break;
+    case K_CHANGED: p = cat(p, note_name(d->written, n1)); p = cat(p, " > "); p = cat(p, note_name(d->played, n2)); break;
+    default: p = cat(p, note_name(d->played, n1)); break;
+    }
+    if (d->by && d->kind != K_WRITTEN) { p = cat(p, " BY "); cat(p, by_name(d->by)); }
     say_r(xr, y, b, c);
 }
 
-static int32_t chain(int32_t x, int32_t y, uint32_t li, int32_t lit)   /* [EUC]>[MUT]>... returns the end x */
+/* words over lines `w` letters wide; returns the y after them */
+static int32_t say_wrap(int32_t x, int32_t y, const char *s, uint16_t fg, uint32_t w)
 {
-    uint32_t k;
-    const lane_t *L = &lanes[li];
-    for (k = 0; k < L->n && k < MAXCHAIN; k++) {
-        const char *a = MODS[pool[L->chain[k] % POOL].type % M_NTYPES].abbr;
-        int32_t w = width(a) + 4;
-        if (x + w > 236) { say(x, y + 2, "..", C1); return x + 12; }
-        if ((int32_t)k == lit) { box(x, y, w, 11, C0); say(x + 2, y + 2, a, C3); }
-        else { frame(x, y, w, 11, C1); say(x + 2, y + 2, a, C0); }
-        x += w;
-        if (k + 1u < L->n) { say(x + 1, y + 2, ">", C1); x += 8; }
+    while (*s) {
+        char line[44];
+        uint32_t n = 0, cut = 0;
+        while (s[n] && n < w && n < 43u) { if (s[n] == ' ') cut = n; n++; }
+        if (!s[n]) cut = n;
+        else if (!cut) cut = n;
+        for (n = 0; n < cut; n++) line[n] = s[n];
+        line[cut] = 0;
+        say(x, y, line, fg);
+        y += 10;
+        s += cut;
+        while (*s == ' ') s++;
     }
-    return x;
+    return y;
 }
 
-static void lane_tags(char *b, uint32_t li)             /* "VOICE L16 /2 MUTE" */
-{
-    const lane_t *L = &lanes[li];
-    char *p = cat(b, L->dest == DEST_VOICE ? "VOICE" : "OFF");
-    p = cat(p, " L");
-    p = num(p, lane_len(li), 0);
-    if (L->div > 1u) { p = cat(p, " /"); p = num(p, L->div, 0); }
-    if (L->mute) cat(p, " MUTE");
-}
+static void fmt_slot(uint32_t kind, const slot_t *s, uint32_t i, char *b) { fmt_value(slot_info(kind, s->type), i, slot_get(s, kind, i), b); }
+static uint32_t main_p(uint32_t kind, const slot_t *s) { return kind == KIND_PI && s->type == P_STEPS ? 1u : 0u; }   /* its BASE */
 
-/* ---- SEQ: the lanes ---- */
-static void paint_seq(void)
+/* ---- TRACKS ---- */
+static void main_knobs(uint32_t t, slot_t **sl, uint32_t *kinds, uint32_t *n)   /* the first 4 modules with knobs */
 {
-    static const char *const F[] = {"SEL", "OPEN", "FX", "ADD", "GLO", "SET", "PLAY", "RUN"};
-    uint32_t first = sel_lane / 4u * 4u, i;
-    header("LANES");
-    for (i = 0; i < 4u; i++) {
-        uint32_t li = first + i, lo, hi;
-        int32_t y = 15 + (int32_t)i * 53, x;
-        char b[24];
-        if (li == sel_lane) box(0, y - 1, 3, 51, C0);
-        num(b, li + 1u, 0);
-        say(6, y + 2, b, li == sel_lane ? C0 : C1);
-        if (!lanes[li].n) {
-            say(22, y + 2, "EMPTY   FX ADDS A MODULE", C1);
-            continue;
+    uint32_t kind, i;
+    *n = 0;
+    for (kind = 0; kind < 3u && *n < 4u; kind++)
+        for (i = 0; i < stack_used(t, kind) && *n < 4u; i++) {
+            slot_t *s = slot_of(t, kind, i);
+            if (!slot_info(kind, s->type)->np) continue;
+            sl[*n] = s; kinds[*n] = kind; (*n)++;
         }
-        x = chain(22, y, li, -1);
-        lane_tags(b, li);
-        if (x + 6 + width(b) <= 236) say(x + 6, y + 2, b, C1);
-        range(li, &lo, &hi);
-        bars(li, 6, y + 13, 24, 14, lo, hi, 1);
-        now_line(li, 236, y + 42, li == sel_lane ? C0 : C1);
-        if (li == sel_lane) say(6, y + 42, "K LEN DIV OUT MUTE", C1);
+}
+
+static void paint_tracks(void)
+{
+    static const char *const F[] = {"SEQ", "TRACK SET", "EDIT", "TRACK", "ARP", "NOTES"};
+    uint32_t n = ntr(), t, k, nk;
+    int32_t area = 176, hrow = area / (int32_t)n;
+    slot_t *sl[4];
+    uint32_t kinds[4];
+    char vals[4][12];
+    const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("TRACKS");
+    for (t = 0; t < n; t++) {
+        int32_t y = 13 + (int32_t)t * hrow, bh = hrow - (hrow >= 40 ? 24 : 12);
+        char b[48], nm[3];
+        if (t == sel) box(0, y, 3, hrow - 2, C0);
+        num(nm, t + 1u, 0);
+        say(6, y + 1, nm, t == sel ? C0 : C1);
+        if (!tracks[t].rh[0].type) { say(16, y + 1, "EMPTY - EDIT TO BUILD IT", C1); continue; }
+        sentence(t, b, 30);
+        say(16, y + 1, b, t == sel ? C0 : C1);
+        say_r(236, y + 1, tracks[t].dest == DEST_VOICE ? (tracks[t].mute ? "MUTE" : "VOICE") : "OFF", C1);
+        if (bh < 4) bh = 4;
+        bars(t, 16, y + 10, 220, bh, win_start(t, 16), 16, 1);
+        if (hrow >= 40) {
+            char st[20], *p = st;
+            uint32_t ws = win_start(t, 16);
+            p = num(p, ws + 1u, 0); p = cat(p, "-"); p = num(p, ws + 16u < track_len(t) ? ws + 16u : track_len(t), 0);
+            p = cat(p, " OF "); num(p, track_len(t), 0);
+            say(16, y + hrow - 11, st, C1);
+            now_line(t, 236, y + hrow - 11, t == sel ? C0 : C1);
+        }
     }
+    main_knobs(sel, sl, kinds, &nk);
+    for (k = 0; k < nk; k++) { names[k] = slot_info(kinds[k], sl[k]->type)->name; fmt_slot(kinds[k], sl[k], main_p(kinds[k], sl[k]), vals[k]); }
+    knob_row(194, names, values);
+    footer(F, 6);
+}
+
+/* ---- TRACK SET ---- */
+static void paint_trackset(void)
+{
+    static const char *const F[] = {"SEQ", "TRACKS", "SELECT", "TRACK"};
+    static const char *const NAMES[4] = {"STEPS", "DIVIDER", "OUTPUT", "MUTE"};
+    uint32_t t;
+    char vals[4][8];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("TRACK SET");
+    for (t = 0; t < ntr(); t++) {
+        int32_t y = 17 + (int32_t)t * 20;
+        char b[40], *p = b;
+        uint16_t c = t == sel ? C3 : C0;
+        if (t == sel) box(2, y - 3, 236, 13, C0);
+        p = num(p, t + 1u, 0); p = cat(p, "  ");
+        if (track_len(t) < 100u) p = cat(p, track_len(t) < 10u ? "  " : " ");
+        p = num(p, track_len(t), 0); p = cat(p, track_len(t) == 1u ? " STEP   " : " STEPS  ");
+        if (tracks[t].div > 1u) { p = cat(p, "/"); p = num(p, tracks[t].div, 0); p = cat(p, "  "); } else p = cat(p, "    ");
+        p = cat(p, tracks[t].dest == DEST_VOICE ? "VOICE" : "OFF  ");
+        if (tracks[t].mute) cat(p, "  MUTE");
+        say(6, y, b, c);
+    }
+    num(vals[0], track_len(sel), 0);
+    num(vals[1], tracks[sel].div < 1u ? 1u : tracks[sel].div, 0);
+    cat(vals[2], tracks[sel].dest == DEST_VOICE ? "VOICE" : "OFF");
+    cat(vals[3], tracks[sel].mute ? "ON" : "OFF");
+    knob_row(194, NAMES, values);
+    footer(F, 4);
+}
+
+/* ---- TRACK: its stacks ---- */
+static uint32_t item_pages(item_t c)
+{
+    const slot_t *s;
+    uint32_t np;
+    if (c.add || c.link) return 1u;
+    s = slot_of(sel, c.kind, c.idx);
+    np = slot_info(c.kind, s->type)->np;
+    return (np ? (np + 3u) / 4u : 1u) + (c.kind == KIND_FX ? 1u : 0u);
+}
+
+static void item_title(item_t c, char *b)
+{
+    const slot_t *s = slot_of(sel, c.kind, c.idx);
+    if (c.add) { cat(b, "ADD"); return; }
+    if (c.link) { cat(cat(b, "LINK "), link_name(c.kind, s)); return; }
+    cat(b, slot_info(c.kind, s->type)->name);
+}
+
+static void paint_track(void)
+{
+    static const char *const F[] = {"SELECT", "PICK", "ALGO", "TYPE", "FX", "ADD", "SEL", "DEEPER"};
+    static const char *const KIND_LABEL[3] = {"RHYTHM", "PITCH", "FX"};
+    item_t it[24];
+    uint32_t n = items_of(sel, it), i, pages, row = 3u;
+    item_t c;
+    char t[40], b[24], vals[4][12], *p;
+    const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int32_t x = 0, y = 0;
+    if (item >= n) item = n - 1u;
+    c = it[item];
+    pages = item_pages(c);
+    if (page >= pages) page = 0;
+    p = cat(t, "TRACK ");
+    p = num(p, sel + 1u, 0);
+    p = cat(p, " > ");
+    item_title(c, p);
+    header(t);
+    for (i = 0; i < n; i++) {                           /* the stacks, a row each */
+        const item_t *e = &it[i];
+        const slot_t *s = slot_of(sel, e->kind, e->idx);
+        const char *label;
+        int32_t w;
+        if (e->kind != row) { row = e->kind; y = 15 + (int32_t)row * 14; x = 44; say(4, y + 2, KIND_LABEL[row], C1); }
+        label = e->add ? "+" : e->link ? link_name(e->kind, s) : slot_info(e->kind, s->type)->name;
+        w = width(label) + 4;
+        if (e->link) {
+            if (i == item) box(x, y, w, 11, C0);
+            say(x + 2, y + 2, label, i == item ? C3 : C1);
+        } else if (i == item) {
+            box(x, y, w, 11, C0); say(x + 2, y + 2, label, C3);
+        } else {
+            frame(x, y, w, 11, e->add ? C2 : C1); say(x + 2, y + 2, label, e->add ? C1 : C0);
+        }
+        if (e->kind == KIND_FX && !e->add && s->when != W_ON) box(x + w - 3, y + 1, 2, 2, i == item ? C3 : C0);   /* a WHEN mark */
+        x += w + 3;
+    }
+    b[0] = 0;
+    item_title(c, b);
+    say(4, 59, b, C0);
+    pagedots(60, pages, page);
+    for (i = 0; i < 4u; i++) vals[i][0] = 0;
+    if (c.add) {
+        say(4, 74, "ALGO OR FX ADDS A MODULE HERE", C1);
+    } else if (c.link) {
+        static const char *const LN[4] = {"LINK", "BOTH WAYS", "AMOUNT", ""};
+        slot_t *s = slot_of(sel, c.kind, c.idx);
+        cat(vals[0], link_name(c.kind, s));
+        cat(vals[1], s->cross ? "ON" : "OFF");
+        cat(num(vals[2], s->amount, 0), "%");
+        knob_row(70, LN, values);
+        say(4, 104, c.kind == KIND_RH ? "HOW THE TWO RHYTHMS COMBINE" : "HOW THE TWO PITCHES COMBINE", C1);
+    } else {
+        slot_t *s = slot_of(sel, c.kind, c.idx);
+        const mod_info_t *mi = slot_info(c.kind, s->type);
+        uint32_t mpages = mi->np ? (mi->np + 3u) / 4u : 1u;
+        if (c.kind == KIND_FX && page == mpages) {     /* an FX's WHEN page */
+            static const char *const WN[4] = {"WHEN", "EVERY", "CHANCE", ""};
+            cat(vals[0], WHEN_NAME[s->when % W_N]);
+            num(vals[1], s->every, 0);
+            cat(num(vals[2], s->chance, 0), "%");
+            knob_row(70, WN, values);
+            say(4, 104, "WHEN IT ACTS (EVERY: NTH PASS)", C1);
+        } else if (!mi->np) {
+            say(4, 74, "NO KNOBS: ARP SHOWS ITS NOTES", C1);
+            say(4, 104, mi->about, C1);
+        } else {
+            for (i = 0; i < 4u; i++) {
+                uint32_t pi = page * 4u + i;
+                if (pi >= mi->np) continue;
+                names[i] = mi->p[pi].name;
+                fmt_slot(c.kind, s, pi, vals[i]);
+            }
+            knob_row(70, names, values);
+            say(4, 104, mi->about, C1);
+        }
+    }
+    box(4, 115, 232, 1, C2);
+    bars(sel, 8, 121, 224, 60, win_start(sel, 16), 16, 1);
+    say(4, 194, running ? "NOW" : "STOPPED", C1);
+    now_line(sel, 236, 194, C0);
     footer(F, 8);
 }
 
-/* ---- LANE: one lane, in the chosen view ---- */
-static void step_info(uint32_t li, int32_t y)          /* the cursor's step, as written */
+/* ---- DEEP: what the chosen thing does ---- */
+static void paint_deep(void)
 {
-    mod_t *m = lane_steps(li);
-    char b[40], n1[4], *p = b;
-    p = cat(p, "STEP ");
-    p = num(p, cursor + 1u, 2);
-    if (m) {
-        p = cat(p, "  ");
-        p = cat(p, note_name(m->st[cursor], n1));
-        if (m->st[cursor] <= 127u) {
-            p = cat(p, " VEL ");
-            p = num(p, m->st[16u + cursor], 3);
-            p = cat(p, " GATE ");
-            num(p, m->st[32u + cursor], 2);
+    static const char *const F[] = {"SEL", "BACK", "GLO+FX", "REMOVE"};
+    uint32_t n;
+    item_t c = cur_item(&n);
+    char t[48], b[24], *p;
+    int32_t y = 16;
+    b[0] = 0;
+    item_title(c, b);
+    p = cat(t, "TRACK ");
+    p = num(p, sel + 1u, 0);
+    p = cat(p, " > ");
+    p = cat(p, b);
+    cat(p, " > DEEP");
+    header(t);
+    if (c.link && c.kind == KIND_RH) {                  /* every link, with what it would play */
+        static const char *const ABOUT[L_RN] = {"EITHER PLAYS", "ONLY WHERE BOTH HIT", "WHERE EXACTLY ONE HITS",
+                                                "A, EXCEPT WHERE B HITS", "B FLIPS A'S STEPS, FOR GOOD"};
+        uint8_t a[16], bb[16];
+        uint32_t l, s;
+        const slot_t *sl = slot_of(sel, KIND_RH, c.idx);
+        rhythm_preview(sel, c.idx - 1u, a, 16);
+        rhythm_preview(sel, c.idx, bb, 16);
+        say(4, y, "HOW THE TWO RHYTHMS COMBINE (ALGO)", C1);
+        y += 13;
+        for (l = 0; l < L_RN; l++) {
+            int on = sl->link % L_RN == l;
+            uint16_t fg = on ? C3 : C0, dim = on ? C3 : C1;
+            if (on) box(2, y - 2, 236, 25, C0);
+            say(6, y, RLINK_NAME[l], fg);
+            say(40, y, ABOUT[l], dim);
+            for (s = 0; s < 16u; s++) {
+                int h = l == L_OR ? a[s] || bb[s] : l == L_AND ? a[s] && bb[s] : l == L_XOR ? a[s] != bb[s] : l == L_NOT ? a[s] && !bb[s] : -1;
+                int32_t xx = 40 + (int32_t)s * 7;
+                if (h < 0) { if (s == 0) say(40, y + 11, "EVOLVES: NEVER THE SAME TWICE", dim); }
+                else if (h) box(xx, y + 10, 6, 8, fg);
+                else box(xx + 3, y + 17, 1, 1, dim);
+            }
+            y += 30;
         }
-    } else {
-        cat(p, "  NO STEPS MODULE");
+        say(4, y + 4, "BOTH WAYS: A FLIPS B TOO", C1);
+    } else if (c.link) {
+        static const char *const ABOUT[L_PN] = {"B MOVES A'S NOTES (FROM ITS BASE)", "THEY TAKE TURNS, NOTE BY NOTE",
+                                                "B CHOOSES WHICH WRITTEN NOTE", "B REWRITES A'S NOTES OVER TIME"};
+        uint32_t l;
+        const slot_t *sl = slot_of(sel, KIND_PI, c.idx);
+        say(4, y, "HOW THE TWO PITCHES COMBINE (ALGO)", C1);
+        y += 14;
+        for (l = 0; l < L_PN; l++) {
+            int on = sl->link % L_PN == l;
+            if (on) box(2, y - 2, 236, 12, C0);
+            say(6, y, PLINK_NAME[l], on ? C3 : C0);
+            say(40, y, ABOUT[l], on ? C3 : C1);
+            y += 15;
+        }
+        say(4, y + 6, "BOTH WAYS: A CHANGES B TOO", C1);
+    } else if (!c.add) {
+        const slot_t *s = slot_of(sel, c.kind, c.idx);
+        const mod_info_t *mi = slot_info(c.kind, s->type);
+        uint32_t i;
+        say(4, y, mi->name, C0);
+        y = say_wrap(4, y + 11, mi->about, C1, 38) + 7;
+        say(4, y, "ALL ITS KNOBS", C1);
+        y += 11;
+        for (i = 0; i < mi->np; i++) {
+            char v[12];
+            fmt_slot(c.kind, s, i, v);
+            say(4, y, mi->p[i].name, C0);
+            say_r(236, y, v, C0);
+            y += 10;
+        }
+        y += 8;
+        say(4, y, "MODULATION: THE NEXT MILESTONE", C1);
+    }
+    footer(F, 4);
+}
+
+/* ---- NOTES: one track's steps ---- */
+static void step_info(int32_t y)
+{
+    char b[48], n1[5], *p = b;
+    const track_t *tr = &tracks[sel];
+    p = cat(p, "STEP ");
+    p = num(p, cursor + 1u, 0);
+    p = cat(p, "  ");
+    p = cat(p, note_name(tr->note[cursor % MAXSTEP], n1));
+    if (tr->note[cursor % MAXSTEP] <= 127u) {
+        p = cat(p, "  VELO ");
+        p = num(p, tr->vel[cursor % MAXSTEP], 0);
+        p = cat(p, "  GATE ");
+        num(p, tr->gate[cursor % MAXSTEP], 0);
     }
     say(4, y, b, C0);
 }
 
-static void view_list(uint32_t li)
+static uint32_t note_span(void) { return set.view == VIEW_BARS || set.view == VIEW_ROLL ? (16u << zoom) : 16u; }
+
+static void step_map(void)                              /* every step of the track, the window and the playhead */
 {
-    uint32_t s;
-    say(4, 15, "ST  WROTE  PLAYED  BY", C1);
-    box(4, 24, 232, 1, C2);
-    for (s = 0; s < NSTEP; s++) {
-        const disp_t *d = &disp[li][s];
-        int32_t y = 27 + (int32_t)s * 11;
-        int play = running && pos[li] == s;
-        uint16_t fg = play ? C3 : C0, dim = play ? C3 : C1;
-        char b[4], n1[4];
-        if (s >= lane_len(li)) { num(b, s + 1u, 2); say(10, y, b, C2); continue; }
-        if (play) box(0, y - 2, 240, 11, C0);
-        if (s == cursor) say(0, y, ">", play ? C3 : C0);
-        num(b, s + 1u, 2);
-        say(10, y, b, dim);
-        if (d->kind == K_NONE) { say(34, y, "---", dim); say(76, y, "---", dim); continue; }
-        say(34, y, d->kind == K_ADDED ? "---" : note_name(d->written, n1), d->kind == K_ADDED ? dim : fg);
-        if (d->kind == K_DROPPED) say(76, y, "XXX", dim);
-        else {
-            say(76, y, note_name(d->played, n1), fg);
-            if (d->kind == K_CHANGED) say(62, y, ">", fg);
-            if (d->kind == K_ADDED) say(62, y, "+", fg);
-        }
-        if (d->by) say(124, y, MODS[d->by % M_NTYPES].name, d->kind == K_DROPPED ? dim : fg);
+    uint32_t len = track_len(sel), s, span = note_span(), ws = win_start(sel, span);
+    for (s = 0; s < len; s++) {
+        int32_t x = 4 + (int32_t)(s * 232u / len), w = (int32_t)(232u / len) > 1 ? (int32_t)(232u / len) - 1 : 1;
+        uint8_t k = disp[sel][s].kind;
+        box(x, 14, w, 4, k == K_NONE ? C2 : k == K_DROPPED ? C1 : C0);
+        if (running && pos[sel] == s) box(x, 19, w, 2, C0);
+    }
+    {
+        int32_t x0 = 4 + (int32_t)(ws * 232u / len), x1 = 4 + (int32_t)((ws + span < len ? ws + span : len) * 232u / len);
+        frame(x0 - 1, 12, x1 - x0 + 1, 8, C1);
     }
 }
 
-static void view_grid(uint32_t li)
+static void view_list(uint32_t ws)
 {
-    uint32_t s;
-    for (s = 0; s < NSTEP; s++) {
-        const disp_t *d = &disp[li][s];
-        int32_t x = 4 + (int32_t)(s % 4u) * 58, y = 15 + (int32_t)(s / 4u) * 48;
-        char b[4], n1[4];
-        if (s >= lane_len(li)) { frame(x, y, 54, 44, C2); continue; }
-        frame(x, y, 54, 44, running && pos[li] == s ? C0 : C2);
-        if (running && pos[li] == s) frame(x + 1, y + 1, 52, 42, C0);
-        if (s == cursor) box(x + 3, y + 40, 48, 2, C1);
-        num(b, s + 1u, 2);
+    uint32_t r;
+    say(4, 25, "STEP WROTE PLAYED BY", C1);
+    for (r = 0; r < 16u; r++) {
+        uint32_t s = ws + r;
+        const disp_t *d = &disp[sel][s % MAXSTEP];
+        int32_t y = 36 + (int32_t)r * 10;
+        int play = running && pos[sel] == s;
+        uint16_t fg = play ? C3 : C0, dim = play ? C3 : C1;
+        char b[5], n1[5];
+        if (s >= track_len(sel)) break;
+        if (play) box(0, y - 1, 240, 9, C0);
+        if (s == cursor) say(0, y, ">", play ? C3 : C0);
+        num(b, s + 1u, 3);
+        say(8, y, b, dim);
+        if (d->kind == K_NONE) { say(34, y, "--", dim); say(70, y, "--", dim); continue; }
+        say(34, y, d->kind == K_ADDED ? "--" : note_name(d->written, n1), d->kind == K_ADDED ? dim : fg);
+        if (d->kind == K_DROPPED) say(70, y, "X", dim);
+        else {
+            say(70, y, note_name(d->played, n1), fg);
+            if (d->kind == K_CHANGED) say(60, y, ">", fg);
+            if (d->kind == K_ADDED) say(60, y, "+", fg);
+        }
+        if (d->by) say(106, y, by_name(d->by), d->kind == K_DROPPED ? dim : fg);
+    }
+}
+
+static void view_grid(uint32_t ws)
+{
+    uint32_t r;
+    for (r = 0; r < 16u; r++) {
+        uint32_t s = ws + r;
+        const disp_t *d = &disp[sel][s % MAXSTEP];
+        int32_t x = 4 + (int32_t)(r % 4u) * 58, y = 25 + (int32_t)(r / 4u) * 46;
+        char b[5], n1[5];
+        if (s >= track_len(sel)) { frame(x, y, 54, 42, C2); continue; }
+        frame(x, y, 54, 42, running && pos[sel] == s ? C0 : C2);
+        if (running && pos[sel] == s) frame(x + 1, y + 1, 52, 40, C0);
+        if (s == cursor) box(x + 3, y + 38, 48, 2, C1);
+        num(b, s + 1u, 0);
         say(x + 3, y + 3, b, C1);
         switch (d->kind) {
-        case K_WRITTEN: say(x + 18, y + 19, note_name(d->written, n1), C0); break;
+        case K_WRITTEN: say(x + 18, y + 18, note_name(d->written, n1), C0); break;
         case K_CHANGED:
-            say(x + 18, y + 14, note_name(d->written, n1), C1);
-            box(x + 3, y + 25, 48, 11, C0);
-            say(x + 18, y + 27, note_name(d->played, n1), C3);
-            say_r(x + 51, y + 3, by_name(d->by), C1);
+            say(x + 18, y + 13, note_name(d->written, n1), C1);
+            box(x + 3, y + 24, 48, 11, C0);
+            say(x + 18, y + 26, note_name(d->played, n1), C3);
             break;
-        case K_DROPPED:
-            say(x + 18, y + 19, note_name(d->written, n1), C1);
-            box(x + 16, y + 22, 21, 1, C1);
-            say_r(x + 51, y + 3, "X", C1);
-            break;
-        case K_ADDED:
-            say_r(x + 51, y + 3, "+", C0);
-            box(x + 3, y + 25, 48, 11, C0);
-            say(x + 18, y + 27, note_name(d->played, n1), C3);
-            break;
-        default: say(x + 18, y + 19, "---", C2); break;
+        case K_DROPPED: say(x + 18, y + 18, note_name(d->written, n1), C1); box(x + 16, y + 21, 21, 1, C1); say_r(x + 51, y + 3, "X", C1); break;
+        case K_ADDED: say_r(x + 51, y + 3, "+", C0); box(x + 3, y + 24, 48, 11, C0); say(x + 18, y + 26, note_name(d->played, n1), C3); break;
+        default: say(x + 18, y + 18, "--", C2); break;
         }
     }
 }
 
-static void view_bars(uint32_t li)
+static void view_roll(uint32_t ws, uint32_t span)
 {
-    uint32_t lo, hi, s, p;
-    range(li, &lo, &hi);
-    if (lo > 2u) lo -= 2u; else lo = 0;
-    if (hi - lo < 12u) hi = lo + 12u;
-    for (p = (lo + 11u) / 12u * 12u; p <= hi; p += 12u) {   /* a line at every C */
-        int32_t yy = 196 - (int32_t)((p - lo) * 166u / (hi - lo + 1u)) - 3;
-        char n1[4];
-        int32_t xx;
-        say(2, yy - 3, note_name(p, n1), C1);
-        for (xx = 22; xx < 236; xx += 4) box(xx, yy, 2, 1, C2);
+    uint32_t lo = 127u, hi = 0u, s, len = track_len(sel);
+    int32_t top = 25, rh = 10, rows = 18, r, cw = 192 / (int32_t)span;
+    if (cw < 1) cw = 1;
+    for (s = 0; s < len; s++) {
+        const disp_t *d = &disp[sel][s];
+        if (d->kind == K_NONE) continue;
+        if (d->written <= 127u) { if (d->written < lo) lo = d->written; if (d->written > hi) hi = d->written; }
+        if (d->played <= 127u) { if (d->played < lo) lo = d->played; if (d->played > hi) hi = d->played; }
     }
-    bars(li, 24, 26, 171, 13, lo, hi, 0);
-    for (s = 0; s < NSTEP; s++) {
-        char b[2] = {(char)(s < 10u ? '0' + s : 'A' + s - 10u), 0};
-        int32_t x = 24 + (int32_t)s * 13;
-        say(x + 3, 200, b, running && pos[li] == s ? C0 : C1);
-        if (running && pos[li] == s) box(x, 208, 11, 2, C0);
-        if (s == cursor) frame(x - 1, 198, 13, 12, C1);
-    }
-}
-
-static void view_roll(uint32_t li)
-{
-    uint32_t lo, hi, s;
-    int32_t top = 15, rh = 11, rows = 17, r;
-    range(li, &lo, &hi);
+    if (lo > hi) { lo = 48u; hi = 60u; }
     lo = (lo + hi) / 2u > 8u ? (lo + hi) / 2u - 8u : 0u;
-    if (lo > 111u) lo = 111u;
-    for (r = 0; r < rows; r++) {                        /* the keyboard, the high notes on top */
+    if (lo > 110u) lo = 110u;
+    for (r = 0; r < rows; r++) {
         uint32_t p = lo + (uint32_t)(rows - 1 - r), black = (0x54Au >> (p % 12u)) & 1u;
         int32_t y = top + r * rh;
-        char n1[4];
-        box(4, y, 16, rh - 1, black ? C0 : C3);
-        frame(4, y, 16, rh, C1);
-        if (p % 12u == 0u) say(22, y + 2, note_name(p, n1), C1);
-        if (black) box(46, y, 190, rh, C2);
+        char n1[5];
+        box(4, y, 14, rh - 1, black ? C0 : C3);
+        frame(4, y, 14, rh, C1);
+        if (p % 12u == 0u) say(20, y + 2, note_name(p, n1), C1);
+        if (black) box(44, y, 192, rh, C2);
     }
-    for (s = 0; s < NSTEP; s++) {
-        const disp_t *d = &disp[li][s];
-        int32_t x = 46 + (int32_t)s * 12;
-        int32_t yw = d->written <= 127u ? top + (int32_t)(lo + 16u - d->written) * rh : -100;
-        int32_t yp = d->played <= 127u ? top + (int32_t)(lo + 16u - d->played) * rh : -100;
-        if (s % 4u == 0u) box(x, top, 1, rows * rh, C1);
-        if (s >= lane_len(li)) continue;
-        if (d->written <= 127u && (d->written < lo || d->written > lo + 16u)) yw = -100;
-        if (d->played <= 127u && (d->played < lo || d->played > lo + 16u)) yp = -100;
+    for (s = 0; s < span && ws + s < len; s++) {
+        uint32_t st = ws + s;
+        const disp_t *d = &disp[sel][st];
+        int32_t x = 44 + (int32_t)s * cw, w = cw > 2 ? cw - 2 : 1;
+        int32_t yw = d->written <= 127u && d->written >= lo && d->written < lo + 18u ? top + (int32_t)(lo + 17u - d->written) * rh : -100;
+        int32_t yp = d->played <= 127u && d->played >= lo && d->played < lo + 18u ? top + (int32_t)(lo + 17u - d->played) * rh : -100;
+        if (st % 4u == 0u && cw > 3) box(x, top, 1, rows * rh, C1);
         switch (d->kind) {
-        case K_WRITTEN: if (yp >= 0) box(x + 1, yp + 1, 10, rh - 2, C0); break;
+        case K_WRITTEN: if (yp >= 0) box(x + 1, yp + 1, w, rh - 2, C0); break;
         case K_CHANGED:
-            if (yw >= 0) frame(x + 1, yw + 1, 10, rh - 2, C1);
-            if (yw >= 0 && yp >= 0) { int32_t a = yw < yp ? yw : yp, b = yw < yp ? yp : yw; box(x + 6, a + rh / 2, 1, b - a, C1); }
-            if (yp >= 0) box(x + 1, yp + 1, 10, rh - 2, C0);
+            if (yw >= 0 && w > 2) frame(x + 1, yw + 1, w, rh - 2, C1);
+            if (yw >= 0 && yp >= 0) { int32_t a = yw < yp ? yw : yp, b = yw < yp ? yp : yw; box(x + 1 + w / 2, a + rh / 2, 1, b - a, C1); }
+            if (yp >= 0) box(x + 1, yp + 1, w, rh - 2, C0);
             break;
-        case K_DROPPED: if (yw >= 0) frame(x + 1, yw + 1, 10, rh - 2, C1); break;
-        case K_ADDED: if (yp >= 0) box(x + 3, yp + 2, 6, rh - 4, C0); break;
+        case K_DROPPED: if (yw >= 0) { if (w > 2) frame(x + 1, yw + 1, w, rh - 2, C1); else box(x + 1, yw + 4, w, 1, C1); } break;
+        case K_ADDED: if (yp >= 0) box(x + 1 + w / 4, yp + 2, w - w / 2 > 0 ? w - w / 2 : 1, rh - 4, C0); break;
         default: break;
         }
-        if (running && pos[li] == s) box(x + 1, top + rows * rh + 1, 10, 2, C0);
-        if (s == cursor) box(x + 1, top + rows * rh + 4, 10, 1, C1);
+        if (running && pos[sel] == st) box(x + 1, top + rows * rh + 1, w, 2, C0);
+        if (st == cursor) box(x + 1, top + rows * rh + 4, w, 1, C1);
     }
 }
 
-static void paint_lane(void)
+static void paint_notes(void)
 {
-    static const char *const F[] = {"SEL", "EDIT", "ALGO", "VIEW", "REC", "KEYS", "ARP", "CLEAR"};
-    char t[24], *p = t;
-    p = cat(p, "LANE ");
-    p = num(p, sel_lane + 1u, 0);
-    p = cat(p, " ");
-    cat(p, set.view == VIEW_LIST ? "LIST" : set.view == VIEW_GRID ? "GRID" : set.view == VIEW_BARS ? "BARS" : "ROLL");
+    static const char *const F[] = {"ARP", "VIEW", "PRESETS", "ZOOM", "REC", "KEYS"};
+    static const char *const VN[VIEW_N] = {"LIST", "GRID", "BARS", "ROLL"};
+    uint32_t span = note_span(), ws;
+    char t[40], *p = t;
+    p = cat(p, "TRACK ");
+    p = num(p, sel + 1u, 0);
+    p = cat(p, " > NOTES ");
+    p = cat(p, VN[set.view % VIEW_N]);
+    if (span > 16u) { p = cat(p, " "); p = num(p, span, 0); }
     header(t);
+    if (cursor >= track_len(sel)) cursor = track_len(sel) - 1u;
+    ws = win_start(sel, span);
+    step_map();
     switch (set.view) {
-    case VIEW_LIST: view_list(sel_lane); break;
-    case VIEW_GRID: view_grid(sel_lane); break;
-    case VIEW_ROLL: view_roll(sel_lane); break;
-    default: view_bars(sel_lane); break;
-    }
-    box(4, 212, 232, 1, C2);
-    step_info(sel_lane, 217);
-    footer(F, 8);
-}
-
-/* ---- EDIT: one module ---- */
-static void paint_edit(void)
-{
-    static const char *const F[] = {"ALGO", "TYPE", "FX", "ADD", "FX+SEL", "DEL"};
-    const lane_t *L = &lanes[sel_lane];
-    char t[24], *p = t;
-    p = cat(p, "LANE ");
-    p = num(p, sel_lane + 1u, 0);
-    cat(p, " EDIT");
-    header(t);
-    if (!L->n) {
-        say(4, 20, "THIS LANE IS EMPTY.", C0);
-        say(4, 32, "FX ADDS A MODULE.", C1);
-        footer(F, 4);
-        return;
-    }
-    if (sel_mod >= L->n) sel_mod = L->n - 1u;
-    chain(4, 15, sel_lane, (int32_t)sel_mod);
-    {
-        mod_t *m = &pool[L->chain[sel_mod] % POOL];
-        const mod_info_t *mi = &MODS[m->type % M_NTYPES];
-        uint32_t pages = (mi->np + 3u) / 4u, r, lo, hi;
-        char b[16];
-        say(4, 31, mi->name, C0);
-        if (pages > 1u) {
-            p = cat(b, "PAGE ");
-            p = num(p, mod_page + 1u, 0);
-            p = cat(p, "/");
-            num(p, pages, 0);
-            say_r(236, 31, b, C1);
+    case VIEW_LIST: view_list(ws); break;
+    case VIEW_GRID: view_grid(ws); break;
+    case VIEW_ROLL: view_roll(ws, span); break;
+    default: {
+        uint32_t s;
+        bars(sel, 22, 25, 214, 166, ws, span, 0);
+        for (s = 0; s < span && ws + s < track_len(sel); s++) {   /* the numbers of the beats, and the cursor's */
+            char b[4];
+            uint32_t st = ws + s;
+            int32_t x = 22 + (int32_t)(s * 214u / span), cx;
+            if (st % (span / 4u) != 0u && st != cursor) continue;
+            num(b, st + 1u, 0);
+            cx = x + (int32_t)(107u / span) - width(b) / 2;
+            if (cx < 4) cx = 4;
+            if (st == cursor) { box(cx - 2, 193, width(b) + 4, 11, C1); say(cx, 195, b, C3); }
+            else say(cx, 195, b, running && pos[sel] == st ? C0 : C1);
         }
-        for (r = 0; r < 4u; r++) {
-            uint32_t i = mod_page * 4u + r;
-            int32_t y = 43 + (int32_t)r * 11, v, w;
-            char k[3] = {'K', (char)('1' + r), 0};
-            if (i >= mi->np) continue;
-            v = mod_get(m, i);
-            say(4, y, k, C1);
-            say(22, y, mi->p[i].name, C0);
-            say(76, y, fmt_value(mi, i, v, b), C0);
-            w = (v - mi->p[i].lo) * 118 / (mi->p[i].hi - mi->p[i].lo > 0 ? mi->p[i].hi - mi->p[i].lo : 1);
-            box(118, y, 118, 7, C2);
-            box(118, y, w, 7, C0);
-        }
-        if (!mi->np) say(4, 43, "NO KNOBS: SEL OPENS ITS STEPS", C1);
-        say(4, 90, mi->about, C1);
-        box(4, 101, 232, 1, C2);
-        range(sel_lane, &lo, &hi);
-        bars(sel_lane, 8, 108, 64, 14, lo, hi, 1);
-        now_line(sel_lane, 236, 184, C0);
-        say(4, 184, "NOW", C1);
-        p = cat(b, "POOL ");
-        p = num(p, pool_used(), 0);
-        p = cat(p, "/");
-        num(p, POOL, 0);
-        say(4, 200, b, C1);
+        break;
     }
+    }
+    box(4, 207, 232, 1, C2);
+    step_info(213);
     footer(F, 6);
 }
 
-/* ---- INSERT: a module to add ---- */
-static void paint_insert(void)
-{
-    static const char *const F[] = {"SEL", "ADD", "FX", "BACK"};
-    uint32_t t;
-    const lane_t *L = &lanes[sel_lane];
-    char h[32], *p = h;
-    p = cat(p, "ADD TO LANE ");
-    p = num(p, sel_lane + 1u, 0);
-    if (L->n && scr == S_INSERT && back_to == S_EDIT && sel_mod < L->n) {
-        p = cat(p, " AFTER ");
-        cat(p, MODS[pool[L->chain[sel_mod] % POOL].type % M_NTYPES].abbr);
-    }
-    header(h);
-    say(4, 16, "SOURCES", C1);
-    say(124, 16, "SHAPERS", C1);
-    {
-        int32_t ys = 28, yh = 28;
-        for (t = 1; t < M_NTYPES; t++) {
-            int32_t x = MODS[t].source ? 4 : 124, *y = MODS[t].source ? &ys : &yh, w = 110;
-            if (t == ins_type) { box(x, *y - 2, w, 11, C0); say(x + 3, *y, MODS[t].name, C3); }
-            else { frame(x, *y - 2, w, 11, C2); say(x + 3, *y, MODS[t].name, C0); }
-            *y += 14;
-        }
-    }
-    box(4, 150, 232, 1, C2);
-    say(4, 158, MODS[ins_type].name, C0);
-    say(4, 170, MODS[ins_type].about, C1);
-    {
-        char b[24];
-        p = cat(b, "POOL ");
-        p = num(p, pool_used(), 0);
-        p = cat(p, "/");
-        p = num(p, POOL, 0);
-        p = cat(p, "  CHAIN ");
-        p = num(p, L->n, 0);
-        p = cat(p, "/");
-        num(p, MAXCHAIN, 0);
-        say(4, 200, b, C1);
-    }
-    footer(F, 4);
-}
-
-/* ---- SET: tempo, clock, view, swing ---- */
+/* ---- SETTINGS ---- */
 static void paint_set(void)
 {
-    static const char *const F[] = {"GLO", "BACK", "SAVE", "SAVE SET"};
+    static const char *const F[] = {"GLO", "NEXT PAGE", "SAVE", "SAVE SET"};
     static const char *const VIEWS[VIEW_N] = {"LIST", "GRID", "BARS", "ROLL"};
-    static const char *const NAMES[4] = {"TEMPO", "CLOCK", "VIEW", "SWING"};
-    uint32_t r;
-    header("SETTINGS");
-    for (r = 0; r < 4u; r++) {
-        int32_t y = 22 + (int32_t)r * 16, frac = 0;
-        char k[3] = {'K', (char)('1' + r), 0}, b[12];
-        say(4, y, k, C1);
-        say(22, y, NAMES[r], C0);
-        switch (r) {
-        case 0: num(b, set.tempo, 0); frac = ((int32_t)set.tempo - 40) * 124 / 200; break;
-        case 1: cat(b, set.clock ? "USB" : "INT"); frac = set.clock ? 124 : 0; break;
-        case 2: cat(b, VIEWS[set.view % VIEW_N]); frac = (int32_t)set.view * 124 / 3; break;
-        default: { char *p = num(b, set.swing, 0); cat(p, "%"); frac = (int32_t)set.swing * 124 / 50; break; }
-        }
-        say(76, y, b, C0);
-        box(112, y, 124, 7, C2);
-        box(112, y, frac, 7, C0);
+    char vals[4][10];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header(set_page ? "SETTINGS 2" : "SETTINGS");
+    pagedots(16, 2, set_page);
+    vals[1][0] = vals[2][0] = vals[3][0] = 0;
+    if (!set_page) {
+        static const char *const N[4] = {"TEMPO", "CLOCK", "TRACKS", "SWING"};
+        num(vals[0], set.tempo, 0);
+        cat(vals[1], set.clock ? "USB" : "INT");
+        num(vals[2], ntr(), 0);
+        cat(num(vals[3], set.swing, 0), "%");
+        knob_row(26, N, values);
+        say(4, 70, "CLOCK USB FOLLOWS MIDI CLOCK, START", C1);
+        say(4, 80, "AND STOP FROM THE COMPUTER.", C1);
+        say(4, 94, "TRACKS: HOW MANY PLAY AND SHOW.", C1);
+    } else {
+        static const char *const N[4] = {"VIEW", "", "", ""};
+        vals[0][0] = 0;
+        cat(vals[0], VIEWS[set.view % VIEW_N]);
+        knob_row(26, N, values);
+        say(4, 70, "VIEW: HOW NOTES ARE SHOWN (ARP).", C1);
     }
-    box(4, 92, 232, 1, C2);
-    say(4, 100, "CLOCK USB: FOLLOWS MIDI CLOCK,", C1);
-    say(4, 110, "START AND STOP FROM THE COMPUTER.", C1);
-    say(4, 124, "VIEW: HOW THE LANE SCREEN SHOWS", C1);
-    say(4, 134, "THE NOTES (ALGO TURNS IT THERE).", C1);
     footer(F, 4);
 }
 
-/* ---- VOICE: the synth's pages ---- */
+/* ---- VOICE ---- */
+static void voice_value(uint32_t i, char *v)
+{
+    v[0] = 0;
+    if (i == P_SUBOCT) cat(v, P[i] >= 64u ? "-2" : "-1");
+    else if (i == P_VCA) cat(v, P[i] >= 64u ? "GATE" : "ENV");
+    else num(v, P[i], 0);
+}
+
 static void paint_voice(void)
 {
-    static const char *const F[] = {"SELECT", "PAGE", "ENV", "BACK"};
-    static const char *const TAB[NPAGE] = {"OSC", "PLS", "FLT", "ENV", "MOD"};
-    uint32_t r, pg, c, n = 0;
+    static const char *const F[] = {"ENV", "NEXT PAGE", "SEQ", "TRACKS"};
+    static const char *const TAB[NPAGE] = {"OSC", "PULSE", "FILTER", "ENV", "MOD"};
+    uint32_t r, pg, c, nrow = 0;
     int32_t x = 4;
-    char t[24];
-    cat(cat(t, "VOICE "), PAGE_NAME[voice_page]);
+    char t[24], vals[4][8], n1[5];
+    const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    t[0] = 0;
+    cat(cat(t, "VOICE > "), PAGE_NAME[voice_page]);
     header(t);
     for (c = 0; c < NPAGE; c++) {
         if (c == voice_page) box(x - 2, 15, width(TAB[c]) + 4, 11, C0);
         say(x, 17, TAB[c], c == voice_page ? C3 : C1);
         x += width(TAB[c]) + 10;
     }
-    box(4, 30, 232, 1, C2);
-    for (r = 0; r < 4u; r++) {
-        uint32_t i = voice_page * 4u + r;
-        int32_t y = 38 + (int32_t)r * 13;
-        char v[8], k[2] = {(char)('1' + r), 0};
-        say(4, y, k, C1);
-        say(16, y, PARAM_NAME[i], C0);
-        if (i == P_SUBOCT) cat(v, P[i] >= 64u ? " -2" : " -1");
-        else if (i == P_VCA) cat(v, P[i] >= 64u ? "GAT" : "ENV");
-        else num(v, P[i], 3);
-        say(86, y, v, C0);
-        if (i != P_SUBOCT && i != P_VCA) {
-            box(110, y, 126, 7, C2);
-            box(110, y, (int32_t)P[i] * 63 / 127 * 2, 7, C0);
-        }
-    }
-    box(4, 90, 232, 1, C2);
-    for (pg = 0; pg < NPAGE; pg++) {                    /* the other pages: four small bars each */
+    for (r = 0; r < 4u; r++) { names[r] = PARAM_NAME[voice_page * 4u + r]; voice_value(voice_page * 4u + r, vals[r]); }
+    knob_row(32, names, values);
+    box(4, 70, 232, 1, C2);
+    for (pg = 0; pg < NPAGE; pg++) {                    /* the other pages, at a glance */
         int32_t y;
         if (pg == voice_page) continue;
-        y = 98 + (int32_t)n++ * 12;
+        y = 76 + (int32_t)nrow++ * 23;
         say(4, y, TAB[pg], C1);
         for (r = 0; r < 4u; r++) {
-            uint32_t i = pg * 4u + r;
-            int32_t xb = 34 + (int32_t)r * 51;
-            if (i == P_SUBOCT || i == P_VCA) {
-                say(xb, y, i == P_SUBOCT ? (P[i] >= 64u ? "-2" : "-1") : (P[i] >= 64u ? "GAT" : "ENV"), C1);
-            } else {
-                box(xb, y + 1, 44, 5, C2);
-                box(xb, y + 1, (int32_t)P[i] * 22 / 127 * 2, 5, C1);
-            }
+            char v[8];
+            voice_value(pg * 4u + r, v);
+            say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C1);
+            say_r(4 + (int32_t)r * 59 + 54, y, v, C0);
         }
     }
-    box(4, 146, 232, 1, C2);
-    {
-        char n1[4];
-        say(4, 154, "NOTE", C1);
-        say(34, 154, played ? note_name(now_note, n1) : "---", now_gate || !played ? C0 : C1);
-        say(180, 154, "GATE", C1);
-        box(208, 154, 20, 7, now_gate ? C0 : C2);
-    }
+    box(4, 172, 232, 1, C2);
+    say(4, 180, "NOTE", C1);
+    say(34, 180, played ? note_name(now_note, n1) : "--", now_gate || !played ? C0 : C1);
+    say(180, 180, "GATE", C1);
+    box(208, 180, 20, 7, now_gate ? C0 : C2);
     footer(F, 4);
 }
 
-/* ---- HELP: every control ---- */
+/* ---- CONTROLS ---- */
 static void paint_help(void)
 {
     static const char *const F[] = {"GLO", "LET GO: BACK"};
     static const char *const R[] = {
-        "SELECT", "TURN: LANE, STEP OR MODULE", "SEL", "OPEN / ADD THE MODULE", "ALGO", "MODULE TYPE / VIEW",
-        "PRESETS", "THE MODULE'S PAGE", "KNOB1-4", "THE FOUR VALUES", "SEQ", "THE LANES",
-        "EDIT", "THE CHOSEN MODULE", "FX", "ADD A MODULE", "FX+SEL", "REMOVE THE MODULE",
-        "ENV", "THE VOICE", "GLO", "SETTINGS (HELD: THIS)", "PLAY", "RUN / STOP",
-        "REC", "THE KEYS WRITE STEPS", "ARP", "CLEAR THE STEP", "OCT-/+", "THE KEYS' OCTAVE",
-        "SAVE", "SAVE THE SET",
+        "SEQ", "TRACKS / AGAIN: TRACK SET", "EDIT", "THE TRACK / AGAIN: NEXT PAGE",
+        "ARP", "ITS NOTES / AGAIN: NEXT VIEW", "ENV", "THE VOICE / AGAIN: NEXT PAGE",
+        "SELECT", "CHOOSE: TRACK, MODULE, STEP", "ALGO", "THE CHOSEN THING'S TYPE",
+        "PRESETS", "PAGE (NOTES: ZOOM)", "KNOBS", "THE FOUR VALUES SHOWN",
+        "SEL", "DEEPER / BACK", "FX", "ADD A MODULE",
+        "PLAY", "RUN / STOP", "REC", "THE KEYS WRITE STEPS",
+        "GLO", "SETTINGS; HELD: FUNC", "FUNC+FX", "REMOVE THE MODULE",
+        "FUNC+KEY", "GO TO TRACK 1-8", "FUNC+ARP", "FILL (HOLD)",
+        "FUNC+SAVE", "RELOAD THE SET", "FUNC+KNOB", "TEN AT A TIME",
     };
     uint32_t i;
     header("CONTROLS");
     for (i = 0; i + 1u < sizeof R / sizeof R[0]; i += 2u) {
-        int32_t y = 15 + (int32_t)(i / 2u) * 13, bw = width(R[i]) + 4;
+        int32_t y = 14 + (int32_t)(i / 2u) * 12, bw = width(R[i]) + 4;
         box(4, y, bw, 10, C0);
         say(6, y + 2, R[i], C3);
-        say(58, y + 2, R[i + 1u], C0);
+        say(66, y + 2, R[i + 1u], C0);
     }
     footer(F, 2);
 }
@@ -632,17 +845,18 @@ static void paint(void)
 {
     box(0, 0, 240, 240, C3);
     switch (scr) {
-    case S_LANE: paint_lane(); break;
-    case S_EDIT: paint_edit(); break;
-    case S_INSERT: paint_insert(); break;
+    case S_TRACKSET: paint_trackset(); break;
+    case S_TRACK: paint_track(); break;
+    case S_DEEP: paint_deep(); break;
+    case S_NOTES: paint_notes(); break;
     case S_SET: paint_set(); break;
     case S_VOICE: paint_voice(); break;
     case S_HELP: paint_help(); break;
-    default: paint_seq(); break;
+    default: paint_tracks(); break;
     }
 }
 
-static void flush(uint32_t all)                         /* the bands that changed to the panel */
+static void flush(uint32_t all)
 {
     uint32_t b, i;
     for (b = 0; b < 15u; b++) {
@@ -659,15 +873,14 @@ static void flush(uint32_t all)                         /* the bands that change
 void ui_draw(uint32_t full)
 {
     uint32_t now = H->ms();
-    if (glo_held && !glo_long && now - glo_ms >= 600u) {    /* GLO held: the controls */
+    if (glo_held && !glo_used && !glo_long && now - glo_ms >= 600u) {   /* GLO held alone: the controls */
         glo_long = 1u;
-        if (scr != S_HELP) { back_to = scr == S_SET ? back_to : scr; scr = S_HELP; }
+        if (scr != S_HELP) { back_to = scr; scr = S_HELP; }
         dirty = 1u;
     }
     if (led_play != running) { led_play = running; H->led(HB_BTN_PLAY, running ? 1u : 0u); }
     if (led_rec != rec_on) { led_rec = rec_on; H->led(HB_BTN_REC, rec_on ? 1u : 0u); }
-    if (!full && !dirty && now - last_paint < (running ? 33u : 150u))
-        return;
+    if (!full && !dirty && now - last_paint < (running ? 33u : 150u)) return;
     last_paint = now;
     dirty = 0u;
     paint();
@@ -675,88 +888,85 @@ void ui_draw(uint32_t full)
 }
 
 /* ---- the panel ---- */
-static void go(uint32_t s)
-{
-    if (s == scr) return;
-    if (s == S_INSERT || s == S_SET || s == S_HELP) back_to = scr;
-    scr = s;
-    mod_page = 0;
-    dirty = 1u;
-}
-
-static void clamp_cursor(void) { if (cursor >= lane_len(sel_lane)) cursor = lane_len(sel_lane) - 1u; }
+static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static uint32_t wrap(int32_t v, uint32_t n) { int32_t m = (int32_t)n; return (uint32_t)(((v % m) + m) % m); }
 
 void ui_key(uint32_t key, uint32_t vel)                 /* a note: from the keys or MIDI */
 {
-    mod_t *m;
+    track_t *tr = &tracks[sel];
+    uint32_t s;
     voice_key(key, vel);
     if (!vel || !rec_on) return;
-    m = lane_steps(sel_lane);
-    if (!m) { toast("THIS LANE HAS NO STEPS MODULE"); return; }
-    if (running) {                                      /* live: into the step playing */
-        uint32_t s = pos[sel_lane] % NSTEP;
-        m->st[s] = (uint8_t)key;
-        m->st[16u + s] = (uint8_t)(vel > 127u ? 127u : vel);
-    } else {                                            /* stopped: at the cursor, then on */
-        clamp_cursor();
-        m->st[cursor] = (uint8_t)key;
-        m->st[16u + cursor] = (uint8_t)(vel > 127u ? 127u : vel);
-        cursor = (cursor + 1u) % lane_len(sel_lane);
-    }
+    s = running ? pos[sel] % MAXSTEP : cursor % MAXSTEP;
+    tr->note[s] = (uint8_t)key;
+    tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
+    if (!running) { cursor = (cursor + 1u) % track_len(sel); cursor_ms = H->ms(); }
     seq_preview();
     dirty = 1u;
 }
 
-static void insert_now(void)
-{
-    uint32_t at = lanes[sel_lane].n;
-    if (back_to == S_EDIT && lanes[sel_lane].n) at = sel_mod + 1u;
-    if (seq_insert(sel_lane, at, ins_type) != 0) { toast(lanes[sel_lane].n >= MAXCHAIN ? "THE CHAIN IS FULL" : "THE POOL IS FULL"); return; }
-    if (lanes[sel_lane].dest == DEST_OFF && lanes[sel_lane].n == 1u && sel_lane == 0) lanes[sel_lane].dest = DEST_VOICE;
-    sel_mod = at;
-    scr = S_EDIT;
-    back_to = S_SEQ;
-    mod_page = 0;
-    dirty = 1u;
-}
-
-static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void go(uint32_t s) { if (s != scr) { scr = s; page = 0; dirty = 1u; } }
 
 static void knob(uint32_t k, int32_t arg)
 {
-    lane_t *L = &lanes[sel_lane];
+    track_t *tr = &tracks[sel];
+    if (glo_held) arg *= 10;                            /* FUNC: ten at a time */
     switch (scr) {
-    case S_SEQ:
-        if (k == 0) L->len = (uint8_t)clampi((int32_t)lane_len(sel_lane) + arg, 1, NSTEP);
-        else if (k == 1) L->div = (uint8_t)clampi((int32_t)L->div + arg, 1, 8);
-        else if (k == 2) L->dest = (uint8_t)clampi((int32_t)L->dest + arg, 0, DEST_N - 1);
-        else L->mute = arg > 0;
+    case S_TRACKS: {
+        slot_t *sl[4];
+        uint32_t kinds[4], n;
+        main_knobs(sel, sl, kinds, &n);
+        if (k < n) { uint32_t i = main_p(kinds[k], sl[k]); slot_set(sl[k], kinds[k], i, slot_get(sl[k], kinds[k], i) + arg); seq_preview(); }
+        break;
+    }
+    case S_TRACKSET:
+        if (k == 0) tr->len = (uint8_t)clampi((int32_t)track_len(sel) + arg, 1, MAXSTEP);
+        else if (k == 1) tr->div = (uint8_t)clampi((int32_t)tr->div + arg, 1, 8);
+        else if (k == 2) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
+        else tr->mute = arg > 0;
         seq_preview();
         break;
-    case S_LANE: {
-        mod_t *m = lane_steps(sel_lane);
-        if (!m) { toast("THIS LANE HAS NO STEPS MODULE"); break; }
-        clamp_cursor();
-        if (k == 0) m->st[cursor] = (uint8_t)clampi(m->st[cursor] > 127u ? 48 : (int32_t)m->st[cursor] + arg, 0, 127);
-        else if (k == 1) m->st[16u + cursor] = (uint8_t)clampi((int32_t)m->st[16u + cursor] + arg, 1, 127);
-        else if (k == 2) m->st[32u + cursor] = (uint8_t)clampi((int32_t)m->st[32u + cursor] + arg, 1, 16);
-        else m->st[cursor] = arg > 0 ? (m->st[cursor] > 127u ? 48u : m->st[cursor]) : REST;
+    case S_TRACK: case S_DEEP: {
+        item_t c = cur_item(0);
+        slot_t *s = slot_of(sel, c.kind, c.idx);
+        if (c.add) break;
+        if (c.link) {
+            if (k == 0) s->link = (uint8_t)wrap((int32_t)s->link + arg, c.kind == KIND_RH ? L_RN : L_PN);
+            else if (k == 1) s->cross = arg > 0;
+            else if (k == 2) s->amount = (uint8_t)clampi((int32_t)s->amount + arg, 0, 100);
+        } else {
+            uint32_t np = slot_info(c.kind, s->type)->np, mpages = np ? (np + 3u) / 4u : 1u;
+            if (c.kind == KIND_FX && page == mpages) {
+                if (k == 0) s->when = (uint8_t)wrap((int32_t)s->when + arg, W_N);
+                else if (k == 1) s->every = (uint8_t)clampi((int32_t)s->every + arg, 1, 16);
+                else if (k == 2) s->chance = (uint8_t)clampi((int32_t)s->chance + arg, 0, 100);
+            } else {
+                uint32_t i = page * 4u + k;
+                if (i < np) slot_set(s, c.kind, i, slot_get(s, c.kind, i) + arg);
+            }
+        }
         seq_preview();
         break;
     }
-    case S_EDIT:
-        if (L->n && sel_mod < L->n) {
-            mod_t *m = &pool[L->chain[sel_mod] % POOL];
-            uint32_t i = mod_page * 4u + k;
-            mod_set(m, i, mod_get(m, i) + arg);
-            seq_preview();
-        }
+    case S_NOTES: {
+        uint32_t s = cursor % MAXSTEP;
+        if (k == 0) tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? 48 : (int32_t)tr->note[s] + arg, 0, 127);
+        else if (k == 1) tr->vel[s] = (uint8_t)clampi((int32_t)tr->vel[s] + arg, 1, 127);
+        else if (k == 2) tr->gate[s] = (uint8_t)clampi((int32_t)tr->gate[s] + arg, 1, 16);
+        else tr->note[s] = arg > 0 ? (tr->note[s] > 127u ? 48u : tr->note[s]) : REST;
+        cursor_ms = H->ms();
+        seq_preview();
         break;
+    }
     case S_SET:
-        if (k == 0) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);
-        else if (k == 1) set.clock = arg > 0;
-        else if (k == 2) set.view = (uint8_t)clampi((int32_t)set.view + arg, 0, VIEW_N - 1);
-        else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
+        if (!set_page) {
+            if (k == 0) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);
+            else if (k == 1) set.clock = arg > 0;
+            else if (k == 2) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
+            else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
+        } else if (k == 0) {
+            set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
+        }
         break;
     case S_VOICE: {
         uint32_t i = voice_page * 4u + k;
@@ -770,29 +980,35 @@ static void knob(uint32_t k, int32_t arg)
 
 static void encoder(uint32_t id, int32_t arg)
 {
-    const lane_t *L = &lanes[sel_lane];
     if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) { knob(id - HB_ENC_KNOB1, arg); return; }
     if (id == HB_ENC_SELECT) {
         switch (scr) {
-        case S_SEQ: sel_lane = (uint32_t)clampi((int32_t)sel_lane + arg, 0, NLANE - 1); sel_mod = 0; break;
-        case S_LANE: cursor = (uint32_t)(((int32_t)cursor + arg % 16 + 16) % (int32_t)lane_len(sel_lane)); break;
-        case S_EDIT: if (L->n) sel_mod = (uint32_t)clampi((int32_t)sel_mod + arg, 0, (int32_t)L->n - 1); mod_page = 0; break;
-        case S_INSERT: ins_type = (uint32_t)(((int32_t)ins_type - 1 + arg % (M_NTYPES - 1) + (M_NTYPES - 1)) % (M_NTYPES - 1) + 1); break;
-        case S_VOICE: voice_page = (uint32_t)(((int32_t)voice_page + arg % (int32_t)NPAGE + (int32_t)NPAGE) % (int32_t)NPAGE); break;
+        case S_TRACKS: case S_TRACKSET: sel = (uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1); item = 0; break;
+        case S_TRACK: { uint32_t n; cur_item(&n); item = (uint32_t)clampi((int32_t)item + arg, 0, (int32_t)n - 1); page = 0; break; }
+        case S_NOTES: cursor = wrap((int32_t)cursor + arg, track_len(sel)); cursor_ms = H->ms(); break;
+        case S_VOICE: voice_page = wrap((int32_t)voice_page + arg, NPAGE); break;
         default: break;
         }
     } else if (id == HB_ENC_ALGORITHM) {
-        if (scr == S_EDIT && L->n && sel_mod < L->n) {
-            uint32_t t = pool[L->chain[sel_mod] % POOL].type;
-            t = (uint32_t)(((int32_t)t - 1 + arg % (M_NTYPES - 1) + (M_NTYPES - 1)) % (M_NTYPES - 1) + 1);
-            seq_set_type(sel_lane, sel_mod, t);
-            mod_page = 0;
-        } else if (scr == S_LANE) {
-            set.view = (uint8_t)(((int32_t)set.view + arg % VIEW_N + VIEW_N) % VIEW_N);
+        if (scr == S_TRACK || scr == S_DEEP) {
+            item_t c = cur_item(0);
+            slot_t *s = slot_of(sel, c.kind, c.idx);
+            if (c.link) s->link = (uint8_t)wrap((int32_t)s->link + arg, c.kind == KIND_RH ? L_RN : L_PN);
+            else if (c.add) {
+                if (slot_add(sel, c.kind) >= 0)
+                    slot_type(sel, c.kind, c.idx, wrap((int32_t)slot_of(sel, c.kind, c.idx)->type - 1 + arg, ntypes(c.kind) - 1u) + 1u);
+            }
+            else slot_type(sel, c.kind, c.idx, wrap((int32_t)s->type - 1 + arg, ntypes(c.kind) - 1u) + 1u);
+            page = 0;
+            seq_preview();
+        } else if (scr == S_NOTES) {
+            set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
         }
-    } else if (id == HB_ENC_PRESETS && scr == S_EDIT && L->n && sel_mod < L->n) {
-        uint32_t pages = (MODS[pool[L->chain[sel_mod] % POOL].type % M_NTYPES].np + 3u) / 4u;
-        if (pages) mod_page = (uint32_t)clampi((int32_t)mod_page + arg, 0, (int32_t)pages - 1);
+    } else if (id == HB_ENC_PRESETS) {
+        if (scr == S_TRACK) { item_t c = cur_item(0); page = wrap((int32_t)page + arg, item_pages(c)); }
+        else if (scr == S_NOTES) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
+        else if (scr == S_SET) set_page = wrap((int32_t)set_page + arg, 2);
+        else if (scr == S_VOICE) voice_page = wrap((int32_t)voice_page + arg, NPAGE);
     }
     dirty = 1u;
 }
@@ -800,55 +1016,72 @@ static void encoder(uint32_t id, int32_t arg)
 static void button(uint32_t id, int down)
 {
     if (!down) {
-        if (id == HB_BTN_FX && fx_held) {
-            fx_held = 0;
-            if (!fx_used) {
-                if (scr == S_INSERT) { scr = back_to; dirty = 1u; }
-                else go(S_INSERT);
-            }
-        } else if (id == HB_BTN_GLO && glo_held) {
+        if (id == HB_BTN_GLO && glo_held) {
             glo_held = 0;
-            if (glo_long) { if (scr == S_HELP) { scr = back_to; dirty = 1u; } }
-            else if (scr == S_SET) { scr = back_to; dirty = 1u; }
-            else go(S_SET);
+            if (glo_long) { if (scr == S_HELP) scr = back_to; }
+            else if (!glo_used) {                       /* tapped: settings, then its next page, then back */
+                if (scr != S_SET) { back_to = scr == S_HELP ? back_to : scr; scr = S_SET; set_page = 0; }
+                else if (set_page == 0) set_page = 1;
+                else scr = back_to;
+            }
+            dirty = 1u;
+        } else if (id == HB_BTN_ARP && arp_fill) {
+            arp_fill = 0; fill_on = 0; dirty = 1u;
         }
         return;
     }
+    if (glo_held && id != HB_BTN_GLO) glo_used = 1u;
     switch (id) {
     case HB_BTN_OCT_DOWN: if (octave > -3) octave--; break;
     case HB_BTN_OCT_UP: if (octave < 3) octave++; break;
-    case HB_BTN_PLAY: if (running) seq_stop(); else seq_play(); break;
+    case HB_BTN_PLAY: if (running && !glo_held) seq_stop(); else seq_play(); break;   /* FUNC+PLAY: from the top */
     case HB_BTN_REC: rec_on = !rec_on; break;
-    case HB_BTN_SEQ: scr = S_SEQ; break;
-    case HB_BTN_EDIT: scr = S_EDIT; mod_page = 0; break;
-    case HB_BTN_ENV: scr = scr == S_VOICE ? S_SEQ : S_VOICE; break;
-    case HB_BTN_LFO: toast("MOD ROUTES: MILESTONE 5"); break;
-    case HB_BTN_GLO: glo_held = 1u; glo_long = 0; glo_ms = H->ms(); break;
-    case HB_BTN_FX: fx_held = 1u; fx_used = 0; break;
-    case HB_BTN_SAVE: toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); break;
+    case HB_BTN_SEQ: go(scr == S_TRACKS ? S_TRACKSET : S_TRACKS); break;
+    case HB_BTN_EDIT:
+        if (scr == S_TRACK) { item_t c = cur_item(0); page = (page + 1u) % item_pages(c); }
+        else go(S_TRACK);
+        break;
     case HB_BTN_ARP:
-        if (scr == S_LANE) {
-            mod_t *m = lane_steps(sel_lane);
-            if (m) { clamp_cursor(); m->st[cursor] = REST; seq_preview(); }
+        if (glo_held) { arp_fill = 1u; fill_on = 1u; break; }   /* FUNC+ARP: FILL while held */
+        if (scr == S_NOTES) set.view = (uint8_t)((set.view + 1u) % VIEW_N);
+        else go(S_NOTES);
+        break;
+    case HB_BTN_ENV:
+        if (scr == S_VOICE) voice_page = (voice_page + 1u) % NPAGE;
+        else go(S_VOICE);
+        break;
+    case HB_BTN_LFO: toast("MODULATION: THE NEXT MILESTONE"); break;
+    case HB_BTN_GLO: glo_held = 1u; glo_used = 0; glo_long = 0; glo_ms = H->ms(); break;
+    case HB_BTN_FX:
+        if (scr != S_TRACK && scr != S_DEEP) { go(S_TRACK); break; }
+        {
+            item_t c = cur_item(0);
+            if (glo_held) {                             /* FUNC+FX: remove the chosen module */
+                if (c.add || c.link) { toast("CHOOSE A MODULE TO REMOVE"); break; }
+                slot_type(sel, c.kind, c.idx, 0);       /* (the one after it moves into its place) */
+                toast("REMOVED");
+                scr = S_TRACK;
+            } else {                                    /* FX: a module, at the end of the chosen one's stack */
+                int at = slot_add(sel, c.kind);
+                item_t it[24];
+                uint32_t i, m;
+                if (at < 0) { toast("THIS STACK IS FULL"); break; }
+                m = items_of(sel, it);
+                for (i = 0; i < m; i++) if (it[i].kind == c.kind && it[i].idx == (uint8_t)at && !it[i].link && !it[i].add) item = i;
+                page = 0;
+            }
         }
         break;
+    case HB_BTN_SAVE:
+        if (glo_held) toast(seq_load() == 0 ? "RELOADED" : "NOTHING SAVED YET");
+        else toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE");
+        break;
     case HB_BTN_SEL:
-        if (fx_held) {                                  /* FX + SEL: remove the chosen module */
-            fx_used = 1u;
-            if (scr == S_EDIT && lanes[sel_lane].n) {
-                seq_remove(sel_lane, sel_mod);
-                if (sel_mod && sel_mod >= lanes[sel_lane].n) sel_mod--;
-                toast("REMOVED");
-            } else {
-                toast("OPEN EDIT TO REMOVE A MODULE");
-            }
-            break;
-        }
         switch (scr) {
-        case S_SEQ: scr = S_LANE; clamp_cursor(); break;
-        case S_LANE: scr = S_EDIT; mod_page = 0; break;
-        case S_EDIT: scr = S_LANE; clamp_cursor(); break;
-        case S_INSERT: insert_now(); break;
+        case S_TRACKS: case S_TRACKSET: go(S_TRACK); break;
+        case S_TRACK: go(S_DEEP); break;
+        case S_DEEP: scr = S_TRACK; break;
+        case S_NOTES: go(S_TRACK); break;
         default: break;
         }
         break;
@@ -861,18 +1094,21 @@ void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
     switch (HB_EV_KIND(ev)) {
-    case HB_EV_ENC: encoder(id, arg); break;
+    case HB_EV_ENC: if (glo_held) glo_used = 1u; encoder(id, arg); break;
     case HB_EV_BTN_DOWN: button(id, 1); break;
     case HB_EV_BTN_UP: button(id, 0); break;
     case HB_EV_KEY_DOWN:
-        if (id < 27u) {
-            int32_t n = 53 + (int32_t)id + 12 * octave;    /* key 0 = F3 */
-            key_note[id] = (uint8_t)clampi(n, 0, 127);
-            ui_key(key_note[id], arg > 0 ? (uint32_t)arg : 100u);
+        if (id >= 27u) break;
+        if (glo_held) {                                 /* FUNC+KEY: go to a track */
+            glo_used = 1u;
+            if (id < ntr()) { sel = id; item = 0; dirty = 1u; }
+            break;
         }
+        key_note[id] = (uint8_t)clampi(53 + (int32_t)id + 12 * octave, 0, 127);   /* key 0 = F3 */
+        ui_key(key_note[id], arg > 0 ? (uint32_t)arg : 100u);
         break;
     case HB_EV_KEY_UP:
-        if (id < 27u) ui_key(key_note[id], 0);
+        if (id < 27u && key_note[id]) ui_key(key_note[id], 0);
         break;
     default: break;
     }
@@ -880,8 +1116,8 @@ void ui_event(uint32_t ev, int32_t arg)
 
 void ui_init(void)
 {
-    scr = S_SEQ;
-    sel_lane = cursor = sel_mod = mod_page = 0;
+    scr = S_TRACKS;
+    sel = item = page = cursor = zoom = 0;
     dirty = 1u;
     led_play = led_rec = 2u;
 }

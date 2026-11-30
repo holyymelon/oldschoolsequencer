@@ -32,64 +32,81 @@ void voice_seq_off(void);                               /* render only */
 void voice_key(uint32_t key, uint32_t vel);             /* main loop only */
 void voice_keys_off(void);                              /* main loop only */
 
-/* ---- the sequencer ---- */
-#define POOL 64u                                        /* modules, shared by all lanes */
-#define NLANE 16u
-#define MAXCHAIN 12u                                    /* modules in one lane */
-#define NSTEP 16u
-#define MAXEV 4u                                        /* notes on one step of one lane */
+/* ---- the sequencer (design 2: tracks) ---- */
+#define NTRACK 8u
+#define MAXSTEP 128u
+#define NRH 3u                                          /* rhythm modules in a track */
+#define NPI 3u                                          /* pitch modules */
+#define NFX 4u                                          /* FX */
 #define REST 255u
 
-enum { M_NONE, M_STEPS, M_EUCLID, M_CHANCE, M_TRANSPOSE, M_QUANT, M_NTYPES };
+/* module types, by kind (0: empty) */
+enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_NTYPES };
+enum { P_NONE, P_STEPS, P_RANDOM, P_NTYPES };
+enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_NTYPES };
+enum { KIND_RH, KIND_PI, KIND_FX };
+/* links: between a stack's module and the one before it */
+enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
+enum { L_ADD, L_ALT, L_PICK, L_PFLIP, L_PN };           /* pitch */
+/* WHEN an FX acts */
+enum { W_ON, W_SOMETIMES, W_EVERY, W_FILL, W_ALT, W_N };
 enum { K_NONE, K_WRITTEN, K_CHANGED, K_DROPPED, K_ADDED };   /* what happened to a step's note */
 enum { DEST_OFF, DEST_VOICE, DEST_N };
 enum { VIEW_LIST, VIEW_GRID, VIEW_BARS, VIEW_ROLL, VIEW_N };
 
 typedef struct {
-    uint8_t type;                                       /* M_*, M_NONE: free */
-    uint8_t p[8];                                       /* parameters, stored as value - lo (see MODS) */
-    uint8_t st[64];                                     /* its own data: STEPS keeps its 16 notes, velocities, gates here */
-} mod_t;
+    uint8_t type;                                       /* by kind; 0: empty */
+    uint8_t p[8];                                       /* knobs, stored as value - lo */
+    uint8_t link, cross, amount;                        /* the link to the module before it: type, both ways, FLIP's % */
+    uint8_t when, every, chance;                        /* FX only: WHEN, its N, its % */
+    uint8_t bits[MAXSTEP / 8u];                         /* rhythm: random bits / FLIP mask */
+    uint8_t notes[MAXSTEP];                             /* pitch: random notes / FLIP overrides (REST: none) */
+} slot_t;
 
 typedef struct {
-    uint8_t n, chain[MAXCHAIN];                         /* the modules, in order: indices into pool */
-    uint8_t len, div, dest, mute;                       /* steps 1..16, clock divider 1..8, DEST_*, muted */
-} lane_t;
+    uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */
+    slot_t rh[NRH], pi[NPI], fx[NFX];
+    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP];  /* the track's STEPS: what the keys write */
+} track_t;
 
 typedef struct { uint8_t written, played, kind, by; } disp_t;   /* a step as it last played (or would play) */
 
 typedef struct {
-    const char *name, *abbr, *about;                    /* "EUCLID", "EUC", one line on what it does */
-    uint8_t source;                                     /* makes notes (else it shapes them) */
+    const char *name, *about;                           /* at most 7 letters; one line on what it does */
     uint8_t np;
     struct { const char *name; int16_t lo, hi, def; uint8_t fmt; } p[8];
 } mod_info_t;
-enum { F_NUM, F_NOTE, F_SIGNED, F_EUC_MODE, F_ROOT, F_SCALE, F_PCT };
+enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE };
 
-extern const mod_info_t MODS[M_NTYPES];
-extern mod_t pool[POOL];
-extern lane_t lanes[NLANE];
-extern disp_t disp[NLANE][NSTEP];
-extern volatile uint8_t pos[NLANE];                     /* the step each lane played last */
-extern volatile uint8_t running;
-extern struct oss_set { uint8_t tempo, clock, view, swing; } set;   /* tempo 40..240, clock 0 INT 1 USB */
+extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];
+extern const char *const RLINK_NAME[L_RN], *const PLINK_NAME[L_PN], *const WHEN_NAME[W_N];
+extern track_t tracks[NTRACK];
+extern disp_t disp[NTRACK][MAXSTEP];
+extern volatile uint8_t pos[NTRACK];                    /* the step each track played last */
+extern volatile uint8_t running, fill_on;
+extern struct oss_set { uint8_t tempo, clock, view, swing, ntracks; } set;
+
+const mod_info_t *slot_info(uint32_t kind, uint32_t type);
+slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i);
+uint32_t stack_size(uint32_t kind);
+uint32_t stack_used(uint32_t t, uint32_t kind);        /* modules in the stack (they sit at the front) */
+uint32_t ntypes(uint32_t kind);
+int32_t slot_get(const slot_t *s, uint32_t kind, uint32_t i);
+void slot_set(slot_t *s, uint32_t kind, uint32_t i, int32_t v);
+void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type);   /* type 0: removes it, the rest move up */
+int slot_add(uint32_t t, uint32_t kind);                /* the stack's first free slot, a default type; -1 full */
+uint32_t track_len(uint32_t t);
+void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n);   /* rhythm module k's hits, as written */
 
 void seq_init(void);                                    /* the default set, or the saved one */
 void seq_advance(uint32_t n);                           /* render: n frames have passed */
 void seq_play(void);                                    /* main loop */
 void seq_stop(void);
 void seq_midi_rt(uint32_t st);                          /* main loop: a realtime message from USB */
-void seq_preview(void);                                 /* main loop: disp from the lanes as written */
-int seq_insert(uint32_t lane, uint32_t at, uint32_t type);   /* 0 done, -1 the pool or the lane is full */
-void seq_remove(uint32_t lane, uint32_t at);
-void seq_set_type(uint32_t lane, uint32_t at, uint32_t type);
-int32_t mod_get(const mod_t *m, uint32_t i);            /* parameter i as its value (lo..hi) */
-void mod_set(mod_t *m, uint32_t i, int32_t v);          /* clamped */
-mod_t *lane_steps(uint32_t lane);                       /* the lane's first STEPS module, or 0 */
-uint32_t pool_used(void);
+void seq_preview(void);                                 /* main loop: disp from the tracks as written */
 int seq_save(void);                                     /* 0 saved */
 int seq_load(void);
-const char *note_name(uint32_t p, char *buf);           /* "C-3", "C#3"; REST: "---" */
+const char *note_name(uint32_t p, char *buf);           /* "C3", "C#3"; REST: "--" */
 const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
 
 /* ---- the screens ---- */

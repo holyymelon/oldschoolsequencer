@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* OLDSCHOOL on a computer: a fake fm1-dock host drives the module through its panel, as a person would, and
- * checks what comes out: the default set's notes and what each module did to them, the clock (internal and
- * USB), recording from the keys, adding and removing modules, saving, every screen and view, every knob to both
- * ends, the sound (no clipping, a voice that falls silent). Pictures of every screen land in build/host/.
+ * checks what comes out: the default set's notes and what each module did to them, every rhythm and pitch link,
+ * FLIP evolving, WHEN, 128-step tracks, the clock (internal and USB), recording, FUNC, saving, every screen, every
+ * knob to both ends, the sound (no clipping, a voice that falls silent). Pictures of every screen: build/host/.
  *
  *   tests/run_host.sh [path to fm1-dock]      (the module's sources are built with flags that refuse double) */
 #include <stdio.h>
@@ -37,6 +37,10 @@ static uint8_t bank[HB_BANK_MAX];
 static uint32_t bank_n;
 static int h_bank_load(void *p, uint32_t n) { if (!bank_n || n > bank_n) return -1; memcpy(p, bank, n); return 0; }
 static int h_bank_save(const void *p, uint32_t n) { if (n > HB_BANK_MAX) return -1; memcpy(bank, p, n); bank_n = n; return 0; }
+static uint8_t banks[10][HB_BANK_MAX];
+static uint32_t banks_n[10];
+static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { if (i >= 10 || !banks_n[i]) return -1; if (n > banks_n[i]) n = banks_n[i]; memcpy(p, banks[i], n); return (int)n; }
+static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { if (i >= 10 || n > HB_BANK_MAX) return -1; memcpy(banks[i], p, n); banks_n[i] = n; return 0; }
 static void h_midi_send(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
 static uint32_t h_master(void) { return 4096u; }
 static uint16_t screen[240 * 240];
@@ -101,17 +105,34 @@ static void shot(const char *name)                      /* the panel as the modu
 static void put32(FILE *f, uint32_t v) { fputc((int)(v & 255u), f); fputc((int)(v >> 8 & 255u), f); fputc((int)(v >> 16 & 255u), f); fputc((int)(v >> 24), f); }
 static void put16(FILE *f, uint32_t v) { fputc((int)(v & 255u), f); fputc((int)(v >> 8 & 255u), f); }
 
-static uint32_t count_kind(uint32_t li, uint32_t kind)
+static uint32_t count_kind(uint32_t t, uint32_t kind)
 {
     uint32_t s, n = 0;
-    for (s = 0; s < NSTEP; s++) n += disp[li][s].kind == kind;
+    for (s = 0; s < track_len(t); s++) n += disp[t][s].kind == kind;
     return n;
+}
+static uint32_t count_hits(uint32_t t)
+{
+    uint32_t s, n = 0;
+    for (s = 0; s < track_len(t); s++) n += disp[t][s].kind == K_WRITTEN || disp[t][s].kind == K_CHANGED || disp[t][s].kind == K_ADDED;
+    return n;
+}
+#define BY(kind, type) ((uint8_t)((kind) << 4 | (type)))
+
+static void clear_track(uint32_t t)
+{
+    uint32_t k;
+    while (stack_used(t, KIND_RH)) slot_type(t, KIND_RH, 0, 0);
+    while (stack_used(t, KIND_PI)) slot_type(t, KIND_PI, 0, 0);
+    while (stack_used(t, KIND_FX)) slot_type(t, KIND_FX, 0, 0);
+    for (k = 0; k < MAXSTEP; k++) tracks[t].note[k] = REST;
+    tracks[t].len = 16; tracks[t].div = 1; tracks[t].dest = DEST_OFF; tracks[t].mute = 0;
 }
 
 int main(int argc, char **argv)
 {
     char wavpath[512];
-    uint32_t s, k, before, i;
+    uint32_t s, k, l;
     FILE *f;
     if (argc > 1) outdir = argv[1];
 
@@ -120,6 +141,7 @@ int main(int argc, char **argv)
     host.fill = h_fill; host.text = h_text; host.led = h_led; host.rand = h_rand; host.load = h_load; host.save = h_save;
     host.midi_send = h_midi_send; host.master = h_master; host.blit = h_blit;
     host.bank_load = h_bank_load; host.bank_save = h_bank_save;
+    host.bank_load_n = h_bank_load_n; host.bank_save_n = h_bank_save_n;
 
     wav_cap = FS * 2u * 12u;
     wav = malloc(wav_cap * sizeof *wav);
@@ -127,132 +149,199 @@ int main(int argc, char **argv)
     CHECK(M.init(&host) == 0, "init");
     M.draw(1);
 
-    /* 1. the default set, as written (no randomness in the preview) */
-    CHECK(disp[0][0].kind == K_CHANGED && disp[0][0].written == 48 && disp[0][0].played == 55 && disp[0][0].by == M_TRANSPOSE,
-          "lane 1 step 1: C-3 moved to G-3 by TRANSPOSE (got kind %u %u > %u by %u)",
-          disp[0][0].kind, disp[0][0].written, disp[0][0].played, disp[0][0].by);
-    CHECK(disp[0][2].kind == K_WRITTEN && disp[0][2].played == 51, "lane 1 step 3: D#3 as written");
-    CHECK(disp[0][1].kind == K_NONE, "lane 1 step 2: a rest");
-    CHECK(count_kind(1, K_CHANGED) == 5, "lane 2: 5 euclid pulses, each moved by TRANSPOSE (got %u)", count_kind(1, K_CHANGED));
-    for (s = 0; s < NSTEP; s++) if (disp[1][s].kind) CHECK(disp[1][s].played == 67, "lane 2: G-4 after +12");
-    CHECK(count_kind(2, K_DROPPED) > 0 && count_kind(2, K_WRITTEN) > 0, "lane 3: KEEP drops the notes off the pulses");
-    shot("seq-stopped");
+    /* 1. the default set, as written */
+    CHECK(disp[0][0].kind == K_CHANGED && disp[0][0].written == 48 && disp[0][0].played == 55 && disp[0][0].by == BY(KIND_FX, F_SHIFT),
+          "track 1 step 1: C3 moved to G3 by SHIFT (kind %u %u > %u by %u)", disp[0][0].kind, disp[0][0].written, disp[0][0].played, disp[0][0].by);
+    CHECK(disp[0][2].kind == K_WRITTEN && disp[0][2].played == 51, "track 1 step 3: D#3 as written");
+    CHECK(disp[0][1].kind == K_NONE, "track 1 step 2: a rest");
+    {
+        uint8_t a[16], b[16];
+        uint32_t want = 0;
+        rhythm_preview(1, 0, a, 16); rhythm_preview(1, 1, b, 16);
+        for (s = 0; s < 16; s++) want += a[s] != b[s];
+        CHECK(count_hits(1) == want, "track 2: EUCLID XOR RANDOM: %u hits, want %u", count_hits(1), want);
+        rhythm_preview(2, 0, a, 16); rhythm_preview(2, 1, b, 16);
+        for (s = 0; s < 16; s++) if (a[s] && !b[s]) CHECK(disp[2][s].kind == K_DROPPED && disp[2][s].by == BY(KIND_RH, R_EUCLID), "track 3 step %u: AND drops it", s + 1);
+    }
+    for (s = 0; s < 16; s++)
+        if (disp[2][s].kind == K_WRITTEN || disp[2][s].kind == K_CHANGED) {
+            uint8_t p = disp[2][s].played;
+            CHECK(p == 60 || p == 63 || p == 67 || p == 65 || p == 62, "track 3: PICK plays only the written notes (got %u)", p);
+        }
+    CHECK(track_len(3) == 32, "track 4: 32 steps");
+    shot("tracks-stopped");
 
-    /* 2. play: the internal clock steps the lanes, the voice sounds */
+    /* 2. every rhythm link, on a track of our own: STEPS (every other step) and EUCLID (5 of 16) */
+    clear_track(7);
+    for (s = 0; s < 16; s += 2) tracks[7].note[s] = 60;
+    slot_add(7, KIND_RH); slot_add(7, KIND_RH); slot_type(7, KIND_RH, 1, R_EUCLID);
+    slot_add(7, KIND_PI);
+    for (l = 0; l < L_FLIP; l++) {
+        uint8_t a[16], b[16];
+        tracks[7].rh[1].link = (uint8_t)l;
+        seq_preview();
+        rhythm_preview(7, 0, a, 16); rhythm_preview(7, 1, b, 16);
+        for (s = 0; s < 16; s++) {
+            int want = l == L_OR ? a[s] || b[s] : l == L_AND ? a[s] && b[s] : l == L_XOR ? a[s] != b[s] : a[s] && !b[s];
+            int got = disp[7][s].kind == K_WRITTEN || disp[7][s].kind == K_CHANGED || disp[7][s].kind == K_ADDED;
+            CHECK(got == want, "rhythm %s, step %u: %d, want %d", RLINK_NAME[l], s + 1, got, want);
+            if (got && !a[s]) CHECK(disp[7][s].kind == K_ADDED, "rhythm %s step %u: added", RLINK_NAME[l], s + 1);
+        }
+    }
+    /* pitch ALT: every other hit takes B's note */
+    tracks[7].rh[1].link = L_AND; slot_type(7, KIND_RH, 1, 0);
+    slot_add(7, KIND_PI); slot_type(7, KIND_PI, 1, P_RANDOM);
+    slot_set(&tracks[7].pi[1], KIND_PI, 0, 72); slot_set(&tracks[7].pi[1], KIND_PI, 1, 72);
+    for (s = 0; s < MAXSTEP; s++) tracks[7].pi[1].notes[s] = 72;
+    tracks[7].pi[1].link = L_ALT;
+    seq_preview();
+    CHECK(disp[7][0].played == 60 && disp[7][2].played == 72 && disp[7][4].played == 60, "pitch ALT: 60 72 60 (%u %u %u)",
+          disp[7][0].played, disp[7][2].played, disp[7][4].played);
+    tracks[7].pi[1].link = L_ADD;                       /* ADD: B's offset from its LOW (72 - 72 = 0) */
+    seq_preview();
+    CHECK(disp[7][2].played == 60, "pitch ADD with no offset");
+    slot_set(&tracks[7].pi[1], KIND_PI, 0, 60);         /* LOW 60, the note 72: +12 */
+    seq_preview();
+    CHECK(disp[7][2].played == 72 && disp[7][2].kind == K_CHANGED && disp[7][2].by == BY(KIND_PI, P_RANDOM), "pitch ADD +12");
+
+    /* 3. WHEN: a SCALE (C major) on every 2nd pass, over a C#4 on every step */
+    clear_track(6);
+    slot_add(6, KIND_RH); slot_type(6, KIND_RH, 0, R_EUCLID);
+    slot_set(&tracks[6].rh[0], KIND_RH, 0, 16);
+    slot_add(6, KIND_PI); slot_type(6, KIND_PI, 0, P_RANDOM);
+    slot_set(&tracks[6].pi[0], KIND_PI, 0, 61); slot_set(&tracks[6].pi[0], KIND_PI, 1, 61);
+    slot_add(6, KIND_FX); slot_type(6, KIND_FX, 0, F_SCALE); slot_set(&tracks[6].fx[0], KIND_FX, 1, 1);
+    tracks[6].fx[0].when = W_EVERY; tracks[6].fx[0].every = 2;
+    for (s = 0; s < MAXSTEP; s++) tracks[6].pi[0].notes[s] = 61;
+    set.ntracks = 8;
+    seq_preview();
     btn(HB_BTN_PLAY);
     CHECK(running, "PLAY starts it");
-    sum_sq = 0;
-    before = pos[0];
-    run_ms(1000, 1);                                   /* 120 BPM: 8 steps a second */
-    CHECK(pos[0] != before, "the lane moves");
-    CHECK(sum_sq > 0, "the sequencer plays the voice");
+    CHECK(disp[6][0].played == 61, "WHEN EVERY 2: pass 1 untouched (%u)", disp[6][0].played);
+    run_ms(2000, 0);
+    CHECK(disp[6][0].played == 60 && disp[6][0].by == BY(KIND_FX, F_SCALE), "WHEN EVERY 2: pass 2 in the scale (%u)", disp[6][0].played);
+    btn(HB_BTN_PLAY);
+
+    /* 4. FLIP evolves: track 4's random hits flip its euclid's steps, for good */
     {
-        uint32_t chance_dropped = 0, rounds;
-        for (rounds = 0; rounds < 8; rounds++) { run_ms(2000, rounds < 4); chance_dropped += count_kind(1, K_DROPPED); }
-        CHECK(chance_dropped > 0, "CHANCE drops some notes while it plays");
+        uint32_t flipped = 0;
+        for (s = 0; s < 16; s++) tracks[3].rh[0].bits[s] = 0;
+        btn(HB_BTN_PLAY);
+        run_ms(8000, 1);
+        for (s = 0; s < 16; s++) flipped += tracks[3].rh[0].bits[s] != 0;
+        CHECK(flipped > 0, "FLIP: the euclid's steps changed for good");
     }
-    shot("seq");
-
-    /* every module's EDIT screen, as the default set has them */
-    btn(HB_BTN_SEL); btn(HB_BTN_SEL);                   /* lane 1: LANE, then EDIT (STEPS) */
-    shot("edit-steps");
-    enc(HB_ENC_SELECT, 1); shot("edit-transpose");
-    enc(HB_ENC_SELECT, 1); shot("edit-quantize");
-    enc(HB_ENC_KNOB2, 1); run_ms(300, 0); shot("edit-quantize-dorian");   /* SCALE: MINOR > DORIAN */
-    enc(HB_ENC_KNOB2, -1);
-    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, 1);             /* lane 2 */
-    btn(HB_BTN_SEL); btn(HB_BTN_SEL);
-    shot("edit-euclid");
-    enc(HB_ENC_KNOB1, 3); run_ms(300, 0); shot("edit-euclid-8-pulses");   /* PULSES 5 > 8 */
-    enc(HB_ENC_KNOB1, -3);
-    enc(HB_ENC_PRESETS, 1); shot("edit-euclid-page2");
-    enc(HB_ENC_PRESETS, -1);
-    enc(HB_ENC_SELECT, 1); shot("edit-chance");
-    enc(HB_ENC_ALGORITHM, 1); shot("edit-algo-chance-to-transpose");      /* ALGO: the module's type */
-    enc(HB_ENC_ALGORITHM, -1);
-    mod_set(&pool[lanes[1].chain[1]], 0, 70);           /* (back to the default set's 70 %) */
+    shot("tracks");
+    set.ntracks = 1; run_ms(100, 0); shot("tracks-1");
+    set.ntracks = 2; run_ms(100, 0); shot("tracks-2");
+    set.ntracks = 8; run_ms(100, 0); shot("tracks-8");
+    set.ntracks = 4;
+    clear_track(6); clear_track(7);
     seq_preview();
-    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, -1);            /* lane 1 again */
 
-    btn(HB_BTN_SEL);                                    /* the lane screen, in every view */
-    for (i = 0; i < VIEW_N; i++) {
-        static const char *const V[VIEW_N] = {"list", "grid", "bars", "roll"};
-        set.view = (uint8_t)i;
-        run_ms(140, 0);
-        shot(V[i]);
+    /* 5. the screens, the way the buttons lead there */
+    btn(HB_BTN_SEQ); shot("trackset"); btn(HB_BTN_SEQ);
+    enc(HB_ENC_SELECT, 1);                              /* track 2 */
+    btn(HB_BTN_EDIT); shot("track");                    /* its first rhythm module */
+    enc(HB_ENC_SELECT, 1); shot("track-link");          /* the link: XOR */
+    btn(HB_BTN_SEL); shot("deep-link"); btn(HB_BTN_SEL);
+    enc(HB_ENC_SELECT, 1); btn(HB_BTN_SEL); shot("deep-module"); btn(HB_BTN_SEL);
+    enc(HB_ENC_SELECT, 10); enc(HB_ENC_SELECT, -1);     /* the last FX: SCALE */
+    btn(HB_BTN_EDIT); shot("track-fx-when");            /* EDIT again: its WHEN page */
+    {
+        uint32_t used = stack_used(1, KIND_FX);
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);           /* FUNC + FX: remove it */
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_FX, 0); M.ui(HB_EV_BTN_UP | HB_BTN_FX, 0);
+        M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
+        run_ms(20, 0);
+        CHECK(stack_used(1, KIND_FX) == used - 1, "FUNC+FX removes the module (%u > %u)", used, stack_used(1, KIND_FX));
+        btn(HB_BTN_FX);                                 /* FX: adds one back */
+        CHECK(stack_used(1, KIND_FX) == used, "FX adds a module");
     }
+    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, -1);            /* track 1: the pitch link page */
+    btn(HB_BTN_SEQ); btn(HB_BTN_SEQ);
+    enc(HB_ENC_SELECT, 2);                              /* track 3, PICK */
+    btn(HB_BTN_EDIT); enc(HB_ENC_SELECT, 5); btn(HB_BTN_SEL); shot("deep-pitch-link"); btn(HB_BTN_SEL);
+    enc(HB_ENC_SELECT, -1); btn(HB_BTN_SEL); shot("deep-pitch"); btn(HB_BTN_SEL);   /* STEPS' own words */
+    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, -2);            /* track 1 */
+    run_ms(700, 0);
+    btn(HB_BTN_ARP);                                    /* its notes, in every view */
+    for (k = 0; k < VIEW_N; k++) {
+        static const char *const V[VIEW_N] = {"list", "grid", "bars", "roll"};
+        while (set.view != k) btn(HB_BTN_ARP);
+        run_ms(140, 0);
+        shot(V[k]);
+    }
+    tracks[0].len = 128;                                /* 128 steps: pages, and the zoom */
+    for (s = 16; s < 128; s++) tracks[0].note[s] = tracks[0].note[s % 16];
+    seq_preview();
     set.view = VIEW_BARS;
-    btn(HB_BTN_SEL);                                    /* EDIT */
-    enc(HB_ENC_SELECT, 1);
-    shot("edit");
-    btn(HB_BTN_FX);                                     /* INSERT */
-    enc(HB_ENC_SELECT, 2);
-    shot("insert");
-    k = lanes[0].n;
-    btn(HB_BTN_SEL);
-    CHECK(lanes[0].n == k + 1u, "SEL on INSERT adds a module");
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_FX, 0);                /* FX + SEL: remove it again */
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_SEL, 0); M.ui(HB_EV_BTN_UP | HB_BTN_SEL, 0);
-    M.ui(HB_EV_BTN_UP | HB_BTN_FX, 0);
-    run_ms(20, 0);
-    CHECK(lanes[0].n == k, "FX + SEL removes it");
+    enc(HB_ENC_PRESETS, 3); run_ms(140, 0); shot("bars-128");
+    enc(HB_ENC_PRESETS, -2); run_ms(140, 0); shot("bars-32");
+    enc(HB_ENC_PRESETS, -1);
+    tracks[0].len = 16;
+    for (s = 16; s < 128; s++) tracks[0].note[s] = REST;
+    seq_preview();
+    btn(HB_BTN_GLO); shot("settings");
+    btn(HB_BTN_GLO); shot("settings-2");
     btn(HB_BTN_GLO);
-    shot("set");
-    btn(HB_BTN_GLO);
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);               /* GLO held: the controls */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);               /* GLO held alone: the controls */
     run_ms(800, 0);
     shot("help");
     M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
-    btn(HB_BTN_ENV);
-    shot("voice");
+    btn(HB_BTN_ENV); shot("voice");
     btn(HB_BTN_SEQ);
     btn(HB_BTN_PLAY);
     run_ms(50, 0);
     CHECK(!running, "PLAY again stops it");
 
-    /* 3. recording: REC, stopped: the keys write at the cursor and move it on */
-    btn(HB_BTN_SEL);                                    /* lane 1 */
-    enc(HB_ENC_SELECT, -16);
+    /* 6. FUNC: + a key goes to a track; + ARP is FILL while held */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);
+    key(2, 1); key(2, 0);
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_ARP, 0);
+    CHECK(fill_on, "FUNC+ARP: FILL");
+    M.ui(HB_EV_BTN_UP | HB_BTN_ARP, 0);
+    M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
+    run_ms(20, 0);
+    CHECK(!fill_on, "FILL ends with ARP");
+
+    /* 7. recording: REC, stopped: the keys write at the cursor and move it on */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); key(0, 1); key(0, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);   /* track 1 */
+    btn(HB_BTN_ARP);
+    enc(HB_ENC_SELECT, -40);
     btn(HB_BTN_REC);
     for (k = 0; k < 4; k++) { key(k * 2u, 1); key(k * 2u, 0); run_ms(10, 0); }
-    {
-        mod_t *m = lane_steps(0);
-        CHECK(m && m->st[0] == 53 && m->st[1] == 55 && m->st[2] == 57 && m->st[3] == 59, "the keys wrote F3 G3 A3 B3");
-    }
-    btn(HB_BTN_ARP);                                    /* clears the step at the cursor */
-    CHECK(lane_steps(0)->st[4] == REST, "ARP clears the step");
+    for (s = 0; s < 16; s++)                            /* (the step knob wraps, so: wherever the run starts) */
+        if (tracks[0].note[s] == 53 && tracks[0].note[(s + 1) % 16] == 55 && tracks[0].note[(s + 2) % 16] == 57 && tracks[0].note[(s + 3) % 16] == 59) break;
+    CHECK(s < 16 && tracks[0].note[(s + 1) % 16] == 55 && tracks[0].note[(s + 2) % 16] == 57 && tracks[0].note[(s + 3) % 16] == 59,
+          "the keys wrote F3 G3 A3 B3 on four steps in a row (from step %u)", s + 1);
     btn(HB_BTN_REC);
 
-    /* 4. every knob on every screen, to both ends: nothing breaks */
+    /* 8. every knob on every screen, to both ends; every module type through ALGO */
     {
-        static const uint32_t SCR_BTN[] = {HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_ENV};
-        uint32_t b;
+        static const uint32_t SCR_BTN[] = {HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_ARP, HB_BTN_ENV};
+        uint32_t b, i;
         btn(HB_BTN_PLAY);
-        for (b = 0; b < 3; b++) {
+        for (b = 0; b < 4; b++) {
             btn(SCR_BTN[b]);
             for (k = 0; k < 4; k++) { enc(HB_ENC_KNOB1 + k, 300); run_ms(30, 0); enc(HB_ENC_KNOB1 + k, -300); run_ms(30, 0); }
-            enc(HB_ENC_ALGORITHM, 3); enc(HB_ENC_PRESETS, 5); enc(HB_ENC_SELECT, 40); enc(HB_ENC_SELECT, -40);
         }
-        btn(HB_BTN_SEQ);
-        btn(HB_BTN_SEL);
-        for (k = 0; k < 4; k++) { enc(HB_ENC_KNOB1 + k, 300); enc(HB_ENC_KNOB1 + k, -300); }
+        btn(HB_BTN_EDIT);
+        for (i = 0; i < 14; i++) {                      /* every item of track 1, every type, every page */
+            for (k = 0; k < 5; k++) { enc(HB_ENC_ALGORITHM, 1); enc(HB_ENC_PRESETS, 1); enc(HB_ENC_KNOB1, 7); enc(HB_ENC_KNOB4, -9); run_ms(25, 0); }
+            enc(HB_ENC_SELECT, 1);
+        }
         btn(HB_BTN_PLAY);
     }
 
-    /* 5. the pool fills, gracefully */
-    for (k = 0; k < 200; k++) seq_insert(k % NLANE, 0, M_CHANCE);
-    CHECK(pool_used() <= POOL, "the pool never overflows");
-    CHECK(seq_insert(15, 0, M_CHANCE) == -1, "a full pool says no");
-
-    /* 6. saving: the set comes back */
-    seq_init();                                         /* (loads nothing yet: the default set) */
+    /* 9. saving: the set comes back */
+    seq_init();
     btn(HB_BTN_SAVE);
-    CHECK(bank_n > 0, "SAVE writes the bank");
-    lanes[0].n = 0;
-    CHECK(seq_load() == 0 && lanes[0].n == 3, "the saved set loads");
-    seq_preview();
+    CHECK(bank_n > 0 && banks_n[8] > 0, "SAVE writes all the banks");
+    tracks[0].rh[0].type = 0;
+    CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
 
-    /* 7. USB clock: start, 6 pulses a step, stop */
+    /* 10. USB clock: start, 6 pulses a step, stop */
     set.clock = 1;
     M.midi(0xFA, 0, 0);
     run_ms(6, 0);
@@ -263,7 +352,7 @@ int main(int argc, char **argv)
     CHECK(!running, "USB stop");
     set.clock = 0;
 
-    /* 8. the voice falls silent */
+    /* 11. the voice falls silent */
     voice_keys_off();
     run_ms(9000, 0);
     CHECK(voice_idle(), "the voice falls silent");
