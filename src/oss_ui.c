@@ -1116,8 +1116,8 @@ static void paint_sel(void)
 {
     const char *r[16];
     uint32_t n = 0, i;
-    if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE IT"; }
-    if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE THAT TRACK, OR UNMUTE"; }
+    if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
+    if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
     r[n++] = "PLAY"; r[n++] = "FROM THE TOP";
     r[n++] = "ARP"; r[n++] = "FILL, WHILE HELD";
