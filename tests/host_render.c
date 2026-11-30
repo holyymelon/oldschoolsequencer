@@ -152,6 +152,28 @@ int main(int argc, char **argv)
         CHECK(chance_dropped > 0, "CHANCE drops some notes while it plays");
     }
     shot("seq");
+
+    /* every module's EDIT screen, as the default set has them */
+    btn(HB_BTN_SEL); btn(HB_BTN_SEL);                   /* lane 1: LANE, then EDIT (STEPS) */
+    shot("edit-steps");
+    enc(HB_ENC_SELECT, 1); shot("edit-transpose");
+    enc(HB_ENC_SELECT, 1); shot("edit-quantize");
+    enc(HB_ENC_KNOB2, 1); run_ms(300, 0); shot("edit-quantize-dorian");   /* SCALE: MINOR > DORIAN */
+    enc(HB_ENC_KNOB2, -1);
+    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, 1);             /* lane 2 */
+    btn(HB_BTN_SEL); btn(HB_BTN_SEL);
+    shot("edit-euclid");
+    enc(HB_ENC_KNOB1, 3); run_ms(300, 0); shot("edit-euclid-8-pulses");   /* PULSES 5 > 8 */
+    enc(HB_ENC_KNOB1, -3);
+    enc(HB_ENC_PRESETS, 1); shot("edit-euclid-page2");
+    enc(HB_ENC_PRESETS, -1);
+    enc(HB_ENC_SELECT, 1); shot("edit-chance");
+    enc(HB_ENC_ALGORITHM, 1); shot("edit-algo-chance-to-transpose");      /* ALGO: the module's type */
+    enc(HB_ENC_ALGORITHM, -1);
+    mod_set(&pool[lanes[1].chain[1]], 0, 70);           /* (back to the default set's 70 %) */
+    seq_preview();
+    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, -1);            /* lane 1 again */
+
     btn(HB_BTN_SEL);                                    /* the lane screen, in every view */
     for (i = 0; i < VIEW_N; i++) {
         static const char *const V[VIEW_N] = {"list", "grid", "bars", "roll"};

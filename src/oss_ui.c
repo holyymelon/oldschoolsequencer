@@ -451,9 +451,9 @@ static void paint_edit(void)
             say(4, y, k, C1);
             say(22, y, mi->p[i].name, C0);
             say(76, y, fmt_value(mi, i, v, b), C0);
-            w = (v - mi->p[i].lo) * 124 / (mi->p[i].hi - mi->p[i].lo > 0 ? mi->p[i].hi - mi->p[i].lo : 1);
-            box(112, y, 124, 7, C2);
-            box(112, y, w, 7, C0);
+            w = (v - mi->p[i].lo) * 118 / (mi->p[i].hi - mi->p[i].lo > 0 ? mi->p[i].hi - mi->p[i].lo : 1);
+            box(118, y, 118, 7, C2);
+            box(118, y, w, 7, C0);
         }
         if (!mi->np) say(4, 43, "NO KNOBS: SEL OPENS ITS STEPS", C1);
         say(4, 90, mi->about, C1);
