@@ -1329,7 +1329,7 @@ static void paint_sel(void)
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
     r[n++] = "PLAY"; r[n++] = "FROM THE TOP";
     r[n++] = "ARP"; r[n++] = "FILL, WHILE HELD";
-    r[n++] = "REC"; r[n++] = "CAPTURE: THE TRACK, AS IT PLAYED";
+    r[n++] = "REC"; r[n++] = "CAPTURE WHAT IT PLAYED";
     if (sec == S_HOME && page == HP_SCENES) { r[n++] = "BLACK KEY"; r[n++] = "KEEP THE SET IN THAT SCENE"; }
     r[n++] = "SAVE"; r[n++] = "BACK TO THE SAVED SET";
     box(0, 12, 240, 217, C3);
