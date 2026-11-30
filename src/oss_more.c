@@ -1,0 +1,417 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* OLDSCHOOL's modules, continued: the ones that grow, learn and wander.
+ *   rhythm   LIFE (Conway's game on a 16 x 8 grid), CELLS (a one-line automaton, Wolfram's rules), ANT (Langton's
+ *            ant), MAPS (a drum map: 9 patterns of OLDSCHOOL's own, between them by X and Y), BYTES (bytebeat
+ *            formulas), TOMBOLA (balls bouncing), EVOLVE (a pattern evolving toward a target), SHADOW (what you
+ *            played on the keys, a while ago)
+ *   pitch    MARKOV (learns from the notes you wrote), SHADOW, ENDLESS (Per Norgard's infinity series), GROW (an
+ *            L-system), CHAOS (the Lorenz attractor), BYTES, EVOLVE
+ *   FX       XY (the steps as a grid, played down its columns, as a snake, by diagonals or a spiral)
+ * Each keeps its state in its slot (bits[], notes[]); everything runs in the audio interrupt but the preview. */
+#include "oss_eng.h"
+
+#define KN(c, s, kind, i) knob_of(c, s, kind, i)
+
+/* ---- SHADOW: the keys you played, the last 256 16ths (the main loop writes) ---- */
+#define NSHADOW 256u
+static struct { uint32_t tick; uint8_t note; } shadow[NSHADOW];
+static uint8_t shadow_last = 60;
+
+void shadow_add(uint32_t note)
+{
+    uint32_t i = eng_tick % NSHADOW;
+    if (!running || note > 127u) return;
+    shadow[i].note = (uint8_t)note;
+    shadow[i].tick = eng_tick + 1u;                     /* (+1: 0 is never) */
+    shadow_last = (uint8_t)note;
+}
+
+static uint32_t shadow_at(const ctx_t *c, uint32_t cyc, uint32_t hold)   /* a key played cyc, 2 cyc... ago */
+{
+    uint32_t k;
+    if (c->preview) return REST;
+    for (k = 1; k <= hold && k * cyc < NSHADOW; k++) {
+        uint32_t then = eng_tick - k * cyc, i = then % NSHADOW;
+        if (eng_tick >= k * cyc && shadow[i].tick == then + 1u) return shadow[i].note;
+    }
+    return REST;
+}
+
+/* ---- grids (LIFE, ANT): 8 rows of 16 in bits[] ---- */
+static int cell(const slot_t *s, uint32_t r, uint32_t col) { return bit(s, (r % 8u) * 16u + col % 16u); }
+
+static void life_step(ctx_t *c, slot_t *s)
+{
+    static const uint16_t BIRTH[4] = {1u << 3, 1u << 3 | 1u << 6, 1u << 2, 1u << 3 | 1u << 6 | 1u << 7 | 1u << 8};
+    static const uint16_t STAY[4] = {1u << 2 | 1u << 3, 1u << 2 | 1u << 3, 0, 1u << 3 | 1u << 4 | 1u << 6 | 1u << 7 | 1u << 8};
+    uint8_t nb[16];
+    uint32_t r, col, rule = (uint32_t)KN(c, s, KIND_RH, 0) % 4u, pop = 0, same = 1;
+    for (r = 0; r < 16u; r++) nb[r] = 0;
+    for (r = 0; r < 8u; r++)
+        for (col = 0; col < 16u; col++) {
+            uint32_t n = 0, i = r * 16u + col;
+            int dr, dc;
+            for (dr = -1; dr <= 1; dr++) for (dc = -1; dc <= 1; dc++) if (dr || dc) n += (uint32_t)cell(s, (r + 8u + (uint32_t)dr) % 8u, (col + 16u + (uint32_t)dc) % 16u);
+            if (cell(s, r, col) ? (STAY[rule] >> n) & 1u : (BIRTH[rule] >> n) & 1u) { nb[i >> 3] |= (uint8_t)(1u << (i & 7u)); pop++; }
+        }
+    for (r = 0; r < 16u; r++) { same &= s->bits[r] == nb[r]; s->bits[r] = nb[r]; }
+    if (!pop || same)                                   /* it died out, or stopped: seeded again */
+        for (r = 0; r < 128u; r++) put_bit(s, r, chance((uint32_t)KN(c, s, KIND_RH, 2)));
+}
+
+static void cells_step(ctx_t *c, slot_t *s)
+{
+    uint8_t nb[16];
+    uint32_t i, len = c->len, rule = (uint32_t)KN(c, s, KIND_RH, 0), pop = 0;
+    for (i = 0; i < 16u; i++) nb[i] = 0;
+    for (i = 0; i < len; i++) {
+        uint32_t l = (uint32_t)bit(s, (i + len - 1u) % len), m = (uint32_t)bit(s, i), r = (uint32_t)bit(s, (i + 1u) % len);
+        if ((rule >> (l << 2 | m << 1 | r)) & 1u) { nb[i >> 3] |= (uint8_t)(1u << (i & 7u)); pop++; }
+    }
+    for (i = 0; i < 16u; i++) s->bits[i] = nb[i];
+    if (!pop) {                                         /* all gone: one cell again, or a random line */
+        if (KN(c, s, KIND_RH, 1)) for (i = 0; i < len; i++) put_bit(s, i, chance(30));
+        else put_bit(s, len / 2u, 1);
+    }
+}
+
+/* ---- MAPS: kick, snare, hat at 9 places, main hits and ghosts (bit i: step i) ---- */
+static const uint16_t MAP[9][6] = {
+    {0x1111, 0x0000, 0x1010, 0x0000, 0x4444, 0x5555},
+    {0x0441, 0x8400, 0x1010, 0x0080, 0x5555, 0xFFFF},
+    {0x2449, 0x0100, 0x1090, 0x4404, 0xDDDD, 0xFFFF},
+    {0x0101, 0x1010, 0x1010, 0x0000, 0x1111, 0x4444},
+    {0x0141, 0x0808, 0x9010, 0x0404, 0x4444, 0x5555},
+    {0x2509, 0x4040, 0x1290, 0xA424, 0xB5B5, 0xFFFF},
+    {0x0401, 0x0040, 0x0100, 0x0010, 0x5145, 0x1010},
+    {0x2409, 0x2020, 0x1210, 0x4414, 0x9249, 0x2492},
+    {0x4D4B, 0x2824, 0xD498, 0x4925, 0x7777, 0xFFFF},
+};
+
+static uint32_t map_level(uint32_t node, uint32_t inst, uint32_t st)
+{
+    uint32_t m = MAP[node][inst * 2u], g = MAP[node][inst * 2u + 1u];
+    return (m >> (st % 16u)) & 1u ? 255u : (g >> (st % 16u)) & 1u ? 110u : 0u;
+}
+
+/* ---- BYTES: eight bytebeat formulas ---- */
+static uint32_t bytebeat(uint32_t f, uint32_t t, uint32_t a, uint32_t b)
+{
+    switch (f % 8u) {
+    case 0: return t & (t >> a);
+    case 1: return t * (t >> a);
+    case 2: return t * ((t >> a) | (t >> b));
+    case 3: return (t * a) & (t >> b);
+    case 4: return (t >> a) * (t >> b) + t;
+    case 5: return t * (b & (t >> a));
+    case 6: return (t * a) ^ (t >> b);
+    default: return (t | (t >> a)) * b;
+    }
+}
+
+/* ---- EVOLVE: how good a pattern (or a line) is, for its TARGET ---- */
+static int32_t fit_rhythm(const ctx_t *c, const uint8_t *bits, uint32_t target)
+{
+    uint32_t i, len = c->len, n = 0;
+    int32_t f = 0;
+    for (i = 0; i < len; i++) {
+        uint32_t on = (bits[i >> 3] >> (i & 7u)) & 1u;
+        n += on;
+        switch (target) {
+        case 0: f -= (int32_t)(on != (c->tr->note[i] <= 127u)); break;                      /* THE STEPS */
+        case 1: if (on) f += i % 4u == 2u ? 2 : i % 2u ? 1 : i % 4u == 0u ? -2 : 0; break;   /* SYNCOPATED */
+        case 2: if (on) f += i % 4u == 0u ? 2 : i % 2u ? -1 : 0; break;                       /* STEADY */
+        default: break;
+        }
+    }
+    if (target == 3u) f = -(int32_t)(n > len / 4u ? n - len / 4u : len / 4u - n) * 2 + (int32_t)(n > 0u);   /* SPARSE */
+    if (target == 4u) f = (int32_t)n - (int32_t)(n == len) * 4;                         /* BUSY (not all) */
+    return f;
+}
+
+static uint32_t written_at(const track_t *tr, uint32_t st, uint32_t len)
+{
+    uint32_t i;
+    for (i = 0; i < len; i++) { uint32_t j = (st + len - i) % len; if (tr->note[j] <= 127u) return tr->note[j]; }
+    return 60u;
+}
+
+static int32_t fit_line(const ctx_t *c, const uint8_t *nt, uint32_t target)
+{
+    uint32_t i, len = c->len;
+    int32_t f = 0;
+    for (i = 0; i < len; i++) {
+        int32_t d = i + 1u < len ? (int32_t)nt[i + 1u] - (int32_t)nt[i] : 0;
+        switch (target) {
+        case 0: { int32_t e = (int32_t)nt[i] - (int32_t)written_at(c->tr, i, len); f -= e < 0 ? -e : e; break; }   /* THE NOTES */
+        case 1: f += d > 0 ? 1 : d < 0 ? -1 : 0; break;                                    /* RISING */
+        case 2: f += d < 0 ? 1 : d > 0 ? -1 : 0; break;                                    /* FALLING */
+        case 3: f += (i < len / 2u ? 1 : -1) * (d > 0 ? 1 : d < 0 ? -1 : 0); break;        /* ARCH */
+        default: f -= d < 0 ? -d : d; break;                                               /* CALM */
+        }
+    }
+    return f;
+}
+
+/* ---- GROW: an L-system, its symbols moves in the key ---- */
+static void grow_make(ctx_t *c, slot_t *s)
+{
+    static const char *const RULE[4][4] = {{"AB", "A", "C", "D"}, {"AB", "BA", "C", "D"}, {"ABA", "BBB", "C", "D"}, {"AC", "A", "DB", "C"}};
+    static uint8_t a[MAXSTEP], b[MAXSTEP];
+    uint32_t rs = (uint32_t)KN(c, s, KIND_PI, 0) % 4u, gens = (uint32_t)KN(c, s, KIND_PI, 1), iv = (uint32_t)KN(c, s, KIND_PI, 2);
+    uint32_t base = (uint32_t)KN(c, s, KIND_PI, 3), n = 1, g, i, k;
+    int32_t deg = 0;
+    a[0] = 0;
+    for (g = 0; g < gens; g++) {
+        uint32_t m = 0;
+        for (i = 0; i < n && m < MAXSTEP; i++) {
+            const char *r = RULE[rs][a[i] & 3u];
+            for (k = 0; r[k] && m < MAXSTEP; k++) b[m++] = (uint8_t)(r[k] - 'A');
+        }
+        for (i = 0; i < m; i++) a[i] = b[i];
+        n = m;
+    }
+    for (i = 0; i < n; i++) {                           /* A up, B down a note, C again, D down; inside 2 octaves */
+        deg += a[i] == 0u ? (int32_t)iv : a[i] == 1u ? -1 : a[i] == 3u ? -(int32_t)iv : 0;
+        if (deg > 14) deg = 28 - deg;
+        if (deg < -14) deg = -28 - deg;
+        s->notes[i] = (uint8_t)degree_move(base, deg);
+    }
+    s->bits[0] = (uint8_t)n;
+    s->bits[1] = (uint8_t)rs; s->bits[2] = (uint8_t)gens; s->bits[3] = (uint8_t)iv; s->bits[4] = (uint8_t)base; s->bits[5] = key_now;
+}
+
+/* ---- CHAOS: the Lorenz attractor, its x, y, z in notes[0..11] ---- */
+typedef union { float f[3]; uint8_t b[12]; } xyz_t;
+static void xyz_get(const slot_t *s, xyz_t *v) { uint32_t i; for (i = 0; i < 12u; i++) v->b[i] = s->notes[i]; }
+static void xyz_put(slot_t *s, const xyz_t *v) { uint32_t i; for (i = 0; i < 12u; i++) s->notes[i] = v->b[i]; }
+
+/* ---- the modules ---- */
+int rh_more(ctx_t *c, slot_t *s, rh_out_t *o)           /* 0: not one of these */
+{
+    uint32_t st = c->st;
+    switch (s->type) {
+    case R_LIFE: o->hit = (uint8_t)cell(s, (uint32_t)KN(c, s, KIND_RH, 1) - 1u, st); return 1;
+    case R_CELLS: o->hit = (uint8_t)bit(s, st % c->len); return 1;
+    case R_ANT: {
+        uint32_t x = s->notes[0] % 16u, y = s->notes[1] % 8u, d = s->notes[2] % 4u, k, on = 0;
+        if (c->preview) { o->hit = (uint8_t)cell(s, y, st); return 1; }
+        for (k = 0; k < (uint32_t)KN(c, s, KIND_RH, 0); k++) {
+            uint32_t i = y * 16u + x;
+            int black = bit(s, i);
+            d = black ? (d + 3u) % 4u : (d + 1u) % 4u;  /* white: right; black: left; the cell flips */
+            flip(s, i);
+            on |= !black;
+            x = d == 0u ? x : d == 1u ? (x + 1u) % 16u : d == 2u ? x : (x + 15u) % 16u;
+            y = d == 0u ? (y + 7u) % 8u : d == 2u ? (y + 1u) % 8u : y;
+        }
+        s->notes[0] = (uint8_t)x; s->notes[1] = (uint8_t)y; s->notes[2] = (uint8_t)d;
+        o->hit = (uint8_t)on;
+        return 1;
+    }
+    case R_MAPS: {
+        uint32_t X = (uint32_t)KN(c, s, KIND_RH, 0) * 2u, Y = (uint32_t)KN(c, s, KIND_RH, 1) * 2u, inst = (uint32_t)KN(c, s, KIND_RH, 2) % 3u;
+        uint32_t x0 = X / 100u > 1u ? 1u : X / 100u, y0 = Y / 100u > 1u ? 1u : Y / 100u, fx = X - x0 * 100u, fy = Y - y0 * 100u, lv;
+        lv = (map_level(y0 * 3u + x0, inst, st) * (100u - fx) + map_level(y0 * 3u + x0 + 1u, inst, st) * fx) * (100u - fy)
+           + (map_level((y0 + 1u) * 3u + x0, inst, st) * (100u - fx) + map_level((y0 + 1u) * 3u + x0 + 1u, inst, st) * fx) * fy;
+        lv /= 10000u;
+        o->hit = (uint8_t)(lv > 0u && lv * 100u >= (100u - (uint32_t)KN(c, s, KIND_RH, 3)) * 255u);
+        o->vel = (uint8_t)(50u + lv * 77u / 255u);
+        return 1;
+    }
+    case R_BYTES: {
+        uint32_t t = c->pass * c->len + c->pos;
+        uint32_t v = bytebeat((uint32_t)KN(c, s, KIND_RH, 0), t, (uint32_t)KN(c, s, KIND_RH, 1), (uint32_t)KN(c, s, KIND_RH, 2)) & 255u;
+        o->hit = (uint8_t)(v * 100u < (uint32_t)KN(c, s, KIND_RH, 3) * 256u);
+        o->vel = (uint8_t)(60u + v / 4u);
+        return 1;
+    }
+    case R_TOMBOLA: {                                   /* balls: positions notes[0..3], speeds notes[4..7], ways bits[0] */
+        static uint8_t pp[4], pb;
+        uint8_t *pos = c->preview ? pp : s->notes, *way = c->preview ? &pb : &s->bits[0];
+        uint32_t k, nb = (uint32_t)KN(c, s, KIND_RH, 0), sp = (uint32_t)KN(c, s, KIND_RH, 1), on = 0;
+        if (c->preview && st == 0u) { for (k = 0; k < 4u; k++) pp[k] = s->notes[k]; pb = s->bits[0]; }
+        for (k = 0; k < nb; k++) {
+            int32_t p = pos[k], v = (int32_t)(sp * (s->notes[4u + k] | 1u) / 64u + 1u);
+            if ((*way >> k) & 1u) { p -= v; if (p < 0) { p = -p; *way ^= (uint8_t)(1u << k); on = 1; } }
+            else { p += v; if (p > 255) { p = 510 - p; *way ^= (uint8_t)(1u << k); on = 1; } }
+            pos[k] = (uint8_t)(p < 0 ? 0 : p > 255 ? 255 : p);
+        }
+        o->hit = (uint8_t)on;
+        return 1;
+    }
+    case R_EVOLVE: o->hit = (uint8_t)bit(s, st % c->len); return 1;
+    case R_SHADOW: {
+        static const uint8_t CYC[3] = {16, 32, 64};
+        o->hit = (uint8_t)(shadow_at(c, CYC[(uint32_t)KN(c, s, KIND_RH, 0) % 3u], (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u);
+        return 1;
+    }
+    default: return 0;
+    }
+}
+
+uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of these (or no note) */
+{
+    switch (s->type) {
+    case P_MARKOV: {                                    /* the notes you wrote: what tends to come after what */
+        uint8_t seq[MAXSTEP];
+        uint32_t i, n = 0, len = c->len, prev = s->bits[0], prev2 = s->bits[1], order = (uint32_t)KN(c, s, KIND_PI, 0);
+        uint32_t temp = (uint32_t)KN(c, s, KIND_PI, 1), cand[MAXSTEP], nc = 0, best = 0, bc = 0, p;
+        for (i = 0; i < len; i++) if (c->tr->note[i] <= 127u) seq[n++] = c->tr->note[i];
+        if (!n) return 60u;
+        if (c->preview) return seq[c->h % n];
+        for (i = 0; i < n && order == 2u; i++)
+            if (seq[i] == prev && seq[(i + n - 1u) % n] == prev2) cand[nc++] = seq[(i + 1u) % n];
+        if (!nc) for (i = 0; i < n; i++) if (seq[i] == prev) cand[nc++] = seq[(i + 1u) % n];
+        if (!nc) p = seq[0];
+        else if (temp && chance(temp > 50u ? (temp - 50u) * 2u : 0u)) p = seq[rnd() % n];   /* hot: any of them */
+        else if (temp) p = cand[rnd() % nc];            /* warm: as often as it comes */
+        else {                                          /* cold: the likeliest */
+            for (i = 0; i < nc; i++) {
+                uint32_t j, cnt = 0;
+                for (j = 0; j < nc; j++) cnt += cand[j] == cand[i];
+                if (cnt > bc) { bc = cnt; best = cand[i]; }
+            }
+            p = best;
+        }
+        s->bits[1] = (uint8_t)prev; s->bits[0] = (uint8_t)p;
+        return p;
+    }
+    case P_SHADOW: {
+        static const uint8_t CYC[3] = {16, 32, 64};
+        uint32_t p = shadow_at(c, CYC[(uint32_t)KN(c, s, KIND_PI, 0) % 3u], (uint32_t)KN(c, s, KIND_PI, 1));
+        return clamp_note((int32_t)(p <= 127u ? p : shadow_last) + KN(c, s, KIND_PI, 2));
+    }
+    case P_ENDLESS: {                                   /* s(2n) = -s(n), s(2n + 1) = s(n) + 1 */
+        uint32_t n = (uint32_t)KN(c, s, KIND_PI, 0) * 16u + c->h, k;
+        int32_t v = 0, range = KN(c, s, KIND_PI, 3), span;
+        for (k = 32u; k-- > 0u;) if ((n >> k) || v) v = (n >> k) & 1u ? v + 1 : -v;
+        v *= KN(c, s, KIND_PI, 1);
+        span = 4 * range;                               /* folded inside +-RANGE */
+        v = ((v + range) % span + span) % span;
+        v = v > 2 * range ? span - v : v;
+        return clamp_note(KN(c, s, KIND_PI, 2) + v - range);
+    }
+    case P_GROW:
+        if (s->bits[1] != (uint8_t)KN(c, s, KIND_PI, 0) || s->bits[2] != (uint8_t)KN(c, s, KIND_PI, 1) || s->bits[3] != (uint8_t)KN(c, s, KIND_PI, 2)
+            || s->bits[4] != (uint8_t)KN(c, s, KIND_PI, 3) || s->bits[5] != key_now || !s->bits[0])
+            grow_make(c, s);
+        return s->notes[c->h % (s->bits[0] ? s->bits[0] : 1u)];
+    case P_CHAOS: {
+        xyz_t v;
+        float dt = (float)KN(c, s, KIND_PI, 0) * 0.0005f, rho = (float)KN(c, s, KIND_PI, 4), lo, hi, x;
+        uint32_t k, axis = (uint32_t)KN(c, s, KIND_PI, 1) % 3u;
+        int32_t a = KN(c, s, KIND_PI, 2), b = KN(c, s, KIND_PI, 3);
+        xyz_get(s, &v);
+        if (!(v.f[0] == v.f[0]) || v.f[0] > 100.0f || v.f[0] < -100.0f) { v.f[0] = 0.1f; v.f[1] = 0.0f; v.f[2] = 0.0f; }
+        if (!c->preview) {
+            for (k = 0; k < 4u; k++) {
+                float dx = 10.0f * (v.f[1] - v.f[0]), dy = v.f[0] * (rho - v.f[2]) - v.f[1], dz = v.f[0] * v.f[1] - 2.6667f * v.f[2];
+                v.f[0] += dx * dt; v.f[1] += dy * dt; v.f[2] += dz * dt;
+            }
+            xyz_put(s, &v);
+        }
+        lo = axis == 2u ? 0.0f : axis == 1u ? -27.0f : -20.0f; hi = axis == 2u ? 50.0f : axis == 1u ? 27.0f : 20.0f;
+        x = (v.f[axis] - lo) / (hi - lo);
+        x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+        if (a > b) { int32_t t2 = a; a = b; b = t2; }
+        return (uint32_t)(a + (int32_t)(x * (float)(b - a) + 0.5f));
+    }
+    case P_BYTES: {
+        uint32_t t = c->pass * c->len + c->pos, a = (uint32_t)KN(c, s, KIND_PI, 3), b = (uint32_t)KN(c, s, KIND_PI, 4);
+        uint32_t v = bytebeat((uint32_t)KN(c, s, KIND_PI, 0), t, (uint32_t)KN(c, s, KIND_PI, 1), (uint32_t)KN(c, s, KIND_PI, 2)) & 255u;
+        if (a > b) { uint32_t t2 = a; a = b; b = t2; }
+        return a + v * (b - a + 1u) / 256u;
+    }
+    case P_EVOLVE: {
+        uint32_t lo = (uint32_t)KN(c, s, KIND_PI, 2), hi = (uint32_t)KN(c, s, KIND_PI, 3), p = s->notes[c->st % c->len];
+        if (lo > hi) { uint32_t t2 = lo; lo = hi; hi = t2; }
+        return p < lo ? lo : p > hi ? hi : p;
+    }
+    default: return REST;
+    }
+}
+
+uint32_t pi_more_base(const slot_t *s)
+{
+    switch (s->type) {
+    case P_ENDLESS: case P_GROW: return (uint32_t)slot_live(s, KIND_PI, s->type == P_GROW ? 3 : 2);
+    default: return 60u;
+    }
+}
+
+uint32_t order_more(ctx_t *c, slot_t *s, uint32_t st)   /* XY: the steps as a grid, WIDTH wide */
+{
+    uint8_t ord[MAXSTEP];
+    uint32_t w = (uint32_t)KN(c, s, KIND_FX, 0), len = c->len, h = (len + w - 1u) / w, n = 0, r, col, d;
+    if (s->type != F_XY) return st;
+    switch (KN(c, s, KIND_FX, 1)) {
+    case 0: for (col = 0; col < w; col++) for (r = 0; r < h; r++) if (r * w + col < len) ord[n++] = (uint8_t)(r * w + col); break;   /* COLUMNS */
+    case 1: for (r = 0; r < h; r++) for (col = 0; col < w; col++) { uint32_t cc = r % 2u ? w - 1u - col : col; if (r * w + cc < len) ord[n++] = (uint8_t)(r * w + cc); } break;
+    case 2: for (d = 0; d + 1u < w + h; d++) for (r = 0; r < h; r++) if (d >= r && d - r < w && r * w + d - r < len) ord[n++] = (uint8_t)(r * w + d - r); break;
+    default: {                                          /* SPIRAL: round the edge, inward */
+        int32_t t0 = 0, b0 = (int32_t)h - 1, l0 = 0, r0 = (int32_t)w - 1, i;
+        while (t0 <= b0 && l0 <= r0) {
+            for (i = l0; i <= r0; i++) if ((uint32_t)(t0 * (int32_t)w + i) < len) ord[n++] = (uint8_t)(t0 * (int32_t)w + i);
+            for (i = t0 + 1; i <= b0; i++) if ((uint32_t)(i * (int32_t)w + r0) < len) ord[n++] = (uint8_t)(i * (int32_t)w + r0);
+            if (t0 < b0) for (i = r0 - 1; i >= l0; i--) if ((uint32_t)(b0 * (int32_t)w + i) < len) ord[n++] = (uint8_t)(b0 * (int32_t)w + i);
+            if (l0 < r0) for (i = b0 - 1; i > t0; i--) if ((uint32_t)(i * (int32_t)w + l0) < len) ord[n++] = (uint8_t)(i * (int32_t)w + l0);
+            t0++; b0--; l0++; r0--;
+        }
+        break;
+    }
+    }
+    return n ? ord[st % n] : st;
+}
+
+void pass_more(ctx_t *c, uint32_t kind, slot_t *s)      /* a pass begins */
+{
+    uint32_t i;
+    if (kind == KIND_RH && s->type == R_LIFE && c->pass) life_step(c, s);
+    if (kind == KIND_RH && s->type == R_CELLS && c->pass) cells_step(c, s);
+    if (kind == KIND_RH && s->type == R_ANT && KN(c, s, KIND_RH, 1) && c->pass % (uint32_t)KN(c, s, KIND_RH, 1) == 0u && c->pass)
+        for (i = 0; i < 16u; i++) s->bits[i] = 0;      /* RESET: a clean grid */
+    if (kind == KIND_RH && s->type == R_TOMBOLA)        /* SPIN: the speeds wander */
+        for (i = 0; i < 4u; i++) {
+            int32_t sp = s->notes[4u + i], w = KN(c, s, KIND_RH, 2) / 10;
+            sp += (int32_t)(rnd() % (uint32_t)(2 * w + 1)) - w;
+            s->notes[4u + i] = (uint8_t)(sp < 32 ? 32 : sp > 255 ? 255 : sp);
+        }
+    if (kind == KIND_RH && s->type == R_EVOLVE && c->pass) {   /* a mutant; kept if it is no worse */
+        uint8_t m[MAXSTEP / 8u];
+        uint32_t k, flips = 1u + (100u - (uint32_t)KN(c, s, KIND_RH, 1)) * c->len / 400u, target = (uint32_t)KN(c, s, KIND_RH, 0);
+        for (i = 0; i < MAXSTEP / 8u; i++) m[i] = s->bits[i];
+        for (k = 0; k < flips; k++) { uint32_t j = rnd() % c->len; m[j >> 3] ^= (uint8_t)(1u << (j & 7u)); }
+        if (fit_rhythm(c, m, target) >= fit_rhythm(c, s->bits, target)) for (i = 0; i < MAXSTEP / 8u; i++) s->bits[i] = m[i];
+    }
+    if (kind == KIND_PI && s->type == P_EVOLVE && c->pass) {
+        uint8_t m[MAXSTEP];
+        uint32_t k, lo = (uint32_t)KN(c, s, KIND_PI, 2), hi = (uint32_t)KN(c, s, KIND_PI, 3), target = (uint32_t)KN(c, s, KIND_PI, 0);
+        uint32_t changes = 1u + (100u - (uint32_t)KN(c, s, KIND_PI, 1)) * c->len / 400u;
+        if (lo > hi) { k = lo; lo = hi; hi = k; }
+        for (i = 0; i < c->len; i++) m[i] = s->notes[i] < lo ? (uint8_t)lo : s->notes[i] > hi ? (uint8_t)hi : s->notes[i];
+        for (k = 0; k < changes; k++) {
+            uint32_t j = rnd() % c->len;
+            int32_t q = (int32_t)m[j] + (int32_t)(rnd() % 7u) - 3;
+            m[j] = (uint8_t)(q < (int32_t)lo ? lo : q > (int32_t)hi ? hi : (uint32_t)q);
+        }
+        if (fit_line(c, m, target) >= fit_line(c, s->notes, target)) for (i = 0; i < c->len; i++) s->notes[i] = m[i];
+    }
+}
+
+void init_more(slot_t *s, uint32_t kind, uint32_t type) /* (main loop) */
+{
+    uint32_t i;
+    if (kind == KIND_RH && (type == R_LIFE || type == R_EVOLVE))
+        for (i = 0; i < MAXSTEP; i++) if (urnd() % 100u < (type == R_LIFE ? 35u : 30u)) s->bits[i >> 3] |= (uint8_t)(1u << (i & 7u));
+    if (kind == KIND_RH && type == R_CELLS) s->bits[1] = 1u;   /* one cell, at step 9 */
+    if (kind == KIND_RH && type == R_ANT) { s->notes[0] = 8; s->notes[1] = 4; s->notes[2] = 0; }
+    if (kind == KIND_RH && type == R_TOMBOLA) {
+        for (i = 0; i < 4u; i++) { s->notes[i] = (uint8_t)(urnd() % 256u); s->notes[4u + i] = (uint8_t)(64u + i * 37u); }
+        s->bits[0] = 0;
+    }
+    if (kind == KIND_PI && type == P_MARKOV) { s->bits[0] = 60; s->bits[1] = 60; }
+    if (kind == KIND_PI && type == P_GROW) s->bits[0] = 0;
+    if (kind == KIND_PI && type == P_CHAOS) { xyz_t v; v.f[0] = 0.1f; v.f[1] = 0.0f; v.f[2] = 0.0f; xyz_put(s, &v); }
+    if (kind == KIND_PI && type == P_EVOLVE) for (i = 0; i < MAXSTEP; i++) s->notes[i] = (uint8_t)(55u + urnd() % 13u);
+}

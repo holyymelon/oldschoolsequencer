@@ -44,11 +44,13 @@ void voice_keys_off(void);                              /* main loop only */
 #define REST 255u
 
 /* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
-enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY, R_NTYPES };
-enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ, P_NTYPES };
+enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY,
+       R_LIFE, R_CELLS, R_ANT, R_MAPS, R_BYTES, R_TOMBOLA, R_EVOLVE, R_SHADOW, R_NTYPES };
+enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
+       P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
-       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_NTYPES };
+       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -193,7 +195,8 @@ void scene_fade(void);                                  /* set.scene_a to set.sc
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);
 uint32_t capture(uint32_t from);
-void seq_reroll(uint32_t t);                            /* RE-ROLL: the track's random modules roll their dice again */
+void seq_reroll(uint32_t t);
+void shadow_add(uint32_t note);                         /* main loop: a key played, for SHADOW */                            /* RE-ROLL: the track's random modules roll their dice again */
 extern char oracle_said[96];                            /* the ORACLE's last card */
 extern volatile uint32_t oracle_n;                      /* cards drawn */                        /* what a track played, into the next empty track: which (NTRACK: none) */
 extern uint8_t key_now;                                 /* the key's root now: GLO's, walked */

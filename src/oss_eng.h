@@ -59,7 +59,14 @@ void mods_reset(void);                                  /* render, from the top:
 extern uint32_t eng_tick;                               /* 16ths since PLAY */
 extern uint8_t last_pitch[NTRACK];                      /* each track's last note */
 extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
-int mod_hears(uint32_t kind, uint32_t type);            /* (oss_mods.c) it listens to another track */
+int mod_hears(uint32_t kind, uint32_t type);
+/* oss_more.c: LIFE, CELLS, ANT, MAPS, BYTES, TOMBOLA, EVOLVE, SHADOW, MARKOV, ENDLESS, GROW, CHAOS, XY */
+int rh_more(ctx_t *c, slot_t *s, rh_out_t *o);
+uint32_t pi_more(ctx_t *c, slot_t *s);
+uint32_t pi_more_base(const slot_t *s);
+uint32_t order_more(ctx_t *c, slot_t *s, uint32_t st);
+void pass_more(ctx_t *c, uint32_t kind, slot_t *s);
+void init_more(slot_t *s, uint32_t kind, uint32_t type);            /* (oss_mods.c) it listens to another track */
 
 /* the key and the chord (GLO > THE KEY; CHORDS, TONNETZ) */
 extern uint8_t key_now;                                 /* the key's root now (it may walk) */

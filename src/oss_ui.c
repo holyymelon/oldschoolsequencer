@@ -1440,6 +1440,7 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
     track_t *tr = &tracks[sel];
     uint32_t s;
     voice_key(sel, key, vel);
+    if (vel) shadow_add(key);                           /* (SHADOW hears every key) */
     if (!vel || !rec_on) return;
     s = running ? pos[sel] % MAXSTEP : cursor % MAXSTEP;
     tr->note[s] = (uint8_t)key;

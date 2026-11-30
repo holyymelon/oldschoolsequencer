@@ -676,6 +676,108 @@ static void m9_test(void)                               /* HOME > PERFORM and OR
     clear_track(7);
 }
 
+static void m10_test(void)                              /* the ones that grow, learn and wander */
+{
+    static uint8_t ps[24][MAXSTEP];
+    uint8_t seq[16], na[MAXSTEP];
+    uint32_t s, k, n, j;
+    slot_t *r;
+
+    t8(R_LIFE, P_STEPS, 0);                             /* a blinker in row 4: 3 across, then 1 */
+    r = &tracks[7].rh[0];
+    for (s = 0; s < MAXSTEP / 8; s++) r->bits[s] = 0;
+    put_bit(r, 3 * 16 + 4, 1); put_bit(r, 3 * 16 + 5, 1); put_bit(r, 3 * 16 + 6, 1);
+    passes_from_play(ps, 3);
+    for (s = 0, k = 0, n = 0; s < 16; s++) { k += ps[0][s] <= 127u; n += ps[1][s] <= 127u; }
+    CHECK(k == 3 && n == 1 && ps[1][5] <= 127u && ps[2][4] <= 127u, "LIFE: a blinker, 3 across, 1, 3 again (%u %u)", k, n);
+
+    t8(R_CELLS, P_STEPS, 0);                            /* rule 90 from one cell: each line from the last */
+    passes_from_play(ps, 5);
+    for (j = 1, k = 1; j < 5; j++)
+        for (s = 0; s < 16; s++) k &= (ps[j][s] <= 127u) == ((ps[j - 1][(s + 15) % 16] <= 127u) != (ps[j - 1][(s + 1) % 16] <= 127u));
+    CHECK(k && ps[0][8] <= 127u, "CELLS, RULE 90: each pass the last one's neighbours, XOR");
+
+    t8(R_MAPS, P_STEPS, 0);                             /* X 0, Y 0, KICK: four on the floor */
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    passes_from_play(ps, 1);
+    for (s = 0, k = 1; s < 16; s++) k &= (ps[0][s] <= 127u) == (s % 4 == 0);
+    CHECK(k, "MAPS at X 0, Y 0: the kick on the beats");
+    slot_set(&tracks[7].rh[0], KIND_RH, 2, 2);          /* HAT, DENSITY 100: its ghosts too */
+    slot_set(&tracks[7].rh[0], KIND_RH, 3, 100);
+    passes_from_play(ps, 1);
+    for (s = 0, n = 0; s < 16; s++) n += ps[0][s] <= 127u;
+    CHECK(n == 8, "the hat, DENSITY 100%%: its 8 (%u)", n);
+
+    t8(R_BYTES, P_STEPS, 0);                            /* FRACTAL: t & t >> 3, under 40%% of 256 */
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    passes_from_play(ps, 2);
+    for (j = 0, k = 1; j < 2; j++) for (s = 0; s < 16; s++) { uint32_t t = j * 16 + s, v = (t & (t >> 3)) & 255u; k &= (ps[j][s] <= 127u) == (v * 100u < 40u * 256u); }
+    CHECK(k, "BYTES: the formula's rhythm");
+
+    t8(R_EVOLVE, P_STEPS, 0);                           /* toward STEADY: never worse */
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 2); slot_set(&tracks[7].rh[0], KIND_RH, 1, 0);
+    passes_from_play(ps, 20);
+    {
+        int32_t f0 = 0, f1 = 0;
+        for (s = 0; s < 16; s++) {
+            int32_t w = s % 4 == 0 ? 2 : s % 2 ? -1 : 0;
+            f0 += (ps[0][s] <= 127u) * w; f1 += (ps[19][s] <= 127u) * w;
+        }
+        CHECK(f1 > f0, "EVOLVE toward STEADY: 20 passes on, on the beats (%d > %d)", f1, f0);
+    }
+
+    t8(R_TOMBOLA, P_STEPS, 0);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    passes_from_play(ps, 2);
+    for (s = 0, n = 0; s < 32; s++) n += ps[s / 16][s % 16] <= 127u;
+    CHECK(n > 1 && n < 32, "TOMBOLA: the balls bounce, now and then (%u)", n);
+
+    t8(R_STEPS, P_MARKOV, 0);                           /* cold, from C4: what came after it, in turn */
+    slot_set(&tracks[7].pi[0], KIND_PI, 1, 0);
+    passes_from_play(ps, 2);
+    for (s = 2, k = 1; s < 16; s += 2) k &= ps[1][s] == (ps[1][s - 2] == 74 ? 60 : ps[1][s - 2] + 2);
+    CHECK(k, "MARKOV, cold: each note the one you wrote after it (%u %u %u)", ps[1][0], ps[1][2], ps[1][4]);
+
+    t8(R_STEPS, P_ENDLESS, 0);                          /* 0 1 -1 2 1 0 -2 3 */
+    passes_from_play(ps, 1);
+    {
+        static const int8_t WANT[8] = {0, 1, -1, 2, 1, 0, -2, 3};
+        for (s = 0, k = 1; s < 8; s++) k &= ps[0][2 * s] == 60 + WANT[s];
+        CHECK(k, "ENDLESS: Norgard's series, 60 61 59 62 61 60 58 63 (%u %u %u %u)", ps[0][0], ps[0][2], ps[0][4], ps[0][6]);
+    }
+
+    t8(R_STEPS, P_GROW, 0);                             /* FIBONACCI, 4: ABAABABA, A up 2, B down 1, in C minor */
+    passes_from_play(ps, 1);
+    {
+        static const uint8_t WANT[8] = {63, 62, 65, 68, 67, 70, 68, 72};
+        for (s = 0, k = 1; s < 8; s++) k &= ps[0][2 * s] == WANT[s];
+        CHECK(k, "GROW: the L-system's melody in C minor (%u %u %u %u)", ps[0][0], ps[0][2], ps[0][4], ps[0][6]);
+    }
+
+    t8(R_STEPS, P_CHAOS, 0);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 100);
+    passes_from_play(ps, 3);
+    for (s = 0, k = 1, n = 0; s < 16; s++) { k &= ps[2][s] >= 48 && ps[2][s] <= 72; n += ps[2][s] != ps[2][0]; }
+    CHECK(k && n > 0, "CHAOS: the attractor's notes, inside 48-72, moving (%u %u %u)", ps[2][0], ps[2][1], ps[2][2]);
+
+    fx8(F_XY);                                          /* 4 wide, down the columns: 1 5 9 13 2 6... */
+    play_order(seq, 6);
+    CHECK(seq[0] == 0 && seq[1] == 4 && seq[2] == 8 && seq[3] == 12 && seq[4] == 1 && seq[5] == 5, "XY COLUMNS: 1 5 9 13 2 6 (%u %u %u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1, seq[3] + 1, seq[4] + 1);
+
+    t8(R_SHADOW, P_SHADOW, 0);                          /* a key you played, a bar later */
+    btn(HB_BTN_PLAY);
+    while (pos[7] != 5) run_ms(2, 0);
+    run_ms(20, 0);
+    key(WK[4], 1); run_ms(30, 0); key(WK[4], 0);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    for (s = 0, n = 0; s < 16; s++) n += na[s] <= 127u;
+    CHECK(n == 1 && na[5] == 60, "SHADOW: C4, played on step 6, comes back a bar later (%u notes, %u)", n, na[5]);
+    clear_track(7);
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -785,6 +887,7 @@ static void modules_test(void)
     m7_test();
     m8_test();
     m9_test();
+    m10_test();
 
     /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
     t8(R_STEPS, P_STEPS, F_WEIGHTS);

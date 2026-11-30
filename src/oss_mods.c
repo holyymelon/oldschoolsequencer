@@ -52,6 +52,16 @@ static const char *const ADD_NAME[7] = {"THIRD", "FIFTH", "SIXTH", "OCTAVE", "TR
 static const char *const BELOW_NAME[2] = {"ABOVE", "BELOW"};
 static const char *const FORM_NAME[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA"};
 static const char *const RENEW_NAME[4] = {"NEVER", "EACH TIME", "2ND TIME", "4TH TIME"};
+static const char *const LIFE_NAME[4] = {"LIFE", "HIGHLIFE", "SEEDS", "DAY NIGHT"};
+static const char *const SEED_NAME[2] = {"ONE CELL", "RANDOM"};
+static const char *const INST_NAME[3] = {"KICK", "SNARE", "HAT"};
+static const char *const BYTES_NAME[8] = {"FRACTAL", "STAIRS", "CROWD", "BUZZ", "WAVES", "MELODY", "SPIRAL", "TWIST"};
+static const char *const TARGET_R[5] = {"THE STEPS", "OFFBEAT", "STEADY", "SPARSE", "BUSY"};
+static const char *const TARGET_P[5] = {"THE NOTES", "RISING", "FALLING", "ARCH", "CALM"};
+static const char *const LENGTH_NAME[3] = {"1 BAR", "2 BARS", "4 BARS"};
+static const char *const GROW_NAME[4] = {"FIBONACCI", "MORSE", "CANTOR", "BRANCHES"};
+static const char *const AXIS_NAME[3] = {"X", "Y", "Z"};
+static const char *const XY_NAME[4] = {"COLUMNS", "SNAKE", "DIAGONAL", "SPIRAL"};
 static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
 static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
@@ -78,6 +88,22 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      {K("TRACK", 0, 7, 0, F_TRACKN), K("DELAY", 1, 64, 8, F_NUM)}},
     {"REPLY", "ANSWERS ANOTHER TRACK: WHAT IT PLAYED A WHILE BACK, ONLY WHERE IT IS QUIET NOW", 2,
      {K("TRACK", 0, 7, 0, F_TRACKN), KL("BACK", 3, 2, BACK_NAME)}},
+    {"LIFE", "CONWAY'S GAME OF LIFE ON 8 ROWS OF 16, A GENERATION EACH PASS: ROW PLAYS. DIED OUT OR STUCK: SEEDED AGAIN", 3,
+     {KL("RULE", 3, 0, LIFE_NAME), K("ROW", 1, 8, 4, F_NUM), KR("SEED", 5, 95, 35, F_PCT, ROLE_DENSITY)}},
+    {"CELLS", "A LINE OF CELLS, EACH PASS THE NEXT BY WOLFRAM'S RULE (90, 30, 110...): A CELL ALIVE PLAYS", 2,
+     {K("RULE", 0, 255, 90, F_NUM), KL("SEED", 1, 0, SEED_NAME)}},
+    {"ANT", "LANGTON'S ANT ON 8 ROWS OF 16: IT PLAYS WHEN IT LIGHTS A CELL. RESET: A CLEAN GRID EVERY SO MANY PASSES", 2,
+     {K("SPEED", 1, 4, 1, F_NUM), K("RESET", 0, 16, 8, F_NUM)}},
+    {"MAPS", "A DRUM MAP: 9 PATTERNS (SIMPLE TO BUSY, STRAIGHT TO BROKEN), X AND Y BETWEEN THEM. KICK, SNARE OR HAT", 4,
+     {K("X", 0, 100, 0, F_PCT), K("Y", 0, 100, 0, F_PCT), KL("DRUM", 2, 0, INST_NAME), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY)}},
+    {"BYTES", "BYTEBEAT: A FORMULA OF TIME, ITS BYTE LOW ENOUGH (DENSITY) PLAYS", 4,
+     {KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), KR("DENSITY", 0, 100, 40, F_PCT, ROLE_DENSITY)}},
+    {"TOMBOLA", "BALLS BOUNCING BETWEEN TWO WALLS, EACH AT ITS OWN SPEED: A BOUNCE PLAYS. SPIN: THE SPEEDS WANDER", 3,
+     {K("BALLS", 1, 4, 2, F_NUM), K("SPEED", 1, 100, 30, F_PCT), KR("SPIN", 0, 100, 20, F_PCT, ROLE_WILD)}},
+    {"EVOLVE", "A PATTERN THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET: A CHANGE STAYS IF IT IS NO WORSE", 2,
+     {KL("TARGET", 4, 1, TARGET_R), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK)}},
+    {"SHADOW", "WHAT YOU PLAYED ON THE KEYS, A BAR (OR TWO, OR FOUR) AGO, FOR HOLD TIMES ROUND", 2,
+     {KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM)}},
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", "", 0, {K(0, 0, 0, 0, 0)}},
@@ -101,6 +127,22 @@ const mod_info_t PI_INFO[P_NTYPES] = {
       K("OCTAVE", 1, 6, 3, F_NUM)}},
     {"TONNETZ", "CHORDS THAT MOVE BY ONE NOTE AT A TIME (P, L, R: RIEMANN'S MOVES), EVERY BARS, FROM THE KEY'S OWN", 4,
      {KL("MOVES", 4, 0, MOVES_NAME), K("EVERY", 1, 8, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM)}},
+    {"MARKOV", "LEARNS FROM THE NOTES YOU WROTE WHAT COMES AFTER WHAT. COLD: THE LIKELIEST, HOT: ANY OF THEM", 2,
+     {K("ORDER", 1, 2, 1, F_NUM), KR("HEAT", 0, 100, 40, F_PCT, ROLE_WILD)}},
+    {"SHADOW", "THE NOTES YOU PLAYED ON THE KEYS, A BAR (OR TWO, OR FOUR) AGO", 3,
+     {KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED)}},
+    {"ENDLESS", "PER NORGARD'S INFINITY SERIES: A MELODY THAT NEVER QUITE REPEATS, FOLDED INSIDE RANGE", 4,
+     {K("SEED", 0, 127, 0, F_NUM), K("INTERVAL", 1, 7, 1, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("RANGE", 3, 24, 12, F_NUM)}},
+    {"GROW", "A MELODY GROWN BY RULES (AN L-SYSTEM), GENERATION BY GENERATION, IN THE KEY (GLO)", 4,
+     {KL("RULES", 3, 0, GROW_NAME), K("GROWTH", 1, 7, 4, F_NUM), K("INTERVAL", 1, 4, 2, F_NUM), K("BASE", 0, 127, 60, F_NOTE)}},
+    {"CHAOS", "THE LORENZ ATTRACTOR, SPEED A STEP: ONE OF ITS AXES, BETWEEN LOW AND HIGH. SHAPE: ITS RHO", 5,
+     {K("SPEED", 1, 100, 20, F_PCT), KL("AXIS", 2, 0, AXIS_NAME), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE),
+      K("SHAPE", 20, 40, 28, F_NUM)}},
+    {"BYTES", "BYTEBEAT: A FORMULA OF TIME, ITS BYTE AS A NOTE BETWEEN LOW AND HIGH", 5,
+     {KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), K("LOW", 0, 127, 48, F_NOTE),
+      K("HIGH", 0, 127, 72, F_NOTE)}},
+    {"EVOLVE", "A LINE THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET, BETWEEN LOW AND HIGH", 4,
+     {KL("TARGET", 4, 4, TARGET_P), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE)}},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, {K(0, 0, 0, 0, 0)}},
@@ -165,6 +207,8 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {K("RATE", 1, 50, 10, F_PCT), K("FLOOR", 0, 100, 20, F_PCT), K("BLOOM", 0, 1, 1, F_OFFON)}},
     {"WARP", "TIMING LIKE A WORN TAPE: WOW SWAYS IT SLOWLY, FLUTTER SHAKES IT, DROPOUT LOSES NOTES AND LEVEL", 3,
      {KR("WOW", 0, 100, 40, F_PCT, ROLE_WILD), K("FLUTTER", 0, 100, 30, F_PCT), K("DROPOUT", 0, 100, 10, F_PCT)}},
+    {"XY", "THE STEPS AS A GRID, WIDTH WIDE: PLAYED DOWN ITS COLUMNS, AS A SNAKE, BY DIAGONALS OR ROUND A SPIRAL", 2,
+     {K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 3, 0, XY_NAME)}},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -432,7 +476,7 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
         o.hit = (uint8_t)(heard_at(c, x, BACK_16[(uint32_t)KN(c, s, KIND_RH, 1) % 4u]) <= 127u && heard_at(c, x, 0) > 127u);
         break;
     }
-    default: break;
+    default: rh_more(c, s, &o); break;
     }
     return o;
 }
@@ -451,7 +495,7 @@ uint32_t pi_base(const slot_t *s)
     case P_STEPS: return (uint32_t)slot_live(s, KIND_PI, 1);
     case P_RANDOM: return (uint32_t)slot_live(s, KIND_PI, 0);
     case P_TURING: case P_DRUNK: return (uint32_t)slot_live(s, KIND_PI, 2);
-    default: return 60u;                                /* (FOLLOW, CANON, REPLY: middle C) */
+    default: return pi_more_base(s);                    /* (FOLLOW, CANON, REPLY...: middle C) */
     }
 }
 
@@ -516,13 +560,13 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
     case P_FOLLOW: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), 0, KN(c, s, KIND_PI, 1));
     case P_CANON: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), (uint32_t)KN(c, s, KIND_PI, 1), KN(c, s, KIND_PI, 2));
     case P_REPLY: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), BACK_16[(uint32_t)KN(c, s, KIND_PI, 1) % 4u], KN(c, s, KIND_PI, 2));
-    default: return REST;
+    default: return pi_more(c, s);
     }
 }
 
 /* ---- FX ---- */
 int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM; }
-int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE; }
+int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE || type == F_XY; }
 
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }
 static void put16(slot_t *s, uint32_t v) { s->bits[0] = (uint8_t)v; s->bits[1] = (uint8_t)(v >> 8); }
@@ -560,7 +604,7 @@ uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st)
         case 2: return (st + len / 2u) % len;
         default: return s->notes[st] < len ? s->notes[st] : st;   /* its order, made each EVERY passes */
         }
-    default: return st;
+    default: return order_more(c, s, st);
     }
 }
 
@@ -615,6 +659,7 @@ static uint32_t erode_rank(uint32_t t, uint32_t st)    /* a step's place in the 
 
 void slot_pass(ctx_t *c, uint32_t kind, slot_t *s)
 {
+    pass_more(c, kind, s);
     if (kind == KIND_FX && s->type == F_ERODE) {        /* how far it has worn: bits[0]; growing back: bits[1] */
         uint32_t lvl = s->bits[0], top = 100u - (uint32_t)KN(c, s, KIND_FX, 1), r = (uint32_t)KN(c, s, KIND_FX, 0);
         if (c->pass == 0u) { lvl = 0; s->bits[1] = 0; }
@@ -1037,6 +1082,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
 void slot_init(slot_t *s, uint32_t kind, uint32_t type)
 {
     uint32_t i;
+    init_more(s, kind, type);
     if (kind == KIND_RH && type == R_RANDOM)            /* a first roll of the dice */
         for (i = 0; i < MAXSTEP; i++) if (urnd() % 100u < 25u) s->bits[i >> 3] |= (uint8_t)(1u << (i & 7u));
     if (kind == KIND_PI && type == P_RANDOM)
