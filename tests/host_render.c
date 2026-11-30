@@ -131,6 +131,11 @@ int main(int argc, char **argv)
     P[P_CUTOFF] = 0;
     hb_module.init(&host);
     if (P[P_CUTOFF] != 99) { printf("FAIL: settings not restored\n"); return 1; }
+    /* 6. SELECT counts every click, both ways, and goes round */
+    page = 0;
+    hb_module.ui(HB_EV_ENC | HB_ENC_SELECT, 3);  if (page != 3u) { printf("FAIL: SELECT +3 -> page %u\n", page); return 1; }
+    hb_module.ui(HB_EV_ENC | HB_ENC_SELECT, 4);  if (page != 2u) { printf("FAIL: SELECT +4 -> page %u\n", page); return 1; }
+    hb_module.ui(HB_EV_ENC | HB_ENC_SELECT, -3); if (page != 4u) { printf("FAIL: SELECT -3 -> page %u\n", page); return 1; }
 
     f = fopen(out, "wb");
     if (!f) { printf("FAIL: cannot write %s\n", out); return 1; }

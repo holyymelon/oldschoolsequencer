@@ -311,9 +311,7 @@ static void ui(uint32_t ev, int32_t arg)
         return;
     id = HB_EV_ID(ev);
     if (id == HB_ENC_SELECT) {
-        int32_t p = (int32_t)page + (arg > 0 ? 1 : arg < 0 ? -1 : 0);
-        if (p < 0) p = (int32_t)NPAGE - 1;
-        if (p >= (int32_t)NPAGE) p = 0;
+        int32_t p = ((int32_t)page + arg % (int32_t)NPAGE + (int32_t)NPAGE) % (int32_t)NPAGE;   /* every click, round */
         page = (uint32_t)p;
         dirty_page = 1u;
     } else if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) {
