@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* OLDSCHOOL's sequencer, design 2: tracks.
  *
- * A track is a RHYTHM stack (when notes play), a PITCH stack (which notes) and up to four FX. A stack holds up to three
- * modules, each linked to the one before it: rhythms by OR, AND, XOR, NOT or FLIP (the second's hits flip the first's
+ * A track is a RHYTHM stack (when notes play), a PITCH stack (which notes) and up to four FX. A stack has three slots
+ * (FX four) that keep their places (an empty one is skipped); a module is linked to the filled slot before it: rhythms by OR, AND, XOR, NOT or FLIP (the second's hits flip the first's
  * steps, for good), pitches by ADD, ALTERNATE, PICK or FLIP (the second rewrites the first's notes over time); a link
  * can run both ways. Each FX acts by its WHEN: always, sometimes, every Nth pass, on fills, or taking turns.
  *
@@ -26,7 +26,7 @@ const mod_info_t RH_INFO[R_NTYPES] = {
     {"EMPTY", "", 0, {{0, 0, 0, 0, 0}}},
     {"STEPS", "THE STEPS YOU WRITE (ARP: THE NOTES)", 0, {{0, 0, 0, 0, 0}}},
     {"EUCLID", "PULSES SPREAD EVENLY OVER ITS STEPS", 4,
-     {{"PULSES", 0, 32, 5, F_NUM}, {"STEPS", 1, 32, 16, F_NUM}, {"ROTATE", 0, 31, 0, F_NUM}, {"VELO", 1, 127, 100, F_NUM}}},
+     {{"PULSES", 0, 32, 5, F_NUM}, {"STEPS", 1, 32, 16, F_NUM}, {"ROTATE", 0, 31, 0, F_NUM}, {"VELOCITY", 1, 127, 100, F_NUM}}},
     {"RANDOM", "RANDOM HITS; LOCK KEEPS THEM", 2,
      {{"DENSITY", 0, 100, 25, F_PCT}, {"LOCK", 0, 100, 75, F_PCT}}},
 };
@@ -69,11 +69,17 @@ slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i)
     return kind == KIND_RH ? &tr->rh[i] : kind == KIND_PI ? &tr->pi[i] : &tr->fx[i];
 }
 
-uint32_t stack_used(uint32_t t, uint32_t kind)
+uint32_t stack_used(uint32_t t, uint32_t kind)          /* how many of its slots hold a module */
 {
-    uint32_t i;
-    for (i = 0; i < stack_size(kind) && slot_of(t, kind, i)->type; i++) {}
-    return i;
+    uint32_t i, n = 0;
+    for (i = 0; i < stack_size(kind); i++) n += slot_of(t, kind, i)->type != 0;
+    return n;
+}
+
+int slot_before(uint32_t t, uint32_t kind, uint32_t i)  /* the filled slot a link at i joins; -1: i is the first */
+{
+    while (i-- > 0) if (slot_of(t, kind, i)->type) return (int)i;
+    return -1;
 }
 
 uint32_t track_len(uint32_t t) { uint32_t l = tracks[t % NTRACK].len; return l < 1u ? 1u : l > MAXSTEP ? MAXSTEP : l; }
@@ -116,7 +122,7 @@ static void slot_defaults(slot_t *s, uint32_t kind, uint32_t type)
 
 void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
 {
-    uint32_t k, n = stack_size(kind);
+    uint32_t n = stack_size(kind);
     slot_t *s;
     if (t >= NTRACK || i >= n || type >= ntypes(kind)) return;
     s = slot_of(t, kind, i);
@@ -126,19 +132,19 @@ void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
         slot_defaults(s, kind, type);
         s->link = link; s->cross = cross; s->amount = amount ? amount : 50u;
         s->when = when; s->every = every ? every : 4u; s->chance = chance ? chance : 50u;
-    } else {                                            /* removed: the ones after it move up */
+    } else {                                            /* emptied: the others stay where they are */
         s->type = 0;
-        for (k = i; k + 1u < n; k++) *slot_of(t, kind, k) = *slot_of(t, kind, k + 1u);
-        slot_of(t, kind, n - 1u)->type = 0;
     }
     seq_preview();
 }
 
-int slot_add(uint32_t t, uint32_t kind)
+int slot_add(uint32_t t, uint32_t kind)                 /* into the first empty slot */
 {
-    uint32_t i = stack_used(t, kind);
+    uint32_t i;
     slot_t *s;
-    if (t >= NTRACK || i >= stack_size(kind)) return -1;
+    if (t >= NTRACK) return -1;
+    for (i = 0; i < stack_size(kind) && slot_of(t, kind, i)->type; i++) {}
+    if (i >= stack_size(kind)) return -1;
     s = slot_of(t, kind, i);
     s->link = kind == KIND_RH ? L_OR : L_ADD;
     s->cross = 0; s->amount = 50u; s->when = W_ON; s->every = 4u; s->chance = 50u;
@@ -271,8 +277,12 @@ static void fx_active(const track_t *tr, uint32_t t, uint32_t pass, int preview,
         default: on[k] = 1; break;
         }
     }
-    for (k = 0; k + 1u < NFX; k++)                      /* ALTERNATE: the next one takes the other passes */
-        if (tr->fx[k].type && slot_u8_live(&tr->fx[k], DP_WHEN, tr->fx[k].when % W_N, 0, W_N - 1u) == W_ALT) on[k + 1u] = on[k + 1u] && pass % 2u == 1u;
+    for (k = 0; k + 1u < NFX; k++) {                    /* ALTERNATE: the next one takes the other passes */
+        uint32_t j = k + 1u;
+        while (j < NFX && !tr->fx[j].type) j++;
+        if (j < NFX && tr->fx[k].type && slot_u8_live(&tr->fx[k], DP_WHEN, tr->fx[k].when % W_N, 0, W_N - 1u) == W_ALT)
+            on[j] = on[j] && pass % 2u == 1u;
+    }
 }
 
 typedef struct { uint8_t hit, pitch, vel, gate; disp_t d; } step_out_t;
@@ -282,22 +292,24 @@ static step_out_t run_step(uint32_t t, uint32_t st, uint32_t h, uint32_t pass, i
 {
     track_t *tr = &tracks[t];
     step_out_t o;
-    uint32_t k, nr = stack_used(t, KIND_RH), np = stack_used(t, KIND_PI);
+    uint32_t k, ra, pa0;
     rh_out_t a, b;
     int r, first, on[NFX];
-    uint32_t p, written, by = 0, rby;
+    uint32_t p, written, by = 0, rby, prev;
     o.hit = 0; o.pitch = REST; o.vel = 100u; o.gate = 6u;
     o.d.written = REST; o.d.played = REST; o.d.kind = K_NONE; o.d.by = 0;
-    if (!nr) return o;
+    for (ra = 0; ra < NRH && !tr->rh[ra].type; ra++) {}   /* the first rhythm module: A */
+    if (ra >= NRH) return o;
 
     /* rhythm */
-    a = rhythm_one(tr, &tr->rh[0], st, preview);
+    a = rhythm_one(tr, &tr->rh[ra], st, preview);
     first = a.hit;
     r = a.hit;
     if (a.hit) { o.vel = a.vel; o.gate = a.gate; }
-    for (k = 1; k < nr; k++) {
+    for (k = ra + 1u, prev = ra; k < NRH; k++) {
         slot_t *s = &tr->rh[k];
         int was = r;
+        if (!s->type) continue;
         b = rhythm_one(tr, s, st, preview);
         switch (slot_u8_live(s, DP_LINK, s->link % L_RN, 0, L_RN - 1u)) {
         case L_OR: r = r || b.hit; break;
@@ -305,25 +317,29 @@ static step_out_t run_step(uint32_t t, uint32_t st, uint32_t h, uint32_t pass, i
         case L_XOR: r = r != (int)b.hit; break;
         case L_NOT: r = r && !b.hit; break;
         default:                                        /* FLIP: B's hits flip A's step, for good */
-            if (!preview && b.hit && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) flip(&tr->rh[k - 1u], st);
+            if (!preview && b.hit && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) flip(&tr->rh[prev], st);
             if (!preview && s->cross && was && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) flip(s, st);
             break;
         }
         if (r && !was) { by = BY(KIND_RH, s->type); if (b.hit) { o.vel = b.vel; o.gate = b.gate; } }
         if (!r && was) by = BY(KIND_RH, s->type);
+        prev = k;
     }
     if (!r && !first) return o;
     rby = by;                                           /* who added or dropped it */
 
     /* pitch */
-    if (np) {
-        uint32_t pa = pitch_one(tr, &tr->pi[0], st, h, preview);
+    for (pa0 = 0; pa0 < NPI && !tr->pi[pa0].type; pa0++) {}
+    if (pa0 < NPI) {
+        uint32_t pa = pitch_one(tr, &tr->pi[pa0], st, h, preview);
         written = pa <= 127u ? pa : 48u;
         p = written;
-        for (k = 1; k < np; k++) {
+        for (k = pa0 + 1u, prev = pa0; k < NPI; k++) {
             slot_t *s = &tr->pi[k];
-            uint32_t pb = pitch_one(tr, s, st, h, preview), before = p;
-            if (pb > 127u) continue;
+            uint32_t pb, before = p;
+            if (!s->type) continue;
+            pb = pitch_one(tr, s, st, h, preview);
+            if (pb > 127u) { prev = k; continue; }
             switch (slot_u8_live(s, DP_LINK, s->link % L_PN, 0, L_PN - 1u)) {
             case L_ADD: { int32_t q = (int32_t)p + (int32_t)pb - (int32_t)pitch_base(s); p = (uint32_t)(q < 0 ? 0 : q > 127 ? 127 : q); break; }
             case L_ALT: if (h % 2u) p = pb; break;
@@ -334,11 +350,12 @@ static step_out_t run_step(uint32_t t, uint32_t st, uint32_t h, uint32_t pass, i
                 break;
             }
             default:                                    /* FLIP: B rewrites A's note at this step, over time */
-                if (!preview && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) tr->pi[k - 1u].notes[st] = (uint8_t)pb;
+                if (!preview && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) tr->pi[prev].notes[st] = (uint8_t)pb;
                 if (!preview && s->cross && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) s->notes[st] = (uint8_t)before;
                 break;
             }
             if (p != before) by = BY(KIND_PI, s->type);
+            prev = k;
         }
     } else {
         written = p = 48u;
@@ -351,10 +368,10 @@ static step_out_t run_step(uint32_t t, uint32_t st, uint32_t h, uint32_t pass, i
 
     /* FX */
     fx_active(tr, t, pass, preview, on);
-    for (k = 0; k < NFX && tr->fx[k].type; k++) {
+    for (k = 0; k < NFX; k++) {
         slot_t *s = &tr->fx[k];
         uint32_t before = p;
-        if (!on[k]) continue;
+        if (!s->type || !on[k]) continue;
         switch (s->type) {
         case F_CHANCE:
             if (!preview && rnd() % 100u >= (uint32_t)slot_live(s, KIND_FX, 0)) {
@@ -447,7 +464,7 @@ static void tick(void)
             if (stp[t] >= cur_len[t]) stp[t] = 0;
         }
         div = cur_div[t] < 1u ? 1u : cur_div[t];
-        if (!tr->rh[0].type || tick_n % div) continue;
+        if (!stack_used(t, KIND_RH) || tick_n % div) continue;
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
         if (st == 0u)                                   /* a new pass: SOMETIMES rolls its dice */

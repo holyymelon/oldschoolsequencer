@@ -7,10 +7,10 @@ without an FM-1 and without downloading anything.
 
 writes into OUT-DIR:
   screen-start.png    the tracks screen, playing, at 2 x
-  screens.png         every screen side by side: tracks, track set, a track's modules, a link and its deep page,
-                      an FX's WHEN, the notes in four views, 32 steps zoomed, modulation (the 8 modulators, the
-                      routes, an LFO's and a STEP's deep pages), a module's deep page, settings, the controls, the
-                      voice's filter (modulated), one track alone; the sequencer playing the default set
+  screens.png         every screen side by side, reached the way a person would (the buttons, the keys, the
+                      encoders): HOME, SEQ (a step held, steps 17-32, the grid, 128 steps), EDIT (a link, HOW), FX's
+                      WHEN, LFO (held, its routes, WHERE, STEP's values), the voice's filter, GLO and the controls,
+                      SEL held, one track; the sequencer playing the default set
   emu-audio.wav       the default set playing, as the emulated FM-1 sounds
   emu-log.txt         fm1-dock's log and its render load (how much of the audio time the module takes)
 """
@@ -24,32 +24,35 @@ from PIL import Image, ImageDraw
 
 # the panel's ids (fm1-live's FM1_BENCH_KEYS): buttons by hb_module.h's ids, encoders as eN:clicks
 # (e0 SELECT, e1 ALGO, e2..e5 the four knobs, e6 PRESETS)
-FX, SEL, ENV, LFO, EDIT, GLO, ARP, SEQ, PLAY = 2, 3, 4, 5, 6, 7, 10, 11, 12
+OCT_UP, FX, SEL, ENV, LFO, EDIT, GLO, HOME, ARP, SEQ, PLAY = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12
+WHITE = [14 + k for k in (0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26)]   # the keys: 14 + k (F3 = 0)
+BLACK = [14 + k for k in (1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25)]
 def press(t, b): return [f"{t}:{b}", f"{t + 40}:{b}^"]
+def hold(t, b): return [f"{t}:{b}"]                      # (held still when the picture is taken)
 RUN = press(600, PLAY)
-TRACK2 = RUN + ["800:e0:1"] + press(900, EDIT)          # track 2, its first module (2 LFO moves its pulses)
+TRACK2 = RUN + ["800:e1:1"]                              # ALGORITHM: track 2
 LONG = 8000                                             # (the modulators' pictures: 7 seconds of them)
 SHOTS = [
-    ("TRACKS", RUN),
-    ("TRACK SET", RUN + press(900, SEQ)),
-    ("TRACK", TRACK2),
-    ("LINK", TRACK2 + ["1100:e0:1"]),
-    ("LINK DEEP", TRACK2 + ["1100:e0:1"] + press(1300, SEL)),
-    ("FX WHEN", TRACK2 + ["1100:e0:7"] + press(1300, EDIT)),
-    ("BARS", RUN + press(900, ARP)),
-    ("ROLL", RUN + press(900, ARP) + press(1100, ARP)),
-    ("LIST", RUN + press(900, ARP) + press(1100, ARP) + press(1300, ARP)),
-    ("GRID", RUN + press(900, ARP) + press(1100, ARP) + press(1300, ARP) + press(1500, ARP)),
-    ("32 STEPS", RUN + ["800:e0:3"] + press(900, ARP) + ["1100:e6:1"]),
-    ("MODULATION", RUN + press(900, LFO), LONG),
-    ("ROUTES", RUN + press(900, LFO) + press(1100, LFO)),
-    ("LFO DEEP", RUN + press(900, LFO) + ["1000:e0:1"] + press(1100, SEL), LONG),
-    ("STEP DEEP", RUN + press(900, LFO) + ["1000:e0:4"] + press(1100, SEL), LONG),
-    ("MODULE DEEP", TRACK2 + press(1100, SEL)),
-    ("SETTINGS", RUN + press(900, GLO)),
-    ("CONTROLS", RUN + [f"900:{GLO}", f"3400:{GLO}^"]),
-    ("VOICE FILTER", RUN + press(900, ENV) + press(1100, ENV) + press(1300, ENV)),
-    ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, GLO) + press(1500, GLO)),
+    ("HOME", RUN),
+    ("SEQ", RUN + press(900, SEQ)),
+    ("SEQ, A STEP HELD", RUN + press(900, SEQ) + hold(1100, WHITE[3]) + ["1300:e2:5"]),
+    ("SEQ, STEPS 17-32", RUN + ["800:e1:3"] + press(900, SEQ) + press(1100, OCT_UP)),
+    ("SEQ, GRID", RUN + press(900, SEQ) + ["1100:e6:-1"]),
+    ("EDIT", TRACK2 + press(900, EDIT)),
+    ("EDIT, LINK", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + ["1300:e0:1"]),
+    ("EDIT, HOW", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + ["1300:e0:5"]),
+    ("FX, WHEN", TRACK2 + press(900, FX) + press(1100, BLACK[1]) + ["1300:e0:1"]),
+    ("LFO HELD", TRACK2 + press(900, EDIT) + hold(1100, LFO)),
+    ("LFO", RUN + press(900, LFO), LONG),
+    ("LFO, ROUTES", RUN + press(900, LFO) + press(1100, LFO), LONG),
+    ("LFO, WHERE", RUN + press(900, LFO) + press(1100, LFO) + press(1300, LFO)),
+    ("LFO, STEP", RUN + press(900, LFO) + press(1100, BLACK[4]) + ["1300:e0:3"], LONG),
+    ("ENV, FILTER", RUN + press(900, ENV) + press(1100, ENV) + press(1300, ENV)),
+    ("GLO", RUN + press(900, GLO)),
+    ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO)),
+    ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
+    ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
+    ("128 STEPS", RUN + press(900, SEQ) + ["1100:e2:112"] + press(1300, SEQ) + ["1500:e3:3"]),
 ]
 SHOT_MS = 3000
 

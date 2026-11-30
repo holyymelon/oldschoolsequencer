@@ -89,12 +89,13 @@ extern struct oss_set { uint8_t tempo, clock, view, swing, ntracks; } set;
 const mod_info_t *slot_info(uint32_t kind, uint32_t type);
 slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i);
 uint32_t stack_size(uint32_t kind);
-uint32_t stack_used(uint32_t t, uint32_t kind);        /* modules in the stack (they sit at the front) */
+uint32_t stack_used(uint32_t t, uint32_t kind);        /* how many of the stack's slots hold a module */
+int slot_before(uint32_t t, uint32_t kind, uint32_t i); /* the filled slot a link at i joins; -1: none */
 uint32_t ntypes(uint32_t kind);
 int32_t slot_get(const slot_t *s, uint32_t kind, uint32_t i);
 void slot_set(slot_t *s, uint32_t kind, uint32_t i, int32_t v);
-void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type);   /* type 0: removes it, the rest move up */
-int slot_add(uint32_t t, uint32_t kind);                /* the stack's first free slot, a default type; -1 full */
+void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type);   /* type 0: empties it (the others stay) */
+int slot_add(uint32_t t, uint32_t kind);                /* the stack's first empty slot, a default type; -1 full */
 uint32_t track_len(uint32_t t);
 void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n);   /* rhythm module k's hits, as written */
 

@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* OLDSCHOOL on a computer: a fake fm1-dock host drives the module through its panel, as a person would, and
  * checks what comes out: the default set's notes and what each module did to them, every rhythm and pitch link,
- * FLIP evolving, WHEN, 128-step tracks, the clock (internal and USB), recording, FUNC, saving, every screen, every
+ * slots that keep their places, FLIP evolving, WHEN, 128-step tracks, modulation, the clock (internal and USB); the
+ * controls as the FM-1 prints them: the white keys as steps (and their lights), the black keys picking tracks, slots
+ * and modulators, OCT as step pages, PRESETS, SEL's shortcuts, LFO + a knob, SAVE held, REC; every screen, every
  * knob to both ends, the sound (no clipping, a voice that falls silent). Pictures of every screen: build/host/.
  *
  *   tests/run_host.sh [path to fm1-dock]      (the module's sources are built with flags that refuse double) */
@@ -27,7 +29,8 @@ static void h_log_u32(const char *s, uint32_t v) { printf("log: %s%08x\n", s, v)
 static void h_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 static void h_text(int32_t x, int32_t y, int32_t w, uint32_t big, const char *s, uint16_t fg, uint32_t center)
 { (void)x; (void)y; (void)w; (void)big; (void)s; (void)fg; (void)center; }
-static void h_led(uint32_t id, uint32_t on) { (void)id; (void)on; }
+static uint8_t leds[14 + 27];                           /* the lights, as the module left them */
+static void h_led(uint32_t id, uint32_t on) { if (id < sizeof leds) leds[id] = (uint8_t)on; }
 static uint32_t h_rand(void) { return (uint32_t)rand(); }
 static uint8_t rec_buf[240];
 static uint32_t rec_n;
@@ -119,12 +122,20 @@ static uint32_t count_hits(uint32_t t)
 }
 #define BY(kind, type) ((uint8_t)((kind) << 4 | (type)))
 
+/* the keys: the white ones (steps in SEQ), the black ones (tracks, slots, modulators) */
+static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+#define LK(k) leds[14 + (k)]
+static void tap(uint32_t k) { key(k, 1); run_ms(10, 0); key(k, 0); run_ms(10, 0); }
+static void down(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); run_ms(10, 0); }
+static void up(uint32_t id) { M.ui(HB_EV_BTN_UP | id, 0); run_ms(10, 0); }
+
 static void clear_track(uint32_t t)
 {
     uint32_t k;
-    while (stack_used(t, KIND_RH)) slot_type(t, KIND_RH, 0, 0);
-    while (stack_used(t, KIND_PI)) slot_type(t, KIND_PI, 0, 0);
-    while (stack_used(t, KIND_FX)) slot_type(t, KIND_FX, 0, 0);
+    for (k = 0; k < NRH; k++) slot_type(t, KIND_RH, k, 0);
+    for (k = 0; k < NPI; k++) slot_type(t, KIND_PI, k, 0);
+    for (k = 0; k < NFX; k++) slot_type(t, KIND_FX, k, 0);
     for (k = 0; k < MAXSTEP; k++) tracks[t].note[k] = REST;
     tracks[t].len = 16; tracks[t].div = 1; tracks[t].dest = DEST_OFF; tracks[t].mute = 0;
 }
@@ -169,7 +180,7 @@ int main(int argc, char **argv)
             CHECK(p == 60 || p == 63 || p == 67 || p == 65 || p == 62, "track 3: PICK plays only the written notes (got %u)", p);
         }
     CHECK(track_len(3) == 32, "track 4: 32 steps");
-    shot("tracks-stopped");
+    shot("home-stopped");
 
     /* 2. every rhythm link, on a track of our own: STEPS (every other step) and EUCLID (5 of 16) */
     clear_track(7);
@@ -231,106 +242,171 @@ int main(int argc, char **argv)
         for (s = 0; s < 16; s++) flipped += tracks[3].rh[0].bits[s] != 0;
         CHECK(flipped > 0, "FLIP: the euclid's steps changed for good");
     }
-    shot("tracks");
-    set.ntracks = 1; run_ms(100, 0); shot("tracks-1");
-    set.ntracks = 2; run_ms(100, 0); shot("tracks-2");
-    set.ntracks = 8; run_ms(100, 0); shot("tracks-8");
+    shot("home-8");
+    set.ntracks = 1; run_ms(100, 0); shot("home-1");
+    set.ntracks = 2; run_ms(100, 0); shot("home-2");
     set.ntracks = 4;
     clear_track(6); clear_track(7);
     seq_preview();
 
-    /* 5. the screens, the way the buttons lead there */
-    btn(HB_BTN_SEQ); shot("trackset"); btn(HB_BTN_SEQ);
-    enc(HB_ENC_SELECT, 1);                              /* track 2 */
-    btn(HB_BTN_EDIT); shot("track");                    /* its first rhythm module */
-    enc(HB_ENC_SELECT, 1); shot("track-link");          /* the link: XOR */
-    btn(HB_BTN_SEL); shot("deep-link"); btn(HB_BTN_SEL);
-    enc(HB_ENC_SELECT, 1); btn(HB_BTN_SEL); shot("deep-module"); btn(HB_BTN_SEL);
-    enc(HB_ENC_SELECT, 10); enc(HB_ENC_SELECT, -1);     /* the last FX: SCALE */
-    btn(HB_BTN_EDIT); shot("track-fx-when");            /* EDIT again: its WHEN page */
-    {
-        uint32_t used = stack_used(1, KIND_FX);
-        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);           /* FUNC + FX: remove it */
-        M.ui(HB_EV_BTN_DOWN | HB_BTN_FX, 0); M.ui(HB_EV_BTN_UP | HB_BTN_FX, 0);
-        M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
-        run_ms(20, 0);
-        CHECK(stack_used(1, KIND_FX) == used - 1, "FUNC+FX removes the module (%u > %u)", used, stack_used(1, KIND_FX));
-        btn(HB_BTN_FX);                                 /* FX: adds one back */
-        CHECK(stack_used(1, KIND_FX) == used, "FX adds a module");
-    }
-    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, -1);            /* track 1: the pitch link page */
-    btn(HB_BTN_SEQ); btn(HB_BTN_SEQ);
-    enc(HB_ENC_SELECT, 2);                              /* track 3, PICK */
-    btn(HB_BTN_EDIT); enc(HB_ENC_SELECT, 5); btn(HB_BTN_SEL); shot("deep-pitch-link"); btn(HB_BTN_SEL);
-    enc(HB_ENC_SELECT, -1); btn(HB_BTN_SEL); shot("deep-pitch"); btn(HB_BTN_SEL);   /* STEPS' own words */
-    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, -2);            /* track 1 */
+    /* 5. HOME: ALGORITHM and the black keys pick the track; their lights show which */
+    if (running) btn(HB_BTN_PLAY);                      /* (stopped, from here) */
+    run_ms(20, 0);
+    CHECK(!running, "PLAY stops it");
+    shot("home");
+    CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2 && LK(BK[3]) == 2 && LK(BK[4]) == 0 && leds[HB_BTN_HOME] == 1,
+          "HOME: track 1 bright, 2-4 dim, 5 dark; HOME lit (%u %u %u %u)", LK(BK[0]), LK(BK[1]), LK(BK[3]), LK(BK[4]));
+    enc(HB_ENC_ALGORITHM, 1);
+    CHECK(LK(BK[1]) == 1 && LK(BK[0]) == 2, "ALGORITHM: track 2");
+    tap(BK[2]);
+    CHECK(LK(BK[2]) == 1, "black key 3: track 3");
+    tap(BK[6]);
+    CHECK(LK(BK[2]) == 1, "black key 7: not in use, track 3 stays");
+    tap(BK[0]);
+
+    /* 6. SEQ: the white keys are the steps */
+    btn(HB_BTN_SEQ);
+    CHECK(leds[HB_BTN_SEQ] == 1 && leds[HB_BTN_HOME] == 0, "SEQ lit, HOME not");
+    CHECK(LK(WK[0]) == 2 && LK(WK[1]) == 0 && LK(WK[2]) == 2, "a note: dim; a rest: dark (%u %u %u)", LK(WK[0]), LK(WK[1]), LK(WK[2]));
+    tap(WK[1]);
+    CHECK(tracks[0].note[1] == 48, "a tap on a rest: a note (the track's first, C3) (%u)", tracks[0].note[1]);
+    CHECK(LK(WK[1]) == 2, "and its light");
+    tap(WK[1]);
+    CHECK(tracks[0].note[1] == REST, "a tap on a note: a rest");
+    key(WK[3], 1); run_ms(20, 0);
+    enc(HB_ENC_KNOB1, 5);
+    shot("seq-held");
+    key(WK[3], 0); run_ms(20, 0);
+    CHECK(tracks[0].note[3] == 53, "held + KNOB 1: its note (C3 + 5 = F3), and it stays (%u)", tracks[0].note[3]);
+    tap(WK[3]);
+    CHECK(tracks[0].note[3] == REST, "tapped again: off");
+    key(WK[0], 1); key(WK[2], 1); run_ms(20, 0);
+    enc(HB_ENC_KNOB2, -20);
+    key(WK[0], 0); key(WK[2], 0); run_ms(20, 0);
+    CHECK(tracks[0].vel[0] == 80 && tracks[0].vel[2] == 80 && tracks[0].note[0] == 48, "two held + KNOB 2: both velocities (%u %u)", tracks[0].vel[0], tracks[0].vel[2]);
+    btn(HB_BTN_PLAY);
     run_ms(700, 0);
-    btn(HB_BTN_ARP);                                    /* its notes, in every view */
+    CHECK(LK(WK[pos[0] % 16u]) == 1, "playing: the playhead's key bright");
+    shot("seq");
+    btn(HB_BTN_PLAY);
+    enc(HB_ENC_ALGORITHM, 3);                           /* track 4: 32 steps */
+    CHECK(leds[HB_BTN_OCT_UP] == 1 && leds[HB_BTN_OCT_DOWN] == 0, "OCT+ lit: more steps that way");
+    btn(HB_BTN_OCT_UP);
+    CHECK(leds[HB_BTN_OCT_UP] == 0 && leds[HB_BTN_OCT_DOWN] == 1, "OCT+: steps 17-32");
+    tap(WK[0]);
+    CHECK(tracks[3].note[16] <= 127u, "white key 1 on page 2: step 17");
+    shot("seq-page-2");
+    tap(WK[0]);
+    btn(HB_BTN_OCT_DOWN);
+    btn(HB_BTN_SEQ);                                    /* again: VIEW */
     for (k = 0; k < VIEW_N; k++) {
         static const char *const V[VIEW_N] = {"list", "grid", "bars", "roll"};
-        while (set.view != k) btn(HB_BTN_ARP);
-        run_ms(140, 0);
+        while (set.view != k) enc(HB_ENC_PRESETS, 1);
+        run_ms(60, 0);
         shot(V[k]);
     }
-    tracks[0].len = 128;                                /* 128 steps: pages, and the zoom */
+    set.view = VIEW_BARS;
+    enc(HB_ENC_KNOB2, 1);                               /* ZOOM 32 */
+    shot("bars-32");
+    enc(HB_ENC_ALGORITHM, -3);
+    tracks[0].len = 128;                                /* 128 steps: the zoom */
     for (s = 16; s < 128; s++) tracks[0].note[s] = tracks[0].note[s % 16];
     seq_preview();
-    set.view = VIEW_BARS;
-    enc(HB_ENC_PRESETS, 3); run_ms(140, 0); shot("bars-128");
-    enc(HB_ENC_PRESETS, -2); run_ms(140, 0); shot("bars-32");
-    enc(HB_ENC_PRESETS, -1);
+    enc(HB_ENC_KNOB2, 3); run_ms(60, 0); shot("bars-128");
+    enc(HB_ENC_KNOB2, -3);
     tracks[0].len = 16;
     for (s = 16; s < 128; s++) tracks[0].note[s] = REST;
     seq_preview();
-    btn(HB_BTN_GLO); shot("settings");
-    btn(HB_BTN_GLO); shot("settings-2");
-    btn(HB_BTN_GLO);
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);               /* GLO held alone: the controls (shot below, with LFO) */
-    run_ms(800, 0);
-    M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
-    btn(HB_BTN_ENV); shot("voice");
+
+    /* 7. EDIT: the black keys pick the slot, PRESETS what's in it, SELECT its pages */
+    enc(HB_ENC_ALGORITHM, 1);                           /* track 2: EUCLID XOR RANDOM + RANDOM > CHANCE > SCALE */
+    btn(HB_BTN_EDIT);
+    shot("edit");
+    CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2 && LK(BK[2]) == 0 && LK(BK[5]) == 2 && LK(BK[6]) == 0,
+          "EDIT: rhythm 1 bright, rhythm 2 dim, rhythm 3 dark, pitch 1 dim, pitch 2 dark");
+    tap(BK[1]);                                         /* rhythm 2: RANDOM */
+    enc(HB_ENC_SELECT, 1);                              /* its LINK */
+    shot("edit-link");
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(tracks[1].rh[1].link == L_NOT, "LINK page, KNOB 1: XOR > NOT (%u)", tracks[1].rh[1].link);
+    enc(HB_ENC_KNOB1, -1);
+    enc(HB_ENC_SELECT, 5);
+    shot("edit-how");
+    tap(BK[0]);                                         /* rhythm 1: EUCLID > EMPTY */
+    enc(HB_ENC_PRESETS, -5);
+    CHECK(tracks[1].rh[0].type == 0 && tracks[1].rh[1].type == R_RANDOM, "PRESETS to EMPTY: rhythm 1 empty, RANDOM stays in 2");
+    CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2, "its light: chosen; RANDOM's: dim");
+    shot("edit-empty");
+    enc(HB_ENC_PRESETS, 2);
+    CHECK(tracks[1].rh[0].type == R_EUCLID, "PRESETS back: EUCLID");
+    tap(BK[7]);                                         /* pitch 3, with pitch 2 empty */
+    enc(HB_ENC_PRESETS, 1);
+    CHECK(tracks[1].pi[2].type == P_STEPS && tracks[1].pi[1].type == 0, "PRESETS on pitch 3: STEPS there, a gap before it");
+    CHECK(slot_before(1, KIND_PI, 2) == 0, "its link joins pitch 1");
+    enc(HB_ENC_PRESETS, -1);
+
+    /* 8. FX: the first four black keys */
+    btn(HB_BTN_FX);
+    tap(BK[1]);                                         /* FX 2: SCALE */
+    enc(HB_ENC_SELECT, 1);                              /* its WHEN */
+    shot("fx-when");
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(tracks[1].fx[1].when == W_FILL, "WHEN page, KNOB 1: EVERY > FILL (%u)", tracks[1].fx[1].when);
+    enc(HB_ENC_KNOB1, -1);
+    btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV);  /* ENV, again, again: the filter */
+    shot("env");
+    btn(HB_BTN_GLO); shot("glo");
+    btn(HB_BTN_GLO); shot("glo-controls");
+    down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
+
+    /* SEL: mute, copy and paste, FILL, from the top */
     btn(HB_BTN_SEQ);
-    btn(HB_BTN_PLAY);
-    run_ms(50, 0);
-    CHECK(!running, "PLAY again stops it");
-
-    /* 6. FUNC: + a key goes to a track; + ARP is FILL while held */
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);
-    key(2, 1); key(2, 0);
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_ARP, 0);
-    CHECK(fill_on, "FUNC+ARP: FILL");
-    M.ui(HB_EV_BTN_UP | HB_BTN_ARP, 0);
-    M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
-    run_ms(20, 0);
+    down(HB_BTN_SEL);
+    tap(BK[2]);
+    CHECK(tracks[2].mute, "SEL + black key 3: track 3 muted");
+    tap(BK[2]);
+    CHECK(!tracks[2].mute, "again: unmuted");
+    tap(WK[0]); tap(WK[5]);
+    CHECK(tracks[1].note[5] == tracks[1].note[0] && tracks[1].vel[5] == tracks[1].vel[0], "SEL + step 1, then step 6: pasted");
+    down(HB_BTN_ARP);
+    CHECK(fill_on, "SEL + ARP: FILL");
+    up(HB_BTN_ARP);
     CHECK(!fill_on, "FILL ends with ARP");
+    up(HB_BTN_SEL);
+    tracks[1].note[5] = REST;
+    seq_preview();
 
-    /* 7. recording: REC, stopped: the keys write at the cursor and move it on */
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); key(0, 1); key(0, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);   /* track 1 */
-    btn(HB_BTN_ARP);
-    enc(HB_ENC_SELECT, -40);
+    /* REC: every key plays and records, at the step chosen */
+    enc(HB_ENC_ALGORITHM, -1);                          /* track 1 */
+    tap(WK[8]); tap(WK[8]);                             /* step 9 chosen (on, then off again) */
     btn(HB_BTN_REC);
-    for (k = 0; k < 4; k++) { key(k * 2u, 1); key(k * 2u, 0); run_ms(10, 0); }
-    for (s = 0; s < 16; s++)                            /* (the step knob wraps, so: wherever the run starts) */
-        if (tracks[0].note[s] == 53 && tracks[0].note[(s + 1) % 16] == 55 && tracks[0].note[(s + 2) % 16] == 57 && tracks[0].note[(s + 3) % 16] == 59) break;
-    CHECK(s < 16 && tracks[0].note[(s + 1) % 16] == 55 && tracks[0].note[(s + 2) % 16] == 57 && tracks[0].note[(s + 3) % 16] == 59,
-          "the keys wrote F3 G3 A3 B3 on four steps in a row (from step %u)", s + 1);
+    tap(0); tap(2); tap(1);                             /* F3, G3, F#3 (a black key: it plays too) */
+    CHECK(tracks[0].note[8] == 53 && tracks[0].note[9] == 55 && tracks[0].note[10] == 54,
+          "REC: F3 G3 F#3 on steps 9-11 (%u %u %u)", tracks[0].note[8], tracks[0].note[9], tracks[0].note[10]);
     btn(HB_BTN_REC);
 
-    /* 8. every knob on every screen, to both ends; every module type through ALGO */
+    /* every knob on every page of every section, to both ends; PRESETS through every type */
     {
-        static const uint32_t SCR_BTN[] = {HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_ARP, HB_BTN_ENV};
-        uint32_t b, i;
+        static const uint32_t SEC_BTN[] = {HB_BTN_HOME, HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_FX, HB_BTN_LFO, HB_BTN_ENV, HB_BTN_GLO};
+        uint32_t b, pg, i;
         btn(HB_BTN_PLAY);
-        for (b = 0; b < 4; b++) {
-            btn(SCR_BTN[b]);
-            for (k = 0; k < 4; k++) { enc(HB_ENC_KNOB1 + k, 300); run_ms(30, 0); enc(HB_ENC_KNOB1 + k, -300); run_ms(30, 0); }
-        }
-        btn(HB_BTN_EDIT);
-        for (i = 0; i < 14; i++) {                      /* every item of track 1, every type, every page */
-            for (k = 0; k < 5; k++) { enc(HB_ENC_ALGORITHM, 1); enc(HB_ENC_PRESETS, 1); enc(HB_ENC_KNOB1, 7); enc(HB_ENC_KNOB4, -9); run_ms(25, 0); }
-            enc(HB_ENC_SELECT, 1);
+        for (b = 0; b < 7; b++) {
+            btn(SEC_BTN[b]);
+            for (i = 0; i < 6; i++) {                   /* six slots (or tracks, or modulators) */
+                tap(BK[i < 3 ? i : i + 2]);
+                for (pg = 0; pg < 8; pg++) {
+                    for (k = 0; k < 4; k++) { enc(HB_ENC_KNOB1 + k, 300); enc(HB_ENC_KNOB1 + k, -300); }
+                    enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, (int32_t)(pg % 3) - 1);
+                    enc(HB_ENC_SELECT, 1);
+                    run_ms(25, 0);
+                }
+                enc(HB_ENC_SELECT, -9);
+            }
         }
         btn(HB_BTN_PLAY);
+        btn(HB_BTN_HOME);
+        for (k = 0; k < NP; k++) P[k] = DEF[k];        /* (the voice as it was) */
+        CHECK(!running, "stopped after the sweep");
     }
 
     /* 9. modulation: what a route does to the notes and the sound; the knob as set never moves */
@@ -436,64 +512,85 @@ int main(int argc, char **argv)
         btn(HB_BTN_PLAY);
     }
 
-    /* LFO held + a knob turned: the modulator shown goes there */
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); key(6, 1); key(6, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);   /* track 7 */
-    btn(HB_BTN_LFO);                                    /* MODULATION */
-    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 1);      /* 2 LFO */
-    btn(HB_BTN_EDIT);                                   /* track 7, its EUCLID */
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_LFO, 0);
+    /* LFO: the black keys pick the modulator; held + a knob anywhere: a route */
+    btn(HB_BTN_HOME);
+    tap(BK[6]);                                         /* track 7 */
+    btn(HB_BTN_LFO);
+    CHECK(leds[HB_BTN_LFO] == 1, "LFO tapped: modulation, lit");
+    tap(BK[1]);                                         /* 2 LFO */
+    CHECK(LK(BK[1]) == 1 && LK(BK[0]) == 2, "its light bright, 1 LFO's dim");
+    btn(HB_BTN_EDIT);
+    tap(BK[0]);                                         /* track 7's EUCLID */
+    down(HB_BTN_LFO);
+    shot("lfo-held");
     enc(HB_ENC_KNOB1, 25);
-    M.ui(HB_EV_BTN_UP | HB_BTN_LFO, 0);
-    run_ms(20, 0);
+    up(HB_BTN_LFO);
     {
         uint32_t found = 0;
         for (k = 0; k < NROUTE; k++) found += routes[k].src == 2 && routes[k].dest == dest_slot(6, 0, 0) && routes[k].amount == 25;
         CHECK(found == 1, "LFO + KNOB 1 on track 7's EUCLID: 2 LFO > PULSES +25%%");
+        CHECK(leds[HB_BTN_EDIT] == 1, "and EDIT stays (LFO was held, not tapped)");
     }
     btn(HB_BTN_PLAY);
     run_ms(1500, 0);
-    shot("track-modulated");
-    btn(HB_BTN_SEL); shot("deep-modulated"); btn(HB_BTN_SEL);
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); key(0, 1); key(0, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);   /* track 1 */
+    shot("edit-modulated");
+    enc(HB_ENC_SELECT, 9); shot("edit-how-modulated"); enc(HB_ENC_SELECT, -9);
+    btn(HB_BTN_PLAY);
     for (k = 0; k < NROUTE; k++) route_remove(k);
     mod_defaults();
+    btn(HB_BTN_HOME); tap(BK[0]);
+    btn(HB_BTN_PLAY);
     btn(HB_BTN_LFO);
     run_ms(4000, 0);
-    shot("mod");
-    btn(HB_BTN_SEL); shot("mod-deep"); btn(HB_BTN_SEL);
-    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 4); btn(HB_BTN_SEL); shot("mod-deep-step");   /* 5 STEP */
-    enc(HB_ENC_KNOB1, -50);
-    CHECK(mods[4].val[0] == 50, "STEP's DEEP: KNOB 1 sets step 1 (%d)", mods[4].val[0]);
-    btn(HB_BTN_SEL);
-    btn(HB_BTN_LFO); shot("routes");                    /* LFO again: ROUTES */
+    shot("lfo");
+    btn(HB_BTN_LFO);                                    /* again: its ROUTES */
+    shot("lfo-routes");
+    enc(HB_ENC_KNOB3, 8);
+    CHECK(routes[1].via == 8, "ROUTES: KNOB 3 sets VIA (%u)", routes[1].via);
     {
         uint32_t n = route_count();
-        enc(HB_ENC_SELECT, 1);
-        enc(HB_ENC_KNOB3, 8);                           /* VIA 8 MIDI CC */
-        CHECK(routes[1].via == 8, "ROUTES: KNOB 3 sets VIA (%u)", routes[1].via);
-        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);
-        M.ui(HB_EV_BTN_DOWN | HB_BTN_FX, 0); M.ui(HB_EV_BTN_UP | HB_BTN_FX, 0);
-        M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
-        CHECK(route_count() == n - 1, "FUNC+FX removes the route");
+        enc(HB_ENC_KNOB1, 5);                           /* the NEW row */
+        enc(HB_ENC_KNOB2, 30);
+        CHECK(route_count() == n + 1, "ROUTES, NEW, AMOUNT: a route (%u)", route_count());
+        btn(HB_BTN_LFO);                                /* again: WHERE */
+        enc(HB_ENC_KNOB1, 1);                           /* PART: track 2 */
+        {
+            uint32_t r, ok = 0;
+            for (r = 0; r < NROUTE; r++) ok += routes[r].src == 2 && (routes[r].dest >> 8) == 0x11u;
+            CHECK(ok >= 2, "WHERE, PART: the route moves to track 2");
+        }
+        shot("lfo-where");
+        enc(HB_ENC_KNOB4, -30);
+        CHECK(route_count() == n, "WHERE, AMOUNT to 0: gone (%u)", route_count());
     }
-    btn(HB_BTN_LFO);                                    /* and back */
-    btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 2); run_ms(300, 0); shot("voice-modulated"); enc(HB_ENC_SELECT, -2);
-    btn(HB_BTN_LFO);
-    for (k = 0; k < 6; k++) { enc(HB_ENC_ALGORITHM, 1); enc(HB_ENC_KNOB1 + k % 4, 40); enc(HB_ENC_KNOB2, -70); run_ms(60, 0); }   /* every type */
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(800, 0); shot("help"); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
-    btn(HB_BTN_SEQ);
+    tap(BK[4]);                                         /* 5 STEP */
+    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 3);      /* its page STEPS 1-4 */
+    enc(HB_ENC_KNOB1, -50);
+    CHECK(mods[4].val[0] == 50, "5 STEP, page STEPS 1-4, KNOB 1: step 1 (%d)", mods[4].val[0]);
+    shot("lfo-step");
+    btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV);
+    run_ms(300, 0);
+    shot("env-modulated");
+    btn(HB_BTN_PLAY);
+    btn(HB_BTN_HOME);
 
     /* 10. saving: the set comes back, its modulation too */
     seq_init();
     route_turn(5, 0x4000u | P_RES, 33);
     mods[4].val[3] = -77;
+    bank_n = 0;
     btn(HB_BTN_SAVE);
-    CHECK(bank_n > 0 && banks_n[8] > 0, "SAVE writes all the banks");
+    CHECK(bank_n == 0, "SAVE tapped: nothing saved (it says to hold it)");
+    down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+    CHECK(bank_n > 0 && banks_n[8] > 0, "SAVE held: all the banks");
     tracks[0].rh[0].type = 0;
     for (k = 0; k < NROUTE; k++) route_remove(k);
     mods[4].val[3] = 0;
     CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
     CHECK(route_count() == 5 && dest_routes(0x4000u | P_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
+    tracks[0].mute = 1;
+    down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
+    CHECK(!tracks[0].mute, "SEL + SAVE: back to the saved set");
 
     /* 11. USB clock: start, 6 pulses a step, stop */
     set.clock = 1;

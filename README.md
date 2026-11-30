@@ -14,7 +14,7 @@ Render load and sound: [the branch builds](https://github.com/holyymelon/oldscho
 
 ## The sequencer
 
-1 to 8 **tracks** (SETTINGS > TRACKS), each 1 to 128 steps long with its own clock divider, output (the voice, or
+1 to 8 **tracks** (GLO > TRACKS), each 1 to 128 steps long with its own clock divider, output (the voice, or
 off) and mute. A track is three small **stacks**, read left to right:
 
 ```
@@ -23,8 +23,8 @@ PITCH   [RANDOM] +                   which note each hit gets
 FX      [CHANCE] [SCALE] +           what happens to it on the way out
 ```
 
-Up to 3 rhythm modules, 3 pitch modules and 4 FX. Between two stacked modules sits a **link**, and links are where
-the modules mutate each other:
+3 rhythm slots, 3 pitch slots and 4 FX slots; a slot keeps its place (an empty one is skipped). Between a module and
+the filled slot before it sits a **link**, and links are where the modules mutate each other:
 
 | Rhythm link | | Pitch link | |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ A link's AMOUNT sets how often a FLIP happens; BOTH WAYS makes A change B too.
 | Module | What it does |
 | --- | --- |
 | STEPS (rhythm) | the steps you write |
-| EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE, VELO |
+| EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE, VELOCITY |
 | RANDOM (rhythm) | random hits: DENSITY, and LOCK keeps them |
 | STEPS (pitch) | the notes you write: at their step, or in turn (LIST); BASE moves them |
 | RANDOM (pitch) | random notes between LOW and HIGH; LOCK keeps them |
@@ -47,12 +47,12 @@ A link's AMOUNT sets how often a FLIP happens; BOTH WAYS makes A change B too.
 | SHIFT | moves notes by semitones, on every Nth step |
 | SCALE | pulls notes into a scale (ten, from CHROMATIC to BLUES) |
 
-Every FX has a **WHEN**: ON, SOMETIMES (a pass at random), EVERY (Nth pass), FILL (while FILL is held), ALTERNATE.
+Every FX has a **WHEN**: ON, SOMETIMES (a pass at random), EVERY (Nth pass), FILL (while SEL + ARP is held), ALTERNATE.
 
 The screens show what happened to every note: solid = played as written; the written note dim and the played one
 solid = a module changed it; an outline = dropped; small = added. The step playing is spelled out: "7: C3 > G3 BY
-SHIFT". The notes come in four views (ARP, again for the next): LIST, GRID, BARS, ROLL; BARS and ROLL zoom out to
-32, 64 or 128 steps (PRESETS). The clock is internal (tempo, swing) or USB MIDI clock. SAVE keeps the whole set.
+SHIFT". The notes come in four views (PRESETS on SEQ): LIST, GRID, BARS, ROLL; BARS and ROLL zoom out to 32, 64 or
+128 steps (SEQ's second page). The clock is internal (tempo, swing) or USB MIDI clock. SAVE held keeps the whole set.
 
 ## Modulation
 
@@ -63,13 +63,13 @@ SHIFT". The notes come in four views (ARP, again for the next): LIST, GRID, BARS
 | LFO | a wave (sine, triangle, saw up, saw down, square), in time with the tempo (1/16 to 16 bars) or free (0.02-20 Hz) |
 | S&H | a new random value every 1/16 to 16 bars, smoothed or not; LOCK keeps them, so a loop of LENGTH values comes back |
 | ENV | an envelope (attack, decay), started by a track's notes |
-| STEP | its own 16 values, one every 1/16 to 16 bars (set them on its DEEP page) |
+| STEP | its own 16 values, one every 1/16 to 16 bars (set them on its STEPS pages) |
 | CHAOS | a restless line that never repeats |
 | VELOCITY | the velocity of a track's last note |
 | MIDI CC | a controller from MIDI in (the mod wheel is 1) |
 
-**Hold LFO and turn any knob, on any page**: the modulator shown on MODULATION goes to that knob, as deep as you turn
-(back to nothing, and the route is gone). 64 routes, each with an amount (±100 %) and an optional VIA: a second
+**Hold LFO and turn any knob, on any page**: the modulator shown on LFO goes to that knob, as deep as you turn (back
+to nothing, and the route is gone). LFO's ROUTES and WHERE pages do the same from a list. 64 routes, each with an amount (±100 %) and an optional VIA: a second
 modulator that scales it (a route VIA the mod wheel only moves while the wheel is up). A route can go to any module's
 knob, a link's type and amount, an FX's WHEN, a track's steps, divider and mute, the tempo and swing, every knob of the
 voice, and the modulators' own knobs. Never to which modules there are or where notes go.
@@ -81,33 +81,32 @@ ENV (track 1's notes) on the voice's resonance.
 
 ## Controls
 
-A button is a page; pressed again, it goes to the next page. The four knobs are always the four values shown in a
-row; SEL goes deeper. GLO held is **FUNC**.
+The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-controls.png)):
 
 | | |
 | --- | --- |
-| SEQ | the tracks / again: the track set (length, divider, output, mute) |
-| EDIT | the chosen track's stacks / again: the module's next page (an FX's WHEN) |
-| ARP | the track's notes / again: the next view |
+| HOME | every track; the knobs: the chosen track's main knobs |
+| SEQ | the chosen track's steps, **on the 16 white keys** / again: the view and zoom |
+| EDIT | its rhythm and pitch modules |
+| FX | its FX chain |
+| LFO | modulation: the 8 modulators, live / again: their routes / again: where a route goes |
 | ENV | the voice / again: its next page |
-| LFO | modulation: the 8 modulators, live / again: every route |
-| LFO held + a knob | route the modulator shown to that knob |
-| SELECT turn | choose: the track, a module or link, the step, the modulator, the route |
-| ALGO | the chosen module's, link's or modulator's type; on a "+", adds one |
-| PRESETS | the page; on the notes: the zoom |
-| KNOB 1-4 | the four values shown |
-| SEL | deeper (every knob, what each link does) / back |
-| FX | add a module to the chosen stack |
-| PLAY / REC | run and stop / the keys write steps |
-| GLO / GLO held | settings / every control |
-| FUNC + FX | remove the chosen module (on ROUTES: the chosen route) |
-| FUNC + a key | go to track 1-8 |
-| FUNC + ARP | FILL, while held |
-| FUNC + PLAY / SAVE | restart / reload the saved set |
-| FUNC + a knob | ten at a time |
-| OCT- / OCT+ | the keys' octave |
-| SAVE | save the set |
+| GLO | settings / again: every control |
+| PLAY / REC | run and stop / every key plays and records |
+| SAVE held | save the set |
+| SELECT | the page (the dots at the top right) |
+| ALGORITHM | the track |
+| PRESETS | what goes here: the module in a slot (EMPTY at the left end), the modulator's type, SEQ's view |
+| KNOB 1-4 | the four values in the row at the bottom of every page |
+| white keys | in SEQ, the steps: off = empty, dim = a note, bright = playing. A tap turns a step on or off; held, the knobs set its NOTE, VELOCITY, LENGTH (hold several to set them all) |
+| black keys | what the page has: tracks 1-8 (HOME, SEQ); slots (EDIT: rhythm on the first group of three, pitch on the second; FX: the first four); modulators 1-8 (LFO). Their lights: bright = chosen, dim = in use |
+| other keys | play (with REC, all of them) |
+| OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); elsewhere the octave |
+| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time; + PLAY, from the top; + ARP, FILL; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute |
+| LFO held + a knob | route the modulator shown to that knob, as deep as you turn (the screen says so while LFO is held) |
 | HOME held | fm1-dock's picker |
+
+The button you're in is lit. ARP is kept for an arpeggiator.
 
 ## The voice
 
@@ -119,8 +118,8 @@ row; SEL goes deeper. GLO held is **FUNC**.
 | LFO | triangle, to pulse width and cutoff |
 | Playing | mono; the keys and the sequencer share it, the last to strike plays |
 
-ENV opens its five pages (OSC, PULSE, FILTER, ENV, MOD); ENV again, SELECT or PRESETS turns the page; the knobs set its
-four values.
+ENV opens its five pages (OSC, PULSE, FILTER, ENV, MOD); ENV again or SELECT turns the page; the knobs set its four
+values.
 MIDI CC 74, 71, 73 and 72 set cutoff, resonance, attack and release.
 
 ## Try it
@@ -144,7 +143,7 @@ tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/old
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
-The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes, every link, FLIP evolving, WHEN, 128-step tracks, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob; that nothing as set moves), the clock (internal and USB), recording, FUNC, adding and removing modules, saving, and every screen (pictures in `build/host/`).
+The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes, every link, FLIP evolving, WHEN, 128-step tracks, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

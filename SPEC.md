@@ -56,30 +56,31 @@ CONVERSATION is REPLY, LANE IN is FOLLOW, AUTOMATON is CELLS, L-SYSTEM is GROW, 
 KEY WALK is DRIFT, EROSION is ERODE). Knob names are spelled out above their knob; values are big (2 x 2), in a row
 in the knobs' order.
 
-### Navigation (the Elektron way; to try on the FM-1)
+### Controls: as the FM-1 prints them (design 3)
 
-![navigation](docs/mockups/navigation.png)
+![the controls on the FM-1's panel](docs/mockups/fm1-controls.png)
 
-1. Every button is a page; pressing it again goes to its next page.
-2. The 4 knobs always turn the 4 values on screen, drawn in the knobs' order.
-3. Two levels only: page 1 holds the 4 most musical knobs; **SEL** goes deeper (more knobs, modulation into it,
-   options, how it works) and back. A path at the top shows where you are: `TRACK 2 > EUCLID > DEEP`.
-4. **FUNC** (GLO held) for the second job of everything: + knob = fine, + key = jump to a track, + FX = remove,
-   + SAVE = reload, + PLAY = restart.
+The first navigation (SEL deeper, GLO held as FUNC, ARP for the notes) was hard to find your way in on the device:
+buttons didn't mean their labels, levels got you lost, steps were reached with SELECT, combos were hidden. Now:
 
-| Button | Page | Pressed again |
-| --- | --- | --- |
-| SEQ | the tracks (the knobs = the selected track's main knobs) | track settings: steps, divider, output, mute |
-| EDIT | the chosen module, its 4 main knobs | its next page |
-| LFO | modulation: the chosen modulator | its routes |
-| ENV | the voice | its next page |
-| FX | add a module or an FX | |
-| GLO (tapped) | settings: tempo, clock, tracks, view, swing | |
-| ARP | the track's notes, in the chosen view (LIST, GRID, BARS, ROLL) | the next view |
-| PLAY / REC | run, stop / the keys write steps | |
-| SAVE | save the set | |
-
-Everywhere: SELECT chooses (track, module, step), ALGO changes the type of the chosen thing, PRESETS turns pages.
+1. **Every button is its label**, as on the stock FM-1: HOME every track, SEQ the steps, EDIT rhythm and pitch, FX the
+   FX chain, LFO modulation, ENV the voice, GLO settings (its last page: every control). Pressed again: its next page.
+   The one you're in is lit. SAVE is held to save; ARP is kept for an arpeggiator.
+2. **Every encoder has one job**: SELECT the page (dots at the top right), ALGORITHM the track (as in Melodee),
+   PRESETS what goes here (a module in a slot, EMPTY at the left end; a modulator's type; SEQ's view), KNOB 1-4 the
+   row at the bottom of every page.
+3. **The keys**, as the stock sequencer uses them: in SEQ the 16 white keys are the steps (lights: off empty, dim a
+   note, bright playing; tap on/off; held + knobs: NOTE, VELOCITY, LENGTH) and OCT- / OCT+ the 16-step pages. The
+   black keys pick what the page has, like OP1-OP6 in the stock EDIT: tracks 1-8 (HOME, SEQ), slots (EDIT: rhythm on
+   the first group of three, pitch on the second; FX: the first four), modulators 1-8 (LFO). Other keys play; with
+   REC, all of them play and record.
+4. **One level**: a button, what the black keys picked, its pages. No DEEP: a module's link, WHEN and "how it works"
+   are its next pages.
+5. **SEL held** is the only shift, and the screen lists what it does there: + a knob ten at a time, + PLAY from the
+   top, + ARP FILL, + SAVE back to the saved set, in SEQ + a step copy then paste, + a track's key mute.
+6. **LFO held + a knob** routes the modulator shown there; while held the screen says so and every knob shows how
+   deep it already goes. LFO's ROUTES and WHERE pages do the same from a list.
+7. Slots keep their places: emptying one leaves a gap (the next module links to the filled slot before it).
 
 ### Playing live without menus
 
@@ -95,12 +96,12 @@ Everywhere: SELECT chooses (track, module, step), ALGO changes the type of the c
 
 | | |
 | --- | --- |
-| Modulators | 8, any type: LFO (synced 1/16-16 bars or free 0.02-20 Hz; sine, triangle, saw up, saw down, square; phase), S&H (SMOOTH; LOCK and LENGTH: déjà vu), ENV (attack, decay, from a track's notes), STEP (16 values, LENGTH, SMOOTH), CHAOS (a logistic map), VELOCITY (a track's last note), MIDI CC (any number). Key pressure: fm1-dock sends none (key down and up only) |
+| Modulators | 8, any type: LFO (synced 1/16-16 bars or free 0.02-20 Hz; sine, triangle, saw up, saw down, square; phase), S&H (SMOOTH; LOCK and LENGTH: déjà vu), ENV (attack, decay, from a track's notes), STEP (16 values, LENGTH, SMOOTH), CHAOS (a logistic map), VELOCITY (a track's last note), MIDI CC (any number). Key pressure: fm1-dock sends it (HB_EV_KEY_PRESSURE, sensed keys): a PRESSURE modulator comes with milestone 4 |
 | Routes | 64: source, destination, amount (±), optional VIA (a second source scales it) |
 | Destinations | any knob of any module, the track settings (steps, divider, mute), tempo, swing, the macros, the voice, the modulators themselves; never the structure (which modules, where notes go) |
 | Timing | every 16 samples the modulators move and the routes are added up; the voice follows at once, a module's knobs are read as its track plays a step, a track's steps and divider at the start of its next pass. (A per-route timing override: later, if it's missed) |
-| Assigning | hold LFO and turn a knob: the modulator shown on the MOD screen goes to it, as deep as you turn |
-| On screen | a modulated knob's name inverted; under its value a bar: a tick where it's set, a block where it plays. MODULATION draws the 8 as they played the last 7 seconds; ROUTES lists every route (SOURCE, AMOUNT, VIA on the knobs; FUNC + FX removes one); a modulator's DEEP page draws it big (STEP: its 16 values, 4 at a time). Stored values are never changed |
+| Assigning | hold LFO and turn a knob: the modulator shown on LFO goes to it, as deep as you turn; or on LFO's ROUTES page (NEW, then AMOUNT) and WHERE page (PART, MODULE, KNOB) |
+| On screen | a modulated knob's name inverted; under its value a bar: a tick where it's set, a block where it plays. MODULATION draws the 8 as they played the last 7 seconds; ROUTES lists the chosen modulator's routes (ROUTE, AMOUNT, VIA; AMOUNT to 0 removes one), WHERE moves one; STEP's 16 values are four pages of four. Stored values are never changed |
 
 ## Milestones
 
@@ -109,8 +110,10 @@ Everywhere: SELECT chooses (track, module, step), ALGO changes the type of the c
    (internal + USB, swing); the lanes screen and the four views; the panel takeover; the controls screen; saving.
 3. **Design 2** ✔ tracks (1-8, 1-128 steps, pages and zoom), the RHYTHM and PITCH stacks with links, FX with WHEN,
    the navigation, full names, big values; **modulation** ✔ (8 modulators: LFO, S&H, ENV, STEP, CHAOS, VELOCITY,
-   MIDI CC; 64 routes with VIA; LFO held + a knob; live bars on modulated knobs).
-4. **Evolving:** TURING, MUTATE (+ FREEZE, UNDO), RANDOM (déjà vu, bias, spread), DRUNK, WEIGHTS.
+   MIDI CC; 64 routes with VIA; LFO held + a knob; live bars on modulated knobs); **the controls as the FM-1 prints
+   them** ✔ (the keys as steps, tracks and slots; one job per encoder; SEL held as the one shift, shown on screen).
+4. **Evolving:** TURING, MUTATE (+ FREEZE, UNDO), RANDOM (déjà vu, bias, spread), DRUNK, WEIGHTS; a PRESSURE
+   modulator (the keys' aftertouch).
 5. **Rules and movement:** COND, ACCUM, DIRECTION, ROTATE, MIRROR, RATCHET, ECHO, ARP, HUMANIZE, ORNAMENT, STRUM,
    RECOMBINE, CONNECT, VELO SHAPE, PLOCK; accent and slide on STEPS.
 6. **Tracks together:** LANE IN, MERGE, CANON, CONVERSATION, TIDES, GHOSTS, LANE TRANSPOSE, PHASE.
@@ -275,10 +278,10 @@ Audio: synth outs → analog mini mixer → Tracker Mini line in, for resampling
 ## Open questions
 
 - [ ] Render load of the voice on the FM-1 (milestone 2)
-- [x] The sequencer takes the whole panel (`HB_F_PANEL`); the mapping is above, to try on the device
-- [ ] Which note view sticks (all four are in SETTINGS to try)
-- [ ] Are the FM-1's four knobs in a row (values drawn in a row) or a 2 x 2 block?
-- [ ] The navigation and FUNC (GLO held), to try on the device
+- [x] The sequencer takes the whole panel (`HB_F_PANEL`); the mapping is above
+- [ ] Which note view sticks (all four are on SEQ's PRESETS to try)
+- [x] The FM-1's four knobs are in a row (the photo in fm1-dock's docs): the values are drawn in a row
+- [x] The navigation: tried on the device, too hard; design 3 (the controls as the FM-1 prints them) replaces it
 - [ ] Standalone firmware (.fwsc, the whole FM-1) or an fm1-dock module?
 - [ ] Is a module's two pages of four enough, or do some want more?
 - [ ] An identity of its own for the standalone package before sharing it
