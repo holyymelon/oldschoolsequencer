@@ -53,6 +53,10 @@ void slot_init(slot_t *s, uint32_t kind, uint32_t type);   /* main loop: what it
 void mods_reset(void);                                  /* render, from the top: the modules' own memory */
 
 /* the engine's, for the modules (oss_seq.c) */
+#define NHEARD 256u
 extern uint32_t eng_tick;                               /* 16ths since PLAY */
+extern uint8_t last_pitch[NTRACK];                      /* each track's last note */
+extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
+int mod_hears(uint32_t kind, uint32_t type);            /* (oss_mods.c) it listens to another track */
 extern uint8_t fx_pass_on[NTRACK][NFX];
 #endif

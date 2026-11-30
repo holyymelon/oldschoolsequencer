@@ -314,6 +314,91 @@ static void m5_test(void)
     btn(HB_BTN_HOME);
 }
 
+static int hit0(uint32_t s) { const disp_t *d = &disp[0][s % 16u]; return d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED; }
+
+static void m6_test(void)                               /* modules that hear another track: track 8 hears track 1 */
+{
+    static track_t keep;
+    static const uint8_t HITS[8] = {0, 3, 4, 6, 9, 12, 13, 15};
+    uint8_t a[MAXSTEP], na[MAXSTEP];
+    uint32_t s, k, n, j;
+    slot_t *f;
+    keep = tracks[0];
+    clear_track(0);
+    for (s = 0; s < 8; s++) tracks[0].note[HITS[s]] = (uint8_t)(48 + HITS[s]);
+    slot_add(0, KIND_RH); slot_add(0, KIND_PI);
+
+    t8(R_FOLLOW, P_STEPS, 0);
+    CHECK(slot_get(&tracks[7].rh[0], KIND_RH, 0) == 6, "FOLLOW on track 8: it hears track 7 at first");
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 0);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, a, 0);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1; s < 16; s++) k &= a[s] == hit0(s);
+    CHECK(k, "FOLLOW track 1: it plays when track 1 plays");
+    slot_set(&tracks[7].rh[0], KIND_RH, 1, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, a, 0);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1; s < 16; s++) k &= a[s] == !hit0(s);
+    CHECK(k, "AGAINST: only when it doesn't");
+
+    t8(R_CANON, P_FOLLOW, 0);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 0); slot_set(&tracks[7].rh[0], KIND_RH, 1, 4);
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 0);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, a, na);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1; s < 16; s++) k &= a[s] == hit0(s + 12u);
+    CHECK(k, "CANON, DELAY 4: track 1's rhythm 4 16ths later");
+    CHECK(na[4] == 48 + 4 - 12 && na[7] == 48 + 6 - 12, "FOLLOW pitch: track 1's note (or its last), an octave down (%u %u)", na[4], na[7]);
+    for (s = 0, k = 1; s < 16; s++) if (a[s] && !hit0(s)) { for (j = s; !hit0(j); j = (j + 15u) % 16u) {} k &= na[s] == disp[0][j].played - 12u; }
+    CHECK(k, "and where track 1 rests: its last note");
+
+    t8(R_REPLY, P_CANON, 0);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 0); slot_set(&tracks[7].rh[0], KIND_RH, 1, 0);   /* a beat back */
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 0); slot_set(&tracks[7].pi[0], KIND_PI, 1, 4); slot_set(&tracks[7].pi[0], KIND_PI, 2, 7);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, a, na);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1, n = 0; s < 16; s++) { k &= a[s] == (hit0(s + 12u) && !hit0(s)); n += a[s]; }
+    CHECK(k && n == 4, "REPLY, A BEAT BACK: what track 1 played then, where it is quiet now (%u)", n);
+    CHECK(na[7] == 48 + 3 + 7 && na[8] == 48 + 4 + 7, "CANON pitch: track 1's note 4 back, a fifth up (%u %u)", na[7], na[8]);
+
+    f = (t8(R_STEPS, P_STEPS, F_MERGE), &tracks[7].fx[0]);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = REST;
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 12);
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, a, na);
+    btn(HB_BTN_PLAY);
+    CHECK(n == 8 && na[3] == 48 + 3 + 12 && disp[7][3].kind == K_ADDED, "MERGE track 1, +12: its notes play here (%u, %u)", n, na[3]);
+
+    f = (t8(R_STEPS, P_STEPS, F_GHOSTS), &tracks[7].fx[0]);
+    slot_set(f, KIND_FX, 0, 100);
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, a, 0);
+    btn(HB_BTN_PLAY);
+    CHECK(n == 16 && disp[7][1].kind == K_ADDED, "GHOSTS 100%%: every rest a quiet note (%u)", n);
+
+    f = (t8(R_STEPS, P_STEPS, F_KEYED), &tracks[7].fx[0]);
+    slot_set(f, KIND_FX, 0, 0);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1; s < 16; s += 2) {
+        int32_t sh;
+        for (j = s; !hit0(j); j = (j + 15u) % 16u) {}
+        sh = (int32_t)(disp[0][j].played % 12u);
+        if (sh > 6) sh -= 12;
+        k &= na[s] == (uint32_t)(60 + (int32_t)s + sh);
+    }
+    CHECK(k, "KEYED to track 1: each note moved to its last note's key");
+
+    clear_track(0);
+    tracks[0] = keep;
+    seq_preview();
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -417,6 +502,7 @@ static void modules_test(void)
     btn(HB_BTN_PLAY);
 
     m5_test();
+    m6_test();
 
     /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
     t8(R_STEPS, P_STEPS, F_WEIGHTS);

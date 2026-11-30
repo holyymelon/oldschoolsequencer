@@ -34,6 +34,9 @@ static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
 static const char *const SHUFFLE_NAME[4] = {"PAIRS", "BEATS", "HALVES", "RANDOM"};
 static const char *const CONNECT_NAME[4] = {"LINE", "FROM BELOW", "FROM ABOVE", "REPEAT"};
 static const char *const SHAPE_NAME[5] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS"};
+static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
+static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
+static const uint8_t BACK_16[4] = {4, 8, 16, 32};
 static const char *const HISTORY_NAME[9] = {"NOW", "1 PASS AGO", "2 PASSES", "3 PASSES", "4 PASSES", "5 PASSES", "6 PASSES",
                                             "7 PASSES", "8 PASSES"};
 
@@ -51,6 +54,12 @@ const mod_info_t RH_INFO[R_NTYPES] = {
     {"TURING", "A LOOP OF RANDOM BITS SHIFTING ROUND (MUSIC THING'S TURING MACHINE): LOCK 100% REPEATS IT, LESS LETS IT SLIP. "
                "ITS LENGTH IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK", 3,
      {K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY)}},
+    {"FOLLOW", "PLAYS WHEN ANOTHER TRACK PLAYS (WITH IT), OR ONLY WHEN IT DOESN'T (AGAINST)", 2,
+     {K("TRACK", 0, 7, 0, F_TRACKN), KL("MODE", 1, 0, WITH_NAME)}},
+    {"CANON", "ANOTHER TRACK'S RHYTHM, DELAY 16THS LATER", 2,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("DELAY", 1, 64, 8, F_NUM)}},
+    {"REPLY", "ANSWERS ANOTHER TRACK: WHAT IT PLAYED A WHILE BACK, ONLY WHERE IT IS QUIET NOW", 2,
+     {K("TRACK", 0, 7, 0, F_TRACKN), KL("BACK", 3, 2, BACK_NAME)}},
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", "", 0, {K(0, 0, 0, 0, 0)}},
@@ -63,6 +72,12 @@ const mod_info_t PI_INFO[P_NTYPES] = {
      {K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE)}},
     {"DRUNK", "EACH NOTE WANDERS A LITTLE UP OR DOWN FROM THE LAST, BETWEEN LOW AND HIGH", 4,
      {K("STEP", 1, 12, 2, F_NUM), KR("CHANCE", 0, 100, 80, F_PCT, ROLE_WILD), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE)}},
+    {"FOLLOW", "THE NOTE ANOTHER TRACK PLAYS NOW (OR LAST PLAYED), MOVED BY INTERVAL", 2,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("INTERVAL", -24, 24, -12, F_SIGNED)}},
+    {"CANON", "ANOTHER TRACK'S NOTES, DELAY 16THS LATER, MOVED BY SEMITONES", 3,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("DELAY", 1, 64, 8, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED)}},
+    {"REPLY", "THE NOTES ANOTHER TRACK PLAYED A WHILE BACK, MOVED BY SEMITONES", 3,
+     {K("TRACK", 0, 7, 0, F_TRACKN), KL("BACK", 3, 2, BACK_NAME), K("SEMITONES", -24, 24, 0, F_SIGNED)}},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, {K(0, 0, 0, 0, 0)}},
@@ -107,6 +122,16 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {KR("AMOUNT", 0, 100, 50, F_PCT, ROLE_DENSITY), KL("STYLE", 3, 0, CONNECT_NAME)}},
     {"DYNAMIC", "LOUDER AND SOFTER OVER THE PASS: RISING, FALLING, AN ARCH, A WAVE EACH BAR, OR THE BEATS", 2,
      {KL("SHAPE", 4, 2, SHAPE_NAME), K("DEPTH", 0, 100, 50, F_PCT)}},
+    {"MERGE", "ANOTHER TRACK'S NOTES PLAY HERE TOO, WITH THIS TRACK'S SOUND", 3,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("SEMITONES", -24, 24, 0, F_SIGNED), KR("CHANCE", 0, 100, 100, F_PCT, ROLE_DENSITY)}},
+    {"TIDES", "LOUDER WHEN ANOTHER TRACK HAS BEEN BUSY (OVER THE LAST 16THS), SOFTER WHEN IT HAS BEEN QUIET", 3,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("OVER", 4, 64, 16, F_NUM), K("DEPTH", 0, 100, 60, F_PCT)}},
+    {"GHOSTS", "QUIET NOTES IN THE RESTS: THE LAST NOTE AGAIN, SOFT AND SHORT", 3,
+     {KR("CHANCE", 0, 100, 30, F_PCT, ROLE_DENSITY), K("VELOCITY", 5, 80, 30, F_NUM), K("OCTAVE", -2, 2, 0, F_SIGNED)}},
+    {"KEYED", "FOLLOWS ANOTHER TRACK'S KEY: WRITTEN AROUND ROOT, MOVED TO WHERE ITS LAST NOTE IS", 2,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("ROOT", 0, 11, 0, F_ROOT)}},
+    {"PHASE", "THE TIMING DRIFTS SLOWLY LATER AND BACK, OVER DRIFT PASSES (STEVE REICH)", 2,
+     {K("DRIFT", 1, 64, 8, F_NUM), K("DEPTH", 0, 24, 12, F_STEP48)}},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale)
@@ -136,6 +161,35 @@ void mods_reset(void)
 {
     uint32_t t;
     for (t = 0; t < NTRACK; t++) { mut_n[t] = 0; mut_back[t] = 0; rule_yes[t] = 0; }
+}
+
+/* ---- other tracks ---- */
+int mod_hears(uint32_t kind, uint32_t type)
+{
+    if (kind == KIND_RH) return type == R_FOLLOW || type == R_CANON || type == R_REPLY;
+    if (kind == KIND_PI) return type == P_FOLLOW || type == P_CANON || type == P_REPLY;
+    return type == F_MERGE || type == F_TIDES || type == F_KEYED;
+}
+
+static int is_hit(const disp_t *d) { return d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED; }
+
+static uint32_t heard_at(const ctx_t *c, uint32_t x, uint32_t back)   /* what track x played back 16ths ago */
+{
+    x %= NTRACK;
+    if (c->preview) {                                   /* not playing: its last pass, as the screens show it */
+        uint32_t lx = track_len(x);
+        const disp_t *d = &disp[x][(c->st + lx * (back / lx + 1u) - back) % lx];
+        return is_hit(d) ? d->played : REST;
+    }
+    if (back >= NHEARD) back = NHEARD - 1u;
+    return heard[x][(eng_tick + NHEARD - back) % NHEARD];
+}
+
+static uint32_t heard_note(const ctx_t *c, uint32_t x, uint32_t back, int32_t by)   /* a note, never a rest */
+{
+    uint32_t p = heard_at(c, x, back);
+    if (p > 127u) p = last_pitch[x % NTRACK];
+    return clamp_note((int32_t)p + by);
 }
 
 /* ---- rhythm ---- */
@@ -201,6 +255,18 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
         o.vel = (uint8_t)(70u + (v & 63u) / 2u);
         break;
     }
+    case R_FOLLOW: {
+        uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0);
+        o.hit = (uint8_t)((heard_at(c, x, 0) <= 127u) ^ (KN(c, s, KIND_RH, 1) != 0));
+        o.vel = c->preview ? 100u : heard_vel[x % NTRACK];
+        break;
+    }
+    case R_CANON: o.hit = (uint8_t)(heard_at(c, (uint32_t)KN(c, s, KIND_RH, 0), (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u); break;
+    case R_REPLY: {
+        uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0);
+        o.hit = (uint8_t)(heard_at(c, x, BACK_16[(uint32_t)KN(c, s, KIND_RH, 1) % 4u]) <= 127u && heard_at(c, x, 0) > 127u);
+        break;
+    }
     default: break;
     }
     return o;
@@ -220,7 +286,7 @@ uint32_t pi_base(const slot_t *s)
     case P_STEPS: return (uint32_t)slot_live(s, KIND_PI, 1);
     case P_RANDOM: return (uint32_t)slot_live(s, KIND_PI, 0);
     case P_TURING: case P_DRUNK: return (uint32_t)slot_live(s, KIND_PI, 2);
-    default: return 60u;
+    default: return 60u;                                /* (FOLLOW, CANON, REPLY: middle C) */
     }
 }
 
@@ -280,12 +346,15 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
         }
         return (uint32_t)p;
     }
+    case P_FOLLOW: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), 0, KN(c, s, KIND_PI, 1));
+    case P_CANON: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), (uint32_t)KN(c, s, KIND_PI, 1), KN(c, s, KIND_PI, 2));
+    case P_REPLY: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), BACK_16[(uint32_t)KN(c, s, KIND_PI, 1) % 4u], KN(c, s, KIND_PI, 2));
     default: return REST;
     }
 }
 
 /* ---- FX ---- */
-int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT; }
+int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS; }
 int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE; }
 
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }
@@ -637,6 +706,47 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
             uint32_t v = n->nt[i].vel * (100u - depth * (100u - g) / 100u) / 100u;
             n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v);
         }
+        break;
+    }
+    case F_MERGE: {
+        uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), p = heard_at(c, x, 0);
+        note_t nt = {0, 100u, 24u, 0, 0, 0, 0};
+        if (x % NTRACK == c->t || p > 127u || n->n >= MAXN) break;
+        if (c->preview ? KN(c, s, KIND_FX, 2) < 50 : !chance((uint32_t)KN(c, s, KIND_FX, 2))) break;
+        nt.pitch = (uint8_t)clamp_note((int32_t)p + KN(c, s, KIND_FX, 1));
+        nt.vel = c->preview ? 100u : heard_vel[x % NTRACK];
+        if (n->n) nt.flags = N_POLY;                    /* with this track's own: a voice of its own */
+        n->nt[n->n++] = nt;
+        break;
+    }
+    case F_TIDES: {
+        uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), over = (uint32_t)KN(c, s, KIND_FX, 1), depth = (uint32_t)KN(c, s, KIND_FX, 2), j, busy = 0;
+        for (j = 1; j <= over; j++) busy += heard_at(c, x, j) <= 127u;
+        busy = busy * 100u / over;
+        for (i = 0; i < n->n; i++) {
+            uint32_t v = n->nt[i].vel * (100u - depth * (100u - (busy * 2u > 100u ? 100u : busy * 2u)) / 100u) / 100u;
+            n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v);
+        }
+        break;
+    }
+    case F_GHOSTS: {
+        note_t nt = {0, 30u, 6u, 0, 0, 0, 0};
+        if (n->n || c->preview || !chance((uint32_t)KN(c, s, KIND_FX, 0))) break;
+        nt.pitch = (uint8_t)clamp_note((int32_t)c->last + 12 * KN(c, s, KIND_FX, 2));
+        nt.vel = (uint8_t)KN(c, s, KIND_FX, 1);
+        n->nt[0] = nt; n->n = 1;
+        break;
+    }
+    case F_KEYED: {
+        int32_t sh = ((int32_t)last_pitch[(uint32_t)KN(c, s, KIND_FX, 0) % NTRACK] - KN(c, s, KIND_FX, 1) + 120) % 12;
+        if (sh > 6) sh -= 12;
+        transpose(n, sh);
+        break;
+    }
+    case F_PHASE: {
+        uint32_t cyc = (uint32_t)KN(c, s, KIND_FX, 0) * c->len, at = (c->pass * c->len + c->st) % cyc, half = cyc / 2u, tri;
+        tri = half ? (at < half ? at * 100u / half : (cyc - at) * 100u / half) : 0u;
+        for (i = 0; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[i].at + (uint32_t)KN(c, s, KIND_FX, 1) * tri / 100u);
         break;
     }
     case F_WEIGHTS: {                                   /* each note: a likelier one within REACH */

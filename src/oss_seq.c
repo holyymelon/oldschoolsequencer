@@ -29,7 +29,8 @@ volatile uint8_t running, fill_on;
 struct oss_set set = {120, 0, VIEW_BARS, 0, 4};
 uint32_t eng_tick;
 uint8_t fx_pass_on[NTRACK][NFX];                        /* SOMETIMES: this pass's dice */
-static uint8_t last_pitch[NTRACK];
+uint8_t last_pitch[NTRACK];
+uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];
 
 /* ---- slots ---- */
 const mod_info_t *slot_info(uint32_t kind, uint32_t type)
@@ -98,6 +99,12 @@ uint32_t clamp_note(int32_t p) { return (uint32_t)(p < 0 ? 0 : p > 127 ? 127 : p
 
 int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i) { (void)c; return slot_live(s, kind, i); }
 
+static void listen_default(slot_t *s, uint32_t kind, uint32_t t)   /* a module hearing another track: the one before */
+{
+    const mod_info_t *mi = slot_info(kind, s->type);
+    if (mi->np && mi->p[0].fmt == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t ? t - 1u : 1u));
+}
+
 static void slot_defaults(slot_t *s, uint32_t kind, uint32_t type)
 {
     const mod_info_t *mi = slot_info(kind, type);
@@ -120,6 +127,7 @@ void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
         uint8_t link = s->link, cross = s->cross, amount = s->amount, when = s->when, every = s->every, ch = s->chance;
         s->type = 0;                                    /* plays as nothing while it changes */
         slot_defaults(s, kind, type);
+        listen_default(s, kind, t);
         s->link = link; s->cross = cross; s->amount = amount ? amount : 50u;
         s->when = when; s->every = every ? every : 4u; s->chance = ch ? ch : 50u;
     } else {                                            /* emptied: the others stay where they are */
@@ -393,23 +401,27 @@ static void pass_begins(uint32_t t, uint32_t pass)      /* a track's pass begins
         }
 }
 
-static void tick(void)
+static int listens(uint32_t t)                          /* a module of it hears another track (FOLLOW...) */
 {
-    uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks;
-    float last = since > 0.0f && set.clock ? since : step_len();
+    uint32_t kind, i;
+    for (kind = 0; kind < 3u; kind++)
+        for (i = 0; i < stack_size(kind); i++) if (mod_hears(kind, slot_of(t, kind, i)->type)) return 1;
+    return 0;
+}
+
+static void track_tick(uint32_t t, float last)
+{
+    track_t *tr = &tracks[t];
+    uint32_t div, st, pass, i;
     static step_out_t o;
-    since = 0.0f;
-    if (set.clock) step_n = last;
-    eng_tick = tick_n;
-    for (t = 0; t < n; t++) {
-        track_t *tr = &tracks[t];
-        uint32_t div, st, pass, i;
-        if (tr->len != set_len[t]) {                    /* the steps knob turned: now, not at the next pass */
-            take_len(t);
-            if (stp[t] >= cur_len[t]) stp[t] = 0;
-        }
-        div = cur_div[t] < 1u ? 1u : cur_div[t];
-        if (!stack_used(t, KIND_RH) || tick_n % div) continue;
+    heard[t][tick_n % NHEARD] = REST;
+    if (tr->len != set_len[t]) {                        /* the steps knob turned: now, not at the next pass */
+        take_len(t);
+        if (stp[t] >= cur_len[t]) stp[t] = 0;
+    }
+    div = cur_div[t] < 1u ? 1u : cur_div[t];
+    if (!stack_used(t, KIND_RH) || tick_n % div) return;
+    {
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
         if (st == 0u) pass_begins(t, pass);
@@ -418,12 +430,27 @@ static void tick(void)
         disp[t][o.st] = o.d;
         hits_of[t] += o.hit;
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
-        if (!o.n.n) continue;
+        if (!o.n.n) return;
         last_pitch[t] = o.n.nt[0].pitch;
+        heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;     /* (muted or not: others may follow it) */
+        heard_vel[t] = o.n.nt[0].vel;
         mod_hit(t, o.n.nt[0].vel);
-        if (tr->dest != DEST_VOICE || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) continue;
+        if (tr->dest != DEST_VOICE || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) return;
         for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div);
     }
+}
+
+static void tick(void)
+{
+    uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, l[NTRACK];
+    float last = since > 0.0f && set.clock ? since : step_len();
+    since = 0.0f;
+    if (set.clock) step_n = last;
+    eng_tick = tick_n;
+    for (t = 0; t < n; t++) l[t] = (uint32_t)listens(t);
+    for (t = 0; t < n; t++) if (!l[t]) track_tick(t, last);   /* those that only speak first, */
+    for (t = 0; t < n; t++) if (l[t]) track_tick(t, last);    /* then those that listen: they hear this 16th */
+    for (t = n; t < NTRACK; t++) heard[t][tick_n % NHEARD] = REST;
     tick_n++;
 }
 
@@ -431,7 +458,11 @@ static void restart(void)
 {
     uint32_t t;
     tick_n = 0;
-    for (t = 0; t < NTRACK; t++) { stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t); }
+    for (t = 0; t < NTRACK; t++) {
+        uint32_t i;
+        stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t);
+        for (i = 0; i < NHEARD; i++) heard[t][i] = REST;
+    }
     mods_reset();
     acc = 0.0f;
     since = 0.0f;
