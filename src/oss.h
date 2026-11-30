@@ -8,7 +8,7 @@
 
 extern const hb_host_t *H;
 
-/* ---- the voice ---- */
+/* ---- the voices: one per track, each with its track's own sound (tracks[t].snd) ---- */
 enum {
     P_SAW, P_PULSE, P_SUB, P_NOISE,                     /* OSC */
     P_PW, P_PWM, P_SUBOCT, P_LEVEL,                     /* PULSE */
@@ -18,18 +18,18 @@ enum {
     NP
 };
 #define NPAGE 5u
-extern const uint8_t DEF[NP];
-extern volatile uint8_t P[NP];
+extern const uint8_t DEF[NP];                          /* a sound: the first set's bass */
 extern const char *const PAGE_NAME[NPAGE];
 extern const char *const PARAM_NAME[NP];
-extern volatile uint8_t now_note, now_gate, played;    /* what plays now, for the screens */
+extern volatile uint8_t now_note[], now_gate[], played[];   /* what each voice plays now, for the screens */
 
 #define BLK 16u                                         /* frames between control updates */
-void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames */
-uint32_t voice_idle(void);
-void voice_seq_on(uint32_t key);                        /* render only */
-void voice_seq_off(void);                               /* render only */
-void voice_key(uint32_t key, uint32_t vel);             /* main loop only */
+void voice_init(void);
+void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames, every voice, mixed */
+uint32_t voice_idle(void);                              /* every voice silent */
+void voice_seq_on(uint32_t t, uint32_t key);            /* render only: track t's voice */
+void voice_seq_off(uint32_t t);                         /* render only */
+void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, on track t's voice */
 void voice_keys_off(void);                              /* main loop only */
 
 /* ---- the sequencer (design 2: tracks) ---- */
@@ -65,6 +65,7 @@ typedef struct {
 
 typedef struct {
     uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */
+    uint8_t snd[NP];                                    /* its voice's sound: the knobs, 0..127 */
     slot_t rh[NRH], pi[NPI], fx[NFX];
     uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP];  /* the track's STEPS: what the keys write */
 } track_t;
@@ -117,7 +118,7 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
  *                                  10 the link's amount, 11 when, 12 every, 13 chance)
  *   0x2000 | t << 4 | w            track t's steps (w 0), divider (1), mute (2): taken at the start of its next pass
  *   0x3000 | w                     tempo (0), swing (1)
- *   0x4000 | p                     the voice's knob p
+ *   0x4000 | t << 5 | p            track t's voice's knob p
  *   0x5000 | m << 4 | p            modulator m's knob p */
 #define NMOD 8u
 #define NROUTE 64u
@@ -171,7 +172,7 @@ int route_ok(const route_t *r);                         /* a route a saved set m
 int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i);
 uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint32_t hi);   /* link, amount, when... */
 int32_t live_off(uint32_t dest);                        /* the routes' sum, in the knob's own units */
-uint32_t voice_live(uint32_t i);
+uint32_t voice_live(uint32_t t, uint32_t i);           /* track t's voice's knob i, as played */
 
 /* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
 float seq_clock(void);
@@ -181,4 +182,5 @@ void ui_init(void);
 void ui_event(uint32_t ev, int32_t arg);
 void ui_draw(uint32_t full);
 void ui_key(uint32_t key, uint32_t vel);                /* a note in (keys or MIDI): play it, record it */
+uint32_t ui_track(void);                                /* the track chosen (MIDI in plays and sets its voice) */
 #endif

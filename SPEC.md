@@ -82,6 +82,13 @@ buttons didn't mean their labels, levels got you lost, steps were reached with S
    deep it already goes. LFO's ROUTES and WHERE pages do the same from a list.
 7. Slots keep their places: emptying one leaves a gap (the next module links to the filled slot before it).
 
+### A voice per track
+
+Tried on the device: only track 1 reached the one voice (the others' OUTPUT was OFF), so editing tracks 2-8 changed
+the screen and not the sound. Now every track has its own voice with its own sound (in the track, saved with the set);
+all play at once, mixed through a soft clip. ENV edits the chosen track's sound; the keys and MIDI in play its voice.
+The voice's modulation destinations are per track (`0x4000 | t << 5 | knob`).
+
 ### Playing live without menus
 
 ![perform](docs/mockups/perform.png)
@@ -125,7 +132,7 @@ buttons didn't mean their labels, levels got you lost, steps were reached with S
 10. **The lab:** MARKOV, SHADOW, LIFE, AUTOMATON, ANT, CARTESIAN, GRIDS, INFINITY, L-SYSTEM, CHAOS, BYTEBEAT, TOMBOLA,
    EVOLVE, ORACLE.
 11. **Outboard MIDI:** each track to a MIDI channel over USB, clock out.
-12. **More voice:** a 4-pole ladder, polyphony or paraphony, within the measured CPU budget.
+12. **More voice:** a 4-pole ladder, more voice types per track, within the measured CPU budget (a voice per track ✔).
 
 The order can change: any milestone's modules can be pulled forward. The screen style:
 [docs/mockups/screen-sizes.png](docs/mockups/screen-sizes.png) (the dense one, 3, was chosen).

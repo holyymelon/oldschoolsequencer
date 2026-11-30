@@ -233,13 +233,31 @@ int main(int argc, char **argv)
     CHECK(disp[6][0].played == 60 && disp[6][0].by == BY(KIND_FX, F_SCALE), "WHEN EVERY 2: pass 2 in the scale (%u)", disp[6][0].played);
     btn(HB_BTN_PLAY);
 
+    /* every track sounds, each on its own voice, with its own sound */
+    {
+        uint32_t t;
+        for (t = 0; t < 4; t++) played[t] = 0;
+        btn(HB_BTN_PLAY);
+        run_ms(4000, 1);
+        btn(HB_BTN_PLAY);
+        for (t = 0; t < 4; t++) CHECK(played[t] && tracks[t].dest == DEST_VOICE, "track %u reaches its voice", t + 1);
+        CHECK(tracks[1].snd[P_PULSE] != tracks[0].snd[P_PULSE], "track 2 has a sound of its own");
+        played[1] = 0;
+        tracks[1].dest = DEST_OFF;
+        btn(HB_BTN_PLAY); run_ms(2000, 0); btn(HB_BTN_PLAY);
+        CHECK(!played[1], "OUTPUT OFF: track 2's voice is silent");
+        tracks[1].dest = DEST_VOICE;
+    }
+
     /* 4. FLIP evolves: track 4's random hits flip its euclid's steps, for good */
     {
-        uint32_t flipped = 0;
+        uint32_t flipped = 0, i;
         for (s = 0; s < 16; s++) tracks[3].rh[0].bits[s] = 0;
         btn(HB_BTN_PLAY);
-        run_ms(8000, 1);
-        for (s = 0; s < 16; s++) flipped += tracks[3].rh[0].bits[s] != 0;
+        for (i = 0; i < 80; i++) {                      /* (a step can flip back: watch it as it plays) */
+            run_ms(100, 1);
+            for (s = 0; s < 16; s++) flipped += tracks[3].rh[0].bits[s] != 0;
+        }
         CHECK(flipped > 0, "FLIP: the euclid's steps changed for good");
     }
     shot("home-8");
@@ -351,7 +369,7 @@ int main(int argc, char **argv)
     enc(HB_ENC_SELECT, 1);                              /* its WHEN */
     shot("fx-when");
     enc(HB_ENC_KNOB1, 1);
-    CHECK(tracks[1].fx[1].when == W_FILL, "WHEN page, KNOB 1: EVERY > FILL (%u)", tracks[1].fx[1].when);
+    CHECK(tracks[1].fx[1].when == W_SOMETIMES, "WHEN page, KNOB 1: ON > SOMETIMES (%u)", tracks[1].fx[1].when);
     enc(HB_ENC_KNOB1, -1);
     btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV);  /* ENV, again, again: the filter */
     shot("env");
@@ -405,7 +423,6 @@ int main(int argc, char **argv)
         }
         btn(HB_BTN_PLAY);
         btn(HB_BTN_HOME);
-        for (k = 0; k < NP; k++) P[k] = DEF[k];        /* (the voice as it was) */
         CHECK(!running, "stopped after the sweep");
     }
 
@@ -457,7 +474,7 @@ int main(int argc, char **argv)
         /* the voice: 5 STEP > CUTOFF +50%: 50 + 63 */
         route_turn(5, 0x4000u | P_CUTOFF, 50);
         run_ms(50, 0);
-        CHECK(voice_live(P_CUTOFF) == 113 && P[P_CUTOFF] == 50, "the voice's cutoff plays at 113, set at 50 (%u)", voice_live(P_CUTOFF));
+        CHECK(voice_live(0, P_CUTOFF) == 113 && tracks[0].snd[P_CUTOFF] == 50, "track 1's cutoff plays at 113, set at 50 (%u)", voice_live(0, P_CUTOFF));
         route_turn(5, 0x4000u | P_CUTOFF, -50);
 
         /* the steps: taken at the start of the next pass, never in the middle */

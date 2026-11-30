@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* OLDSCHOOL: a sequencer of stacked modules that change each other, with its own monophonic voice, for fm1-dock.
+/* OLDSCHOOL: a sequencer of stacked modules that change each other, a voice for each of its tracks, for fm1-dock.
  *
- *   oss_voice.c   the voice: saw, pulse/PWM, sub, noise, 24 dB low-pass, one ADSR, an LFO
+ *   oss_voice.c   the voices, one per track: saw, pulse, sub, noise, 24 dB low-pass, one ADSR, an LFO
  *   oss_seq.c     the sequencer: tracks of stacked rhythm, pitch and FX modules, the clock, saving
  *   oss_mod.c     modulation: 8 modulators, 64 routes to any knob
  *   oss_ui.c      the screens and the panel: all of the screen (HB_F_SCREEN) and all keys and buttons (HB_F_PANEL)
@@ -30,7 +30,7 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
     uint32_t i;
     (void)ch;
     cc_val[num & 127u] = (uint8_t)(val > 127u ? 127u : val);   /* for MIDI CC modulators */
-    switch (num) {                                      /* what fm1-dock's KNOBS CC sends */
+    switch (num) {                                      /* what fm1-dock's KNOBS CC sends: the chosen track's voice */
     case 74u: i = P_CUTOFF; break;
     case 71u: i = P_RES; break;
     case 73u: i = P_ATTACK; break;
@@ -39,7 +39,7 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
     case 123u: voice_keys_off(); return;
     default: return;
     }
-    P[i] = (uint8_t)(val > 127u ? 127u : val);
+    tracks[ui_track()].snd[i] = (uint8_t)(val > 127u ? 127u : val);
 }
 
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from USB, BLE and the TRS jack */
@@ -56,20 +56,13 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from
 static void ui(uint32_t ev, int32_t arg) { ui_event(ev, arg); }
 static void draw(uint32_t full) { ui_draw(full); }
 
-/* the voice's sound, as it was left: the module's settings record */
-#define SAVE_MAGIC 0x4F53u
-static struct { uint16_t magic, n; uint8_t p[NP]; } rec;
-
 static int init(const hb_host_t *h)
 {
-    uint32_t i;
     if (h->abi < 2u) return 1;
     H = h;
-    for (i = 0; i < NP; i++) P[i] = DEF[i];
-    if (H->load(&rec, sizeof rec) == 0 && rec.magic == SAVE_MAGIC && rec.n == NP)
-        for (i = 0; i < NP; i++) P[i] = rec.p[i] > 127u ? 127u : rec.p[i];
+    voice_init();
     voice_keys_off();
-    seq_init();
+    seq_init();                                         /* the saved set (its sounds too), or the first one */
     ui_init();
     H->log("oldschool: ready");
     return 0;
@@ -77,13 +70,8 @@ static int init(const hb_host_t *h)
 
 static void release(void)
 {
-    uint32_t i;
     seq_stop();
     voice_keys_off();
-    rec.magic = SAVE_MAGIC;
-    rec.n = NP;
-    for (i = 0; i < NP; i++) rec.p[i] = P[i];
-    H->save(&rec, sizeof rec);
 }
 
 HB_DESC = {HB_ABI, "OLDSCHOOL", init, release, note, cc, render, ui, draw, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};

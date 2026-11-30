@@ -424,7 +424,7 @@ static float acc, since, step_n = 5512.5f, mclk;
 static uint32_t tick_n, hits_of[NTRACK];
 static uint32_t stp[NTRACK], pass_of[NTRACK];          /* the step each track is at, and its pass */
 static uint8_t cur_len[NTRACK], cur_div[NTRACK], set_len[NTRACK];   /* length and divider for this pass */
-static int32_t gate_left;                               /* samples until the sequenced note ends */
+static int32_t gate_left[NTRACK];                       /* samples until each track's note ends */
 static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's requests, counted */
 static uint32_t seen_start, seen_stop, seen_cont;
 static volatile uint32_t usb_steps, usb_epoch;
@@ -476,9 +476,9 @@ static void tick(void)
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
         if (o.hit) mod_hit(t, o.vel);
         if (o.hit && tr->dest == DEST_VOICE && !live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) {
-            voice_seq_on(o.pitch);
-            gate_left = (int32_t)(last * (float)div * (float)o.gate / 16.0f);
-            if (gate_left < 64) gate_left = 64;
+            voice_seq_on(t, o.pitch);
+            gate_left[t] = (int32_t)(last * (float)div * (float)o.gate / 16.0f);
+            if (gate_left[t] < 64) gate_left[t] = 64;
         }
     }
     tick_n++;
@@ -495,6 +495,7 @@ static void restart(void)
 
 void seq_advance(uint32_t n)
 {
+    uint32_t t;
     if (req_start != seen_start) {
         seen_start = req_start;
         restart();
@@ -504,8 +505,7 @@ void seq_advance(uint32_t n)
     if (req_stop != seen_stop) {
         seen_stop = req_stop;
         running = 0u;
-        gate_left = 0;
-        voice_seq_off();
+        for (t = 0; t < NTRACK; t++) { gate_left[t] = 0; voice_seq_off(t); }
     }
     if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; }
     if (set.clock && usb_epoch != usb_epoch_seen) {     /* USB start: from the top, the next pulse is step 0 */
@@ -528,10 +528,11 @@ void seq_advance(uint32_t n)
             while (usb_seen != usb_steps) { usb_seen++; tick(); }
         }
     }
-    if (gate_left > 0) {
-        gate_left -= (int32_t)n;
-        if (gate_left <= 0) voice_seq_off();
-    }
+    for (t = 0; t < NTRACK; t++)
+        if (gate_left[t] > 0) {
+            gate_left[t] -= (int32_t)n;
+            if (gate_left[t] <= 0) voice_seq_off(t);
+        }
     /* the clock synced modulators follow: 16ths since PLAY; stopped, it runs on at the tempo */
     if (running && tick_n) {
         float f = set.clock ? since / step_n : acc / step_len();
@@ -600,7 +601,7 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
 }
 
 /* ---- the set: settings in the first flash bank, each track in one of its own ---- */
-#define SET_MAGIC 0x3351534Fu                           /* "OSQ3": with modulation */
+#define SET_MAGIC 0x3451534Fu                           /* "OSQ4": with modulation, a sound per track */
 static struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } head;
 static track_t tbuf;
 
@@ -630,6 +631,7 @@ int seq_save(void)
 static int track_ok(const track_t *tr)
 {
     uint32_t i;
+    for (i = 0; i < NP; i++) if (tr->snd[i] > 127u) return 0;
     for (i = 0; i < NRH; i++) if (tr->rh[i].type >= R_NTYPES) return 0;
     for (i = 0; i < NPI; i++) if (tr->pi[i].type >= P_NTYPES) return 0;
     for (i = 0; i < NFX; i++) if (tr->fx[i].type >= F_NTYPES) return 0;
@@ -665,6 +667,13 @@ static void write_notes(uint32_t t, const uint8_t *notes, uint32_t n)
     for (s = 0; s < n; s++) tracks[t].note[s] = notes[s];
 }
 
+/* the first set's sounds: 1 the bass (DEF), 2 a pluck, 3 a lead, 4 a bell; 5-8 as 1 */
+static const uint8_t SOUNDS[3][NP] = {
+    {0, 100, 0, 0,   40, 30, 0, 70,   60, 60, 60, 80,   0, 35, 0, 25,   70, 0, 0, 0},
+    {90, 40, 0, 0,   64, 50, 0, 62,   70, 30, 40, 64,   10, 60, 60, 50, 50, 15, 20, 0},
+    {0, 60, 0, 30,   20, 0, 0, 52,    80, 80, 30, 100,  0, 20, 0, 15,   60, 0, 0, 0},
+};
+
 void seq_init(void)
 {
     static const uint8_t BASS[16] = {48, REST, 51, REST, 48, REST, 53, REST, 46, REST, 51, REST, 48, REST, 55, 53};
@@ -673,7 +682,8 @@ void seq_init(void)
     for (t = 0; t < NTRACK; t++) {
         track_t *tr = &tracks[t];
         uint32_t k;
-        tr->len = 16u; tr->div = 1u; tr->dest = DEST_OFF; tr->mute = 0;
+        tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
+        for (k = 0; k < NP; k++) tr->snd[k] = t >= 1u && t <= 3u ? SOUNDS[t - 1u][k] : DEF[k];
         for (k = 0; k < NRH; k++) tr->rh[k].type = 0;
         for (k = 0; k < NPI; k++) tr->pi[k].type = 0;
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
@@ -691,13 +701,13 @@ void seq_init(void)
     slot_add(0, KIND_FX); slot_type(0, KIND_FX, 0, F_SHIFT);
     slot_set(&tracks[0].fx[0], KIND_FX, 0, 7); slot_set(&tracks[0].fx[0], KIND_FX, 1, 4);
     slot_add(0, KIND_FX); slot_type(0, KIND_FX, 1, F_SCALE);
-    tracks[0].dest = DEST_VOICE;
-    /* 2: euclid XOR random hits; random notes that LOCK keeps; chance, every 4th pass a scale */
+    /* 2: euclid XOR random hits; random notes an octave up that LOCK keeps; chance; in C minor */
     slot_add(1, KIND_RH); slot_type(1, KIND_RH, 0, R_EUCLID);
     slot_add(1, KIND_RH); slot_type(1, KIND_RH, 1, R_RANDOM); tracks[1].rh[1].link = L_XOR;
     slot_add(1, KIND_PI); slot_type(1, KIND_PI, 0, P_RANDOM);
     slot_add(1, KIND_FX);
-    slot_add(1, KIND_FX); slot_type(1, KIND_FX, 1, F_SCALE); tracks[1].fx[1].when = W_EVERY;
+    slot_add(1, KIND_FX); slot_type(1, KIND_FX, 1, F_SCALE);   /* (always: random notes, in the key) */
+    slot_set(&tracks[1].pi[0], KIND_PI, 0, 67); slot_set(&tracks[1].pi[0], KIND_PI, 1, 79);   /* (an octave up) */
     /* 3: a lead, only where 7 euclid pulses fall; random notes PICK among the lead's; half speed */
     write_notes(2, LEAD, 16);
     slot_add(2, KIND_RH);

@@ -30,7 +30,7 @@
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO };
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK };            /* what a key held is doing */
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
-static uint32_t sel;                                    /* the track */
+                                                        /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
 static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row;
 static int32_t octave;
@@ -269,12 +269,14 @@ static void flush(uint32_t all)
     }
 }
 
-static void voice_value(uint32_t i, char *v)
+static uint32_t sel;
+static void voice_value(uint32_t i, char *v)            /* the chosen track's sound, knob i, in words */
 {
+    const uint8_t *snd = tracks[sel % NTRACK].snd;
     v[0] = 0;
-    if (i == P_SUBOCT) cat(v, P[i] >= 64u ? "-2" : "-1");
-    else if (i == P_VCA) cat(v, P[i] >= 64u ? "GATE" : "ENV");
-    else num(v, P[i], 0);
+    if (i == P_SUBOCT) cat(v, snd[i] >= 64u ? "2 OCTAVES" : "1 OCTAVE");
+    else if (i == P_VCA) cat(v, snd[i] >= 64u ? "GATE" : "ENVELOPE");
+    else num(v, snd[i], 0);
 }
 
 /* ---- small things ---- */
@@ -384,7 +386,7 @@ static uint16_t knob_dest(uint32_t k)
         return 0;
     }
     case S_LFO: return page == 0u && k < MOD_INFO[mods[mod_sel].type].np ? (uint16_t)(0x5000u | mod_sel << 4 | k) : 0;
-    case S_ENV: return (uint16_t)(0x4000u | (page * 4u + k));
+    case S_ENV: return (uint16_t)(0x4000u | sel << 5 | ((page % NPAGE) * 4u + k));
     case S_GLO: return page == 0u && (k == 0u || k == 3u) ? (uint16_t)(k == 0u ? 0x3000u : 0x3001u) : 0;
     default: return 0;
     }
@@ -827,13 +829,12 @@ static void paint_slots(void)
 }
 
 /* ---- LFO: the modulators, their routes, where they go ---- */
-#define NPART (NTRACK + 2u + NMOD)                       /* where a route can go: 8 tracks, the voice, the clock, 8 modulators */
+#define NPART (NTRACK + 1u + NMOD)                       /* where a route can go: 8 tracks (their voices too), the clock, 8 modulators */
 static void part_name(uint32_t part, char *b)
 {
     if (part < NTRACK) num(cat(b, "TRACK "), part + 1u, 0);
-    else if (part == NTRACK) cat(b, "VOICE");
-    else if (part == NTRACK + 1u) cat(b, "CLOCK");
-    else mod_name(part - NTRACK - 2u, b);
+    else if (part == NTRACK) cat(b, "CLOCK");
+    else mod_name(part - NTRACK - 1u, b);
 }
 static int filled_slot(uint32_t t, uint32_t m, uint32_t *kind, uint32_t *idx)   /* the m-th filled slot of track t */
 {
@@ -843,39 +844,40 @@ static int filled_slot(uint32_t t, uint32_t m, uint32_t *kind, uint32_t *idx)   
             if (slot_of(t, k, i)->type && m-- == 0u) { *kind = k; *idx = i; return 1; }
     return 0;
 }
-static uint32_t part_modules(uint32_t part)
+static uint32_t filled(uint32_t t) { return stack_used(t, KIND_RH) + stack_used(t, KIND_PI) + stack_used(t, KIND_FX); }
+static uint32_t part_modules(uint32_t part)            /* a track: its steps, its modules, its voice's pages */
 {
-    if (part < NTRACK) return 1u + stack_used(part, KIND_RH) + stack_used(part, KIND_PI) + stack_used(part, KIND_FX);
-    if (part == NTRACK) return NPAGE;
-    return 1u;
+    return part < NTRACK ? 1u + filled(part) + NPAGE : 1u;
 }
 static void module_name(uint32_t part, uint32_t m, char *b)
 {
     uint32_t kind, idx;
     b[0] = 0;
     if (part < NTRACK) {
-        if (m == 0u || !filled_slot(part, m - 1u, &kind, &idx)) cat(b, "STEPS, DIVIDER");
-        else cat(b, slot_info(kind, slot_of(part, kind, idx)->type)->name);
-    } else if (part == NTRACK) cat(b, PAGE_NAME[m % NPAGE]);
-    else if (part == NTRACK + 1u) cat(b, "TEMPO, SWING");
-    else cat(b, MOD_INFO[mods[part - NTRACK - 2u].type].name);
+        if (m == 0u) cat(b, "STEPS, DIVIDER");
+        else if (m <= filled(part) && filled_slot(part, m - 1u, &kind, &idx)) cat(b, slot_info(kind, slot_of(part, kind, idx)->type)->name);
+        else cat(b, PAGE_NAME[(m - 1u - filled(part)) % NPAGE]);
+    } else if (part == NTRACK) cat(b, "TEMPO, SWING");
+    else cat(b, MOD_INFO[mods[part - NTRACK - 1u].type].name);
 }
 static uint32_t module_knobs(uint32_t part, uint32_t m, uint16_t *out)   /* its destinations */
 {
     uint32_t n = 0, j, kind, idx;
     if (part < NTRACK) {
-        if (m == 0u || !filled_slot(part, m - 1u, &kind, &idx)) {
+        if (m == 0u) {
             for (j = 0; j < 3u; j++) out[n++] = (uint16_t)(0x2000u | part << 4 | j);
-        } else {
+        } else if (m <= filled(part) && filled_slot(part, m - 1u, &kind, &idx)) {
             const slot_t *s = slot_of(part, kind, idx);
             uint32_t si = slot_index(kind, idx);
             for (j = 0; j < slot_info(kind, s->type)->np; j++) out[n++] = dest_slot(part, si, j);
             if (kind != KIND_FX && slot_before(part, kind, idx) >= 0) { out[n++] = dest_slot(part, si, DP_LINK); out[n++] = dest_slot(part, si, DP_AMOUNT); }
             if (kind == KIND_FX) for (j = 0; j < 3u; j++) out[n++] = dest_slot(part, si, DP_WHEN + j);
+        } else {
+            uint32_t pg = (m - 1u - filled(part)) % NPAGE;
+            for (j = 0; j < 4u; j++) out[n++] = (uint16_t)(0x4000u | part << 5 | (pg * 4u + j));
         }
-    } else if (part == NTRACK) { for (j = 0; j < 4u; j++) out[n++] = (uint16_t)(0x4000u | ((m % NPAGE) * 4u + j)); }
-    else if (part == NTRACK + 1u) { out[n++] = 0x3000u; out[n++] = 0x3001u; }
-    else { uint32_t mm = part - NTRACK - 2u; for (j = 0; j < MOD_INFO[mods[mm].type].np; j++) out[n++] = (uint16_t)(0x5000u | mm << 4 | j); }
+    } else if (part == NTRACK) { out[n++] = 0x3000u; out[n++] = 0x3001u; }
+    else { uint32_t mm = part - NTRACK - 1u; for (j = 0; j < MOD_INFO[mods[mm].type].np; j++) out[n++] = (uint16_t)(0x5000u | mm << 4 | j); }
     return n;
 }
 static void where_of(uint32_t dest, uint32_t *part, uint32_t *m, uint32_t *k)   /* a destination's part, module, knob */
@@ -888,19 +890,26 @@ static void where_of(uint32_t dest, uint32_t *part, uint32_t *m, uint32_t *k)   
                 if (list[j] == dest) { *part = p; *m = mm; *k = j; return; }
     *part = sel; *m = 0; *k = 0;
 }
-static const char *knob_name(uint32_t dest, char *b)
+static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, by its own name */
 {
-    char full[48], *q = full;
-    uint32_t part, m, k, words, i;
-    char mod[24];
-    dest_name(dest, full);
-    where_of(dest, &part, &m, &k);
-    mod[0] = 0;
-    part_name(part, mod);
-    for (words = 1, i = 0; mod[i]; i++) words += mod[i] == ' ';   /* skip the part's words, then the module's */
-    if (part < NTRACK && m > 0u) words++;
-    while (words-- && *q) { while (*q && *q != ' ') q++; while (*q == ' ') q++; }
-    cat(b, *q ? q : full);
+    static const char *const TW[3] = {"STEPS", "DIVIDER", "MUTE"};
+    uint32_t c = d & 15u;
+    b[0] = 0;
+    switch (d >> 12) {
+    case 1: {
+        const slot_t *s = slot_of((d >> 8) & 7u, ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX,
+                                  ((d >> 4) & 15u) < NRH ? ((d >> 4) & 15u) : ((d >> 4) & 15u) < NRH + NPI ? ((d >> 4) & 15u) - NRH : ((d >> 4) & 15u) - NRH - NPI);
+        uint32_t kind = ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX;
+        if (c < 8u) cat(b, c < slot_info(kind, s->type)->np ? slot_info(kind, s->type)->p[c].name : "");
+        else cat(b, c == DP_LINK ? "LINK" : c == DP_AMOUNT ? "LINK AMOUNT" : c == DP_WHEN ? "WHEN" : c == DP_EVERY ? "EVERY" : "CHANCE");
+        break;
+    }
+    case 2: cat(b, TW[c % 3u]); break;
+    case 3: cat(b, c ? "SWING" : "TEMPO"); break;
+    case 4: cat(b, PARAM_NAME[(d & 31u) % NP]); break;
+    case 5: cat(b, MOD_INFO[mods[(d >> 4) & 7u].type].p[c & 7u].name); break;
+    default: break;
+    }
     return b;
 }
 
@@ -918,7 +927,7 @@ static uint16_t where_default(void)
     if (where_new && dest_range(where_new, &lo, &hi)) return where_new;
     for (m = 0; filled_slot(sel, m, &kind, &idx); m++)  /* the track's first module with knobs */
         if (slot_info(kind, slot_of(sel, kind, idx)->type)->np) return dest_slot(sel, slot_index(kind, idx), 0);
-    return (uint16_t)(0x4000u | P_CUTOFF);
+    return (uint16_t)(0x4000u | sel << 5 | P_CUTOFF);
 }
 
 static void paint_lfo(void)
@@ -1022,13 +1031,15 @@ static void paint_lfo(void)
 /* ---- ENV: the voice ---- */
 static void paint_env(void)
 {
-    static const char *const F[] = {"ENV", "NEXT PAGE", "SELECT", "PAGE"};
+    static const char *const F[] = {"ENV", "NEXT PAGE", "ALGO", "TRACK"};
+    const uint8_t *snd = tracks[sel].snd;
     uint32_t r, pg, c, nrow = 0;
     int32_t x = 4;
-    char t[24], vals[4][8], n1[5];
+    char t[40], vals[4][12], n1[5], *p;
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    t[0] = 0;
-    cat(cat(t, "ENV > VOICE > "), PAGE_NAME[page % NPAGE]);
+    p = cat(t, "ENV > TRACK ");
+    p = num(p, sel + 1u, 0);
+    cat(cat(p, " > "), PAGE_NAME[page % NPAGE]);
     header(t);
     for (c = 0; c < NPAGE; c++) {
         if (c == page) box(x - 2, 15, width(PAGE_NAME[c]) + 4, 11, C0);
@@ -1041,9 +1052,9 @@ static void paint_env(void)
         y = 32 + (int32_t)nrow++ * 23;
         say(4, y, PAGE_NAME[pg], C1);
         for (r = 0; r < 4u; r++) {
-            char v[8];
+            char v[12];
             voice_value(pg * 4u + r, v);
-            if (dest_routes(0x4000u | (pg * 4u + r))) {
+            if (dest_routes(0x4000u | sel << 5 | (pg * 4u + r))) {
                 box(3 + (int32_t)r * 59, y + 10, width(PARAM_NAME[pg * 4u + r]) + 2, 9, C1);
                 say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C3);
             } else say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C1);
@@ -1052,8 +1063,8 @@ static void paint_env(void)
     }
     box(4, 128, 232, 1, C2);
     {                                                   /* the envelope, as set */
-        int32_t a = 2 + P[P_ATTACK] * 40 / 127, dd = 2 + P[P_DECAY] * 40 / 127, rr = 2 + P[P_RELEASE] * 40 / 127;
-        int32_t top = 136, bot = 176, sy = bot - P[P_SUSTAIN] * (bot - top) / 127, x0 = 8, i;
+        int32_t a = 2 + snd[P_ATTACK] * 40 / 127, dd = 2 + snd[P_DECAY] * 40 / 127, rr = 2 + snd[P_RELEASE] * 40 / 127;
+        int32_t top = 136, bot = 176, sy = bot - snd[P_SUSTAIN] * (bot - top) / 127, x0 = 8, i;
         for (i = 0; i < a; i++) box(x0 + i, bot - (bot - top) * i / a, 1, 1 + (bot - top) * i / a - (bot - top) * (i ? i - 1 : 0) / a, C0);
         for (i = 0; i < dd; i++) box(x0 + a + i, top + (sy - top) * i / dd, 1, 2, C0);
         box(x0 + a + dd, sy, 60, 1, C0);
@@ -1061,10 +1072,10 @@ static void paint_env(void)
         box(x0, bot + 1, a + dd + 60 + rr, 1, C2);
     }
     say(160, 140, "NOTE", C1);
-    say(192, 140, played ? note_name(now_note, n1) : "--", now_gate || !played ? C0 : C1);
+    say(192, 140, played[sel] ? note_name(now_note[sel], n1) : "--", now_gate[sel] || !played[sel] ? C0 : C1);
     say(160, 154, "GATE", C1);
-    box(192, 154, 20, 7, now_gate ? C0 : C2);
-    for (r = 0; r < 4u; r++) { names[r] = PARAM_NAME[page * 4u + r]; voice_value(page * 4u + r, vals[r]); }
+    box(192, 154, 20, 7, now_gate[sel] ? C0 : C2);
+    for (r = 0; r < 4u; r++) { names[r] = PARAM_NAME[(page % NPAGE) * 4u + r]; voice_value((page % NPAGE) * 4u + r, vals[r]); }
     knob_row(KNOB_Y, names, values);
     footer(F, 4);
 }
@@ -1215,11 +1226,13 @@ void ui_draw(uint32_t full)
 }
 
 /* ---- the panel ---- */
-void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys or MIDI: play it; with REC, record it */
+uint32_t ui_track(void) { return sel; }
+
+void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys or MIDI: on the chosen track's voice; with REC, recorded */
 {
     track_t *tr = &tracks[sel];
     uint32_t s;
-    voice_key(key, vel);
+    voice_key(sel, key, vel);
     if (!vel || !rec_on) return;
     s = running ? pos[sel] % MAXSTEP : cursor % MAXSTEP;
     tr->note[s] = (uint8_t)key;
@@ -1265,7 +1278,7 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
     held_turned &= ~bit;
     if (tr->note[st] <= 127u) held_on |= bit;
     else { held_on &= ~bit; tr->note[st] = last_note[sel]; tr->vel[st] = 100u; tr->gate[st] = 8u; seq_preview(); }
-    if (!running) voice_key(tr->note[st], tr->vel[st]);   /* stopped: hear it */
+    if (!running) voice_key(sel, tr->note[st], tr->vel[st]);   /* stopped: hear it */
 }
 
 static void step_up(uint32_t w)
@@ -1274,7 +1287,7 @@ static void step_up(uint32_t w)
     uint32_t bit = 1u << w, st = held_st[w];
     if (!(held_steps & bit)) return;
     held_steps &= ~bit;
-    if (!running) voice_key(tr->note[st] <= 127u ? tr->note[st] : last_note[sel], 0);
+    if (!running) voice_key(sel, tr->note[st] <= 127u ? tr->note[st] : last_note[sel], 0);
     if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on a note: off */
 }
 
@@ -1439,7 +1452,7 @@ static void knob(uint32_t k, int32_t arg)
         break;
     }
     case S_LFO: lfo_knob(k, arg); break;
-    case S_ENV: { uint32_t i = (page % NPAGE) * 4u + k; P[i] = (uint8_t)clampi((int32_t)P[i] + arg, 0, 127); break; }
+    case S_ENV: { uint32_t i = (page % NPAGE) * 4u + k; tr->snd[i] = (uint8_t)clampi((int32_t)tr->snd[i] + arg, 0, 127); break; }
     case S_GLO:
         if (page == 0u) {
             if (k == 0u) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);

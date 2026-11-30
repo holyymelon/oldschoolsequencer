@@ -2,7 +2,7 @@
 
 A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock):
 up to 8 tracks of stacked rhythm, pitch and FX modules that mutate each other, 8 modulators routed to any knob, and
-its own monophonic voice.
+a voice for every track, each with its own sound.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -108,19 +108,23 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 
 The button you're in is lit. ARP is kept for an arpeggiator.
 
-## The voice
+## The voices
+
+Every track has its own voice and its own sound (saved with the set): all of them play at once. ENV edits the chosen
+track's sound; the keys and MIDI in play the chosen track's voice. A track's OUTPUT (SEQ) is VOICE or OFF.
 
 | | |
 | --- | --- |
-| Oscillators | saw, pulse with PWM, a sub square (−1 or −2 octaves), noise, all into a mixer |
-| Filter | 24 dB low-pass (two zero-delay state-variable stages, the second resonant), with envelope, key and LFO amounts |
-| Envelope | one ADSR for filter and amp; the amp can follow the gate instead (VCA = GATE) |
-| LFO | triangle, to pulse width and cutoff |
-| Playing | mono; the keys and the sequencer share it, the last to strike plays |
+| Oscillators | saw, pulse (an LFO on its width), a sub square (1 or 2 octaves down), noise, into a mixer |
+| Filter | 24 dB low-pass (two zero-delay state-variable stages, the second resonant): CUTOFF, RESONANCE, ENVELOPE, KEYBOARD, LFO SWEEP |
+| Envelope | one ADSR for filter and amp; the amp can follow the gate instead (AMP: GATE) |
+| LFO | triangle, to the pulse's width and the cutoff |
+| Playing | each voice mono: its track and the keys share it, the last to strike plays |
+| The mix | the voices summed, then a soft clip: one alone as loud as before, several bend gently together |
 
-ENV opens its five pages (OSC, PULSE, FILTER, ENV, MOD); ENV again or SELECT turns the page; the knobs set its four
-values.
-MIDI CC 74, 71, 73 and 72 set cutoff, resonance, attack and release.
+The first set: track 1 a bass, 2 a pluck an octave up, 3 a lead, 4 a bell. ENV opens five pages (OSC, PULSE, FILTER,
+ENV, MOD); ENV again or SELECT turns the page; the knobs set its four values. MIDI CC 74, 71, 73 and 72 set the chosen
+track's cutoff, resonance, attack and release.
 
 ## Try it
 
