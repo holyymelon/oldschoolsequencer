@@ -120,7 +120,6 @@ static uint32_t count_hits(uint32_t t)
     for (s = 0; s < track_len(t); s++) n += disp[t][s].kind == K_WRITTEN || disp[t][s].kind == K_CHANGED || disp[t][s].kind == K_ADDED;
     return n;
 }
-#define BY(kind, type) ((uint8_t)((kind) << 4 | (type)))
 
 /* the keys: the white ones (steps in SEQ), the black ones (tracks, slots, modulators) */
 static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
@@ -138,6 +137,171 @@ static void clear_track(uint32_t t)
     for (k = 0; k < NFX; k++) slot_type(t, KIND_FX, k, 0);
     for (k = 0; k < MAXSTEP; k++) tracks[t].note[k] = REST;
     tracks[t].len = 16; tracks[t].div = 1; tracks[t].dest = DEST_OFF; tracks[t].mute = 0;
+}
+
+/* ---- the modules, one by one: track 8 alone, what it plays ---- */
+static void t8(uint32_t rh, uint32_t pi, uint32_t fx)   /* track 8: one rhythm, one pitch, one FX module */
+{
+    uint32_t k;
+    clear_track(7);
+    tracks[7].dest = DEST_OFF;
+    if (rh) { slot_add(7, KIND_RH); slot_type(7, KIND_RH, 0, rh); }
+    if (pi) { slot_add(7, KIND_PI); slot_type(7, KIND_PI, 0, pi); }
+    if (fx) { slot_add(7, KIND_FX); slot_type(7, KIND_FX, 0, fx); }
+    for (k = 0; k < 16; k++) tracks[7].note[k] = (uint8_t)(k % 2 ? REST : 60 + k);
+}
+static uint32_t pass_kinds(uint32_t t, uint8_t *kinds, uint8_t *notes)   /* one pass, as it played */
+{
+    uint32_t s, n = 0;
+    while (pos[t] != track_len(t) - 1u) run_ms(2, 0);   /* to the pass's end */
+    while (pos[t] == track_len(t) - 1u) run_ms(2, 0);
+    while (pos[t] != track_len(t) - 1u) run_ms(2, 0);   /* a whole pass */
+    run_ms(5, 0);
+    for (s = 0; s < track_len(t); s++) {
+        int hit = disp[t][s].kind == K_WRITTEN || disp[t][s].kind == K_CHANGED || disp[t][s].kind == K_ADDED;
+        if (kinds) kinds[s] = (uint8_t)hit;
+        if (notes) notes[s] = hit ? disp[t][s].played : REST;
+        n += (uint32_t)hit;
+    }
+    return n;
+}
+
+static void sweep_test(void)                            /* every module of every kind, at its knobs' ends: it plays */
+{
+    uint32_t kind, type, i, e, n = 0;
+    for (kind = 0; kind < 3; kind++)
+        for (type = 1; type < ntypes(kind); type++) {
+            const mod_info_t *mi = slot_info(kind, type);
+            t8(kind == KIND_RH ? type : R_STEPS, kind == KIND_PI ? type : P_STEPS, kind == KIND_FX ? type : 0);
+            tracks[7].dest = DEST_VOICE;
+            btn(HB_BTN_PLAY);
+            for (e = 0; e < 3; e++) {
+                slot_t *s = kind == KIND_RH ? &tracks[7].rh[0] : kind == KIND_PI ? &tracks[7].pi[0] : &tracks[7].fx[0];
+                for (i = 0; i < mi->np; i++) slot_set(s, kind, i, e == 0 ? mi->p[i].lo : e == 1 ? mi->p[i].hi : mi->p[i].def);
+                run_ms(300, 0);
+            }
+            btn(HB_BTN_PLAY);
+            n++;
+        }
+    CHECK(n == (R_NTYPES - 1) + (P_NTYPES - 1) + (F_NTYPES - 1), "every module plays, its knobs at both ends (%u)", n);
+}
+
+static void modules_test(void)
+{
+    uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
+    uint32_t s, k, n;
+    uint8_t ntr = set.ntracks;
+    set.ntracks = 8;
+    if (running) btn(HB_BTN_PLAY);
+    sweep_test();
+
+    /* PRESSURE: a held key pressed harder moves it */
+    mod_type(7, M_PRESS);
+    M.ui(HB_EV_KEY_PRESSURE | 4u, 120);
+    run_ms(300, 0);
+    CHECK(mod_out[7] > 20000, "PRESSURE follows the key's aftertouch (%d)", mod_out[7]);
+    M.ui(HB_EV_KEY_UP | 4u, 0);
+    run_ms(300, 0);
+    CHECK(mod_out[7] < 3000, "and lets go with it (%d)", mod_out[7]);
+    mod_type(7, M_CC);
+
+    /* each step's own: CHANCE 0% never plays; ACCENT, SLIDE, LATE and the locks play (and the voices count them) */
+    t8(R_STEPS, P_STEPS, 0);
+    tracks[7].dest = DEST_VOICE;
+    for (s = 0; s < 16; s += 2) { tracks[7].miss[s] = s < 8 ? 100u : 0u; tracks[7].flags[s] = ST_ACCENT | (s == 10 ? ST_SLIDE : 0u);
+                                  tracks[7].late[s] = 12u; tracks[7].lockc[s] = 100u; tracks[7].lockd[s] = 20u; }
+    btn(HB_BTN_PLAY);
+    voice_count[7] = 0;
+    n = pass_kinds(7, a, 0);
+    CHECK(n == 4 && !a[0] && !a[6] && a[8] && a[14], "a step's CHANCE 0%%: it never plays (%u of 8 play)", n);
+    run_ms(500, 0);
+    CHECK(voice_count[7] >= 4, "and the others reach the voices, late, accented, locked (%u)", voice_count[7]);
+    btn(HB_BTN_PLAY);
+    for (s = 0; s < 16; s++) { tracks[7].miss[s] = 0; tracks[7].flags[s] = 0; tracks[7].late[s] = 0; tracks[7].lockc[s] = 0; tracks[7].lockd[s] = 0; }
+
+    /* TURING, LOCK 100%: a loop of LENGTH, against the track's 16 */
+    t8(R_TURING, P_STEPS, 0);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 4); slot_set(&tracks[7].rh[0], KIND_RH, 1, 100);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, a, 0);
+    for (s = 0, k = 1; s + 4 < 16; s++) k &= a[s] == a[s + 4];
+    CHECK(k, "TURING rhythm, LENGTH 4, LOCK 100%%: it repeats every 4 steps");
+    slot_set(&tracks[7].rh[1 - 1], KIND_RH, 1, 50);
+    for (n = 0, k = 0; n < 4 && !k; n++) { pass_kinds(7, a, 0); pass_kinds(7, b, 0); for (s = 0; s < 16; s++) k += a[s] != b[s]; }
+    CHECK(k > 0, "LOCK 50%%: it changes");
+    slot_set(&tracks[7].rh[0], KIND_RH, 1, 0);          /* LOCK 0%: every bit flips going round: a loop twice as long */
+    pass_kinds(7, a, 0);
+    for (s = 0, k = 1; s + 8 < 16; s++) k &= a[s] == a[s + 8];
+    CHECK(k, "LOCK 0%%: locked again, twice as long (8 steps)");
+    btn(HB_BTN_PLAY);
+    t8(R_STEPS, P_TURING, 0);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;    /* every step */
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 3); slot_set(&tracks[7].pi[0], KIND_PI, 1, 100);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    for (s = 0, k = 1; s + 3 < 16; s++) k &= na[s] == na[s + 3];
+    CHECK(k && na[0] >= 48 && na[0] <= 72, "TURING pitch, LENGTH 3, LOCK 100%%: a loop of 3 notes in LOW-HIGH (%u %u %u)", na[0], na[1], na[2]);
+    btn(HB_BTN_PLAY);
+
+    /* DRUNK: a step or two from the last, between LOW and HIGH */
+    t8(R_STEPS, P_DRUNK, 0);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 2); slot_set(&tracks[7].pi[0], KIND_PI, 1, 100);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    for (s = 1, k = 1; s < 16; s++) k &= (uint32_t)(na[s] > na[s - 1] ? na[s] - na[s - 1] : na[s - 1] - na[s]) <= 2u && na[s] >= 48 && na[s] <= 72;
+    CHECK(k && na[0] != na[15], "DRUNK, STEP 2: each note within 2 of the last, inside 48-72 (%u .. %u)", na[0], na[15]);
+    btn(HB_BTN_PLAY);
+
+    /* RANDOM, SPREAD 0: every note on its BIAS */
+    t8(R_STEPS, P_RANDOM, 0);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 60); slot_set(&tracks[7].pi[0], KIND_PI, 1, 80);
+    slot_set(&tracks[7].pi[0], KIND_PI, 2, 0); slot_set(&tracks[7].pi[0], KIND_PI, 3, 50); slot_set(&tracks[7].pi[0], KIND_PI, 4, 0);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    for (s = 0, k = 1; s < 16; s++) k &= na[s] == 70;
+    CHECK(k, "RANDOM, BIAS 50%% of 60-80, SPREAD 0: always 70 (%u %u)", na[0], na[1]);
+    btn(HB_BTN_PLAY);
+
+    /* MUTATE: the changes stay and grow; FREEZE keeps them; rests become notes */
+    t8(R_STEPS, P_STEPS, F_MUTATE);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 100); slot_set(&tracks[7].fx[0], KIND_FX, 2, 0);   /* every step, pitch only */
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    for (k = 0; k < 4; k++) pass_kinds(7, 0, nb);
+    for (s = 0, k = 0; s < 16; s += 2) k += nb[s] != 60 + s;
+    CHECK(k >= 6, "MUTATE, AMOUNT 100%%: after a few passes the notes have moved (%u of 8)", k);
+    slot_set(&tracks[7].fx[0], KIND_FX, 3, 1);          /* FREEZE */
+    pass_kinds(7, 0, na); pass_kinds(7, 0, nb);
+    for (s = 0, k = 1; s < 16; s++) k &= na[s] == nb[s];
+    CHECK(k, "FREEZE: pass after pass the same");
+    slot_set(&tracks[7].fx[0], KIND_FX, 3, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 2, 100);        /* RHYTHM 100%: notes and rests trade places */
+    n = pass_kinds(7, a, 0); pass_kinds(7, b, 0);       /* (every step flips each pass: one pass of the two) */
+    CHECK(a[1] || a[3] || a[5] || a[7] || b[1] || b[3] || b[5] || b[7], "MUTATE, RHYTHM 100%%: rests became notes (%u hits)", n);
+    slot_set(&tracks[7].fx[0], KIND_FX, 4, 2);          /* HISTORY: 2 passes ago */
+    pass_kinds(7, 0, na); pass_kinds(7, 0, nb);
+    for (s = 0, k = 1; s < 16; s++) k &= na[s] == nb[s];
+    CHECK(k, "HISTORY 2: it plays a pass of two ago, and holds it");
+    slot_set(&tracks[7].fx[0], KIND_FX, 4, 0);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+
+    /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
+    t8(R_STEPS, P_STEPS, F_WEIGHTS);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 6);
+    for (k = 1; k <= 12; k++) slot_set(&tracks[7].fx[0], KIND_FX, k, k == 8 ? 100 : 0);
+    CHECK(slot_get(&tracks[7].fx[0], KIND_FX, 12) == 0 && slot_get(&tracks[7].fx[0], KIND_FX, 8) == 100, "WEIGHTS keeps 13 knobs");
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    for (s = 0, k = 1; s < 16; s += 2) k &= na[s] % 12 == 7;
+    CHECK(k, "WEIGHTS, only G: every note a G (%u %u %u)", na[0], na[2], na[4]);
+    btn(HB_BTN_PLAY);
+
+    clear_track(7);
+    set.ntracks = ntr;
+    seq_preview();
 }
 
 int main(int argc, char **argv)
@@ -260,6 +424,7 @@ int main(int argc, char **argv)
         }
         CHECK(flipped > 0, "FLIP: the euclid's steps changed for good");
     }
+    modules_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -302,6 +467,23 @@ int main(int argc, char **argv)
     enc(HB_ENC_KNOB2, -20);
     key(WK[0], 0); key(WK[2], 0); run_ms(20, 0);
     CHECK(tracks[0].vel[0] == 80 && tracks[0].vel[2] == 80 && tracks[0].note[0] == 48, "two held + KNOB 2: both velocities (%u %u)", tracks[0].vel[0], tracks[0].vel[2]);
+    key(WK[0], 1); run_ms(20, 0);                      /* a step's own pages: SELECT while it is held */
+    enc(HB_ENC_KNOB4, 1);
+    enc(HB_ENC_SELECT, 1);
+    enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB2, -30); enc(HB_ENC_KNOB3, 12);
+    shot("seq-held-2");
+    enc(HB_ENC_SELECT, 1);
+    enc(HB_ENC_KNOB1, 90); enc(HB_ENC_KNOB2, 30);
+    key(WK[0], 0); run_ms(20, 0);
+    CHECK(tracks[0].flags[0] == (ST_ACCENT | ST_SLIDE) && tracks[0].miss[0] == 30 && tracks[0].late[0] == 12,
+          "held, page 1: ACCENT; page 2: SLIDE, CHANCE 70%%, LATE (%u %u %u)", tracks[0].flags[0], tracks[0].miss[0], tracks[0].late[0]);
+    CHECK(tracks[0].lockc[0] == 90 && tracks[0].lockd[0] == 30, "page 3: its own CUTOFF and DECAY (%u %u)", tracks[0].lockc[0], tracks[0].lockd[0]);
+    key(WK[0], 1); run_ms(20, 0);
+    enc(HB_ENC_KNOB1, -127); enc(HB_ENC_KNOB2, -127); enc(HB_ENC_KNOB3, -127); enc(HB_ENC_KNOB4, -1);
+    key(WK[0], 0); run_ms(20, 0);
+    CHECK(tracks[0].note[0] == 0 && tracks[0].vel[0] == 1, "held again: page 1 first (%u)", tracks[0].note[0]);
+    tracks[0].note[0] = 48; tracks[0].vel[0] = 80; tracks[0].gate[0] = 8;
+    tracks[0].flags[0] = 0; tracks[0].miss[0] = 0; tracks[0].late[0] = 0; tracks[0].lockc[0] = 0; tracks[0].lockd[0] = 0;
     btn(HB_BTN_PLAY);
     run_ms(700, 0);
     CHECK(LK(WK[pos[0] % 16u]) == 1, "playing: the playhead's key bright");

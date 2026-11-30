@@ -32,7 +32,7 @@ enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK };            /* what a key held is do
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
-static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row;
+static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row, held_page;
 static int32_t octave;
 static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
@@ -50,7 +50,7 @@ static const int8_t WHITE_OF[27] = {0, -1, 1, -1, 2, -1, 3, 4, -1, 5, -1, 6, 7, 
 static const int8_t BLACK_OF[27] = {-1, 0, -1, 1, -1, 2, -1, -1, 3, -1, 4, -1, -1, 5, -1, 6, -1, 7, -1, -1, 8, -1, 9, -1, -1, 10, -1};
 static const uint8_t EDIT_BLACK[6] = {0, 1, 2, 5, 6, 7};   /* EDIT's slots: the two groups of three black keys */
 
-static const char *by_name(uint32_t by) { return by ? slot_info(by >> 4, by & 15u)->name : ""; }
+static const char *by_name(uint32_t by) { return by ? slot_info(BY_KIND(by), BY_TYPE(by))->name : ""; }
 
 /* ---- drawing ---- */
 static uint16_t fb[240 * 240];
@@ -639,12 +639,25 @@ static void paint_seq(void)
     }
     for (h = 0; h < 4; h++) vals[h][0] = 0;
     h = first_held();
-    if (h >= 0) {                                       /* a step held: its knobs */
+    if (h >= 0) {                                       /* a step held: its knobs, three pages (SELECT) */
         const track_t *tr = &tracks[sel];
-        names[0] = "NOTE"; names[1] = "VELOCITY"; names[2] = "LENGTH";
-        note_name(tr->note[h], vals[0]);
-        num(vals[1], tr->vel[h], 0);
-        cat(num(vals[2], tr->gate[h], 0), "/16");
+        pagedots(KNOB_Y - 8, 3, held_page);
+        if (held_page == 0u) {
+            names[0] = "NOTE"; names[1] = "VELOCITY"; names[2] = "LENGTH"; names[3] = "ACCENT";
+            note_name(tr->note[h], vals[0]);
+            num(vals[1], tr->vel[h], 0);
+            cat(num(vals[2], tr->gate[h], 0), "/16");
+            cat(vals[3], tr->flags[h] & ST_ACCENT ? "ON" : "OFF");
+        } else if (held_page == 1u) {
+            names[0] = "SLIDE"; names[1] = "CHANCE"; names[2] = "LATE";
+            cat(vals[0], tr->flags[h] & ST_SLIDE ? "ON" : "OFF");
+            cat(num(vals[1], 100u - (tr->miss[h] > 100u ? 100u : tr->miss[h]), 0), "%");
+            cat(num(vals[2], (uint32_t)tr->late[h] * 100u / 48u, 0), "%");
+        } else {
+            names[0] = "CUTOFF"; names[1] = "DECAY";
+            if (tr->lockc[h]) num(vals[0], tr->lockc[h] - 1u, 0); else cat(vals[0], "AS SET");
+            if (tr->lockd[h]) num(vals[1], tr->lockd[h] - 1u, 0); else cat(vals[1], "AS SET");
+        }
     } else if (page == 0u) {
         names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
         num(vals[0], len, 0);
@@ -1273,6 +1286,7 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
         toast(b);
         return;
     }
+    if (!held_steps) held_page = 0;
     held_steps |= bit;
     held_st[w] = (uint8_t)st;
     held_turned &= ~bit;
@@ -1418,9 +1432,19 @@ static void knob(uint32_t k, int32_t arg)
             for (w = 0; w < 16u; w++) {
                 uint32_t s = held_st[w];
                 if (!(held_steps & (1u << w))) continue;
-                if (k == 0u) { tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? 48 : (int32_t)tr->note[s] + arg, 0, 127); last_note[sel] = tr->note[s]; }
-                else if (k == 1u) tr->vel[s] = (uint8_t)clampi((int32_t)tr->vel[s] + arg, 1, 127);
-                else if (k == 2u) tr->gate[s] = (uint8_t)clampi((int32_t)tr->gate[s] + arg, 1, 16);
+                if (held_page == 0u) {
+                    if (k == 0u) { tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? 48 : (int32_t)tr->note[s] + arg, 0, 127); last_note[sel] = tr->note[s]; }
+                    else if (k == 1u) tr->vel[s] = (uint8_t)clampi((int32_t)tr->vel[s] + arg, 1, 127);
+                    else if (k == 2u) tr->gate[s] = (uint8_t)clampi((int32_t)tr->gate[s] + arg, 1, 16);
+                    else tr->flags[s] = (uint8_t)(arg > 0 ? tr->flags[s] | ST_ACCENT : tr->flags[s] & ~ST_ACCENT);
+                } else if (held_page == 1u) {
+                    if (k == 0u) tr->flags[s] = (uint8_t)(arg > 0 ? tr->flags[s] | ST_SLIDE : tr->flags[s] & ~ST_SLIDE);
+                    else if (k == 1u) tr->miss[s] = (uint8_t)(100 - clampi(100 - (int32_t)tr->miss[s] + arg, 0, 100));
+                    else if (k == 2u) tr->late[s] = (uint8_t)clampi((int32_t)tr->late[s] + arg, 0, 24);
+                } else {
+                    if (k == 0u) tr->lockc[s] = (uint8_t)clampi((int32_t)tr->lockc[s] + arg, 0, 128);   /* 0: as set */
+                    else if (k == 1u) tr->lockd[s] = (uint8_t)clampi((int32_t)tr->lockd[s] + arg, 0, 128);
+                }
             }
             held_turned |= held_steps;
         } else if (page == 0u) {
@@ -1490,7 +1514,10 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 static void encoder(uint32_t id, int32_t arg)
 {
     if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) { knob(id - HB_ENC_KNOB1, arg); return; }
-    if (id == HB_ENC_SELECT) page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
+    if (id == HB_ENC_SELECT) {
+        if (sec == S_SEQ && held_steps) held_page = (uint32_t)clampi((int32_t)held_page + arg, 0, 2);   /* a step held: its pages */
+        else page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
+    }
     else if (id == HB_ENC_ALGORITHM) { uint32_t t = (uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1); if (t != sel) choose_track(t); }
     else if (id == HB_ENC_PRESETS) browse(arg);
     dirty = 1u;
@@ -1549,7 +1576,8 @@ void ui_event(uint32_t ev, int32_t arg)
     case HB_EV_BTN_DOWN: button(id, 1); break;
     case HB_EV_BTN_UP: button(id, 0); break;
     case HB_EV_KEY_DOWN: if (id < 27u) key_down(id, arg > 0 ? (uint32_t)arg : 0u); break;
-    case HB_EV_KEY_UP: if (id < 27u) key_up(id); break;
+    case HB_EV_KEY_PRESSURE: key_pressure = (uint8_t)(arg < 0 ? 0 : arg > 127 ? 127 : arg); break;
+    case HB_EV_KEY_UP: if (id < 27u) { key_up(id); key_pressure = 0; } break;
     default: break;
     }
 }

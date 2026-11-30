@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* OLDSCHOOL's engine, inside: what the modules (oss_mods.c) and the sequencer (oss_seq.c) share.
+ *
+ * A step makes a set of notes. The rhythm stack says whether it plays, the pitch stack which note, and the FX turn
+ * that note into notes: dropped, moved, repeated inside the step, made into a chord, echoed later. Each note has a
+ * time inside (or after) its step and a length, in 1/48 of a step, and goes to the scheduler; the voices play it. */
+#ifndef OSS_ENG_H
+#define OSS_ENG_H
+#include "oss.h"
+
+#define MAXN 12u                                        /* notes a step can make */
+#define N_ACCENT 1u
+#define N_SLIDE 2u
+#define N_POLY 4u                                       /* a voice of its own (a chord's, an echo's): it cuts nothing */
+#define TICKS 48u                                       /* a step, in note times */
+
+typedef struct { uint8_t pitch, vel, gate, flags, at, lockc, lockd, spare; } note_t;   /* gate, at: 1/48 step */
+typedef struct { uint32_t n; note_t nt[MAXN]; } notes_t;
+typedef struct { uint8_t hit, vel, gate; } rh_out_t;   /* gate: 1/16 of a step */
+
+typedef struct {                                        /* what a module sees of the step being played */
+    uint32_t t, pos, st, h, pass, len, preview;         /* pos: the playhead; st: the step it plays (PATH...) */
+    track_t *tr;
+    uint32_t dropped;                                   /* a note dropped at this step (by a link or an FX): its pitch */
+    uint32_t last;                                      /* the track's last played pitch */
+} ctx_t;
+
+/* dice: the audio interrupt's, and the main loop's */
+uint32_t rnd(void);
+uint32_t urnd(void);
+static inline uint32_t chance(uint32_t pct) { return rnd() % 100u < pct; }
+
+/* a slot's bits (a rhythm's FLIP mask, a random rhythm's dice) */
+int bit(const slot_t *s, uint32_t i);
+void flip(slot_t *s, uint32_t i);
+void put_bit(slot_t *s, uint32_t i, int on);
+
+uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale);
+uint32_t clamp_note(int32_t p);
+int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i);   /* as played: routes, macros */
+
+/* the modules (oss_mods.c) */
+rh_out_t rh_run(ctx_t *c, slot_t *s);
+uint32_t pi_run(ctx_t *c, slot_t *s);                   /* REST: none */
+uint32_t pi_base(const slot_t *s);                      /* the note ADD and PICK measure from */
+void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n);
+int fx_on_rests(uint32_t type);                         /* it can add a note where there is none */
+int fx_is_order(uint32_t type);                         /* it chooses which step plays (PATH, ROTATE...) */
+uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st);
+void slot_pass(ctx_t *c, uint32_t kind, slot_t *s);     /* render: a pass of its track begins */
+void slot_init(slot_t *s, uint32_t kind, uint32_t type);   /* main loop: what it starts with, beyond its knobs */
+void mods_reset(void);                                  /* render, from the top: the modules' own memory */
+
+/* the engine's, for the modules (oss_seq.c) */
+extern uint32_t eng_tick;                               /* 16ths since PLAY */
+extern uint8_t fx_pass_on[NTRACK][NFX];
+#endif

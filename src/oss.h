@@ -21,15 +21,18 @@ enum {
 extern const uint8_t DEF[NP];                          /* a sound: the first set's bass */
 extern const char *const PAGE_NAME[NPAGE];
 extern const char *const PARAM_NAME[NP];
-extern volatile uint8_t now_note[], now_gate[], played[];   /* what each voice plays now, for the screens */
+extern volatile uint8_t now_note[], now_gate[], played[];   /* what each track's voices play now, for the screens */
+extern volatile uint32_t voice_count[];                /* notes each track has started (the tests count them) */
 
 #define BLK 16u                                         /* frames between control updates */
 void voice_init(void);
 void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames, every voice, mixed */
 uint32_t voice_idle(void);                              /* every voice silent */
-void voice_seq_on(uint32_t t, uint32_t key);            /* render only: track t's voice */
-void voice_seq_off(uint32_t t);                         /* render only */
-void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, on track t's voice */
+/* render only: a note of track t (its sound), gate in samples; flags N_ACCENT, N_SLIDE, N_POLY (oss_eng.h); locks:
+ * its own cutoff and decay (0 none, v + 1) */
+void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd);
+void voice_all_off(void);                               /* render only */
+void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 
 /* ---- the sequencer (design 2: tracks) ---- */
@@ -40,10 +43,10 @@ void voice_keys_off(void);                              /* main loop only */
 #define NFX 4u                                          /* FX */
 #define REST 255u
 
-/* module types, by kind (0: empty) */
-enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_NTYPES };
-enum { P_NONE, P_STEPS, P_RANDOM, P_NTYPES };
-enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_NTYPES };
+/* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
+enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_NTYPES };
+enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_NTYPES };
+enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -67,17 +70,32 @@ typedef struct {
     uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */
     uint8_t snd[NP];                                    /* its voice's sound: the knobs, 0..127 */
     slot_t rh[NRH], pi[NPI], fx[NFX];
-    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP];  /* the track's STEPS: what the keys write */
+    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP];  /* the track's STEPS: what the keys write (gate: 1/16 step) */
+    /* each step's own (as an Elektron trig's): */
+    uint8_t flags[MAXSTEP];                             /* ST_ACCENT, ST_SLIDE */
+    uint8_t miss[MAXSTEP];                              /* the chance (%) it does not play; 0: it always does */
+    uint8_t late[MAXSTEP];                              /* how late it plays: 0..24 (1/48 of a step) */
+    uint8_t lockc[MAXSTEP], lockd[MAXSTEP];             /* its voice's cutoff and decay for that note: 0 none, v + 1 */
 } track_t;
+#define ST_ACCENT 1u
+#define ST_SLIDE 2u
 
 typedef struct { uint8_t written, played, kind, by; } disp_t;   /* a step as it last played (or would play) */
+#define BY(kind, type) ((uint8_t)((kind) << 6 | (type)))   /* disp's by: which module (kind, type) */
+#define BY_KIND(by) ((uint32_t)(by) >> 6)
+#define BY_TYPE(by) ((uint32_t)(by) & 63u)
 
 typedef struct {
     const char *name, *about;                           /* at most 7 letters; one line on what it does */
-    uint8_t np;
-    struct { const char *name; int16_t lo, hi, def; uint8_t fmt; } p[8];
+    uint8_t np;                                         /* knobs: 0-7 in the slot's p[]; WEIGHTS' 8-12 at its notes' end */
+    struct {
+        const char *name; int16_t lo, hi, def; uint8_t fmt;
+        uint8_t role;                                   /* what the ENERGY and STEER macros do to it */
+        const char *const *list;                        /* F_LIST: the values' names, from lo */
+    } p[13];
 } mod_info_t;
-enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE };
+enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRACKN, F_OFFON, F_STEP48 };
+enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY; STEER moves LOCK down, WILD up */
 
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];
 extern const char *const RLINK_NAME[L_RN], *const PLINK_NAME[L_PN], *const WHEN_NAME[W_N];
@@ -85,7 +103,13 @@ extern track_t tracks[NTRACK];
 extern disp_t disp[NTRACK][MAXSTEP];
 extern volatile uint8_t pos[NTRACK];                    /* the step each track played last */
 extern volatile uint8_t running, fill_on;
-extern struct oss_set { uint8_t tempo, clock, view, swing, ntracks; } set;
+extern struct oss_set {
+    uint8_t tempo, clock, view, swing, ntracks;
+    uint8_t key_root, mood, walk, walk_dir;             /* the key (harmony): its root, its mode, the walk */
+    int8_t energy, steer;                               /* the macros, -100..100 */
+    uint8_t weather, heartbeat, transpose, keys_mode;   /* weather's depth, the tempo's breath, the set's transpose (+64) */
+    uint8_t oracle_every, oracle_deck, scene_a, scene_b, fade, song_on, spare[4];
+} set;
 
 const mod_info_t *slot_info(uint32_t kind, uint32_t type);
 slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i);
@@ -129,7 +153,7 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
 #define DP_EVERY 12u
 #define DP_CHANCE 13u
 #define DP_N 14u
-enum { M_OFF, M_LFO, M_SH, M_ENV, M_STEP, M_CHAOS, M_VELO, M_CC, M_NTYPES };
+enum { M_OFF, M_LFO, M_SH, M_ENV, M_STEP, M_CHAOS, M_VELO, M_CC, M_PRESS, M_NTYPES };
 enum { F_SHAPE = 16, F_STEPS, F_RATE, F_HZ, F_MS, F_TRACK, F_ONOFF };   /* modulators' knob formats */
 
 typedef struct {
@@ -143,6 +167,7 @@ extern modl_t mods[NMOD];
 extern route_t routes[NROUTE];
 extern volatile int16_t mod_out[NMOD];                 /* what each plays now: -32767..32767 (0.. for one-sided) */
 extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI CC modulators */
+extern volatile uint8_t key_pressure;                   /* the keys' aftertouch, 0..127, for PRESSURE */
 
 void mod_init(void);                                    /* main loop, first: tables, and nothing playing */
 void mod_block(uint32_t n);                             /* render: n frames, after the sequencer's */

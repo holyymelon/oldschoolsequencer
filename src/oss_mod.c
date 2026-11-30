@@ -39,12 +39,15 @@ const mod_info_t MOD_INFO[M_NTYPES] = {
      {{"TRACK", 0, 7, 0, F_TRACK}, {"SMOOTH", 0, 100, 20, F_PCT}}},
     {"MIDI CC", "A CONTROLLER FROM MIDI IN (THE MOD WHEEL IS 1)", 2,
      {{"NUMBER", 0, 127, 1, F_NUM}, {"SMOOTH", 0, 100, 30, F_PCT}}},
+    {"PRESSURE", "HOW HARD YOU PRESS A KEY YOU HOLD (THE KEYS THAT SENSE IT)", 1,
+     {{"SMOOTH", 0, 100, 30, F_PCT}}},
 };
 
 modl_t mods[NMOD];
 route_t routes[NROUTE];
 volatile int16_t mod_out[NMOD];
 volatile uint8_t cc_val[128];
+volatile uint8_t key_pressure;
 
 /* the offsets the routes add, in each knob's own units (render writes, everyone reads) */
 static int16_t off_slot[NTRACK][NSLOT][DP_N], off_track[NTRACK][3], off_glob[2], off_voice[NTRACK][NP], off_mod[NMOD][8];
@@ -486,6 +489,7 @@ void mod_block(uint32_t n)
         }
         case M_VELO: y += ((float)hit_vel[(uint32_t)mp(m, 0) & 7u] * (1.0f / 127.0f) - y) * slew((float)mp(m, 1)); break;
         case M_CC: y += ((float)cc_val[(uint32_t)mp(m, 0) & 127u] * (1.0f / 127.0f) - y) * slew((float)mp(m, 1)); break;
+        case M_PRESS: y += ((float)key_pressure * (1.0f / 127.0f) - y) * slew((float)mp(m, 0)); break;
         default: y = 0.0f; break;
         }
         if (y > 1.0f) y = 1.0f;

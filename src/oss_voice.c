@@ -1,13 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* OLDSCHOOL's voices: one monophonic subtractive synth per track (8), each with its track's own sound.
+/* OLDSCHOOL's voices: a pool of 10 subtractive voices for the tracks' notes, and one for the keys. A voice plays with
+ * the sound of the track whose note it is.
  *   oscillators   saw, pulse with an LFO on its width, a sub square (1 or 2 octaves down), noise, into a mixer
  *   filter        24 dB low-pass (two state-variable stages, the second resonant), envelope, keyboard and LFO amount
  *   envelope      one ADSR for filter and amp; the amp can follow the gate instead (AMP GATE)
  *   LFO           triangle, to the pulse's width and the cutoff
- *   playing       each voice mono, two players: its track (audio interrupt) and the keys, when its track is the one
- *                 chosen (main loop); the last to strike plays; from the keys, a new note while one is held glides
+ *   a note        its velocity (the amp), ACCENT (louder, the filter's envelope deeper), SLIDE (glides to it on the
+ *                 voice still sounding, without starting again), its own cutoff and decay (a step's locks)
+ *   the pool      a track's notes are mono (each cuts the one before, on the same voice); a chord's or an echo's
+ *                 notes (POLY) take voices of their own: a free one, else the one released longest ago, else the oldest
+ *   the keys      their own voice, mono: the last to strike plays; a new key while one is held glides
  *   the mix       the voices summed, then a soft clip: one alone sounds as it did, several bend gently together */
-#include "oss.h"
+#include "oss_eng.h"
 #include "oss_tables.h"
 
 const uint8_t DEF[NP] = {
@@ -28,28 +32,36 @@ const char *const PARAM_NAME[NP] = {
 
 /* what plays now, for the screen */
 volatile uint8_t now_note[NTRACK], now_gate[NTRACK], played[NTRACK];
+volatile uint32_t voice_count[NTRACK];
 
 #define NHELD 8u
-static uint8_t held[NHELD], n_held, key_voice;          /* the keys held, oldest first, and their voice (main loop) */
+static uint8_t held[NHELD], n_held;                     /* the keys held, oldest first (main loop) */
 
+#define NPOOL 10u
+#define KEYV NPOOL                                       /* the keys' voice */
 typedef struct {
-    /* the keys: main loop writes (the pitch before the strike), render reads */
+    /* the keys (KEYV only): main loop writes (the pitch before the strike), render reads */
     volatile uint8_t k_note, k_gate;
     volatile uint32_t k_trig;
-    /* its track: written in the audio interrupt, as render is */
-    volatile uint8_t s_note, s_gate;
-    volatile uint32_t s_trig;
+    uint32_t k_seen;
+    /* a note (render only) */
+    uint8_t note, trk, accent, slide, lockc, lockd, fresh;
+    int32_t gate_left;                                  /* samples until it lets go; 0 let go */
+    uint32_t age;                                       /* when it began (to steal the oldest) */
+    float amp;                                          /* its velocity */
     float ph, sub;                                      /* phases, 0..1 */
     float pitch;                                        /* the gliding pitch, in semitones */
     float env;
     uint32_t stage;                                     /* 0 idle, 1 attack, 2 decay / sustain, 3 release */
-    uint32_t k_seen, s_seen, src;                       /* the strikes taken; src: 0 the keys, 1 the sequencer */
     float lfo_ph;
     float s1a, s1b, s2a, s2b;                           /* the two filter stages' states */
     uint32_t noise;
     float dc_x, dc_y;                                   /* the DC blocker's last input and output */
 } voice_t;
-static voice_t VO[NTRACK];
+static voice_t VO[NPOOL + 1u];
+static uint8_t main_of[NTRACK];                         /* the voice playing each track's mono notes (NPOOL: none) */
+static uint32_t ages;
+static volatile uint8_t key_trk;
 static float mix[BLK];
 
 static float polyblep(float t, float dt)               /* the step's correction near a jump, dt < 0.5 */
@@ -83,26 +95,41 @@ static float lerp_tab(const float *t, uint32_t last, float x)   /* t[0..last+1],
     return t[i] + (t[i + 1u] - t[i]) * f;
 }
 
-static void voice_run(uint32_t t, uint32_t n, const uint8_t *Q)   /* Q: the knobs as played (with modulation) */
+static void voice_run(uint32_t vi, uint32_t n, const uint8_t *Qt)   /* Qt: its track's knobs as played */
 {
-    voice_t *v = &VO[t];
+    voice_t *v = &VO[vi];
+    uint8_t Q[NP];
     uint32_t i;
     float target, inc, dt, pw, sub_dt, lfo, cut, g, k2, a1, a2, a3, b1, b2, b3;
-    float m_saw = (float)Q[P_SAW] * (1.0f / 127.0f), m_pulse = (float)Q[P_PULSE] * (1.0f / 127.0f);
-    float m_sub = (float)Q[P_SUB] * (1.0f / 127.0f), m_noise = (float)Q[P_NOISE] * (1.0f / 127.0f);
-    float level = (float)Q[P_LEVEL] * (1.0f / 127.0f);
-    float c_att = OSS_ENV[Q[P_ATTACK]], c_dec = OSS_ENV[Q[P_DECAY]], c_rel = OSS_ENV[Q[P_RELEASE]];
-    float sus = (float)Q[P_SUSTAIN] * (1.0f / 127.0f);
-    uint32_t gate, vca_gate = Q[P_VCA] >= 64u;
+    float m_saw, m_pulse, m_sub, m_noise, level, c_att, c_dec, c_rel, sus;
+    uint32_t gate, vca_gate;
+    for (i = 0; i < NP; i++) Q[i] = Qt[i];
+    if (vi != KEYV) {                                   /* a step's locks, for this note */
+        if (v->lockc) Q[P_CUTOFF] = (uint8_t)(v->lockc - 1u > 127u ? 127u : v->lockc - 1u);
+        if (v->lockd) Q[P_DECAY] = (uint8_t)(v->lockd - 1u > 127u ? 127u : v->lockd - 1u);
+    }
+    m_saw = (float)Q[P_SAW] * (1.0f / 127.0f); m_pulse = (float)Q[P_PULSE] * (1.0f / 127.0f);
+    m_sub = (float)Q[P_SUB] * (1.0f / 127.0f); m_noise = (float)Q[P_NOISE] * (1.0f / 127.0f);
+    level = (float)Q[P_LEVEL] * (1.0f / 127.0f) * (vi == KEYV ? 1.0f : v->amp * (v->accent ? 1.3f : 1.0f));
+    c_att = OSS_ENV[Q[P_ATTACK]]; c_dec = OSS_ENV[Q[P_DECAY]]; c_rel = OSS_ENV[Q[P_RELEASE]];
+    sus = (float)Q[P_SUSTAIN] * (1.0f / 127.0f);
+    vca_gate = Q[P_VCA] >= 64u;
 
-    /* two players, the keys and the sequencer: the one that struck last plays; a new strike starts the
-     * envelope again, a lifted key (or a sequenced note's end) releases it */
-    if (v->k_trig != v->k_seen) { v->k_seen = v->k_trig; v->src = 0u; v->stage = 1u; }
-    if (v->s_trig != v->s_seen) { v->s_seen = v->s_trig; v->src = 1u; v->stage = 1u; }
-    target = (float)(v->src ? v->s_note : v->k_note);
-    gate = v->src ? v->s_gate : v->k_gate;
-    now_note[t] = (uint8_t)target;
-    now_gate[t] = (uint8_t)gate;
+    /* the note: a new one starts the envelope again (not a slide); a lifted key or a note's end releases it */
+    if (vi == KEYV) {
+        if (v->k_trig != v->k_seen) { v->k_seen = v->k_trig; v->stage = 1u; }
+        target = (float)v->k_note;
+        gate = v->k_gate;
+    } else {
+        if (v->fresh) { v->fresh = 0; if (!v->slide) v->stage = 1u; }
+        target = (float)v->note;
+        gate = v->gate_left > 0;
+        if (v->gate_left > 0) v->gate_left -= (int32_t)n;
+    }
+    if (gate || v->stage) {
+        now_note[v->trk % NTRACK] = (uint8_t)target;
+        if (gate) now_gate[v->trk % NTRACK] = 1u;
+    }
     if (v->stage == 0u && !gate) {                       /* silent: costs nothing */
         v->pitch = target;
         return;
@@ -111,7 +138,7 @@ static void voice_run(uint32_t t, uint32_t n, const uint8_t *Q)   /* Q: the knob
         v->stage = 3u;
 
     /* pitch: glide toward the note, in semitones */
-    v->pitch += (target - v->pitch) * OSS_GLIDE[Q[P_GLIDE]];
+    v->pitch += (target - v->pitch) * (v->slide ? OSS_GLIDE[40] : OSS_GLIDE[Q[P_GLIDE]]);
     inc = lerp_tab(OSS_INC, 127u, v->pitch);
     dt = inc;
     sub_dt = Q[P_SUBOCT] >= 64u ? inc * 0.25f : inc * 0.5f;
@@ -129,7 +156,7 @@ static void voice_run(uint32_t t, uint32_t n, const uint8_t *Q)   /* Q: the knob
     /* the cutoff in semitones (0 = 8 Hz): the knob, the envelope (as it stood at the block's start), the key,
      * the LFO */
     cut = (float)Q[P_CUTOFF] * (135.0f / 127.0f)
-        + v->env * (float)Q[P_ENVAMT] * (84.0f / 127.0f)
+        + v->env * ((float)Q[P_ENVAMT] + (v->accent ? 30.0f : 0.0f)) * (84.0f / 127.0f)
         + (v->pitch - 60.0f) * (float)Q[P_KEYTRK] * (1.0f / 127.0f)
         + lfo * (float)Q[P_LFOFLT] * (36.0f / 127.0f);
     g = lerp_tab(OSS_G, 143u, cut);
@@ -220,14 +247,13 @@ static void voice_run(uint32_t t, uint32_t n, const uint8_t *Q)   /* Q: the knob
 
 void voice_block(int32_t *out, uint32_t n)
 {
-    uint8_t Q[NP];
+    static uint8_t Q[NTRACK][NP];
     uint32_t i, t;
     if (n > BLK) n = BLK;
     for (i = 0; i < n; i++) mix[i] = 0.0f;
-    for (t = 0; t < NTRACK; t++) {
-        for (i = 0; i < NP; i++) Q[i] = (uint8_t)voice_live(t, i);
-        voice_run(t, n, Q);
-    }
+    for (t = 0; t < NTRACK; t++) { now_gate[t] = 0; for (i = 0; i < NP; i++) Q[t][i] = (uint8_t)voice_live(t, i); }
+    VO[KEYV].trk = key_trk;
+    for (i = 0; i <= NPOOL; i++) voice_run(i, n, Q[VO[i].trk % NTRACK]);
     for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
         int32_t s = (int32_t)(softclip(mix[i]) * 32767.0f);
         out[2u * i] += s;
@@ -237,34 +263,70 @@ void voice_block(int32_t *out, uint32_t n)
 
 uint32_t voice_idle(void)
 {
-    uint32_t t;
-    for (t = 0; t < NTRACK; t++) {
-        const voice_t *v = &VO[t];
-        if (v->stage || v->k_gate || v->s_gate || v->k_trig != v->k_seen || v->s_trig != v->s_seen) return 0;
+    uint32_t i;
+    for (i = 0; i <= NPOOL; i++) {
+        const voice_t *v = &VO[i];
+        if (v->stage || v->gate_left > 0 || v->fresh || v->k_gate || v->k_trig != v->k_seen) return 0;
     }
     return 1;
 }
 
-void voice_seq_on(uint32_t t, uint32_t key)
+static uint32_t take_voice(void)                         /* a free voice; else the one let go longest ago; else the oldest */
 {
-    voice_t *v = &VO[t % NTRACK];
-    v->s_note = (uint8_t)key; v->s_trig = v->s_trig + 1u; v->s_gate = 1u; played[t % NTRACK] = 1u;
+    uint32_t i, best = NPOOL, oldest = 0, bage = 0xFFFFFFFFu, oage = 0xFFFFFFFFu;
+    for (i = 0; i < NPOOL; i++) {
+        const voice_t *v = &VO[i];
+        if (!v->stage && v->gate_left <= 0 && !v->fresh) return i;
+        if (v->gate_left <= 0 && v->age < bage) { bage = v->age; best = i; }
+        if (v->age < oage) { oage = v->age; oldest = i; }
+    }
+    return best < NPOOL ? best : oldest;
 }
-void voice_seq_off(uint32_t t) { VO[t % NTRACK].s_gate = 0u; }
 
-void voice_key(uint32_t t, uint32_t key, uint32_t vel)  /* main loop: a key down (vel > 0) or up, on track t's voice */
+void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd)
 {
     voice_t *v;
+    uint32_t i, u;
+    t %= NTRACK;
+    if (pitch > 127u) return;
+    i = main_of[t];
+    if (!(flags & N_POLY) && i < NPOOL && VO[i].trk == t && (flags & N_SLIDE) && VO[i].gate_left > 0) {
+        VO[i].note = (uint8_t)pitch; VO[i].slide = 1u; VO[i].gate_left = gate;   /* SLIDE: on, without starting again */
+        return;
+    }
+    if (flags & N_POLY || i >= NPOOL || VO[i].trk != t) i = take_voice();
+    for (u = 0; u < NTRACK; u++) if (main_of[u] == i && u != t) main_of[u] = NPOOL;   /* (taken from another track) */
+    if (!(flags & N_POLY)) main_of[t] = (uint8_t)i;
+    v = &VO[i];
+    if (!v->stage || v->trk != t) v->pitch = (float)pitch;   /* from silence (or another track): no glide */
+    v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
+    v->amp = 0.3f + 0.7f * (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
+    v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = (uint8_t)(flags & N_SLIDE ? 1u : 0u) & (v->stage ? 1u : 0u);
+    v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
+    v->age = ++ages;
+    v->fresh = 1u;
+    played[t] = 1u;
+    voice_count[t] = voice_count[t] + 1u;
+}
+
+void voice_all_off(void)
+{
+    uint32_t i;
+    for (i = 0; i < NPOOL; i++) { VO[i].gate_left = 0; VO[i].fresh = 0; }
+    for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
+}
+
+void voice_key(uint32_t t, uint32_t key, uint32_t vel)  /* main loop: a key down (vel > 0) or up, with track t's sound */
+{
+    voice_t *v = &VO[KEYV];
     uint32_t i, j;
     if (key > 127u)
         return;
-    t %= NTRACK;
-    if (t != key_voice) {                               /* another track chosen: the keys move to its voice */
-        VO[key_voice].k_gate = 0u;
+    if (t % NTRACK != key_trk) {                        /* another track chosen: its sound, from the next key */
+        v->k_gate = 0u;
         n_held = 0;
-        key_voice = (uint8_t)t;
+        key_trk = (uint8_t)(t % NTRACK);
     }
-    v = &VO[t];
     for (i = 0; i < n_held; i++)                        /* the key out of the list, wherever it is */
         if (held[i] == key) {
             for (j = i; j + 1u < n_held; j++)
@@ -280,7 +342,7 @@ void voice_key(uint32_t t, uint32_t key, uint32_t vel)  /* main loop: a key down
         }
         held[n_held++] = (uint8_t)key;
         v->k_note = (uint8_t)key;
-        played[t] = 1u;
+        played[key_trk] = 1u;
         if (n_held == 1u)
             v->k_trig = v->k_trig + 1u;                 /* no key was held: the envelope starts again */
         v->k_gate = 1u;
@@ -293,18 +355,17 @@ void voice_key(uint32_t t, uint32_t key, uint32_t vel)  /* main loop: a key down
 
 void voice_keys_off(void)
 {
-    uint32_t t;
     n_held = 0;
-    for (t = 0; t < NTRACK; t++) VO[t].k_gate = 0u;
+    VO[KEYV].k_gate = 0u;
 }
 
 void voice_init(void)
 {
-    uint32_t t;
-    for (t = 0; t < NTRACK; t++) {
-        voice_t *v = &VO[t];
-        v->k_note = v->s_note = 60u; v->pitch = 60.0f;
-        v->noise = 0x12345678u + t * 0x9E3779B9u;
-        now_note[t] = 60u;
+    uint32_t i;
+    for (i = 0; i <= NPOOL; i++) {
+        voice_t *v = &VO[i];
+        v->k_note = v->note = 60u; v->pitch = 60.0f;
+        v->noise = 0x12345678u + i * 0x9E3779B9u;
     }
+    for (i = 0; i < NTRACK; i++) { main_of[i] = NPOOL; now_note[i] = 60u; }
 }

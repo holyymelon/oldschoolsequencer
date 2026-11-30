@@ -1,58 +1,37 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* OLDSCHOOL's sequencer, design 2: tracks.
+/* OLDSCHOOL's sequencer: the engine.
  *
  * A track is a RHYTHM stack (when notes play), a PITCH stack (which notes) and up to four FX. A stack has three slots
- * (FX four) that keep their places (an empty one is skipped); a module is linked to the filled slot before it: rhythms by OR, AND, XOR, NOT or FLIP (the second's hits flip the first's
- * steps, for good), pitches by ADD, ALTERNATE, PICK or FLIP (the second rewrites the first's notes over time); a link
- * can run both ways. Each FX acts by its WHEN: always, sometimes, every Nth pass, on fills, or taking turns.
+ * (FX four) that keep their places (an empty one is skipped); a module is linked to the filled slot before it:
+ * rhythms by OR, AND, XOR, NOT or FLIP (the second's hits flip the first's steps, for good), pitches by ADD,
+ * ALTERNATE, PICK or FLIP (the second rewrites the first's notes over time); a link can run both ways. Each FX acts by
+ * its WHEN: always, sometimes, every Nth pass, on fills, or taking turns. What the modules do is in oss_mods.c.
  *
- * Every step's note remembers what happened to it (as written, changed, dropped, added, and by which module), for
- * the screens. The clock counts samples in render() (or follows USB MIDI clock, 6 pulses a step). The tracks are
- * edited by the main loop while the audio interrupt plays them: every module reads its knobs as untrusted bytes
- * (clamped), so a half-done edit plays, at worst, one step oddly. */
-#include "oss.h"
+ * A step makes notes (oss_eng.h): its rhythm, its pitch, then the FX in order; an FX that chooses the step (PATH...)
+ * acts first, one that can add a note (MUTATE...) acts on rests too. Each step's note remembers what happened to it
+ * (as written, changed, dropped, added, and by which module), for the screens. The notes go to a scheduler, at their
+ * time inside (or after) the step, and from there to the voices.
+ *
+ * The clock counts samples in render() (or follows USB MIDI clock, 6 pulses a step). The tracks are edited by the
+ * main loop while the audio interrupt plays them: every module reads its knobs as untrusted bytes (clamped), so a
+ * half-done edit plays, at worst, one step oddly. */
+#include "oss_eng.h"
 
-/* ---- the modules ---- */
-#define NSCALE 10u
-static const uint16_t SCALE_MASK[NSCALE] = {        /* bit d: degree d (semitones above the root) is in */
-    0x0FFF, 0x0AB5, 0x05AD, 0x06AD, 0x05AB, 0x0AD5, 0x06B5, 0x0295, 0x04A9, 0x04E9,
-};
-static const char *const SCALE_NAME[NSCALE] = {
-    "CHROMATIC", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "MAJOR PENTATONIC", "MINOR PENTATONIC", "BLUES",
-};
-static const char *const ROOT_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-
-const mod_info_t RH_INFO[R_NTYPES] = {
-    {"EMPTY", "", 0, {{0, 0, 0, 0, 0}}},
-    {"STEPS", "THE STEPS YOU WRITE (ARP: THE NOTES)", 0, {{0, 0, 0, 0, 0}}},
-    {"EUCLID", "PULSES SPREAD EVENLY OVER ITS STEPS", 4,
-     {{"PULSES", 0, 32, 5, F_NUM}, {"STEPS", 1, 32, 16, F_NUM}, {"ROTATE", 0, 31, 0, F_NUM}, {"VELOCITY", 1, 127, 100, F_NUM}}},
-    {"RANDOM", "RANDOM HITS; LOCK KEEPS THEM", 2,
-     {{"DENSITY", 0, 100, 25, F_PCT}, {"LOCK", 0, 100, 75, F_PCT}}},
-};
-const mod_info_t PI_INFO[P_NTYPES] = {
-    {"EMPTY", "", 0, {{0, 0, 0, 0, 0}}},
-    {"STEPS", "THE NOTES YOU WRITE: AT THE STEP, OR IN TURN", 2,
-     {{"MODE", 0, 1, 0, F_PMODE}, {"BASE", 0, 127, 48, F_NOTE}}},
-    {"RANDOM", "RANDOM NOTES; LOCK KEEPS THEM", 3,
-     {{"LOW", 0, 127, 60, F_NOTE}, {"HIGH", 0, 127, 72, F_NOTE}, {"LOCK", 0, 100, 75, F_PCT}}},
-};
-const mod_info_t FX_INFO[F_NTYPES] = {
-    {"EMPTY", "", 0, {{0, 0, 0, 0, 0}}},
-    {"CHANCE", "EACH NOTE PLAYS WITH THIS CHANCE", 1, {{"AMOUNT", 0, 100, 70, F_PCT}}},
-    {"SHIFT", "MOVES NOTES, ON EVERY NTH STEP", 2, {{"SEMI", -24, 24, 12, F_SIGNED}, {"EVERY", 1, 16, 1, F_NUM}}},
-    {"SCALE", "PULLS NOTES INTO A SCALE", 2, {{"ROOT", 0, 11, 0, F_ROOT}, {"SCALE", 0, NSCALE - 1, 2, F_SCALE_N}}},
-};
 const char *const RLINK_NAME[L_RN] = {"OR", "AND", "XOR", "NOT", "FLIP"};
 const char *const PLINK_NAME[L_PN] = {"ADD", "ALT", "PICK", "FLIP"};
 const char *const WHEN_NAME[W_N] = {"ON", "SOMETIMES", "EVERY", "FILL", "ALTERNATE"};
+extern const char *const SCALE_NAME[], *const ROOT_NAME[];
 
 track_t tracks[NTRACK];
 disp_t disp[NTRACK][MAXSTEP];
 volatile uint8_t pos[NTRACK];
 volatile uint8_t running, fill_on;
 struct oss_set set = {120, 0, VIEW_BARS, 0, 4};
+uint32_t eng_tick;
+uint8_t fx_pass_on[NTRACK][NFX];                        /* SOMETIMES: this pass's dice */
+static uint8_t last_pitch[NTRACK];
 
+/* ---- slots ---- */
 const mod_info_t *slot_info(uint32_t kind, uint32_t type)
 {
     if (kind == KIND_RH) return &RH_INFO[type < R_NTYPES ? type : 0];
@@ -84,12 +63,16 @@ int slot_before(uint32_t t, uint32_t kind, uint32_t i)  /* the filled slot a lin
 
 uint32_t track_len(uint32_t t) { uint32_t l = tracks[t % NTRACK].len; return l < 1u ? 1u : l > MAXSTEP ? MAXSTEP : l; }
 
+/* a knob's byte: 0-7 in p[], more (WEIGHTS) at the end of notes[] */
+static const uint8_t *cell_c(const slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[MAXSTEP - 13u + i]; }
+static uint8_t *cell(slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[MAXSTEP - 13u + i]; }
+
 int32_t slot_get(const slot_t *s, uint32_t kind, uint32_t i)
 {
     const mod_info_t *mi = slot_info(kind, s->type);
     int32_t v;
     if (i >= mi->np) return 0;
-    v = mi->p[i].lo + (int32_t)s->p[i];
+    v = mi->p[i].lo + (int32_t)*cell_c(s, i);
     return v > mi->p[i].hi ? mi->p[i].hi : v;
 }
 
@@ -99,24 +82,31 @@ void slot_set(slot_t *s, uint32_t kind, uint32_t i, int32_t v)
     if (i >= mi->np) return;
     if (v < mi->p[i].lo) v = mi->p[i].lo;
     if (v > mi->p[i].hi) v = mi->p[i].hi;
-    s->p[i] = (uint8_t)(v - mi->p[i].lo);
+    *cell(s, i) = (uint8_t)(v - mi->p[i].lo);
 }
 
 /* the main loop's own dice (fresh random modules), not the audio interrupt's */
 static uint32_t ui_rng = 0x2545F491u;
-static uint32_t urnd(void) { ui_rng ^= ui_rng << 13; ui_rng ^= ui_rng >> 17; ui_rng ^= ui_rng << 5; return ui_rng; }
+uint32_t urnd(void) { ui_rng ^= ui_rng << 13; ui_rng ^= ui_rng >> 17; ui_rng ^= ui_rng << 5; return ui_rng; }
+static uint32_t rng_state = 0x9E3779B9u;               /* the audio interrupt's dice */
+uint32_t rnd(void) { rng_state ^= rng_state << 13; rng_state ^= rng_state >> 17; rng_state ^= rng_state << 5; return rng_state; }
+
+int bit(const slot_t *s, uint32_t i) { return (s->bits[(i >> 3) % (MAXSTEP / 8u)] >> (i & 7u)) & 1u; }
+void flip(slot_t *s, uint32_t i) { s->bits[(i >> 3) % (MAXSTEP / 8u)] ^= (uint8_t)(1u << (i & 7u)); }
+void put_bit(slot_t *s, uint32_t i, int on) { if (bit(s, i) != !!on) flip(s, i); }
+uint32_t clamp_note(int32_t p) { return (uint32_t)(p < 0 ? 0 : p > 127 ? 127 : p); }
+
+int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i) { (void)c; return slot_live(s, kind, i); }
 
 static void slot_defaults(slot_t *s, uint32_t kind, uint32_t type)
 {
     const mod_info_t *mi = slot_info(kind, type);
     uint32_t i;
-    for (i = 0; i < 8u; i++) s->p[i] = i < mi->np ? (uint8_t)(mi->p[i].def - mi->p[i].lo) : 0u;
     for (i = 0; i < MAXSTEP / 8u; i++) s->bits[i] = 0;
     for (i = 0; i < MAXSTEP; i++) s->notes[i] = REST;
-    if (kind == KIND_RH && type == R_RANDOM)            /* a first roll of the dice */
-        for (i = 0; i < MAXSTEP; i++) if (urnd() % 100u < 25u) s->bits[i >> 3] |= (uint8_t)(1u << (i & 7u));
-    if (kind == KIND_PI && type == P_RANDOM)
-        for (i = 0; i < MAXSTEP; i++) s->notes[i] = (uint8_t)(60u + urnd() % 13u);
+    for (i = 0; i < 8u; i++) s->p[i] = 0;
+    for (i = 0; i < mi->np; i++) *cell(s, i) = (uint8_t)(mi->p[i].def - mi->p[i].lo);
+    slot_init(s, kind, type);
     s->type = (uint8_t)type;
 }
 
@@ -127,11 +117,11 @@ void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
     if (t >= NTRACK || i >= n || type >= ntypes(kind)) return;
     s = slot_of(t, kind, i);
     if (type) {
-        uint8_t link = s->link, cross = s->cross, amount = s->amount, when = s->when, every = s->every, chance = s->chance;
+        uint8_t link = s->link, cross = s->cross, amount = s->amount, when = s->when, every = s->every, ch = s->chance;
         s->type = 0;                                    /* plays as nothing while it changes */
         slot_defaults(s, kind, type);
         s->link = link; s->cross = cross; s->amount = amount ? amount : 50u;
-        s->when = when; s->every = every ? every : 4u; s->chance = chance ? chance : 50u;
+        s->when = when; s->every = every ? every : 4u; s->chance = ch ? ch : 50u;
     } else {                                            /* emptied: the others stay where they are */
         s->type = 0;
     }
@@ -154,115 +144,7 @@ int slot_add(uint32_t t, uint32_t kind)                 /* into the first empty 
 }
 
 /* ---- playing a step ---- */
-static int euclid(uint32_t step, uint32_t len, uint32_t pulses, uint32_t rot)
-{
-    if (!len || !pulses) return 0;
-    if (pulses >= len) return 1;
-    return ((step + rot) % len) * pulses % len < pulses;
-}
-
-static uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale)
-{
-    uint32_t mask = SCALE_MASK[scale < NSCALE ? scale : 0], d = (p + 12u - root % 12u) % 12u;
-    int32_t off;
-    for (off = 0; off < 7; off++) {                     /* the nearest degree, down first */
-        if (mask & (1u << ((d + 12u - (uint32_t)off) % 12u))) return p >= (uint32_t)off ? p - (uint32_t)off : p;
-        if (mask & (1u << ((d + (uint32_t)off) % 12u))) return p + (uint32_t)off <= 127u ? p + (uint32_t)off : p;
-    }
-    return p;
-}
-
-static uint32_t rng_state = 0x9E3779B9u;               /* the audio interrupt's dice */
-static uint32_t rnd(void)
-{
-    rng_state ^= rng_state << 13;
-    rng_state ^= rng_state >> 17;
-    rng_state ^= rng_state << 5;
-    return rng_state;
-}
-
-static int bit(const slot_t *s, uint32_t i) { return (s->bits[(i >> 3) % (MAXSTEP / 8u)] >> (i & 7u)) & 1u; }
-static void flip(slot_t *s, uint32_t i) { s->bits[(i >> 3) % (MAXSTEP / 8u)] ^= (uint8_t)(1u << (i & 7u)); }
-#define BY(kind, type) ((uint8_t)((kind) << 4 | (type)))
-
-typedef struct { uint8_t hit, vel, gate; } rh_out_t;
-
-static rh_out_t rhythm_one(const track_t *tr, slot_t *s, uint32_t st, int preview)
-{
-    rh_out_t o = {0, 100u, 6u};
-    switch (s->type) {
-    case R_STEPS:
-        o.hit = (uint8_t)((tr->note[st] <= 127u) ^ bit(s, st));
-        o.vel = tr->vel[st] ? tr->vel[st] : 100u;
-        o.gate = tr->gate[st] < 1u ? 1u : tr->gate[st] > 16u ? 16u : tr->gate[st];
-        break;
-    case R_EUCLID: {
-        uint32_t cyc = (uint32_t)slot_live(s, KIND_RH, 1);
-        o.hit = (uint8_t)(euclid(st % cyc, cyc, (uint32_t)slot_live(s, KIND_RH, 0), (uint32_t)slot_live(s, KIND_RH, 2)) ^ bit(s, st));
-        o.vel = (uint8_t)slot_live(s, KIND_RH, 3);
-        break;
-    }
-    case R_RANDOM:                                      /* its bits are its dice: LOCK keeps them, pass after pass */
-        if (!preview && rnd() % 100u >= (uint32_t)slot_live(s, KIND_RH, 1)) {
-            int want = rnd() % 100u < (uint32_t)slot_live(s, KIND_RH, 0);
-            if (want != bit(s, st)) flip(s, st);
-        }
-        o.hit = (uint8_t)bit(s, st);
-        break;
-    default: break;
-    }
-    return o;
-}
-
-static uint32_t note_list(const track_t *tr, uint8_t *list)   /* the written notes in order */
-{
-    uint32_t i, n = 0, len = tr->len < 1u ? 1u : tr->len > MAXSTEP ? MAXSTEP : tr->len;
-    for (i = 0; i < len; i++) if (tr->note[i] <= 127u) list[n++] = tr->note[i];
-    return n;
-}
-
-static uint32_t pitch_base(const slot_t *s)
-{
-    return s->type == P_STEPS ? (uint32_t)slot_live(s, KIND_PI, 1) : (uint32_t)slot_live(s, KIND_PI, 0);
-}
-
-static uint32_t pitch_one(const track_t *tr, slot_t *s, uint32_t st, uint32_t h, int preview)   /* REST: none */
-{
-    uint32_t len = tr->len < 1u ? 1u : tr->len > MAXSTEP ? MAXSTEP : tr->len;
-    switch (s->type) {
-    case P_STEPS: {
-        uint32_t i;
-        if (s->notes[st] <= 127u) return s->notes[st];  /* a FLIP rewrote it */
-        if (slot_live(s, KIND_PI, 0) == 1) {             /* LIST: the written notes in turn */
-            uint8_t list[MAXSTEP];
-            uint32_t n = note_list(tr, list);
-            return n ? list[h % n] : pitch_base(s);
-        }
-        for (i = 0; i < len; i++) {                     /* STEP: the note at the step, or the last one before it */
-            uint32_t j = (st + len - i) % len;
-            if (tr->note[j] <= 127u) return tr->note[j];
-        }
-        return pitch_base(s);
-    }
-    case P_RANDOM: {
-        int32_t lo = slot_live(s, KIND_PI, 0), hi = slot_live(s, KIND_PI, 1);
-        if (hi < lo) { int32_t x = lo; lo = hi; hi = x; }
-        {
-            int out = s->notes[st] > 127u || (int32_t)s->notes[st] < lo || (int32_t)s->notes[st] > hi;   /* LOW / HIGH moved */
-            if (!preview && (out || rnd() % 100u >= (uint32_t)slot_live(s, KIND_PI, 2)))
-                s->notes[st] = (uint8_t)(lo + (int32_t)(rnd() % (uint32_t)(hi - lo + 1)));
-            else if (out)
-                return s->notes[st] > 127u ? (uint32_t)lo : (int32_t)s->notes[st] < lo ? (uint32_t)lo : (uint32_t)hi;
-        }
-        return s->notes[st];
-    }
-    default: return REST;
-    }
-}
-
 /* the FX that act on this pass (WHEN) */
-static uint8_t fx_pass_on[NTRACK][NFX];
-
 static void fx_active(const track_t *tr, uint32_t t, uint32_t pass, int preview, int *on)
 {
     uint32_t k;
@@ -285,137 +167,180 @@ static void fx_active(const track_t *tr, uint32_t t, uint32_t pass, int preview,
     }
 }
 
-typedef struct { uint8_t hit, pitch, vel, gate; disp_t d; } step_out_t;
+static uint32_t note_list_n(const track_t *tr, uint8_t *list)
+{
+    uint32_t i, n = 0, len = tr->len < 1u ? 1u : tr->len > MAXSTEP ? MAXSTEP : tr->len;
+    for (i = 0; i < len; i++) if (tr->note[i] <= 127u) list[n++] = tr->note[i];
+    return n;
+}
 
-/* track t's step st, its hit number h, on pass `pass`; preview: nothing random, nothing rewritten */
-static step_out_t run_step(uint32_t t, uint32_t st, uint32_t h, uint32_t pass, int preview)
+typedef struct { notes_t n; disp_t d; uint32_t hit; } step_out_t;
+
+/* track t's step at the playhead pos, its hit number h, on pass `pass`; preview: nothing random, nothing rewritten */
+static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int preview, step_out_t *o)
 {
     track_t *tr = &tracks[t];
-    step_out_t o;
-    uint32_t k, ra, pa0;
+    ctx_t c;
+    uint32_t k, ra, pa0, prev, p = REST, written = REST, st, rests = 0;
+    uint32_t drop_by = 0, add_by = 0, chg_by = 0;
     rh_out_t a, b;
     int r, first, on[NFX];
-    uint32_t p, written, by = 0, rby, prev;
-    o.hit = 0; o.pitch = REST; o.vel = 100u; o.gate = 6u;
-    o.d.written = REST; o.d.played = REST; o.d.kind = K_NONE; o.d.by = 0;
-    for (ra = 0; ra < NRH && !tr->rh[ra].type; ra++) {}   /* the first rhythm module: A */
-    if (ra >= NRH) return o;
+    o->n.n = 0; o->hit = 0;
+    o->d.written = REST; o->d.played = REST; o->d.kind = K_NONE; o->d.by = 0;
+    c.t = t; c.pos = posn; c.h = h; c.pass = pass; c.preview = (uint32_t)preview; c.tr = tr; c.len = track_len(t);
+    c.dropped = REST; c.last = last_pitch[t];
+    fx_active(tr, t, pass, preview, on);
+    st = posn % c.len;                                  /* which step plays: the order FX, in their order */
+    for (k = 0; k < NFX; k++)
+        if (tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type)) { c.st = st; st = fx_order(&c, &tr->fx[k], st) % c.len; }
+    c.st = st;
+    for (k = 0; k < NFX; k++) rests |= tr->fx[k].type && on[k] && fx_on_rests(tr->fx[k].type);
 
     /* rhythm */
-    a = rhythm_one(tr, &tr->rh[ra], st, preview);
+    for (ra = 0; ra < NRH && !tr->rh[ra].type; ra++) {}  /* the first rhythm module: A */
+    if (ra >= NRH) return;
+    a = rh_run(&c, &tr->rh[ra]);
     first = a.hit;
     r = a.hit;
-    if (a.hit) { o.vel = a.vel; o.gate = a.gate; }
     for (k = ra + 1u, prev = ra; k < NRH; k++) {
         slot_t *s = &tr->rh[k];
         int was = r;
         if (!s->type) continue;
-        b = rhythm_one(tr, s, st, preview);
+        b = rh_run(&c, s);
         switch (slot_u8_live(s, DP_LINK, s->link % L_RN, 0, L_RN - 1u)) {
         case L_OR: r = r || b.hit; break;
         case L_AND: r = r && b.hit; break;
         case L_XOR: r = r != (int)b.hit; break;
         case L_NOT: r = r && !b.hit; break;
         default:                                        /* FLIP: B's hits flip A's step, for good */
-            if (!preview && b.hit && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) flip(&tr->rh[prev], st);
-            if (!preview && s->cross && was && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) flip(s, st);
+            if (!preview && b.hit && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(&tr->rh[prev], st);
+            if (!preview && s->cross && was && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(s, st);
             break;
         }
-        if (r && !was) { by = BY(KIND_RH, s->type); if (b.hit) { o.vel = b.vel; o.gate = b.gate; } }
-        if (!r && was) by = BY(KIND_RH, s->type);
+        if (r && !was) { add_by = BY(KIND_RH, s->type); if (b.hit) { a.vel = b.vel; a.gate = b.gate; } }
+        if (!r && was) drop_by = BY(KIND_RH, s->type);
         prev = k;
     }
-    if (!r && !first) return o;
-    rby = by;                                           /* who added or dropped it */
+    if (r && tr->miss[st] && !preview && chance(tr->miss[st])) { r = 0; drop_by = 0; }   /* the step's own chance */
+    if (!r && !first && !rests) return;
+    o->hit = (uint32_t)r;
 
-    /* pitch */
-    for (pa0 = 0; pa0 < NPI && !tr->pi[pa0].type; pa0++) {}
-    if (pa0 < NPI) {
-        uint32_t pa = pitch_one(tr, &tr->pi[pa0], st, h, preview);
-        written = pa <= 127u ? pa : 48u;
-        p = written;
-        for (k = pa0 + 1u, prev = pa0; k < NPI; k++) {
-            slot_t *s = &tr->pi[k];
-            uint32_t pb, before = p;
-            if (!s->type) continue;
-            pb = pitch_one(tr, s, st, h, preview);
-            if (pb > 127u) { prev = k; continue; }
-            switch (slot_u8_live(s, DP_LINK, s->link % L_PN, 0, L_PN - 1u)) {
-            case L_ADD: { int32_t q = (int32_t)p + (int32_t)pb - (int32_t)pitch_base(s); p = (uint32_t)(q < 0 ? 0 : q > 127 ? 127 : q); break; }
-            case L_ALT: if (h % 2u) p = pb; break;
-            case L_PICK: {                              /* B chooses which of the written notes */
-                uint8_t list[MAXSTEP];
-                uint32_t n = note_list(tr, list);
-                if (n) p = list[(pb + 120u - pitch_base(s) % 120u) % n];
-                break;
+    /* pitch: where there is (or was) a note */
+    if (r || first) {
+        for (pa0 = 0; pa0 < NPI && !tr->pi[pa0].type; pa0++) {}
+        if (pa0 < NPI) {
+            uint32_t pa = pi_run(&c, &tr->pi[pa0]);
+            written = pa <= 127u ? pa : 48u;
+            p = written;
+            for (k = pa0 + 1u, prev = pa0; k < NPI; k++) {
+                slot_t *s = &tr->pi[k];
+                uint32_t pb, before = p;
+                if (!s->type) continue;
+                pb = pi_run(&c, s);
+                if (pb > 127u) { prev = k; continue; }
+                switch (slot_u8_live(s, DP_LINK, s->link % L_PN, 0, L_PN - 1u)) {
+                case L_ADD: p = clamp_note((int32_t)p + (int32_t)pb - (int32_t)pi_base(s)); break;
+                case L_ALT: if (h % 2u) p = pb; break;
+                case L_PICK: {                          /* B chooses which of the written notes */
+                    uint8_t list[MAXSTEP];
+                    uint32_t n = note_list_n(tr, list);
+                    if (n) p = list[(pb + 120u - pi_base(s) % 120u) % n];
+                    break;
+                }
+                default:                                /* FLIP: B rewrites A's note at this step, over time */
+                    if (!preview && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) tr->pi[prev].notes[st] = (uint8_t)pb;
+                    if (!preview && s->cross && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) s->notes[st] = (uint8_t)before;
+                    break;
+                }
+                if (p != before) chg_by = BY(KIND_PI, s->type);
+                prev = k;
             }
-            default:                                    /* FLIP: B rewrites A's note at this step, over time */
-                if (!preview && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) tr->pi[prev].notes[st] = (uint8_t)pb;
-                if (!preview && s->cross && rnd() % 100u < slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100)) s->notes[st] = (uint8_t)before;
-                break;
-            }
-            if (p != before) by = BY(KIND_PI, s->type);
-            prev = k;
+        } else {
+            written = p = 48u;
         }
-    } else {
-        written = p = 48u;
+    }
+    if (first && !r) c.dropped = written;
+    if (r) {                                            /* the note, with its step's own */
+        note_t nt;
+        nt.pitch = (uint8_t)p; nt.vel = a.vel; nt.gate = (uint8_t)(a.gate * 3u);
+        nt.flags = (uint8_t)((tr->flags[st] & ST_ACCENT ? N_ACCENT : 0u) | (tr->flags[st] & ST_SLIDE ? N_SLIDE : 0u));
+        nt.at = tr->late[st] > 24u ? 24u : tr->late[st];
+        nt.lockc = tr->lockc[st]; nt.lockd = tr->lockd[st]; nt.spare = 0;
+        o->n.n = 1; o->n.nt[0] = nt;
     }
 
-    o.d.written = first ? (uint8_t)written : REST;
-    o.d.kind = first ? (r ? K_WRITTEN : K_DROPPED) : K_ADDED;
-    if (!r) { o.d.by = (uint8_t)rby; o.d.played = REST; return o; }
-    if (first && p != written) o.d.kind = K_CHANGED;
-
-    /* FX */
-    fx_active(tr, t, pass, preview, on);
+    /* FX, in their order (the order FX have acted) */
     for (k = 0; k < NFX; k++) {
         slot_t *s = &tr->fx[k];
-        uint32_t before = p;
-        if (!s->type || !on[k]) continue;
-        switch (s->type) {
-        case F_CHANCE:
-            if (!preview && rnd() % 100u >= (uint32_t)slot_live(s, KIND_FX, 0)) {
-                o.d.kind = K_DROPPED; o.d.by = BY(KIND_FX, F_CHANCE); o.d.played = REST;
-                if (!first) o.d.written = (uint8_t)p;   /* an added hit: the note it would have been */
-                return o;
-            }
-            break;
-        case F_SHIFT: {
-            int32_t semi = slot_live(s, KIND_FX, 0), every = slot_live(s, KIND_FX, 1), q = (int32_t)p + semi;
-            if (every > 1 && st % (uint32_t)every) break;
-            p = (uint32_t)(q < 0 ? 0 : q > 127 ? 127 : q);
-            break;
-        }
-        case F_SCALE: p = quantize(p, (uint32_t)slot_live(s, KIND_FX, 0), (uint32_t)slot_live(s, KIND_FX, 1)); break;
-        default: break;
-        }
-        if (p != before) { by = BY(KIND_FX, s->type); if (o.d.kind == K_WRITTEN) o.d.kind = K_CHANGED; }
+        uint32_t had = o->n.n, before = had ? o->n.nt[0].pitch : REST;
+        if (!s->type || !on[k] || fx_is_order(s->type) || (!had && !fx_on_rests(s->type))) continue;
+        fx_note(&c, s, k, &o->n);
+        if (had && !o->n.n) { drop_by = BY(KIND_FX, s->type); c.dropped = before; }
+        else if (!had && o->n.n) add_by = BY(KIND_FX, s->type);
+        else if (had && o->n.n && o->n.nt[0].pitch != before) chg_by = BY(KIND_FX, s->type);
     }
-    o.hit = 1;
-    o.pitch = (uint8_t)p;
-    o.d.played = (uint8_t)p;
-    o.d.by = (uint8_t)(o.d.kind == K_WRITTEN ? 0 : by);
-    return o;
+
+    if (!o->n.n) {                                      /* what the screens show */
+        if (first || drop_by) { o->d.kind = K_DROPPED; o->d.written = (uint8_t)(first ? written : c.dropped); o->d.by = (uint8_t)drop_by; }
+        return;
+    }
+    o->d.played = o->n.nt[0].pitch;
+    if (first) {
+        o->d.written = (uint8_t)written;
+        o->d.kind = o->n.nt[0].pitch != written ? K_CHANGED : K_WRITTEN;
+        o->d.by = (uint8_t)(o->d.kind == K_CHANGED ? chg_by : 0u);
+    } else { o->d.kind = K_ADDED; o->d.by = (uint8_t)add_by; }
 }
 
 void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n)
 {
     uint32_t i;
-    for (i = 0; i < n; i++) out[i] = k < NRH ? rhythm_one(&tracks[t % NTRACK], &tracks[t % NTRACK].rh[k], i % MAXSTEP, 1).hit : 0u;
+    ctx_t c;
+    c.t = t % NTRACK; c.tr = &tracks[t % NTRACK]; c.len = track_len(t); c.preview = 1; c.h = 0; c.pass = 0; c.dropped = REST; c.last = 60;
+    for (i = 0; i < n; i++) { c.pos = c.st = i % MAXSTEP; out[i] = k < NRH && c.tr->rh[k].type ? rh_run(&c, &c.tr->rh[k]).hit : 0u; }
 }
 
 void seq_preview(void)
 {
     uint32_t t, st;
+    static step_out_t o;
     for (t = 0; t < NTRACK; t++) {
         uint32_t h = 0, len = track_len(t);
         for (st = 0; st < MAXSTEP; st++) {
-            step_out_t o;
             if (st >= len) { disp_t d = {REST, REST, K_NONE, 0}; disp[t][st] = d; continue; }
-            o = run_step(t, st, h, 0, 1);
+            run_step(t, st, h, 0, 1, &o);
             disp[t][st] = o.d;
             h += o.hit;
         }
+    }
+}
+
+/* ---- the scheduler: notes at their time, to the voices (render) ---- */
+#define NEV 96u
+typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd; int32_t due, gate; } ev_t;
+static ev_t evq[NEV];
+static uint32_t nev;
+
+static void schedule(uint32_t t, const note_t *nt, float step_samples)
+{
+    ev_t e;
+    if (nev >= NEV) return;                             /* (full: this note is dropped) */
+    e.t = (uint8_t)t; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
+    e.due = (int32_t)((float)nt->at * step_samples * (1.0f / (float)TICKS));
+    e.gate = (int32_t)((float)(nt->gate ? nt->gate : 1u) * step_samples * (1.0f / (float)TICKS));
+    if (e.gate < 64) e.gate = 64;
+    evq[nev++] = e;
+}
+
+static void events(uint32_t n)
+{
+    uint32_t i = 0;
+    while (i < nev) {
+        ev_t *e = &evq[i];
+        e->due -= (int32_t)n;
+        if (e->due > 0) { i++; continue; }
+        voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
+        evq[i] = evq[--nev];
     }
 }
 
@@ -424,7 +349,6 @@ static float acc, since, step_n = 5512.5f, mclk;
 static uint32_t tick_n, hits_of[NTRACK];
 static uint32_t stp[NTRACK], pass_of[NTRACK];          /* the step each track is at, and its pass */
 static uint8_t cur_len[NTRACK], cur_div[NTRACK], set_len[NTRACK];   /* length and divider for this pass */
-static int32_t gate_left[NTRACK];                       /* samples until each track's note ends */
 static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's requests, counted */
 static uint32_t seen_start, seen_stop, seen_cont;
 static volatile uint32_t usb_steps, usb_epoch;
@@ -449,16 +373,32 @@ static void take_len(uint32_t t)                        /* length and divider fo
 }
 float seq_clock(void) { return mclk; }
 
+static void pass_begins(uint32_t t, uint32_t pass)      /* a track's pass begins: its modules hear of it */
+{
+    track_t *tr = &tracks[t];
+    ctx_t c;
+    uint32_t kind, i;
+    c.t = t; c.pos = c.st = 0; c.h = hits_of[t]; c.pass = pass; c.preview = 0; c.tr = tr; c.len = track_len(t);
+    c.dropped = REST; c.last = last_pitch[t];
+    for (i = 0; i < NFX; i++) fx_pass_on[t][i] = (uint8_t)chance(slot_u8_live(&tr->fx[i], DP_CHANCE, tr->fx[i].chance, 0, 100));
+    for (kind = 0; kind < 3u; kind++)
+        for (i = 0; i < stack_size(kind); i++) {
+            slot_t *s = slot_of(t, kind, i);
+            if (s->type) slot_pass(&c, kind, s);
+        }
+}
+
 static void tick(void)
 {
     uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks;
     float last = since > 0.0f && set.clock ? since : step_len();
+    static step_out_t o;
     since = 0.0f;
     if (set.clock) step_n = last;
+    eng_tick = tick_n;
     for (t = 0; t < n; t++) {
-        const track_t *tr = &tracks[t];
-        uint32_t div, st, pass, k;
-        step_out_t o;
+        track_t *tr = &tracks[t];
+        uint32_t div, st, pass, i;
         if (tr->len != set_len[t]) {                    /* the steps knob turned: now, not at the next pass */
             take_len(t);
             if (stp[t] >= cur_len[t]) stp[t] = 0;
@@ -467,19 +407,17 @@ static void tick(void)
         if (!stack_used(t, KIND_RH) || tick_n % div) continue;
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
-        if (st == 0u)                                   /* a new pass: SOMETIMES rolls its dice */
-            for (k = 0; k < NFX; k++) fx_pass_on[t][k] = (uint8_t)(rnd() % 100u < slot_u8_live(&tr->fx[k], DP_CHANCE, tr->fx[k].chance, 0, 100));
+        if (st == 0u) pass_begins(t, pass);
         pos[t] = (uint8_t)st;
-        o = run_step(t, st, hits_of[t], pass, 0);
+        run_step(t, st, hits_of[t], pass, 0, &o);
         disp[t][st] = o.d;
         hits_of[t] += o.hit;
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
-        if (o.hit) mod_hit(t, o.vel);
-        if (o.hit && tr->dest == DEST_VOICE && !live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) {
-            voice_seq_on(t, o.pitch);
-            gate_left[t] = (int32_t)(last * (float)div * (float)o.gate / 16.0f);
-            if (gate_left[t] < 64) gate_left[t] = 64;
-        }
+        if (!o.n.n) continue;
+        last_pitch[t] = o.n.nt[0].pitch;
+        mod_hit(t, o.n.nt[0].vel);
+        if (tr->dest != DEST_VOICE || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) continue;
+        for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div);
     }
     tick_n++;
 }
@@ -489,13 +427,13 @@ static void restart(void)
     uint32_t t;
     tick_n = 0;
     for (t = 0; t < NTRACK; t++) { stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t); }
+    mods_reset();
     acc = 0.0f;
     since = 0.0f;
 }
 
 void seq_advance(uint32_t n)
 {
-    uint32_t t;
     if (req_start != seen_start) {
         seen_start = req_start;
         restart();
@@ -505,7 +443,8 @@ void seq_advance(uint32_t n)
     if (req_stop != seen_stop) {
         seen_stop = req_stop;
         running = 0u;
-        for (t = 0; t < NTRACK; t++) { gate_left[t] = 0; voice_seq_off(t); }
+        nev = 0;
+        voice_all_off();
     }
     if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; }
     if (set.clock && usb_epoch != usb_epoch_seen) {     /* USB start: from the top, the next pulse is step 0 */
@@ -528,11 +467,7 @@ void seq_advance(uint32_t n)
             while (usb_seen != usb_steps) { usb_seen++; tick(); }
         }
     }
-    for (t = 0; t < NTRACK; t++)
-        if (gate_left[t] > 0) {
-            gate_left[t] -= (int32_t)n;
-            if (gate_left[t] <= 0) voice_seq_off(t);
-        }
+    events(n);
     /* the clock synced modulators follow: 16ths since PLAY; stopped, it runs on at the tempo */
     if (running && tick_n) {
         float f = set.clock ? since / step_n : acc / step_len();
@@ -593,15 +528,19 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
     case F_NOTE: return note_name((uint32_t)v, b);
     case F_SIGNED: if (v > 0) { *b = '+'; put_num(b + 1, v); } else put_num(b, v); return b;
     case F_ROOT: put_str(b, ROOT_NAME[(uint32_t)v % 12u]); return b;
-    case F_SCALE_N: put_str(b, SCALE_NAME[(uint32_t)v < NSCALE ? (uint32_t)v : 0]); return b;
+    case F_SCALE_N: put_str(b, SCALE_NAME[(uint32_t)v < 10u ? (uint32_t)v : 0]); return b;
     case F_PCT: { char *e = put_num(b, v); e[0] = '%'; e[1] = 0; return b; }
     case F_PMODE: put_str(b, v ? "LIST" : "STEP"); return b;
+    case F_LIST: put_str(b, mi->p[i].list ? mi->p[i].list[v - mi->p[i].lo] : "?"); return b;
+    case F_TRACKN: put_num(b, v + 1); return b;
+    case F_OFFON: put_str(b, v ? "ON" : "OFF"); return b;
+    case F_STEP48: { char *e = put_num(b, v * 100 / 48); e[0] = '%'; e[1] = 0; return b; }
     default: put_num(b, v); return b;
     }
 }
 
-/* ---- the set: settings in the first flash bank, each track in one of its own ---- */
-#define SET_MAGIC 0x3451534Fu                           /* "OSQ4": with modulation, a sound per track */
+/* ---- the set: settings and modulation in the first flash bank, each track in one of its own ---- */
+#define SET_MAGIC 0x3551534Fu                           /* "OSQ5": steps with their own data; the key, the macros */
 static struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } head;
 static track_t tbuf;
 
@@ -640,8 +579,7 @@ static int track_ok(const track_t *tr)
 
 int seq_load(void)
 {
-    uint32_t t;
-    uint32_t i;
+    uint32_t t, i;
     if (!HB_HOST_HAS(H, bank_load_n) || H->bank_load(&head, sizeof head) != 0 || head.magic != SET_MAGIC) return -1;
     for (i = 0; i < NMOD; i++) if (head.mods[i].type >= M_NTYPES) return -1;
     for (i = 0; i < NROUTE; i++) if (!route_ok(&head.routes[i])) return -1;
@@ -687,20 +625,28 @@ void seq_init(void)
         for (k = 0; k < NRH; k++) tr->rh[k].type = 0;
         for (k = 0; k < NPI; k++) tr->pi[k].type = 0;
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
-        for (s = 0; s < MAXSTEP; s++) { tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u; }
+        for (s = 0; s < MAXSTEP; s++) {
+            tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u;
+            tr->flags[s] = 0; tr->miss[s] = 0; tr->late[s] = 0; tr->lockc[s] = 0; tr->lockd[s] = 0;
+        }
+        last_pitch[t] = 60u;
     }
     set.tempo = 120u; set.clock = 0; set.view = VIEW_BARS; set.swing = 0; set.ntracks = 4u;
+    set.key_root = 0; set.mood = 4; set.walk = 0; set.walk_dir = 0; set.energy = 0; set.steer = 0;
+    set.weather = 0; set.heartbeat = 0; set.transpose = 64u; set.keys_mode = 0;
+    set.oracle_every = 0; set.oracle_deck = 0; set.scene_a = 0; set.scene_b = 1; set.fade = 0; set.song_on = 0;
     mod_init();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     for (t = 0; t < NMOD; t++) mods[t].type = 0;
     if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
 
-    /* 1: a bass line you wrote, a fifth up every 4th step, in C minor; on the voice */
+    /* 1: a bass line you wrote, a fifth up every 4th step, in C minor */
     write_notes(0, BASS, 16);
     slot_add(0, KIND_RH); slot_add(0, KIND_PI);
     slot_add(0, KIND_FX); slot_type(0, KIND_FX, 0, F_SHIFT);
     slot_set(&tracks[0].fx[0], KIND_FX, 0, 7); slot_set(&tracks[0].fx[0], KIND_FX, 1, 4);
     slot_add(0, KIND_FX); slot_type(0, KIND_FX, 1, F_SCALE);
+    tracks[0].flags[0] = ST_ACCENT; tracks[0].flags[8] = ST_ACCENT; tracks[0].flags[15] = ST_SLIDE;
     /* 2: euclid XOR random hits; random notes an octave up that LOCK keeps; chance; in C minor */
     slot_add(1, KIND_RH); slot_type(1, KIND_RH, 0, R_EUCLID);
     slot_add(1, KIND_RH); slot_type(1, KIND_RH, 1, R_RANDOM); tracks[1].rh[1].link = L_XOR;
