@@ -20,7 +20,6 @@
 const char *const RLINK_NAME[L_RN] = {"OR", "AND", "XOR", "NOT", "FLIP"};
 const char *const PLINK_NAME[L_PN] = {"ADD", "ALT", "PICK", "FLIP"};
 const char *const WHEN_NAME[W_N] = {"ON", "SOMETIMES", "EVERY", "FILL", "ALTERNATE"};
-extern const char *const SCALE_NAME[], *const ROOT_NAME[];
 
 track_t tracks[NTRACK];
 disp_t disp[NTRACK][MAXSTEP];
@@ -30,6 +29,11 @@ struct oss_set set = {120, 0, VIEW_BARS, 0, 4};
 uint32_t eng_tick;
 uint8_t fx_pass_on[NTRACK][NFX];                        /* SOMETIMES: this pass's dice */
 uint8_t last_pitch[NTRACK];
+uint8_t key_now;
+uint16_t chord_mask = 0x0089u;                         /* (C minor's first chord) */
+static uint8_t walk_off;                                /* how far the key has walked since PLAY */
+static const uint8_t WALK_BARS[5] = {0, 1, 2, 4, 8};
+static const uint8_t WALK_BY[4] = {7, 5, 2, 10};
 uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];
 
 /* ---- slots ---- */
@@ -196,7 +200,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     o->n.n = 0; o->hit = 0; o->st = posn % track_len(t);
     o->d.written = REST; o->d.played = REST; o->d.kind = K_NONE; o->d.by = 0;
     c.t = t; c.pos = posn; c.h = h; c.pass = pass; c.preview = (uint32_t)preview; c.tr = tr; c.len = track_len(t);
-    c.dropped = REST; c.last = last_pitch[t];
+    c.dropped = REST; c.last = last_pitch[t]; c.nextra = 0; c.extra_of = REST;
+    if (!running) key_now = (uint8_t)(set.key_root % 12u);
     fx_active(tr, t, pass, preview, on);
     st = posn % c.len;                                  /* which step plays: the order FX, in their order */
     for (k = 0; k < NFX; k++)
@@ -271,6 +276,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
             written = p = 48u;
         }
         c.st = st;
+        if (c.nextra && c.extra_of <= 127u)             /* a chord: its other notes, moved as its own was */
+            for (k = 0; k < c.nextra; k++) c.extra[k] = (uint8_t)clamp_note((int32_t)c.extra[k] + (int32_t)p - (int32_t)c.extra_of);
     }
     if (first && !r) c.dropped = written;
     if (r) {                                            /* the note, with its step's own */
@@ -280,6 +287,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         nt.at = tr->late[st] > 24u ? 24u : tr->late[st];
         nt.lockc = tr->lockc[st]; nt.lockd = tr->lockd[st];
         o->n.n = 1; o->n.nt[0] = nt;
+        for (k = 0; k < c.nextra && k < 4u; k++) { nt.pitch = c.extra[k]; nt.flags = (uint8_t)(nt.flags | N_POLY); o->n.nt[o->n.n++] = nt; }
     }
 
     /* FX, in their order (the order FX have acted) */
@@ -447,6 +455,13 @@ static void tick(void)
     since = 0.0f;
     if (set.clock) step_n = last;
     eng_tick = tick_n;
+    if (tick_n && tick_n % 16u == 0u) {                 /* a bar begins: the key may walk */
+        uint32_t bars = WALK_BARS[set.walk % 5u];
+        if (bars && (tick_n / 16u) % bars == 0u)
+            walk_off = (uint8_t)((walk_off + (set.walk_dir >= 4u ? 1u + rnd() % 11u : WALK_BY[set.walk_dir])) % 12u);
+    }
+    key_now = (uint8_t)((set.key_root + walk_off) % 12u);
+    chords_tick(tick_n);
     for (t = 0; t < n; t++) l[t] = (uint32_t)listens(t);
     for (t = 0; t < n; t++) if (!l[t]) track_tick(t, last);   /* those that only speak first, */
     for (t = 0; t < n; t++) if (l[t]) track_tick(t, last);    /* then those that listen: they hear this 16th */
@@ -464,6 +479,8 @@ static void restart(void)
         for (i = 0; i < NHEARD; i++) heard[t][i] = REST;
     }
     mods_reset();
+    walk_off = 0;
+    key_now = (uint8_t)(set.key_root % 12u);
     acc = 0.0f;
     since = 0.0f;
 }
@@ -668,7 +685,7 @@ void seq_init(void)
         last_pitch[t] = 60u;
     }
     set.tempo = 120u; set.clock = 0; set.view = VIEW_BARS; set.swing = 0; set.ntracks = 4u;
-    set.key_root = 0; set.mood = 4; set.walk = 0; set.walk_dir = 0; set.energy = 0; set.steer = 0;
+    set.key_root = 0; set.mood = 2; set.walk = 0; set.walk_dir = 0; set.energy = 0; set.steer = 0;
     set.weather = 0; set.heartbeat = 0; set.transpose = 64u; set.keys_mode = 0;
     set.oracle_every = 0; set.oracle_deck = 0; set.scene_a = 0; set.scene_b = 1; set.fade = 0; set.song_on = 0;
     mod_init();

@@ -399,6 +399,80 @@ static void m6_test(void)                               /* modules that hear ano
     seq_preview();
 }
 
+static void m7_test(void)                               /* the key and the chords */
+{
+    uint8_t na[MAXSTEP], r[4];
+    uint32_t s, k, n, j, base;
+    slot_t *f;
+    uint8_t root = set.key_root, mood = set.mood;
+    set.key_root = 2; set.mood = 1;                     /* D major */
+    f = fx8(F_SCALE);
+    for (s = 0; s < 16; s++) tracks[7].note[s] = (uint8_t)(60 + s);
+    CHECK(slot_get(f, KIND_FX, 0) == 12 && slot_get(f, KIND_FX, 1) == 10, "SCALE starts on THE KEY");
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1; s < 16; s++) k &= (0x0AB5u >> ((na[s] + 10u) % 12u)) & 1u;
+    CHECK(k, "GLO's key D MAJOR: every note in D major (%u %u %u)", na[0], na[1], na[2]);
+    set.key_root = 0; set.mood = 2;                     /* C minor */
+    slot_set(f, KIND_FX, 1, 11);                        /* THE CHORD (no CHORDS: the key's own, C Eb G) */
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    for (s = 0, k = 1; s < 16; s++) k &= na[s] % 12u == 0u || na[s] % 12u == 3u || na[s] % 12u == 7u;
+    CHECK(k, "SCALE THE CHORD: C, E flat or G (%u %u %u)", na[0], na[1], na[5]);
+
+    t8(R_STEPS, P_CHORDS, 0);                           /* I V VI IV in C minor: C G A flat F, a bar each */
+    tracks[7].dest = DEST_VOICE;
+    btn(HB_BTN_PLAY);
+    for (j = 0; j < 4; j++) {
+        pass_kinds(7, 0, na);
+        r[j] = na[0];
+        for (s = 0, k = 1; s < 16; s += 2) k &= na[s] == na[0];
+        CHECK(k, "CHORDS: one chord a bar (%u %u)", na[0], na[2]);
+    }
+    btn(HB_BTN_PLAY);
+    for (j = 0, k = 0; j < 4; j++) {                    /* (whichever bar it began on) */
+        static const uint8_t WANT[4] = {48, 55, 56, 53};
+        uint32_t i, ok = 1;
+        for (i = 0; i < 4; i++) ok &= r[i] == WANT[(i + j) % 4u];
+        k |= ok;
+    }
+    CHECK(k, "I V VI IV: C3, G3, A flat 3, F3 (%u %u %u %u)", r[0], r[1], r[2], r[3]);
+    fx8(0);
+    base = notes_in(1940);
+    t8(R_STEPS, P_CHORDS, 0);
+    tracks[7].dest = DEST_VOICE;
+    slot_set(&tracks[7].pi[0], KIND_PI, 2, 4);          /* ALL */
+    n = notes_in(1940);
+    CHECK(n == 3 * base, "TONES ALL: the whole chord, 3 notes a step (%u)", n);
+
+    t8(R_STEPS, P_TONNETZ, 0);                          /* P L R from C minor: C, E minor, G (their thirds) */
+    slot_set(&tracks[7].pi[0], KIND_PI, 2, 1);          /* THIRD */
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na); r[0] = na[0];
+    pass_kinds(7, 0, na); r[1] = na[0];
+    pass_kinds(7, 0, na); r[2] = na[0];
+    btn(HB_BTN_PLAY);
+    CHECK(r[0] == 52 && r[1] == 55 && r[2] == 59, "TONNETZ P L R: C minor, C, E minor, G (%u %u %u)", r[0], r[1], r[2]);
+
+    f = fx8(F_HARMONY);
+    slot_set(f, KIND_FX, 0, 4);                         /* TRIAD */
+    n = notes_in(1940);
+    CHECK(n == 3 * base, "HARMONY TRIAD: each note with its third and fifth (%u)", n);
+    CHECK(degree_move(60, 2) == 63 && degree_move(62, 2) == 65 && degree_move(60, -1) == 58, "in C minor: C up a third E flat, D F, C down B flat");
+
+    set.walk = 1; set.walk_dir = 0;                     /* WALK: a fifth up every bar */
+    fx8(0);
+    btn(HB_BTN_PLAY);
+    run_ms(2000 * 2 + 300, 0);
+    CHECK(key_now == 2, "WALK every bar, by fifths: two bars on, the key is D (%u)", key_now);
+    btn(HB_BTN_PLAY);
+    set.walk = 0;
+    set.key_root = root; set.mood = mood;
+    clear_track(7);
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -503,6 +577,7 @@ static void modules_test(void)
 
     m5_test();
     m6_test();
+    m7_test();
 
     /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
     t8(R_STEPS, P_STEPS, F_WEIGHTS);
@@ -772,6 +847,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV);  /* ENV, again, again: the filter */
     shot("env");
     btn(HB_BTN_GLO); shot("glo");
+    btn(HB_BTN_GLO); shot("glo-key");
     btn(HB_BTN_GLO); shot("glo-controls");
     down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
 

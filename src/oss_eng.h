@@ -23,6 +23,8 @@ typedef struct {                                        /* what a module sees of
     track_t *tr;
     uint32_t dropped;                                   /* a note dropped at this step (by a link or an FX): its pitch */
     uint32_t last;                                      /* the track's last played pitch */
+    uint32_t nextra, extra_of;                          /* a pitch module's chord: its other notes, and its own note */
+    uint8_t extra[4];
 } ctx_t;
 
 /* dice: the audio interrupt's, and the main loop's */
@@ -58,5 +60,13 @@ extern uint32_t eng_tick;                               /* 16ths since PLAY */
 extern uint8_t last_pitch[NTRACK];                      /* each track's last note */
 extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
 int mod_hears(uint32_t kind, uint32_t type);            /* (oss_mods.c) it listens to another track */
+
+/* the key and the chord (GLO > THE KEY; CHORDS, TONNETZ) */
+extern uint8_t key_now;                                 /* the key's root now (it may walk) */
+extern uint16_t chord_mask;                             /* the chord now: bit pc */
+uint16_t key_mask(void);                                /* the key's notes now: bit (pc - key_now) */
+uint32_t degree_move(uint32_t p, int32_t k);            /* k notes of the key up (or down) from p */
+void chords_tick(uint32_t tick);                        /* render: the chord at this 16th (oss_mods.c) */
+uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask);
 extern uint8_t fx_pass_on[NTRACK][NFX];
 #endif

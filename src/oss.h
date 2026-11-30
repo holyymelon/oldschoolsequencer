@@ -45,10 +45,10 @@ void voice_keys_off(void);                              /* main loop only */
 
 /* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
 enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY, R_NTYPES };
-enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_NTYPES };
+enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ, P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
-       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_NTYPES };
+       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -169,7 +169,9 @@ extern modl_t mods[NMOD];
 extern route_t routes[NROUTE];
 extern volatile int16_t mod_out[NMOD];                 /* what each plays now: -32767..32767 (0.. for one-sided) */
 extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI CC modulators */
-extern volatile uint8_t key_pressure;                   /* the keys' aftertouch, 0..127, for PRESSURE */
+extern volatile uint8_t key_pressure;
+extern uint8_t key_now;                                 /* the key's root now: GLO's, walked */
+extern const char *const SCALE_NAME[], *const ROOT_NAME[];                   /* the keys' aftertouch, 0..127, for PRESSURE */
 
 void mod_init(void);                                    /* main loop, first: tables, and nothing playing */
 void mod_block(uint32_t n);                             /* render: n frames, after the sequencer's */

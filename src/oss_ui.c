@@ -364,7 +364,7 @@ static uint32_t npages(void)
     case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
     case S_ENV: return NPAGE;
-    case S_GLO: return 2u;
+    case S_GLO: return 3u;
     default: return 1u;
     }
 }
@@ -1121,9 +1121,30 @@ static void paint_glo(void)
         cat(num(vals[3], set.swing, 0), "%");
         say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK. CLOCK USB: FOLLOW MIDI CLOCK, START AND STOP FROM THE COMPUTER. "
                         "TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
-        say_wrap(4, 100, "GLO AGAIN: EVERY CONTROL, ON ONE PAGE.", C1, 38);
+        say_wrap(4, 100, "GLO AGAIN: THE KEY. AND AGAIN: EVERY CONTROL, ON ONE PAGE.", C1, 38);
         knob_row(KNOB_Y, N, values);
         footer(F, 4);
+    } else if (page == 1u) {
+        static const char *const F[] = {"GLO", "NEXT PAGE"};
+        static const char *const N[4] = {"ROOT", "MOOD", "WALK", "DIRECTION"};
+        static const char *const WALK[5] = {"STILL", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"};
+        static const char *const DIR[5] = {"FIFTHS", "FOURTHS", "STEP UP", "STEP DOWN", "RANDOM"};
+        char vals[4][20], b[40];
+        const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+        header("GLO > THE KEY");
+        pagedots(14, 3, page);
+        vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
+        cat(vals[0], ROOT_NAME[set.key_root % 12u]);
+        cat(vals[1], SCALE_NAME[set.mood % 10u]);
+        cat(vals[2], WALK[set.walk % 5u]);
+        cat(vals[3], DIR[set.walk_dir % 5u]);
+        say_wrap(4, 30, "THE KEY EVERYTHING PLAYS IN: SCALE AND HARMONY ON THE KEY, CHORDS AND TONNETZ BUILD THEIR CHORDS "
+                        "FROM IT. WALK: IT MOVES EVERY FEW BARS, BY DIRECTION, WHILE PLAYING.", C1, 38);
+        cat(cat(cat(b, ROOT_NAME[(running ? key_now : set.key_root) % 12u]), " "), SCALE_NAME[set.mood % 10u]);
+        say(4, 108, running && set.walk ? "PLAYING IN, NOW" : "PLAYING IN", C1);
+        { uint32_t n = 0; while (b[n]) n++; if (n <= 19u) glyphs(4, 120, b, C0, 2); else say(4, 124, b, C0); }
+        knob_row(KNOB_Y, N, values);
+        footer(F, 2);
     } else {
         static const char *const F[] = {"GLO", "BACK TO SETTINGS"};
         static const char *const R[] = {
@@ -1495,6 +1516,12 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 1u) set.clock = arg > 0;
             else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
             else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
+        } else if (page == 1u) {
+            if (k == 0u) set.key_root = (uint8_t)((set.key_root + 12u + (uint32_t)(arg % 12 + 12)) % 12u);
+            else if (k == 1u) set.mood = (uint8_t)clampi((int32_t)set.mood + arg, 0, 9);
+            else if (k == 2u) set.walk = (uint8_t)clampi((int32_t)set.walk + arg, 0, 4);
+            else set.walk_dir = (uint8_t)clampi((int32_t)set.walk_dir + arg, 0, 4);
+            seq_preview();
         }
         break;
     default: break;

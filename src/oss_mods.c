@@ -34,6 +34,22 @@ static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
 static const char *const SHUFFLE_NAME[4] = {"PAIRS", "BEATS", "HALVES", "RANDOM"};
 static const char *const CONNECT_NAME[4] = {"LINE", "FROM BELOW", "FROM ABOVE", "REPEAT"};
 static const char *const SHAPE_NAME[5] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS"};
+static const char *const ROOTKEY_NAME[13] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "THE KEY"};
+static const char *const SCALEKEY_NAME[NSCALE + 2u] = {
+    "CHROMATIC", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "MAJOR PENTATONIC", "MINOR PENTATONIC", "BLUES",
+    "THE KEY", "THE CHORD",
+};
+typedef struct { const char *name; uint8_t n, deg[4]; } prog_t;
+static const prog_t PROG[8] = {
+    {"I V VI IV", 4, {1, 5, 6, 4}}, {"I IV V I", 4, {1, 4, 5, 1}}, {"VI IV I V", 4, {6, 4, 1, 5}}, {"I VI IV V", 4, {1, 6, 4, 5}},
+    {"II V I I", 4, {2, 5, 1, 1}}, {"I IV I V", 4, {1, 4, 1, 5}}, {"I V IV V", 4, {1, 5, 4, 5}}, {"I III IV", 3, {1, 3, 4, 0}},
+};
+static const char *const PROG_NAME[8] = {"I V VI IV", "I IV V I", "VI IV I V", "I VI IV V", "II V I I", "I IV I V", "I V IV V", "I III IV"};
+static const char *const TONES_NAME[6] = {"ROOT", "THIRD", "FIFTH", "IN TURN", "ALL", "SEVENTHS"};
+static const char *const VOICING_NAME[3] = {"CLOSE", "OPEN", "SPREAD"};
+static const char *const MOVES_NAME[5] = {"P L R", "L R", "P R", "R L P", "RANDOM"};
+static const char *const ADD_NAME[7] = {"THIRD", "FIFTH", "SIXTH", "OCTAVE", "TRIAD", "SEVENTH", "THE CHORD"};
+static const char *const BELOW_NAME[2] = {"ABOVE", "BELOW"};
 static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
 static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
@@ -78,12 +94,18 @@ const mod_info_t PI_INFO[P_NTYPES] = {
      {K("TRACK", 0, 7, 0, F_TRACKN), K("DELAY", 1, 64, 8, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED)}},
     {"REPLY", "THE NOTES ANOTHER TRACK PLAYED A WHILE BACK, MOVED BY SEMITONES", 3,
      {K("TRACK", 0, 7, 0, F_TRACKN), KL("BACK", 3, 2, BACK_NAME), K("SEMITONES", -24, 24, 0, F_SIGNED)}},
+    {"CHORDS", "A CHORD PROGRESSION IN THE KEY (GLO), A CHORD EVERY BARS: ITS ROOT, THIRD, FIFTH, ONE AFTER ANOTHER, OR ALL", 5,
+     {KL("PROGRESS", 7, 0, PROG_NAME), K("BARS", 1, 4, 1, F_NUM), KL("TONES", 5, 0, TONES_NAME), KL("VOICING", 2, 0, VOICING_NAME),
+      K("OCTAVE", 1, 6, 3, F_NUM)}},
+    {"TONNETZ", "CHORDS THAT MOVE BY ONE NOTE AT A TIME (P, L, R: RIEMANN'S MOVES), EVERY BARS, FROM THE KEY'S OWN", 4,
+     {KL("MOVES", 4, 0, MOVES_NAME), K("EVERY", 1, 8, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM)}},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, {K(0, 0, 0, 0, 0)}},
     {"CHANCE", "EACH NOTE PLAYS WITH THIS CHANCE", 1, {KR("AMOUNT", 0, 100, 70, F_PCT, ROLE_DENSITY)}},
     {"SHIFT", "MOVES NOTES, ON EVERY NTH STEP", 2, {K("SEMITONES", -24, 24, 12, F_SIGNED), K("EVERY", 1, 16, 1, F_NUM)}},
-    {"SCALE", "PULLS NOTES INTO A SCALE", 2, {K("ROOT", 0, 11, 0, F_ROOT), K("SCALE", 0, NSCALE - 1, 2, F_SCALE_N)}},
+    {"SCALE", "PULLS NOTES INTO A SCALE: ONE OF ITS OWN, THE KEY (GLO), OR THE CHORD NOW (CHORDS, TONNETZ)", 2,
+     {KL("ROOT", 12, 12, ROOTKEY_NAME), KL("SCALE", NSCALE + 1u, NSCALE, SCALEKEY_NAME)}},
     {"MUTATE", "EVERY PASS A FEW STEPS CHANGE A LITTLE AND THE CHANGES STAY: THE LINE SLOWLY BECOMES ANOTHER (MOOG LABYRINTH). "
                "FREEZE KEEPS IT; HISTORY GOES BACK", 5,
      {KR("AMOUNT", 0, 100, 25, F_PCT, ROLE_WILD), K("PITCH", 1, 12, 2, F_NUM), K("RHYTHM", 0, 100, 20, F_PCT),
@@ -132,17 +154,48 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {K("TRACK", 0, 7, 0, F_TRACKN), K("ROOT", 0, 11, 0, F_ROOT)}},
     {"PHASE", "THE TIMING DRIFTS SLOWLY LATER AND BACK, OVER DRIFT PASSES (STEVE REICH)", 2,
      {K("DRIFT", 1, 64, 8, F_NUM), K("DEPTH", 0, 24, 12, F_STEP48)}},
+    {"HARMONY", "ADDS NOTES IN THE KEY (GLO) ABOVE OR BELOW EACH NOTE: A THIRD, A FIFTH, A CHORD...", 3,
+     {KL("ADD", 6, 0, ADD_NAME), KL("WHERE", 1, 0, BELOW_NAME), K("LEVEL", 10, 100, 80, F_PCT)}},
 };
 
-uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale)
+uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
+
+uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask)
 {
-    uint32_t mask = SCALE_MASK[scale < NSCALE ? scale : 0], d = (p + 12u - root % 12u) % 12u;
+    uint32_t d = (p + 12u - root % 12u) % 12u;
     int32_t off;
     for (off = 0; off < 7; off++) {                     /* the nearest degree, down first */
         if (mask & (1u << ((d + 12u - (uint32_t)off) % 12u))) return p >= (uint32_t)off ? p - (uint32_t)off : p;
         if (mask & (1u << ((d + (uint32_t)off) % 12u))) return p + (uint32_t)off <= 127u ? p + (uint32_t)off : p;
     }
     return p;
+}
+
+uint16_t key_mask(void) { return SCALE_MASK[set.mood < NSCALE ? set.mood : 0]; }
+
+static uint32_t key_degrees(uint8_t *deg)               /* the key's notes, semitones above its root */
+{
+    uint32_t m = 0, i, mask = key_mask();
+    for (i = 0; i < 12u; i++) if (mask & (1u << i)) deg[m++] = (uint8_t)i;
+    return m ? m : 1u;
+}
+
+static int32_t key_off(const uint8_t *deg, uint32_t m, int32_t i)   /* the i-th note of the key, any octave */
+{
+    int32_t o = i >= 0 ? i / (int32_t)m : -((-i + (int32_t)m - 1) / (int32_t)m);
+    return deg[i - o * (int32_t)m] + 12 * o;
+}
+
+uint32_t degree_move(uint32_t p, int32_t k)
+{
+    uint8_t deg[12];
+    uint32_t m = key_degrees(deg);
+    int32_t rel = (int32_t)p - (int32_t)key_now, i, best = 0, bd = 999;
+    for (i = (rel / 12 - 1) * (int32_t)m; i <= (rel / 12 + 1) * (int32_t)m; i++) {   /* the key's note nearest p */
+        int32_t d = key_off(deg, m, i) - rel;
+        if ((d < 0 ? -d : d) < bd) { bd = d < 0 ? -d : d; best = i; }
+    }
+    return clamp_note((int32_t)key_now + key_off(deg, m, best + k) + (rel - key_off(deg, m, best)));
 }
 
 #define KN(c, s, kind, i) knob_of(c, s, kind, i)
@@ -162,6 +215,9 @@ void mods_reset(void)
     uint32_t t;
     for (t = 0; t < NTRACK; t++) { mut_n[t] = 0; mut_back[t] = 0; rule_yes[t] = 0; }
 }
+
+static uint32_t reg16b(const slot_t *s) { return (uint32_t)s->bits[2] | (uint32_t)s->bits[3] << 8; }
+static void put16b(slot_t *s, uint32_t v) { s->bits[2] = (uint8_t)v; s->bits[3] = (uint8_t)(v >> 8); }
 
 /* ---- other tracks ---- */
 int mod_hears(uint32_t kind, uint32_t type)
@@ -190,6 +246,103 @@ static uint32_t heard_note(const ctx_t *c, uint32_t x, uint32_t back, int32_t by
     uint32_t p = heard_at(c, x, back);
     if (p > 127u) p = last_pitch[x % NTRACK];
     return clamp_note((int32_t)p + by);
+}
+
+/* ---- chords: CHORDS (a progression in the key), TONNETZ (Riemann's moves) ---- */
+typedef struct { int32_t r, t, f, s; } chord_t;         /* root, third, fifth, seventh: semitones above C-1 */
+
+static void voice_chord(chord_t *ch, uint32_t voicing)
+{
+    if (voicing == 1u) { ch->t += 12; ch->s += 12; }    /* OPEN: the third an octave up */
+    else if (voicing == 2u) { ch->r -= 12; ch->t += 12; ch->s += 12; }   /* SPREAD: the root down too */
+}
+
+static void chords_at(const ctx_t *c, const slot_t *s, uint32_t tick, chord_t *ch)   /* CHORDS at a 16th */
+{
+    const prog_t *pg = &PROG[(uint32_t)KN(c, s, KIND_PI, 0) % 8u];
+    uint8_t deg[12];
+    uint32_t m = key_degrees(deg);
+    int32_t d = pg->deg[(tick / (16u * (uint32_t)KN(c, s, KIND_PI, 1))) % pg->n] - 1, base = 12 * (KN(c, s, KIND_PI, 4) + 1) + key_now;
+    ch->r = base + key_off(deg, m, d); ch->t = base + key_off(deg, m, d + 2);
+    ch->f = base + key_off(deg, m, d + 4); ch->s = base + key_off(deg, m, d + 6);
+    voice_chord(ch, (uint32_t)KN(c, s, KIND_PI, 3));
+}
+
+static int key_is_minor(void) { uint16_t mk = key_mask(); return (mk & 8u) && !(mk & 16u); }
+
+static void tonnetz_at(const ctx_t *c, const slot_t *s, chord_t *ch)   /* TONNETZ: the triad it has reached */
+{
+    uint32_t root = c->preview ? key_now : s->bits[0] % 12u, minor = c->preview ? (uint32_t)key_is_minor() : s->bits[1] & 1u;
+    int32_t base = 12 * (KN(c, s, KIND_PI, 3) + 1) + (int32_t)root;
+    ch->r = base; ch->t = base + (minor ? 3 : 4); ch->f = base + 7; ch->s = base + (minor ? 10 : 11);
+}
+
+static void tonnetz_move(slot_t *s, uint32_t mv)        /* 0 P, 1 L, 2 R */
+{
+    uint32_t root = s->bits[0] % 12u, minor = s->bits[1] & 1u;
+    if (mv == 0u) minor = !minor;
+    else if (mv == 1u) { root = minor ? (root + 8u) % 12u : (root + 4u) % 12u; minor = !minor; }
+    else { root = minor ? (root + 3u) % 12u : (root + 9u) % 12u; minor = !minor; }
+    s->bits[0] = (uint8_t)root; s->bits[1] = (uint8_t)minor;
+}
+
+static uint16_t chord_bits(const chord_t *ch, int seventh)
+{
+    uint16_t b = (uint16_t)(1u << ((uint32_t)(ch->r + 120) % 12u) | 1u << ((uint32_t)(ch->t + 120) % 12u) | 1u << ((uint32_t)(ch->f + 120) % 12u));
+    return seventh ? (uint16_t)(b | 1u << ((uint32_t)(ch->s + 120) % 12u)) : b;
+}
+
+void chords_tick(uint32_t tick)
+{
+    static const uint8_t MOVES[5][3] = {{0, 1, 2}, {1, 2, 2}, {0, 2, 2}, {2, 1, 0}, {0, 0, 0}};
+    static const uint8_t MLEN[5] = {3, 2, 2, 3, 1};
+    uint32_t t, i, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, found = 0;
+    ctx_t c;
+    c.preview = 0;
+    for (t = 0; t < n; t++)
+        for (i = 0; i < NPI; i++) {
+            slot_t *s = &tracks[t].pi[i];
+            chord_t ch;
+            c.t = t; c.tr = &tracks[t];
+            if (s->type == P_TONNETZ) {
+                uint32_t mv = (uint32_t)KN(&c, s, KIND_PI, 0) % 5u, m = tick / (16u * (uint32_t)KN(&c, s, KIND_PI, 1)), done = reg16b(s);
+                if (m < done || done > m + 64u || tick == 0u) {   /* from the top: the key's own chord */
+                    s->bits[0] = key_now; s->bits[1] = (uint8_t)key_is_minor(); done = 0;
+                }
+                for (; done < m; done++) tonnetz_move(s, mv == 4u ? rnd() % 3u : MOVES[mv][done % MLEN[mv]]);
+                put16b(s, done);
+                tonnetz_at(&c, s, &ch);
+            } else if (s->type == P_CHORDS) chords_at(&c, s, tick, &ch);
+            else continue;
+            if (!found) { chord_mask = chord_bits(&ch, KN(&c, s, KIND_PI, 2) == 5); found = 1; }
+        }
+    if (!found) {                                       /* no chords: the key's own first chord */
+        uint8_t deg[12];
+        uint32_t m = key_degrees(deg);
+        chord_t ch;
+        ch.r = 60 + key_now + key_off(deg, m, 0); ch.t = 60 + key_now + key_off(deg, m, 2); ch.f = 60 + key_now + key_off(deg, m, 4); ch.s = ch.r;
+        chord_mask = chord_bits(&ch, 0);
+    }
+}
+
+static uint32_t chord_pitch(ctx_t *c, const slot_t *s, const chord_t *ch, uint32_t tones)   /* the line's note; ALL: the rest too */
+{
+    int32_t p;
+    switch (tones) {
+    case 1: p = ch->t; break;
+    case 2: p = ch->f; break;
+    case 3: { int32_t r3[3]; r3[0] = ch->r; r3[1] = ch->t; r3[2] = ch->f; p = r3[c->h % 3u]; break; }
+    default: p = ch->r; break;
+    }
+    (void)s;
+    if (tones >= 4u) {
+        c->extra[0] = (uint8_t)clamp_note(ch->t); c->extra[1] = (uint8_t)clamp_note(ch->f);
+        c->nextra = 2u;
+        if (tones == 5u) { c->extra[2] = (uint8_t)clamp_note(ch->s); c->nextra = 3u; }
+    }
+    p = (int32_t)clamp_note(p);
+    c->extra_of = (uint32_t)p;
+    return (uint32_t)p;
 }
 
 /* ---- rhythm ---- */
@@ -346,6 +499,8 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
         }
         return (uint32_t)p;
     }
+    case P_CHORDS: { chord_t ch; chords_at(c, s, c->preview ? c->st : eng_tick, &ch); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
+    case P_TONNETZ: { chord_t ch; tonnetz_at(c, s, &ch); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
     case P_FOLLOW: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), 0, KN(c, s, KIND_PI, 1));
     case P_CANON: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), (uint32_t)KN(c, s, KIND_PI, 1), KN(c, s, KIND_PI, 2));
     case P_REPLY: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), BACK_16[(uint32_t)KN(c, s, KIND_PI, 1) % 4u], KN(c, s, KIND_PI, 2));
@@ -520,9 +675,36 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         transpose(n, KN(c, s, KIND_FX, 0));
         break;
     }
-    case F_SCALE:
-        for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)quantize(n->nt[i].pitch, (uint32_t)KN(c, s, KIND_FX, 0), (uint32_t)KN(c, s, KIND_FX, 1));
+    case F_SCALE: {
+        uint32_t root = (uint32_t)KN(c, s, KIND_FX, 0), sc = (uint32_t)KN(c, s, KIND_FX, 1), mask;
+        if (sc >= NSCALE + 1u) { mask = chord_mask ? chord_mask : 1u; root = 0; }   /* THE CHORD: its notes, as they are */
+        else { mask = sc >= NSCALE ? key_mask() : SCALE_MASK[sc]; if (root >= 12u) root = key_now; }
+        for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)quantize_mask(n->nt[i].pitch, root, mask);
         break;
+    }
+    case F_HARMONY: {
+        static const int8_t ADDS[6][3] = {{2, 0, 0}, {4, 0, 0}, {5, 0, 0}, {7, 0, 0}, {2, 4, 0}, {2, 4, 6}};
+        uint32_t add = (uint32_t)KN(c, s, KIND_FX, 0), m = n->n, j;
+        int32_t dir = KN(c, s, KIND_FX, 1) ? -1 : 1;
+        for (i = 0; i < m; i++) {
+            note_t nt = n->nt[i];
+            nt.vel = (uint8_t)(1u + nt.vel * (uint32_t)KN(c, s, KIND_FX, 2) / 100u);
+            nt.flags = (uint8_t)((nt.flags & ~N_SLIDE) | N_POLY);
+            if (add == 3u) {                            /* OCTAVE */
+                if (n->n < MAXN) { nt.pitch = (uint8_t)clamp_note((int32_t)n->nt[i].pitch + 12 * dir); n->nt[n->n++] = nt; }
+            } else if (add == 6u) {                     /* THE CHORD: its notes within an octave */
+                for (j = 1; j < 12u && n->n < MAXN; j++) {
+                    int32_t q = (int32_t)n->nt[i].pitch + (int32_t)j * dir;
+                    if (q >= 0 && q <= 127 && (chord_mask >> (q % 12)) & 1u) { nt.pitch = (uint8_t)q; n->nt[n->n++] = nt; }
+                }
+            } else
+                for (j = 0; j < 3u && ADDS[add % 6u][j] && n->n < MAXN; j++) {
+                    nt.pitch = (uint8_t)degree_move(n->nt[i].pitch, ADDS[add % 6u][j] * dir);
+                    n->nt[n->n++] = nt;
+                }
+        }
+        break;
+    }
     case F_MUTATE: {                                    /* this pass's changes (or a pass ago's) */
         uint32_t st = c->st, back = first_mutate(c->tr, s) ? mut_back[c->t] : 0u;
         uint8_t off, fl;
@@ -792,6 +974,7 @@ void slot_init(slot_t *s, uint32_t kind, uint32_t type)
     if (kind == KIND_RH && type == R_TURING) { uint32_t r = urnd(); s->notes[0] = (uint8_t)r; s->notes[1] = (uint8_t)(r >> 8); }
     if (kind == KIND_PI && type == P_TURING) { uint32_t r = urnd(); s->bits[0] = (uint8_t)r; s->bits[1] = (uint8_t)(r >> 8); }
     if (kind == KIND_PI && type == P_DRUNK) s->bits[0] = 60u;
+    if (kind == KIND_PI && type == P_TONNETZ) { s->bits[0] = key_now; s->bits[1] = (uint8_t)key_is_minor(); }
     if (kind == KIND_FX && type == F_MUTATE) for (i = 0; i < MAXSTEP; i++) s->notes[i] = 64u;   /* no change yet */
     if (kind == KIND_FX && type == F_SHUFFLE) for (i = 0; i < MAXSTEP; i++) s->notes[i] = (uint8_t)i;
 }
