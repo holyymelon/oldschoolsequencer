@@ -512,8 +512,8 @@ static void m8_test(void)                               /* FORM, ERODE, scenes, 
     CHECK(ps[5][0] == 8 && ps[5][1] > 0 && ps[5][1] < 8 && ps[5][2] == 0, "ERODE: 8 notes, then %u, then none", ps[5][1]);
 
     /* scenes: keep, fade, bring back */
-    home(); btn(HB_BTN_HOME);
-    CHECK(ui_where() == 1u, "HOME again: SCENES");
+    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    CHECK(ui_where() == 3u, "HOME again, three times: SCENES");
     f = &tracks[0].fx[0];                               /* track 1's SHIFT: SEMITONES */
     slot_set(f, KIND_FX, 0, 0);
     down(HB_BTN_SEL); tap(BK[0]); up(HB_BTN_SEL);
@@ -573,6 +573,107 @@ static void m8_test(void)                               /* FORM, ERODE, scenes, 
     }
     enc(HB_ENC_ALGORITHM, -1);
     seq_preview();
+}
+
+static void m9_test(void)                               /* HOME > PERFORM and ORACLE: macros, the keys' actions */
+{
+    uint8_t a[MAXSTEP], seq[8], na[MAXSTEP];
+    uint32_t n, s, k, base;
+    t8(R_EUCLID, P_STEPS, 0);                           /* EUCLID 2 of 16 */
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 2);
+    set.energy = 100;
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, a, 0);
+    CHECK(n == 16, "ENERGY +100%%: EUCLID's 2 pulses become all 16 (%u)", n);
+    set.energy = -100;
+    pass_kinds(7, 0, 0);
+    n = pass_kinds(7, a, 0);
+    CHECK(n == 0, "ENERGY -100%%: none (%u)", n);
+    set.energy = 0;
+    btn(HB_BTN_PLAY);
+
+    t8(R_RANDOM, P_STEPS, 0);                           /* RANDOM, LOCK 100%: the same; STEER +100: it changes */
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 50); slot_set(&tracks[7].rh[0], KIND_RH, 1, 100);
+    set.steer = 100;
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, a, 0);
+    for (n = 0, k = 0; n < 4 && !k; n++) { pass_kinds(7, a, 0); pass_kinds(7, na, 0); for (s = 0; s < 16; s++) k += a[s] != na[s]; }
+    CHECK(k > 0, "STEER +100%%: a locked RANDOM changes");
+    home(); btn(HB_BTN_HOME);
+    CHECK(ui_where() == 1u, "HOME again: PERFORM");
+    shot("home-perform");
+    key(WK[PF_FREEZE], 1); run_ms(20, 0);
+    CHECK(LK(WK[PF_FREEZE]) == 1 && LK(WK[PF_STUTTER]) == 2 && LK(WK[12]) == 0, "white keys: actions, lit while held");
+    pass_kinds(7, a, 0); pass_kinds(7, na, 0);
+    for (s = 0, k = 1; s < 16; s++) k &= a[s] == na[s];
+    CHECK(k, "6 FREEZE held: nothing changes, even steered");
+    key(WK[PF_FREEZE], 0); run_ms(20, 0);
+    set.steer = 0;
+    btn(HB_BTN_PLAY);
+
+    fx8(0);                                             /* the keys' actions, on track 8 */
+    btn(HB_BTN_PLAY);
+    run_ms(300, 0);
+    key(WK[PF_REVERSE], 1);
+    { uint32_t got = 0, last = pos[7]; while (got < 4) { run_ms(5, 0); if (pos[7] != last) { last = pos[7]; seq[got++] = (uint8_t)last; } } }
+    key(WK[PF_REVERSE], 0);
+    CHECK((seq[0] + 15u) % 16u == seq[1] && (seq[1] + 15u) % 16u == seq[2], "2 REVERSE held: backwards (%u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1);
+    key(WK[PF_STUTTER], 1);
+    { uint32_t got = 0, last = pos[7]; while (got < 8) { run_ms(5, 0); if (pos[7] != last) { last = pos[7]; seq[got++] = (uint8_t)last; } } }
+    key(WK[PF_STUTTER], 0);
+    CHECK(seq[0] / 4u == seq[7] / 4u && seq[4] == seq[0], "1 STUTTER held: its beat, round (%u %u %u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1, seq[3] + 1, seq[4] + 1);
+    tap(WK[PF_JUMP]);
+    run_ms(140, 0);
+    CHECK(pos[7] <= 1u, "4 JUMP: back to the first step (%u)", pos[7] + 1);
+    btn(HB_BTN_PLAY);
+    base = notes_in(1940);
+    key(WK[PF_BURST], 1);
+    n = notes_in(1940);
+    key(WK[PF_BURST], 0);
+    CHECK(n == 3 * base, "7 BURST held: three of each (%u)", n);
+    key(WK[PF_INVERT], 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    key(WK[PF_INVERT], 0);
+    CHECK(na[2] == 120 - 62 && na[4] == 120 - 64, "8 INVERT held: upside down around C4 (%u %u)", na[2], na[4]);
+    key(WK[PF_FILL], 1);
+    CHECK(fill_on, "9 FILL held: FILL");
+    key(WK[PF_FILL], 0);
+    CHECK(!fill_on, "let go: no FILL");
+    tap(BK[7]);
+    CHECK(tracks[7].mute && LK(BK[7]) == 2, "black key 8: track 8 muted (its light dim)");
+    tap(BK[7]);
+    CHECK(!tracks[7].mute && LK(BK[7]) == 1, "again: playing");
+
+    btn(HB_BTN_HOME);                                   /* ORACLE: TRANSPOSE, KEYS, the cards */
+    CHECK(ui_where() == 2u, "HOME again: ORACLE");
+    enc(HB_ENC_KNOB3, 5);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    CHECK(na[0] == 65 && na[2] == 67, "TRANSPOSE +5: every note (%u %u)", na[0], na[2]);
+    enc(HB_ENC_KNOB3, -5);
+    enc(HB_ENC_KNOB4, 1);
+    btn(HB_BTN_GLO);
+    tap(WK[4]);                                         /* C4 */
+    CHECK(set.transpose == 64 && leds[HB_BTN_GLO], "KEYS TRANSPOSE: C4 is +0, elsewhere");
+    tap(WK[5]);                                         /* D4 */
+    CHECK(set.transpose == 66, "D4: +2 (%u)", set.transpose);
+    set.transpose = 64;
+    set.keys_mode = 0;
+    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    set.oracle_every = 1;                               /* every 4 bars, GENTLE */
+    t8(R_EUCLID, P_RANDOM, F_ECHO);
+    k = oracle_n;
+    btn(HB_BTN_PLAY);
+    run_ms(2000 * 9, 0);
+    btn(HB_BTN_PLAY);
+    CHECK(oracle_n - k == 2 && oracle_said[0], "ORACLE every 4 bars: 2 cards in 9 bars (%s)", oracle_said);
+    shot("home-oracle");
+    set.oracle_every = 0;
+    home();
+    clear_track(7);
 }
 
 static void modules_test(void)
@@ -683,6 +784,7 @@ static void modules_test(void)
     m6_test();
     m7_test();
     m8_test();
+    m9_test();
 
     /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
     t8(R_STEPS, P_STEPS, F_WEIGHTS);

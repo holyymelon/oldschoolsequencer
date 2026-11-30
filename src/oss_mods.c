@@ -163,6 +163,8 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {KL("SHAPE", 5, 0, FORM_NAME), K("BARS", 1, 8, 2, F_NUM), KL("RENEW", 3, 0, RENEW_NAME)}},
     {"ERODE", "NOTES FALL AWAY, PASS BY PASS, ALWAYS THE SAME ONES FIRST, DOWN TO FLOOR; BLOOM: THEN THEY GROW BACK", 3,
      {K("RATE", 1, 50, 10, F_PCT), K("FLOOR", 0, 100, 20, F_PCT), K("BLOOM", 0, 1, 1, F_OFFON)}},
+    {"WARP", "TIMING LIKE A WORN TAPE: WOW SWAYS IT SLOWLY, FLUTTER SHAKES IT, DROPOUT LOSES NOTES AND LEVEL", 3,
+     {KR("WOW", 0, 100, 40, F_PCT, ROLE_WILD), K("FLUTTER", 0, 100, 30, F_PCT), K("DROPOUT", 0, 100, 10, F_PCT)}},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -983,6 +985,17 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
             if (n->n) { nt.at = n->nt[0].at; nt.lockc = n->nt[0].lockc; nt.lockd = n->nt[0].lockd; }
             n->nt[0] = nt; n->n = 1;
         }
+        break;
+    }
+    case F_WARP: {
+        uint32_t ph = eng_tick % 64u, wow = (uint32_t)KN(c, s, KIND_FX, 0) * 16u / 100u, fl = (uint32_t)KN(c, s, KIND_FX, 1) * 4u / 100u;
+        uint32_t tri = ph < 32u ? ph : 64u - ph, drop = (uint32_t)KN(c, s, KIND_FX, 2);
+        if (c->preview) break;
+        for (i = 0; i < n->n; i++) {
+            n->nt[i].at = (uint16_t)(n->nt[i].at + wow * tri / 32u + rnd() % (fl + 1u));
+            if (drop) n->nt[i].vel = (uint8_t)(1u + n->nt[i].vel * (200u - rnd() % (drop + 1u)) / 200u);
+        }
+        if (n->n && chance(drop / 4u)) n->n = 0;
         break;
     }
     case F_ERODE:

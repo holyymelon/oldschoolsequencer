@@ -28,8 +28,8 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO };
-enum { HP_TRACKS, HP_SCENES, HP_SONG, HP_N };           /* HOME's pages */
-enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK };            /* what a key held is doing */
+enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_N };   /* HOME's pages */
+enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF };   /* what a key held is doing */
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
@@ -480,6 +480,79 @@ static void paint_scenes(void)
 }
 
 static uint32_t song_cur;
+static const char *const PF_NAME[PF_N] = {"STUTTER", "REVERSE", "HALF", "JUMP", "RE-ROLL", "FREEZE", "BURST", "INVERT", "FILL"};
+
+static void perform_keys(int32_t y)                     /* the white keys' actions, and the black keys' mutes */
+{
+    uint32_t i;
+    say(4, y, "WHITE KEYS, HELD:", C1);
+    for (i = 0; i < PF_N; i++) {
+        int32_t x = 4 + (int32_t)(i % 3u) * 78, yy = y + 12 + (int32_t)(i / 3u) * 13;
+        char b[16], *p = b;
+        int on = (perf >> i) & 1u || (i == PF_FILL && fill_on);
+        p = num(p, i + 1u, 0); p = cat(p, " "); cat(p, PF_NAME[i]);
+        if (on) box(x - 2, yy - 2, 76, 11, C0);
+        say(x, yy, b, on ? C3 : C0);
+    }
+    say(4, y + 54, "BLACK KEYS: MUTE", C1);
+    for (i = 0; i < NTRACK; i++) {
+        int32_t x = 104 + (int32_t)i * 17;
+        char nm[3];
+        if (i >= ntr()) continue;
+        num(nm, i + 1u, 0);
+        if (!tracks[i].mute) { box(x, y + 51, 14, 12, C0); say(x + 4, y + 54, nm, C3); }
+        else { frame(x, y + 51, 14, 12, C1); say(x + 4, y + 54, nm, C1); }
+    }
+}
+
+static void paint_perform(void)
+{
+    static const char *const F[] = {"WHITE KEYS", "PLAY WITH IT", "BLACK KEYS", "MUTE"};
+    static const char *const N[4] = {"ENERGY", "STEER", "WEATHER", "HEARTBEAT"};
+    char vals[4][8];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("HOME > PERFORM");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 28, "ENERGY: MORE NOTES OR FEWER. STEER: WILDER OR CALMER. WEATHER: BOTH DRIFT ON THEIR OWN. "
+                    "HEARTBEAT: THE TEMPO BREATHES.", C1, 38);
+    perform_keys(80);
+    { char *p = vals[0]; if (set.energy > 0) *p++ = '+'; else if (set.energy < 0) *p++ = '-'; cat(num(p, (uint32_t)(set.energy < 0 ? -set.energy : set.energy), 0), "%"); }
+    { char *p = vals[1]; if (set.steer > 0) *p++ = '+'; else if (set.steer < 0) *p++ = '-'; cat(num(p, (uint32_t)(set.steer < 0 ? -set.steer : set.steer), 0), "%"); }
+    cat(num(vals[2], set.weather, 0), "%");
+    cat(num(vals[3], set.heartbeat, 0), "%");
+    if (running && set.weather) {                       /* where the weather is now */
+        int32_t x = 120 + weather_now * 100 / 100 * 110 / 100;
+        say(4, 172, "WEATHER NOW", C1);
+        box(84, 175, 152, 1, C2);
+        box(x < 84 ? 84 : x > 233 ? 233 : x, 172, 3, 7, C0);
+    }
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
+static void paint_oracle(void)
+{
+    static const char *const F[] = {"WHITE KEYS", "PLAY WITH IT", "BLACK KEYS", "MUTE"};
+    static const char *const N[4] = {"ORACLE", "DECK", "TRANSPOSE", "KEYS"};
+    static const char *const EV[5] = {"OFF", "4 BARS", "8 BARS", "16 BARS", "32 BARS"};
+    static const char *const DK[3] = {"GENTLE", "BOLD", "WILD"};
+    char vals[4][10];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int32_t tp = (int32_t)set.transpose - 64;
+    header("HOME > ORACLE");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 28, "ORACLE: EVERY FEW BARS IT DRAWS A CARD: A KNOB TURNED (GENTLE), A TRACK IN OR OUT (BOLD), A NEW FX (WILD). "
+                    "TRANSPOSE: EVERY TRACK. KEYS TRANSPOSE: A KEY SETS IT.", C1, 38);
+    if (oracle_said[0]) { box(4, 92, 232, 1, C2); say_wrap(4, 98, oracle_said, C0, 38); }
+    perform_keys(124);
+    vals[0][0] = vals[1][0] = vals[3][0] = 0;
+    cat(vals[0], EV[set.oracle_every % 5u]);
+    cat(vals[1], DK[set.oracle_deck % 3u]);
+    { char *p = vals[2]; if (tp > 0) *p++ = '+'; else if (tp < 0) *p++ = '-'; num(p, (uint32_t)(tp < 0 ? -tp : tp), 0); }
+    cat(vals[3], set.keys_mode ? "TRANSPOSE" : "PLAY");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
 
 static void paint_song(void)
 {
@@ -552,7 +625,9 @@ uint32_t ui_where(void) { return sec << 8 | page; }
 
 static void paint_home(void)
 {
-    if (page == HP_SCENES) paint_scenes();
+    if (page == HP_PERFORM) paint_perform();
+    else if (page == HP_ORACLE) paint_oracle();
+    else if (page == HP_SCENES) paint_scenes();
     else if (page == HP_SONG) paint_song();
     else paint_tracks();
 }
@@ -1309,7 +1384,10 @@ static void lights(void)
         int b = BLACK_OF[k], w = WHITE_OF[k];
         uint32_t on = key_role[k] == KR_PLAY ? 1u : 0u;  /* a key playing: lit while held */
         if (!rec_on && !on) {
-            if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
+            if (sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE) && (b >= 0 || w >= 0)) {
+                if (b >= 0) on = b < 8 && (uint32_t)b < ntr() ? (tracks[b].mute ? 2u : 1u) : 0u;
+                else on = w < PF_N ? ((perf >> w) & 1u || (w == PF_FILL && fill_on) ? 1u : 2u) : 0u;
+            } else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
             else if ((sec == S_HOME || sec == S_SEQ) && b >= 0 && b < 8) on = (uint32_t)b == sel ? 1u : (uint32_t)b < ntr() ? 2u : 0u;
             else if (sec == S_SEQ && w >= 0) {
                 uint32_t st = step_page * 16u + (uint32_t)w;
@@ -1336,6 +1414,10 @@ void ui_draw(uint32_t full)
         for (m = 0; m < NMOD; m++) scope[m][scope_n % 128u] = mod_out[m];
         scope_n++;
         if (sec == S_LFO) dirty = 1u;
+    }
+    {
+        static uint32_t said;
+        if (oracle_n != said) { said = oracle_n; toast(oracle_said); }   /* the ORACLE's card */
     }
     if (save_held && !save_done && now - save_ms >= 700u) { save_done = 1u; toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); }
     if (running && !held_steps && track_len(sel) > 16u && now - page_ms > 4000u && step_page != pos[sel] / 16u) {
@@ -1423,6 +1505,19 @@ static void key_down(uint32_t k, uint32_t vel)
     uint32_t role = KR_PLAY, i;
     if (!rec_on) switch (sec) {
     case S_HOME: case S_SEQ:
+        if (sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE)) {   /* white keys: actions; black keys: mutes */
+            if (w >= 0 && w < PF_N) {
+                if (w == PF_JUMP) perf_jump = perf_jump + 1u;
+                else if (w == PF_REROLL) { seq_reroll(sel); toast("RE-ROLLED: THE TRACK'S DICE"); }
+                else if (w == PF_FILL) fill_on = 1u;
+                else perf |= 1u << w;
+            }
+            if (b >= 0 && b < 8) {
+                if ((uint32_t)b < ntr()) { tracks[b].mute = !tracks[b].mute; toast(tracks[b].mute ? "MUTED" : "UNMUTED"); }
+            }
+            role = KR_PERF;
+            break;
+        }
         if (sec == S_HOME && page == HP_SCENES) {       /* black keys 1-4: the scenes */
             if (b >= 0 && b < (int)NSCENE) {
                 char t[24];
@@ -1449,6 +1544,17 @@ static void key_down(uint32_t k, uint32_t vel)
         break;
     default: break;
     }
+    if (role == KR_PLAY && set.keys_mode && !rec_on && sec != S_SEQ) {   /* KEYS TRANSPOSE: a key sets it, from C4 */
+        char b[24], *p;
+        int32_t tp = clampi(53 + (int32_t)k + 12 * octave - 60, -24, 24);
+        set.transpose = (uint8_t)(64 + tp);
+        p = cat(b, "TRANSPOSE ");
+        if (tp > 0) p = cat(p, "+"); else if (tp < 0) p = cat(p, "-");
+        num(p, (uint32_t)(tp < 0 ? -tp : tp), 0);
+        toast(b);
+        seq_preview();
+        role = KR_PICK;
+    }
     key_role[k] = (uint8_t)role;
     if (role == KR_PLAY) {
         key_note[k] = (uint8_t)clampi(53 + (int32_t)k + 12 * octave, 0, 127);   /* key 0 = F3 */
@@ -1460,6 +1566,10 @@ static void key_down(uint32_t k, uint32_t vel)
 static void key_up(uint32_t k)
 {
     if (key_role[k] == KR_PLAY) ui_key(key_note[k], 0);
+    else if (key_role[k] == KR_PERF && WHITE_OF[k] >= 0 && WHITE_OF[k] < PF_N) {
+        if (WHITE_OF[k] == PF_FILL) fill_on = arp_fill;
+        else perf &= ~(1u << WHITE_OF[k]);
+    }
     else if (key_role[k] == KR_STEP && WHITE_OF[k] >= 0) step_up((uint32_t)WHITE_OF[k]);
     key_role[k] = KR_NONE;
     dirty = 1u;
@@ -1546,6 +1656,20 @@ static void knob(uint32_t k, int32_t arg)
     case S_HOME: {
         slot_t *sl[4];
         uint32_t kinds[4], n;
+        if (page == HP_PERFORM) {
+            if (k == 0u) set.energy = (int8_t)clampi(set.energy + arg, -100, 100);
+            else if (k == 1u) set.steer = (int8_t)clampi(set.steer + arg, -100, 100);
+            else if (k == 2u) set.weather = (uint8_t)clampi((int32_t)set.weather + arg, 0, 100);
+            else set.heartbeat = (uint8_t)clampi((int32_t)set.heartbeat + arg, 0, 100);
+            break;
+        }
+        if (page == HP_ORACLE) {
+            if (k == 0u) set.oracle_every = (uint8_t)clampi((int32_t)set.oracle_every + arg, 0, 4);
+            else if (k == 1u) set.oracle_deck = (uint8_t)clampi((int32_t)set.oracle_deck + arg, 0, 2);
+            else if (k == 2u) { set.transpose = (uint8_t)clampi((int32_t)set.transpose + arg, 64 - 24, 64 + 24); seq_preview(); }
+            else set.keys_mode = arg > 0;
+            break;
+        }
         if (page == HP_SCENES) {
             if (k == 0u) set.scene_a = (uint8_t)clampi((int32_t)set.scene_a + arg, 0, NSCENE - 1);
             else if (k == 1u) set.scene_b = (uint8_t)clampi((int32_t)set.scene_b + arg, 0, NSCENE - 1);

@@ -102,7 +102,27 @@ void flip(slot_t *s, uint32_t i) { s->bits[(i >> 3) % (MAXSTEP / 8u)] ^= (uint8_
 void put_bit(slot_t *s, uint32_t i, int on) { if (bit(s, i) != !!on) flip(s, i); }
 uint32_t clamp_note(int32_t p) { return (uint32_t)(p < 0 ? 0 : p > 127 ? 127 : p); }
 
-int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i) { (void)c; return slot_live(s, kind, i); }
+/* a knob as played: its routes, then the macros (ENERGY moves DENSITY knobs, STEER moves LOCK knobs down and WILD
+ * knobs up, WEATHER drifts both; FREEZE holds every LOCK at 100% and every WILD at 0) */
+volatile uint32_t perf, perf_jump;
+int32_t weather_now;
+static int32_t energy_now, steer_now;
+int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i)
+{
+    int32_t v = slot_live(s, kind, i), lo, hi;
+    const mod_info_t *mi;
+    (void)c;
+    if (!energy_now && !steer_now && !(perf & 1u << PF_FREEZE)) return v;
+    mi = slot_info(kind, s->type);
+    if (i >= mi->np || mi->p[i].role == ROLE_NONE) return v;
+    lo = mi->p[i].lo; hi = mi->p[i].hi;
+    switch (mi->p[i].role) {
+    case ROLE_DENSITY: v += energy_now * (hi - lo) / 100; break;
+    case ROLE_LOCK: v = perf & 1u << PF_FREEZE ? hi : v - steer_now * (hi - lo) / 100; break;
+    default: v = perf & 1u << PF_FREEZE ? lo : v + steer_now * (hi - lo) / 100; break;
+    }
+    return v < lo ? lo : v > hi ? hi : v;
+}
 
 static void listen_default(slot_t *s, uint32_t kind, uint32_t t)   /* a module hearing another track: the one before */
 {
@@ -138,6 +158,20 @@ void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
     } else {                                            /* emptied: the others stay where they are */
         s->type = 0;
     }
+    seq_preview();
+}
+
+void seq_reroll(uint32_t t)
+{
+    uint32_t kind, i, j;
+    for (kind = 0; kind < 2u; kind++)
+        for (i = 0; i < stack_size(kind); i++) {
+            slot_t *s = slot_of(t % NTRACK, kind, i);
+            uint32_t ty = s->type;
+            if (!(kind == KIND_RH ? ty == R_RANDOM || ty == R_TURING : ty == P_RANDOM || ty == P_TURING || ty == P_DRUNK)) continue;
+            if (kind == KIND_RH && ty == R_RANDOM) for (j = 0; j < MAXSTEP / 8u; j++) s->bits[j] = 0;
+            slot_init(s, kind, ty);
+        }
     seq_preview();
 }
 
@@ -302,6 +336,24 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         else if (had && o->n.n && o->n.nt[0].pitch != before) chg_by = BY(KIND_FX, s->type);
     }
 
+    if (o->n.n && !preview) {                           /* HOME > PERFORM: BURST, INVERT; the set's TRANSPOSE */
+        int32_t tr8 = (int32_t)(set.transpose > 127u ? 64u : set.transpose) - 64;
+        if (perf & 1u << PF_BURST && o->n.n * 3u <= MAXN) {
+            uint32_t m = o->n.n, j;
+            for (k = 0; k < m; k++)
+                for (j = 1; j < 3u; j++) {
+                    note_t nt = o->n.nt[k];
+                    nt.at = (uint16_t)(nt.at + j * 16u); nt.gate = 10u; nt.flags &= (uint8_t)~N_SLIDE;
+                    o->n.nt[o->n.n++] = nt;
+                }
+            for (k = 0; k < m; k++) o->n.nt[k].gate = 10u;
+        }
+        for (k = 0; k < o->n.n; k++) {
+            int32_t q = o->n.nt[k].pitch;
+            if (perf & 1u << PF_INVERT) q = 120 - q;
+            o->n.nt[k].pitch = (uint8_t)clamp_note(q + tr8);
+        }
+    }
     if (!o->n.n) {                                      /* what the screens show */
         if (first || drop_by) { o->d.kind = K_DROPPED; o->d.written = (uint8_t)(first ? written : c.dropped); o->d.by = (uint8_t)drop_by; }
         return;
@@ -370,6 +422,8 @@ static void events(uint32_t n)
 static float acc, since, step_n = 5512.5f, mclk;
 static uint32_t tick_n, hits_of[NTRACK];
 static uint32_t stp[NTRACK], pass_of[NTRACK];          /* the step each track is at, and its pass */
+static uint8_t stut_at[NTRACK] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};   /* STUTTER: its beat's first step */
+static uint32_t jump_seen;
 static uint8_t cur_len[NTRACK], cur_div[NTRACK], set_len[NTRACK];   /* length and divider for this pass */
 static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's requests, counted */
 static uint32_t seen_start, seen_stop, seen_cont;
@@ -382,10 +436,15 @@ static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
     return (uint32_t)(v < lo ? lo : v > hi ? hi : v);
 }
 static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tempo, 40, 240) / 4.0f; }
+static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
 {
-    float sw = (float)live_u(0x3001u, set.swing > 50u ? 50 : set.swing, 0, 50) * 0.006f;
-    return (tick_n & 1u) ? base_len() * (1.0f - sw) : base_len() * (1.0f + sw);
+    float sw = (float)live_u(0x3001u, set.swing > 50u ? 50 : set.swing, 0, 50) * 0.006f, hb = 1.0f;
+    if (set.heartbeat) {                                /* a sine (Bhaskara's), up to 8% either way */
+        float x = beat_ph < 0.5f ? beat_ph * 2.0f : (beat_ph - 0.5f) * 2.0f, y = 16.0f * x * (1.0f - x) / (5.0f - 4.0f * x * (1.0f - x));
+        hb = 1.0f + (beat_ph < 0.5f ? y : -y) * (float)(set.heartbeat > 100u ? 100u : set.heartbeat) * 0.0008f;
+    }
+    return ((tick_n & 1u) ? base_len() * (1.0f - sw) : base_len() * (1.0f + sw)) * hb;
 }
 static void take_len(uint32_t t)                        /* length and divider for the pass starting now */
 {
@@ -429,6 +488,7 @@ static void track_tick(uint32_t t, float last)
         if (stp[t] >= cur_len[t]) stp[t] = 0;
     }
     div = cur_div[t] < 1u ? 1u : cur_div[t];
+    if (perf & 1u << PF_HALF) div *= 2u;                 /* HALF: half speed, while held */
     if (!stack_used(t, KIND_RH) || tick_n % div) return;
     {
         st = stp[t] % MAXSTEP;
@@ -438,7 +498,17 @@ static void track_tick(uint32_t t, float last)
         pos[t] = (uint8_t)o.st;                         /* (PATH...: the step that plays, where it is) */
         disp[t][o.st] = o.d;
         hits_of[t] += o.hit;
-        if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
+        if (perf & 1u << PF_STUTTER) {                  /* STUTTER: the beat it was in, round and round */
+            if (stut_at[t] == 0xFFu) stut_at[t] = (uint8_t)(st & ~3u);
+            stp[t] = stut_at[t] + (st + 1u - stut_at[t]) % 4u;
+            if (stp[t] >= cur_len[t]) stp[t] = stut_at[t];
+        } else if (perf & 1u << PF_REVERSE) {           /* REVERSE: backwards, while held */
+            stut_at[t] = 0xFFu;
+            if (stp[t] == 0u) { stp[t] = cur_len[t] - 1u; pass_of[t]++; } else stp[t]--;
+        } else {
+            stut_at[t] = 0xFFu;
+            if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
+        }
         if (!o.n.n) return;
         last_pitch[t] = o.n.nt[0].pitch;
         heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;     /* (muted or not: others may follow it) */
@@ -462,6 +532,24 @@ static void tick(void)
             walk_off = (uint8_t)((walk_off + (set.walk_dir >= 4u ? 1u + rnd() % 11u : WALK_BY[set.walk_dir])) % 12u);
     }
     key_now = (uint8_t)((set.key_root + walk_off) % 12u);
+    if (perf_jump != jump_seen) {                       /* JUMP: every track to its first step */
+        jump_seen = perf_jump;
+        for (t = 0; t < NTRACK; t++) stp[t] = 0;
+    }
+    if (tick_n % 16u == 0u) {                           /* WEATHER: a slow drift, a new heading each bar */
+        static int32_t head;
+        head += (int32_t)(rnd() % 41u) - 20;
+        head = head < -100 ? -100 : head > 100 ? 100 : head;
+        weather_now = head;
+    }
+    {
+        int32_t w = weather_now * (int32_t)(set.weather > 100u ? 100u : set.weather) / 100;
+        energy_now = set.energy + w; steer_now = set.steer + w / 2;
+        energy_now = energy_now < -100 ? -100 : energy_now > 100 ? 100 : energy_now;
+        steer_now = steer_now < -100 ? -100 : steer_now > 100 ? 100 : steer_now;
+    }
+    beat_ph += 1.0f / 128.0f;                           /* (8 bars a breath) */
+    if (beat_ph >= 1.0f) beat_ph -= 1.0f;
     chords_tick(tick_n);
     for (t = 0; t < n; t++) l[t] = (uint32_t)listens(t);
     for (t = 0; t < n; t++) if (!l[t]) track_tick(t, last);   /* those that only speak first, */

@@ -11,6 +11,9 @@
 #include "oss_eng.h"
 
 scene_t scenes[NSCENE];
+char oracle_said[96];
+volatile uint32_t oracle_n;
+static uint32_t oracle_bar = 0xFFFFFFFFu;
 song_t song[NSONG];
 uint8_t song_at;
 static uint32_t song_bar, last_bar = 0xFFFFFFFFu, was_running;
@@ -71,9 +74,71 @@ void scene_fade(void)
     seq_preview();
 }
 
+/* the ORACLE: every few bars, a card: a knob nudged (GENTLE), further, or a track muted (BOLD), or an FX changed (WILD) */
+static uint32_t ornd(void) { return urnd(); }
+static char *put(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
+static char *putn(char *d, uint32_t v) { char t[8]; uint32_t n = 0; do { t[n++] = (char)('0' + v % 10u); v /= 10u; } while (v); while (n) *d++ = t[--n]; *d = 0; return d; }
+
+static void oracle_draw(void)
+{
+    uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, t, deck = set.oracle_deck % 3u, r = ornd() % 100u, i;
+    uint8_t live[NTRACK];
+    char *p = put(oracle_said, "TRACK "), b[16];
+    for (t = 0, i = 0; t < n; t++) if (stack_used(t, KIND_RH)) live[i++] = (uint8_t)t;   /* a track that plays */
+    if (!i) return;
+    t = live[ornd() % i];
+    p = putn(p, t + 1u);
+    if (deck >= 1u && r < 20u) {                        /* a track in or out */
+        tracks[t].mute = !tracks[t].mute;
+        put(p, tracks[t].mute ? " RESTS" : " PLAYS AGAIN");
+    } else if (deck == 2u && r < 45u) {                 /* an FX slot: a new one */
+        uint32_t k = ornd() % NFX, ty = 1u + ornd() % (F_NTYPES - 1u);
+        if (ty == F_FORM || ty == F_RULES) ty = F_ECHO;
+        slot_type(t, KIND_FX, k, ty);
+        if (!tracks[t].fx[k].when) tracks[t].fx[k].when = W_ON;
+        put(put(p, " GETS "), slot_info(KIND_FX, ty)->name);
+    } else {                                            /* a knob, nudged */
+        slot_t *sl[NRH + NPI + NFX];
+        uint32_t kinds[NRH + NPI + NFX], m = 0, kind, k;
+        const mod_info_t *mi;
+        int32_t v, span, d;
+        for (kind = 0; kind < 3u; kind++)
+            for (i = 0; i < stack_size(kind); i++) {
+                slot_t *s = slot_of(t, kind, i);
+                if (s->type && slot_info(kind, s->type)->np) { sl[m] = s; kinds[m] = kind; m++; }
+            }
+        if (!m) { put(p, ": NOTHING TO TURN"); oracle_n = oracle_n + 1u; return; }
+        i = ornd() % m;
+        mi = slot_info(kinds[i], sl[i]->type);
+        k = ornd() % (mi->np > 8u ? 8u : mi->np);
+        v = slot_get(sl[i], kinds[i], k);
+        span = mi->p[k].hi - mi->p[k].lo;
+        d = span * (deck ? 30 : 10) / 100;
+        if (d < 1) d = 1;
+        slot_set(sl[i], kinds[i], k, v + (ornd() & 1u ? d : -d));
+        p = put(put(put(p, ": "), mi->name), " ");
+        p = put(put(p, mi->p[k].name), " ");
+        p = put(put(p, fmt_value(mi, k, v, b)), " > ");
+        put(p, fmt_value(mi, k, slot_get(sl[i], kinds[i], k), b));
+    }
+    seq_preview();
+    oracle_n = oracle_n + 1u;
+}
+
+static void oracle_poll(void)
+{
+    static const uint8_t EVERY[5] = {0, 4, 8, 16, 32};
+    uint32_t every = EVERY[set.oracle_every % 5u], bar = eng_tick / 16u;
+    if (!running || !every) { oracle_bar = 0xFFFFFFFFu; return; }
+    if (oracle_bar == 0xFFFFFFFFu) { oracle_bar = bar; return; }
+    if (bar != oracle_bar && bar % every == 0u) oracle_draw();
+    oracle_bar = bar;
+}
+
 void scene_poll(void)
 {
     uint32_t bar;
+    oracle_poll();
     if (!running || !set.song_on) { was_running = running; last_bar = 0xFFFFFFFFu; return; }
     bar = eng_tick / 16u;
     if (!was_running || last_bar == 0xFFFFFFFFu) {      /* PLAY: from the song's first entry */

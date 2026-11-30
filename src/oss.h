@@ -48,7 +48,7 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ, P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
-       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_NTYPES };
+       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -171,6 +171,12 @@ extern volatile int16_t mod_out[NMOD];                 /* what each plays now: -
 extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI CC modulators */
 extern volatile uint8_t key_pressure;
 
+/* HOME > PERFORM: what the white keys do while held (the main loop sets, the engine plays) */
+enum { PF_STUTTER, PF_REVERSE, PF_HALF, PF_JUMP, PF_REROLL, PF_FREEZE, PF_BURST, PF_INVERT, PF_FILL, PF_N };
+extern volatile uint32_t perf;                          /* bit PF_*: held now */
+extern volatile uint32_t perf_jump;                     /* JUMP: counted presses */
+extern int32_t weather_now;                             /* WEATHER's drift now, -100..100 (render) */
+
 /* scenes and the song (oss_scene.c, main loop): a scene is every track's knobs, sound and mute; the crossfader goes
  * from scene A to scene B; the song plays scenes, so many bars each */
 #define NSCENE 4u
@@ -186,7 +192,10 @@ void scene_recall(uint32_t i);
 void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);
-uint32_t capture(uint32_t from);                        /* what a track played, into the next empty track: which (NTRACK: none) */
+uint32_t capture(uint32_t from);
+void seq_reroll(uint32_t t);                            /* RE-ROLL: the track's random modules roll their dice again */
+extern char oracle_said[96];                            /* the ORACLE's last card */
+extern volatile uint32_t oracle_n;                      /* cards drawn */                        /* what a track played, into the next empty track: which (NTRACK: none) */
 extern uint8_t key_now;                                 /* the key's root now: GLO's, walked */
 extern const char *const SCALE_NAME[], *const ROOT_NAME[];                   /* the keys' aftertouch, 0..127, for PRESSURE */
 
