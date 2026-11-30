@@ -13,6 +13,8 @@ writes into OUT-DIR:
                       SEL held, one track; the sequencer playing the default set
   emu-audio.wav       the default set playing, as the emulated FM-1 sounds
   emu-log.txt         fm1-dock's log and its render load (how much of the audio time the module takes)
+  emu-stress-log.txt  the same, the set made heavy: chords, harmony and echoes on voices of their own, every
+                      note burst three times, ENERGY full
 """
 import os
 import subprocess
@@ -54,7 +56,20 @@ SHOTS = [
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
     ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
+    ("HOME, PERFORM", RUN + press(900, HOME), LONG),
+    ("HOME, ORACLE", RUN + press(900, HOME) + press(1100, HOME)),
+    ("HOME, SCENES", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME)),
+    ("HOME, SONG", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME)),
+    ("ARP", RUN + press(900, ARP)),
 ]
+
+# the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
+# CHORDS (the whole chord) in its third pitch slot; then HOME > PERFORM, ENERGY full and BURST held
+STRESS = (press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
+          + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
+          + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
+          + press(2700, HOME) + press(2900, HOME) + ["3100:e2:100"] + press(3300, PLAY) + hold(3500, WHITE[6]))
+STRESS_MS = 12000
 SHOT_MS = 3000
 
 
@@ -113,6 +128,15 @@ def main():
         raise SystemExit("screens.py: dock.py emu failed")
     (out / "emu" / "audio.wav").replace(out / "emu-audio.wav")
     (out / "emu" / "log.txt").replace(out / "emu-log.txt")
+    r = subprocess.run([sys.executable, str(dock / "tools" / "dock.py"), "emu", "--fwsc", str(fw),
+                        "--ms", str(STRESS_MS), "--keys", ",".join(STRESS), "--out", str(out / "emu-stress")],
+                       capture_output=True, text=True, env=dict(os.environ))
+    if r.returncode:
+        sys.stderr.write(r.stdout + r.stderr)
+        print("screens.py: the heavy set did not run")
+    else:
+        (out / "emu-stress" / "log.txt").replace(out / "emu-stress-log.txt")
+        (out / "emu-stress" / "audio.wav").replace(out / "emu-stress-audio.wav")
     print(f"screens.py: {out}")
 
 

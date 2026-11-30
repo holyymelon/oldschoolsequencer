@@ -256,7 +256,8 @@ uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of thes
     case P_MARKOV: {                                    /* the notes you wrote: what tends to come after what */
         uint8_t seq[MAXSTEP];
         uint32_t i, n = 0, len = c->len, prev = s->bits[0], prev2 = s->bits[1], order = (uint32_t)KN(c, s, KIND_PI, 0);
-        uint32_t temp = (uint32_t)KN(c, s, KIND_PI, 1), cand[MAXSTEP], nc = 0, best = 0, bc = 0, p;
+        uint32_t temp = (uint32_t)KN(c, s, KIND_PI, 1), nc = 0, best = 0, bc = 0, p;
+        uint8_t cand[MAXSTEP];
         for (i = 0; i < len; i++) if (c->tr->note[i] <= 127u) seq[n++] = c->tr->note[i];
         if (!n) return 60u;
         if (c->preview) return seq[c->h % n];
@@ -266,12 +267,10 @@ uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of thes
         if (!nc) p = seq[0];
         else if (temp && chance(temp > 50u ? (temp - 50u) * 2u : 0u)) p = seq[rnd() % n];   /* hot: any of them */
         else if (temp) p = cand[rnd() % nc];            /* warm: as often as it comes */
-        else {                                          /* cold: the likeliest */
-            for (i = 0; i < nc; i++) {
-                uint32_t j, cnt = 0;
-                for (j = 0; j < nc; j++) cnt += cand[j] == cand[i];
-                if (cnt > bc) { bc = cnt; best = cand[i]; }
-            }
+        else {                                          /* cold: the likeliest (the first, of equals) */
+            uint8_t cnt[128];
+            for (i = 0; i < 128u; i++) cnt[i] = 0;
+            for (i = 0; i < nc; i++) if (++cnt[cand[i] & 127u] > bc || (cnt[cand[i] & 127u] == bc && cand[i] == best)) { bc = cnt[cand[i] & 127u]; best = cand[i]; }
             p = best;
         }
         s->bits[1] = (uint8_t)prev; s->bits[0] = (uint8_t)p;

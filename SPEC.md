@@ -119,18 +119,15 @@ The voice's modulation destinations are per track (`0x4000 | t << 5 | knob`).
    the navigation, full names, big values; **modulation** ✔ (8 modulators: LFO, S&H, ENV, STEP, CHAOS, VELOCITY,
    MIDI CC; 64 routes with VIA; LFO held + a knob; live bars on modulated knobs); **the controls as the FM-1 prints
    them** ✔ (the keys as steps, tracks and slots; one job per encoder; SEL held as the one shift, shown on screen).
-4. **Evolving:** TURING, MUTATE (+ FREEZE, UNDO), RANDOM (déjà vu, bias, spread), DRUNK, WEIGHTS; a PRESSURE
-   modulator (the keys' aftertouch).
-5. **Rules and movement:** COND, ACCUM, DIRECTION, ROTATE, MIRROR, RATCHET, ECHO, ARP, HUMANIZE, ORNAMENT, STRUM,
-   RECOMBINE, CONNECT, VELO SHAPE, PLOCK; accent and slide on STEPS.
-6. **Tracks together:** LANE IN, MERGE, CANON, CONVERSATION, TIDES, GHOSTS, LANE TRANSPOSE, PHASE.
-7. **Harmony:** the chord lane (CHORDS), QUANTIZE following it, HARMONIZE, TONNETZ, KEY WALK, MOOD.
-8. **Form and keeping:** FORM, CAPTURE, EROSION, pattern chain and song mode,
-   scenes with a crossfade.
-9. **Performance and macros:** ENERGY, STEER, WEATHER, HEARTBEAT, WARP, key transpose, PERFORM keys (punch-ins: stutter,
-   reverse, half time, jump, re-roll, freeze, burst), FILL, mute groups, SCRUB.
-10. **The lab:** MARKOV, SHADOW, LIFE, AUTOMATON, ANT, CARTESIAN, GRIDS, INFINITY, L-SYSTEM, CHAOS, BYTEBEAT, TOMBOLA,
-   EVOLVE, ORACLE.
+4. **Evolving** ✔ TURING, MUTATE (FREEZE, HISTORY), RANDOM (BIAS, SPREAD), DRUNK, WEIGHTS; PRESSURE.
+5. **Rules and movement** ✔ RULES, CLIMB, PATH, ROTATE, MIRROR, RATCHET, ECHO, ARP, HUMAN, GRACE, STRUM, SHUFFLE,
+   CONNECT, DYNAMIC; every step's own ACCENT, SLIDE, CHANCE, LATE, CUTOFF and DECAY.
+6. **Tracks together** ✔ FOLLOW, CANON, REPLY (rhythm and pitch), MERGE, TIDES, GHOSTS, KEYED, PHASE.
+7. **Harmony** ✔ GLO > THE KEY (root, mood, WALK), SCALE on the key or the chord, CHORDS, TONNETZ, HARMONY.
+8. **Form and keeping** ✔ FORM, ERODE, CAPTURE (SEL + REC), 4 scenes with a crossfade, a song of 16 entries.
+9. **Performance and macros** ✔ HOME > PERFORM (ENERGY, STEER, WEATHER, HEARTBEAT; 9 actions on the white keys;
+   mutes on the black keys), HOME > ORACLE (the cards, TRANSPOSE, KEYS TRANSPOSE), WARP.
+10. **The lab** ✔ MARKOV, SHADOW, LIFE, CELLS, ANT, XY, MAPS, ENDLESS, GROW, CHAOS, BYTES, TOMBOLA, EVOLVE, ORACLE.
 11. **Outboard MIDI:** each track to a MIDI channel over USB, clock out.
 12. **More voice:** a 4-pole ladder, more voice types per track, within the measured CPU budget (a voice per track ✔).
 
@@ -252,9 +249,42 @@ P = performance (the panel). ✔ = built.
 | EVOLVE | S | plays variations; KEEP the ones you like; it breeds new ones from them | MUTATION, POPULATION |
 | ORACLE | G | every N bars draws a card that changes a rule (like WORKORDER's cards) | EVERY, DECK |
 
-A module record has 8 knobs and 64 bytes of its own data. Most modules fit; the big ones (MARKOV's table, LIFE's and
-AUTOMATON's cells, EVOLVE's population, CAPTURE's bars) get a buffer from a shared heap in the module RAM (272 KiB,
-about 150 KiB free now).
+### How the catalog came out (milestones 4-10)
+
+Built in one go, with the engine rebuilt first so that everything fits: a step makes **notes** (up to 12, each with
+its own time inside or after the step, velocity, length, accent, slide and locks), a **scheduler** plays them at
+their time, and a **pool of 10 voices** plays them with their track's sound (a chord's or an echo's notes on voices
+of their own). The names are the short ones the FM-1's screen takes; where the build differs from the plan above:
+
+| Planned | Built | How it differs |
+| --- | --- | --- |
+| MUTATE's UNDO | HISTORY | a knob: which past pass plays (up to 8 back), as it was |
+| RANDOM's DÉJÀ VU | LOCK, BIAS, SPREAD | LOCK keeps the notes (as before); no separate loop |
+| DRUNK (FX) | DRUNK (pitch) | a source: each note from the last |
+| WEIGHTS on 7 degrees | 12 note names | C to B, and REACH (how far a note may move) |
+| COND | RULES | A:B, FIRST, FILL, AFTER YES / NO (PRE), each NOT; no NEI. WHERE: which steps it judges |
+| ACCUM, DIRECTION, HUMANIZE, ORNAMENT, VELO SHAPE | CLIMB, PATH, HUMAN, GRACE, DYNAMIC | as planned, the names short |
+| RECOMBINE | SHUFFLE | shuffles the steps, rhythm and pitch together |
+| PLOCK | a step's CUTOFF and DECAY | locks of those two, not of any knob |
+| LANE IN, CONVERSATION, LANE TRANSPOSE | FOLLOW, REPLY, KEYED | REPLY plays back what the other said a beat or bar ago, without a variation |
+| GHOSTS | GHOSTS | quiet notes in the rests (the last note again), not the dropped notes coming back |
+| PHASE | PHASE (FX) | the timing drifts late and back over many passes, rather than a faster clock |
+| TIDES | TIDES | the velocity follows how busy the other track is, not its density |
+| CHORDS (a lane, a chord a step) | CHORDS (pitch) | 8 progressions in the key, a chord every 1-4 bars |
+| KEY WALK, MOOD | GLO > THE KEY | the mood is one of the ten scales; WALK by fifths, fourths, a step, or at random |
+| CAPTURE (the last bars) | SEL + REC | the last pass, into the next empty track |
+| song mode (sets chained) | SONG | scenes chained, so many bars each |
+| WEATHER | WEATHER | a slow random drift of ENERGY and STEER, not the filter |
+| key transpose (held) | KEYS TRANSPOSE | a key sets it (it stays); HOME > ORACLE |
+| mute groups, SCRUB | black keys mute, one by one | no groups; SCRUB not built |
+| MARKOV (from what you play) | MARKOV | learns from the notes you wrote |
+| SHADOW (answers in your style) | SHADOW | plays back what you played, a bar or more later |
+| AUTOMATON, CARTESIAN, GRIDS, INFINITY, L-SYSTEM, BYTEBEAT | CELLS, XY, MAPS, ENDLESS, GROW, BYTES | XY: one WIDTH and four paths, not two speeds; MAPS: 9 patterns of OLDSCHOOL's own |
+| TOMBOLA (a spinning shape, gravity) | TOMBOLA | balls between two walls; SPIN makes their speeds wander |
+| EVOLVE (keep the ones you like) | EVOLVE | evolves toward a TARGET you choose: there is no way to rate a pattern on the FM-1 |
+
+Saving: the set's first bank holds the settings, the modulation, the scenes and the song (OSQ6, with room to grow);
+each track keeps its own bank. Sets saved as OSQ4 or OSQ5 load, what they lack starting as new.
 
 ## What fm1-dock allows (read from its code)
 

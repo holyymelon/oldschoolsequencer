@@ -95,12 +95,14 @@ jobs:
         run: |
           python3 oss/tools/screens.py fm1-dock/build/oldschool.fwsc fm1-dock out
           grep -E "render:|last crash|strikes" out/emu-log.txt || true
+          grep -E "render:|last crash|strikes" out/emu-stress-log.txt || true
       - uses: actions/upload-artifact@v4
         with:
           name: screens
           path: |
             out/*.png
             out/emu-log.txt
+            out/emu-stress-log.txt
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
@@ -113,7 +115,7 @@ jobs:
           git init -q -b builds
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
-          rm -rf emu
+          rm -rf emu emu-stress
           echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}" > BUILD.txt
           {
             echo "# oldschool, built from ${GITHUB_SHA::7}"
@@ -127,6 +129,12 @@ jobs:
               echo
               echo '```'
               grep -E "render:|last crash|strikes" emu-log.txt || echo "(no log)"
+              echo '```'
+              echo
+              echo "The same, the set made heavy (chords, harmony, echoes on voices of their own, BURST, ENERGY full):"
+              echo
+              echo '```'
+              grep -E "render:|last crash|strikes" emu-stress-log.txt || echo "(no log)"
               echo '```'
               echo
               echo "Sound: emu-audio.wav (the emulator), host-test.wav (the host test)."
