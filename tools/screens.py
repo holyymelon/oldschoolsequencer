@@ -31,8 +31,16 @@ WHITE = [14 + k for k in (0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 
 BLACK = [14 + k for k in (1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25)]
 def press(t, b): return [f"{t}:{b}", f"{t + 40}:{b}^"]
 def hold(t, b): return [f"{t}:{b}"]                      # (held still when the picture is taken)
-DEMO = press(100, GLO) + ["220:e6:2"] + press(340, SEL) + press(460, HOME)   # GLO, PRESETS, SEL: the demo set
-RUN = DEMO + press(600, PLAY)
+# the demo set: GLO, PRESETS, SEL (a fresh start is a plain set); from 0.6 s, when fm1-dock is up
+DEMO = press(600, GLO) + ["720:e6:2"] + press(840, SEL) + press(960, HOME)
+def later(keys, ms):                                     # a script DEMO_MS later (after the demo is in)
+    out = []
+    for k in keys:
+        t, rest = k.split(":", 1)
+        out.append(f"{int(t) + ms}:{rest}")
+    return out
+DEMO_MS = 500
+RUN = DEMO + press(1100, PLAY)
 TRACK2 = RUN + ["800:e1:1"]                              # ALGORITHM: track 2
 LONG = 8000                                             # (the modulators' pictures: 7 seconds of them)
 SHOTS = [
@@ -69,12 +77,14 @@ SHOTS = [
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
 # CHORDS (the whole chord) in its third pitch slot; then HOME > PERFORM, ENERGY full and BURST held
-STRESS = (DEMO + press(600, FX) + press(800, BLACK[2]) + ["1000:e6:25", "1200:e2:4"]
-          + ["1400:e1:1"] + press(1600, BLACK[2]) + ["1800:e6:12"]
-          + ["2000:e1:1"] + press(2200, EDIT) + press(2400, BLACK[7]) + ["2600:e6:8", "2800:e4:4"]
-          + press(3000, HOME) + press(3200, HOME) + ["3400:e2:100"] + press(3600, PLAY) + hold(3800, WHITE[6]))
+STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
+                      + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
+                      + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
+                      + press(2700, HOME) + press(2900, HOME) + ["3100:e2:100"] + press(3300, PLAY) + hold(3500, WHITE[6]), 900)
 STRESS_MS = 12000
-SHOT_MS = 3000
+# (the scripts after RUN were written for a PLAY at 0.6 s: they move on with it)
+SHOTS = [(n, RUN + later(k[len(RUN):], DEMO_MS) if k[:len(RUN)] == RUN else k, *ms) for (n, k, *ms) in SHOTS]
+SHOT_MS = 3500
 
 
 def live():
@@ -122,7 +132,7 @@ def main():
     sheet.save(out / "screens.png")
 
     # the sound and the render load: the sequencer playing
-    keys, t = DEMO + press(600, PLAY), 8600             # the demo set, eight seconds of it
+    keys, t = RUN, 9100                                 # the demo set, eight seconds of it
     r = subprocess.run([sys.executable, str(dock / "tools" / "dock.py"), "emu", "--fwsc", str(fw),
                         "--ms", str(t + 800), "--keys", ",".join(keys), "--out", str(out / "emu")],
                        capture_output=True, text=True, env=dict(os.environ))
