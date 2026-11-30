@@ -8,7 +8,7 @@
  *   playing       mono, last note wins; a new note while one is held glides and does not retrigger
  *
  *   SELECT        turn: the page (OSC, PULSE, FILTER, ENV, MOD)
- *   screen        all of it ours: a 20 x 15 grid in its own pixel font, four greens (draw())
+ *   screen        all of it ours: a dense tracker page in its own pixel font, four greens (draw())
  *   KNOB1..4      the page's four values
  *   MIDI CC       74 cutoff, 71 resonance, 73 attack, 72 release (what fm1-dock's KNOBS CC sends), 123 all off
  *
@@ -323,84 +323,113 @@ static void ui(uint32_t ev, int32_t arg)
     }
 }
 
-/* ---- the screen: all of it ours (HB_F_SCREEN), a 20 x 15 grid of 12 x 16 cells, the 5 x 7 font at 2 x 2 ----
- * Drawn into fb (RGB565, byte-swapped as the panel takes it), then only the rows that changed go to the panel. */
+/* ---- the screen: all of it ours (HB_F_SCREEN), a dense tracker page in four greens: the page's four values in full,
+ * every other page as four small bars, the note and the gate; the lower part is kept for the step sequencer.
+ * The 5 x 7 font at 1 x 1 (6 px a character). Drawn into fb (RGB565, byte-swapped as the panel takes it); only the
+ * 16-pixel bands that changed go to the panel. */
 #include "oss_font.h"
 
-#define COLS 20u
-#define ROWS 15u
-#define CW 12
-#define CH 16
 #define SWAP565(r, g, b) ((uint16_t)(HB_RGB(r, g, b) >> 8 | HB_RGB(r, g, b) << 8))
 /* the palette: four greens, as the first handheld had them (change it here) */
 #define C0 SWAP565(0x0F, 0x38, 0x0F)                    /* darkest: text, bars */
-#define C1 SWAP565(0x30, 0x62, 0x30)                    /* dark: quiet text */
+#define C1 SWAP565(0x30, 0x62, 0x30)                    /* dark: quiet text, small bars */
 #define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* light: empty bars, rules */
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
 static uint16_t fb[240 * 240];
-static uint32_t dirty_rows;                             /* bit r: grid row r changed since the last blit */
+static uint32_t dirty_bands;                            /* bit b: pixel rows 16b..16b+15 changed */
 static uint8_t drawn_note = 255, drawn_gate = 255;
 
 static void box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
 {
-    int32_t i, j;
+    int32_t i, j, b;
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > 240) w = 240 - x;
     if (y + h > 240) h = 240 - y;
+    if (w <= 0 || h <= 0) return;
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++)
             fb[(y + j) * 240 + x + i] = c;
+    for (b = y / 16; b <= (y + h - 1) / 16; b++)
+        dirty_bands |= 1u << b;
 }
 
-static void put(uint32_t col, uint32_t row, char ch, uint16_t fg, uint16_t bg)
+static int32_t say(int32_t x, int32_t y, const char *s, uint16_t fg)   /* 5 x 7 at 1 x 1 */
 {
-    int32_t x = (int32_t)col * CW, y = (int32_t)row * CH, i, j;
-    const uint8_t *gl;
-    if (col >= COLS || row >= ROWS) return;
-    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
-    if (ch < 32 || ch > 95) ch = '?';
-    gl = OSS_FONT[ch - 32];
-    box(x, y, CW, CH, bg);
-    for (j = 0; j < 7; j++)
-        for (i = 0; i < 5; i++)
-            if (gl[j] & (0x10u >> i))
-                box(x + 1 + 2 * i, y + 1 + 2 * j, 2, 2, fg);
-    dirty_rows |= 1u << row;
+    for (; *s; s++, x += 6) {
+        char ch = *s;
+        const uint8_t *gl;
+        int32_t i, j;
+        if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
+        if (ch < 32 || ch > 95) ch = '?';
+        gl = OSS_FONT[ch - 32];
+        for (j = 0; j < 7; j++)
+            for (i = 0; i < 5; i++)
+                if (gl[j] & (0x10u >> i))
+                    box(x + i, y + j, 1, 1, fg);
+    }
+    return x;
 }
 
-static uint32_t say(uint32_t col, uint32_t row, const char *s, uint16_t fg, uint16_t bg)   /* returns the next col */
-{
-    while (*s && col < COLS)
-        put(col++, row, *s++, fg, bg);
-    return col;
-}
-
-static void band(uint32_t row, uint16_t c)              /* a whole grid row in one colour */
-{
-    box(0, (int32_t)row * CH, 240, CH, c);
-    dirty_rows |= 1u << row;
-}
+static int32_t width(const char *s) { int32_t n = 0; while (*s++) n++; return n * 6 - 1; }
 
 static const char *const TAB[NPAGE] = {"OSC", "PLS", "FLT", "ENV", "MOD"};
 
-static void num3(char *s, uint32_t v) { s[0] = (char)('0' + v / 100u); s[1] = (char)('0' + v / 10u % 10u); s[2] = (char)('0' + v % 10u); s[3] = 0; }
-
-static void draw_param(uint32_t r)                      /* knob r's row: number, name, value, bar */
+static void value_text(uint32_t i, char *v)             /* 3 characters */
 {
-    uint32_t i = page * 4u + r, row = 5u + 2u * r, sw = i == P_SUBOCT || i == P_VCA;
-    char v[4], k[2] = {(char)('1' + r), 0};
-    band(row, C3);
-    say(0, row, k, C1, C3);
-    say(2, row, PARAM_NAME[i], C0, C3);
-    if (i == P_SUBOCT) say(11, row, P[i] >= 64u ? " -2" : " -1", C0, C3);
-    else if (i == P_VCA) say(11, row, P[i] >= 64u ? "GAT" : "ENV", C0, C3);
-    else { num3(v, P[i]); say(11, row, v, C0, C3); }
-    if (!sw) {                                          /* the bar: 5 cells, filled in 2-pixel steps */
-        int32_t x = 15 * CW, y = (int32_t)row * CH + 4, w = 4 * CW + 4, f = (int32_t)P[i] * (w / 2) / 127 * 2;
-        box(x, y, w, 8, C2);
-        box(x, y, f, 8, C0);
+    if (i == P_SUBOCT) { v[0] = ' '; v[1] = '-'; v[2] = P[i] >= 64u ? '2' : '1'; }
+    else if (i == P_VCA) { v[0] = P[i] >= 64u ? 'G' : 'E'; v[1] = P[i] >= 64u ? 'A' : 'N'; v[2] = P[i] >= 64u ? 'T' : 'V'; }
+    else { v[0] = (char)('0' + P[i] / 100u); v[1] = (char)('0' + P[i] / 10u % 10u); v[2] = (char)('0' + P[i] % 10u); }
+    v[3] = 0;
+}
+
+static int is_switch(uint32_t i) { return i == P_SUBOCT || i == P_VCA; }
+
+#define ROW_Y 38                                        /* the page's four rows */
+#define SUM_Y 98                                        /* the other pages, a row each */
+#define NOTE_Y 154
+
+static void draw_rows(void)                             /* the page shown: number, name, value, bar */
+{
+    uint32_t r;
+    box(0, ROW_Y - 2, 240, 4 * 13, C3);
+    for (r = 0; r < 4u; r++) {
+        uint32_t i = page * 4u + r;
+        int32_t y = ROW_Y + (int32_t)r * 13;
+        char v[4], k[2] = {(char)('1' + r), 0};
+        say(4, y, k, C1);
+        say(16, y, PARAM_NAME[i], C0);
+        value_text(i, v);
+        say(86, y, v, C0);
+        if (!is_switch(i)) {
+            box(110, y, 126, 7, C2);
+            box(110, y, (int32_t)P[i] * 63 / 127 * 2, 7, C0);
+        }
+    }
+}
+
+static void draw_summary(void)                          /* every other page: its name and four small bars */
+{
+    uint32_t pg, n = 0, r;
+    box(0, SUM_Y - 2, 240, 4 * 12, C3);
+    for (pg = 0; pg < NPAGE; pg++) {
+        int32_t y;
+        if (pg == page) continue;
+        y = SUM_Y + (int32_t)n++ * 12;
+        say(4, y, TAB[pg], C1);
+        for (r = 0; r < 4u; r++) {
+            uint32_t i = pg * 4u + r;
+            int32_t x = 34 + (int32_t)r * 51;
+            if (is_switch(i)) {
+                char v[4];
+                value_text(i, v);
+                say(x, y, v[0] == ' ' ? v + 1 : v, C1);
+            } else {
+                box(x, y + 1, 44, 5, C2);
+                box(x, y + 1, (int32_t)P[i] * 22 / 127 * 2, 5, C1);
+            }
+        }
     }
 }
 
@@ -408,19 +437,16 @@ static void draw_status(void)                           /* the note in tracker s
 {
     static const char *const NAME[12] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
     uint8_t nn = n_note, gt = n_gate;
-    char s[4];
-    band(13, C3);
-    say(0, 13, "NOTE", C1, C3);
+    char s[4] = "---";
+    box(0, NOTE_Y - 2, 240, 11, C3);
+    say(4, NOTE_Y, "NOTE", C1);
     if (played) {
         s[0] = NAME[nn % 12u][0]; s[1] = NAME[nn % 12u][1];
         s[2] = nn >= 12u ? (char)('0' + nn / 12u - 1u) : '-';
-        s[3] = 0;
-        say(5, 13, s, gt ? C0 : C1, C3);
-    } else {
-        say(5, 13, "---", C1, C3);
     }
-    say(12, 13, "GATE", C1, C3);
-    box(17 * CW + 1, 13 * CH + 3, 2 * CW - 2, CH - 6, gt ? C0 : C2);
+    say(34, NOTE_Y, s, gt || !played ? C0 : C1);
+    say(180, NOTE_Y, "GATE", C1);
+    box(208, NOTE_Y, 20, 7, gt ? C0 : C2);
     drawn_note = nn;
     drawn_gate = gt;
 }
@@ -430,41 +456,40 @@ static void draw(uint32_t full)
     uint32_t r, c;
     if (full) {
         box(0, 0, 240, 240, C3);
-        dirty_rows = 0x7FFFu;
         dirty_page = 1u;
     }
     if (dirty_page) {
-        band(0, C0);                                    /* the title bar */
-        say(1, 0, "OLDSCHOOL", C3, C0);
-        {
-            uint32_t n = 0;
-            while (PAGE_NAME[page][n]) n++;
-            say(COLS - 1u - n, 0, PAGE_NAME[page], C3, C0);   /* right-aligned */
+        int32_t x = 4;
+        box(0, 0, 240, 11, C0);                         /* the title bar */
+        say(4, 2, "OLDSCHOOL", C3);
+        say(236 - width(PAGE_NAME[page]), 2, PAGE_NAME[page], C3);
+        box(0, 11, 240, 18, C3);                        /* the tabs */
+        for (c = 0; c < NPAGE; c++) {
+            if (c == page) box(x - 2, 15, width(TAB[c]) + 4, 11, C0);
+            say(x, 17, TAB[c], c == page ? C3 : C1);
+            x += width(TAB[c]) + 10;
         }
-        band(1, C3);
-        band(2, C3);                                    /* the tabs */
-        for (c = 0; c < NPAGE; c++)
-            say(c * 4u, 2, TAB[c], c == page ? C3 : C1, c == page ? C0 : C3);
-        band(3, C3);
-        box(0, 3 * CH + 7, 240, 2, C2);                 /* a rule under the tabs */
-        band(11, C3);
-        box(0, 11 * CH + 7, 240, 2, C2);
-        band(14, C0);                                   /* the footer */
-        say(1, 14, "SEL PAGE  KNOB 1-4", C3, C0);
-        dirty_page = 0u;
+        box(4, 30, 232, 1, C2);                         /* rules between the parts */
+        box(4, SUM_Y - 8, 232, 1, C2);
+        box(4, NOTE_Y - 8, 232, 1, C2);
+        box(0, 229, 240, 11, C0);                       /* the footer */
+        say(4, 231, "SELECT PAGE", C3);
+        say(236 - width("KNOBS 1-4 EDIT"), 231, "KNOBS 1-4 EDIT", C3);
         dirty_vals = 0xFFFFFFFFu;
         drawn_note = drawn_gate = 254;
+        dirty_page = 0u;
     }
-    for (r = 0; r < 4u; r++)
-        if (dirty_vals & (1u << (page * 4u + r)))
-            draw_param(r);
-    dirty_vals = 0u;
-    if (n_note != drawn_note || n_gate != drawn_gate || (played && drawn_note == 254))
+    if (dirty_vals) {
+        draw_rows();
+        draw_summary();
+        dirty_vals = 0u;
+    }
+    if (n_note != drawn_note || n_gate != drawn_gate)
         draw_status();
-    for (r = 0; r < ROWS; r++)                          /* the changed rows to the panel */
-        if (dirty_rows & (1u << r))
-            H->blit(0, (int32_t)r * CH, 240, CH, fb + r * CH * 240);
-    dirty_rows = 0;
+    for (r = 0; r < 15u; r++)                           /* the changed bands to the panel */
+        if (dirty_bands & (1u << r))
+            H->blit(0, (int32_t)r * 16, 240, 16, fb + r * 16u * 240u);
+    dirty_bands = 0;
 }
 
 /* ---- life ---- */
