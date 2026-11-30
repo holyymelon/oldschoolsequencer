@@ -8,37 +8,81 @@
 | --- | --- |
 | Platform | An fm1-dock module (C), in its own repo, built on GitHub Actions against holyymelon/fm1-dock |
 | Testing | The emulator on the Android phone first, the FM-1 second; a host test (a WAV) on every push |
-| Order | Voice → sequencer → outboard MIDI |
+| Order | Voice → sequencer engine → generators → shapers → modulation → outboard MIDI |
 | Voice | Mono subtractive, after the classic one-oscillator monosynths: saw, pulse/PWM, sub, noise, 24 dB low-pass, one ADSR, LFO |
 | Numbers | Floats (one instruction each with the module's flags); no double; controls updated every 16 frames |
 | Priority under load | Sequencer and clock always beat audio |
-| Pattern storage | Fixed-size step struct, fixed pattern count (sizes below) |
+| Pattern storage | A fixed pool of module records; sets saved in the module's flash banks (9 x 8 KiB) |
+
+## The sequencer: modular lanes
+
+![lanes, edit, controls](docs/mockups/sequencer.png)
+
+Everything is a **module** from one shared pool. A **lane** is a chain of modules of any length; notes flow through it left to right, and each module can change, drop or add them. Stacking is free: any order, the same module twice, two sources merged.
+
+```
+LANE 1  [EUC] > [MUT] > [CHN] > [QNT]   > VOICE
+LANE 2  [TUR] > [ACC] > [RAT]           > MIDI CH 3
+LANE 3  [IN1] > [TRN] > [CHN]           > MIDI CH 4   (lane 1's notes, transposed, thinned)
+```
+
+| | |
+| --- | --- |
+| Pool | 64 modules, each the same fixed-size record: type, 8 parameters (two pages of four knobs), its own state |
+| Modulation | 64 routes: a source (LFO, RANDOM, ENV, another lane's notes) turns any parameter of any module |
+| Lanes | up to 16, four on screen; each a chain from the pool, with a destination (the voice now, a MIDI channel later) |
+| Wiring | chains, plus **LANE IN** (another lane's notes as a source) and **MERGE** (a second source into a chain) |
+| The note | pitch, velocity, length, microtiming, and what happened to it (which module changed, dropped or added it), for the display |
+| Clock | internal tempo, or USB MIDI clock (start / stop / continue); counted in `render()`, so timing is sample-exact |
+
+### Modules
+
+| Group | Modules |
+| --- | --- |
+| Source | STEPS, EUCLID, TURING, RANDOM, LANE IN, MERGE; later GRIDS, MARKOV, LIFE, CARTESIAN |
+| Shape | CHANCE, COND (A:B, FILL, PRE, NEI, 1ST), MUTATE (with FREEZE and UNDO), RATCHET, ECHO, ARP, PLOCK, HUMANIZE, DIRECTION |
+| Pitch | QUANT (scale lock), ACCUM, TRANSPOSE, VOICING |
+| Modulators | LFO, RANDOM, ENV, LANE (another lane's notes as a value) |
+
+### The note views (a setting, to try them all)
+
+![four views](docs/mockups/views.png)
+
+**SETTINGS > VIEW**: LIST (written / played / by which module), GRID (4 x 4 cells with note names), BARS (height = pitch), ROLL (one lane on a keyboard). In every view: played as written = solid, changed = the written note dim and the played one solid, dropped = an outline or an X, added = a small mark or a +. The view can be switched while it plays.
+
+### Controls (the sequencer takes the whole panel, `HB_F_PANEL`)
+
+| | |
+| --- | --- |
+| SELECT turn / SEL press | choose a lane or module / open it |
+| ALGORITHM | the module's type |
+| PRESETS | the parameter page |
+| KNOB 1-4 | the four values |
+| SEQ | the lanes screen |
+| EDIT | edit the chosen module |
+| FX / FX + SEL | add a module after the chosen one / remove it |
+| LFO | the modulation routes |
+| ENV | the voice's pages |
+| GLO | settings: tempo, scale, clock, VIEW; held: the controls screen |
+| PLAY / REC | run and stop / record the keys into STEPS |
+| KEYS | notes and steps |
+| SAVE | save the set |
+| HOME held | back to fm1-dock's picker |
+
+Every footer shows the printed button name with what it does; a CONTROLS screen lists them all.
 
 ## Milestones
 
-1. **Voice** ✔ (the first commit): oscillators, mixer, filter, ADSR, LFO, glide, five pages of four knobs.
-2. **Voice check on hardware:** play it in the emulator and on the FM-1, read the render load, and tune the ranges by ear.
-3. **Sequencer core:** 4 tracks, each with its own length (polymeter), per-step probability, scale quantize, and its own internal clock and tempo. Stepped by counting samples in `render()`, so timing is sample-exact.
-4. **Rhythm:** ratchets, microtiming, Euclidean fills.
-5. **Generative:** mutation and drift, step conditions (every Nth, fill, first loop), randomize per parameter.
-6. **Modulation:** per-step parameter locks, LFOs per track.
-7. **Outboard MIDI:** each track gets an output target (internal voice or a MIDI channel), plus clock out and start/stop over USB.
+1. **Voice** ✔ oscillators, mixer, filter, ADSR, LFO, glide; the dense green screen.
+2. **Engine:** the pool, lanes, the note pipe, STEPS, clock (internal + USB), the lanes screen with all four views in SETTINGS, the panel takeover and controls screen.
+3. **Generators:** EUCLID, TURING, RANDOM; MUTATE (FREEZE, UNDO), CHANCE, QUANT.
+4. **Shapers:** COND, PLOCK, RATCHET, ACCUM, TRANSPOSE, ECHO, ARP, DIRECTION, HUMANIZE; LANE IN, MERGE.
+5. **Modulation:** the route list, LFO / RANDOM / ENV / LANE sources.
+6. **The lab:** GRIDS, MARKOV, LIFE, CARTESIAN.
+7. **Outboard MIDI:** each lane to a MIDI channel over USB, clock out.
 8. **More voice:** a 4-pole ladder, polyphony or paraphony, within the measured CPU budget.
 
-## Step data (from milestone 3)
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| note | u8 | MIDI note 0–127 |
-| velocity | u8 | 0 = rest |
-| probability | u8 | 0–100 % |
-| gate | u8 | length in 1/16 of a step |
-| ratchet | u8 | 1–4 repeats |
-| microtiming | s8 | ± offset in ticks |
-| lock | u8 | index into the track's parameter-lock table, 0 = none |
-| flags | u8 | tie, accent, mute, condition bits |
-
-4 tracks × 64 steps × 8 bytes = 2 KiB per pattern, so 16 patterns = 32 KiB of the module's 272 KiB of RAM. Patterns are saved in the module's flash banks (9 × 8 KiB).
+The screen style: [docs/mockups/screen-sizes.png](docs/mockups/screen-sizes.png) (the dense one, 3, was chosen).
 
 ## What fm1-dock allows (read from its code)
 
@@ -69,7 +113,9 @@ Audio: synth outs → analog mini mixer → Tracker Mini line in, for resampling
 ## Open questions
 
 - [ ] Render load of the voice on the FM-1 (milestone 2)
-- [ ] Which FM-1 buttons the sequencer takes over (`HB_F_PANEL` gives a module all keys and buttons)
+- [x] The sequencer takes the whole panel (`HB_F_PANEL`); the mapping is above, to try on the device
+- [ ] Which note view sticks (all four are in SETTINGS to try)
+- [ ] Is a module's two pages of four enough, or do some want more?
 - [ ] An identity of its own for the standalone package before sharing it
 - [ ] Texture Lab TRS MIDI: Type A or B?
 - [ ] Does the Model 15 have a MIDI THRU?
