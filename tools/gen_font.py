@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # OLDSCHOOL's pixel font: 5 x 7 glyphs, drawn here as text, written to src/oss_font.h (one byte per row, bit 4 the
-# leftmost pixel). On screen each pixel is 2 x 2, a glyph sits in a 12 x 16 cell: a 20 x 15 grid on the 240 x 240 screen.
+# leftmost pixel). On screen at 1 x 1, 6 pixels a character.
 #   python3 tools/gen_font.py [--sheet build/font.png]
 import sys
 from pathlib import Path

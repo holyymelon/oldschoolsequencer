@@ -21,7 +21,7 @@ Render load and sound: [the branch builds](https://github.com/holyymelon/oldscho
 | LFO | triangle, to pulse width and cutoff |
 | Playing | mono, last note wins; a note played while another is held glides there without retriggering |
 
-The screen is all OLDSCHOOL's: a 20 × 15 tracker-style grid in its own 5 × 7 pixel font (`tools/gen_font.py`), in four handheld greens (the palette is four lines in `src/oss.c`).
+The screen is all OLDSCHOOL's, in the style of a groovebox's small OLED: its own 5 × 7 pixel font (`tools/gen_font.py`), the four knobs as rings with their values, and a picture of what the page shapes (the waveform, the pulse and its PWM range, the filter's response, the envelope, the LFO). The palette is four lines in `src/oss.c`.
 
 **SELECT** turns the page, and **KNOB1..4** set the page's four values:
 
