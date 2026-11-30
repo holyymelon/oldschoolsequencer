@@ -37,6 +37,32 @@ static uint8_t saved[240];
 static uint32_t saved_n;
 static int h_load(void *p, uint32_t n) { if (!saved_n || n > saved_n) return -1; memcpy(p, saved, n); return 0; }
 static void h_save(const void *p, uint32_t n) { memcpy(saved, p, n); saved_n = n; }
+static uint16_t screen[240 * 240];
+static void h_blit(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *px)
+{
+    int32_t j;
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 240 || y + h > 240) {
+        printf("FAIL: blit outside the screen: %d %d %d %d\n", x, y, w, h);
+        exit(1);
+    }
+    for (j = 0; j < h; j++)
+        memcpy(screen + (y + j) * 240 + x, px + j * w, (size_t)w * 2u);
+}
+static void shot(const char *dir, uint32_t n)           /* the panel as the module left it, as PPM */
+{
+    char path[512];
+    FILE *f;
+    uint32_t i;
+    snprintf(path, sizeof path, "%s-page%u.ppm", dir, n);
+    f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n240 240\n255\n");
+    for (i = 0; i < 240u * 240u; i++) {
+        uint16_t c = (uint16_t)(screen[i] >> 8 | screen[i] << 8);   /* back from the panel's byte order */
+        fputc((c >> 11) << 3, f); fputc(((c >> 5) & 63) << 2, f); fputc((c & 31) << 3, f);
+    }
+    fclose(f);
+}
 static void h_midi_send(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
 
 static hb_host_t host;
@@ -80,7 +106,7 @@ int main(int argc, char **argv)
     host.abi = HB_ABI; host.size = sizeof host;
     host.ms = h_ms; host.ticks = h_ticks; host.log = h_log; host.log_u32 = h_log_u32;
     host.fill = h_fill; host.text = h_text; host.rand = h_rand; host.load = h_load; host.save = h_save;
-    host.midi_send = h_midi_send;
+    host.midi_send = h_midi_send; host.blit = h_blit;
 
     wav_cap = FS * 2u * 12u;
     wav = malloc(wav_cap * sizeof *wav);
@@ -106,6 +132,16 @@ int main(int argc, char **argv)
     hb_module.note(0, 41, 100);
     for (k = 0; k <= 127; k += 4) { P[P_CUTOFF] = (uint8_t)k; run(ms_blocks(40), 1); }
     hb_module.note(0, 41, 0); run(ms_blocks(600), 1);
+
+    /* the screens, one per page, with a note held */
+    hb_module.note(0, 60, 100);
+    for (pg = 0; pg < NPAGE; pg++) {
+        hb_module.draw(pg == 0);
+        shot(out, pg);
+        hb_module.ui(HB_EV_ENC | HB_ENC_SELECT, 1);
+    }
+    hb_module.note(0, 60, 0);
+    hb_module.draw(0);
 
     /* 4. every knob of every page to both ends: no NaN, no runaway */
     for (pg = 0; pg < NPAGE; pg++) {
