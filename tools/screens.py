@@ -52,7 +52,7 @@ SHOTS = [
     ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO)),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
-    ("128 STEPS", RUN + press(900, SEQ) + ["1100:e2:40", "1150:e2:40", "1200:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
+    ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
 ]
 SHOT_MS = 3000
 
