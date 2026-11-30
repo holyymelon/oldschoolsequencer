@@ -95,7 +95,7 @@ Everywhere: SELECT chooses (track, module, step), ALGO changes the type of the c
 
 | | |
 | --- | --- |
-| Modulators | 8, any type: LFO (synced 1/16-16 bars or free 0.02-20 Hz; sine, triangle, saw up, saw down, square; phase), S&H (SMOOTH; LOCK and LENGTH: déjà vu), ENV (attack, decay, from a track's notes), STEP (16 values, LENGTH, SMOOTH), CHAOS (a logistic map), VELOCITY (a track's last note), MIDI CC (any number). Key pressure: the FM-1's keys have none |
+| Modulators | 8, any type: LFO (synced 1/16-16 bars or free 0.02-20 Hz; sine, triangle, saw up, saw down, square; phase), S&H (SMOOTH; LOCK and LENGTH: déjà vu), ENV (attack, decay, from a track's notes), STEP (16 values, LENGTH, SMOOTH), CHAOS (a logistic map), VELOCITY (a track's last note), MIDI CC (any number). Key pressure: fm1-dock sends none (key down and up only) |
 | Routes | 64: source, destination, amount (±), optional VIA (a second source scales it) |
 | Destinations | any knob of any module, the track settings (steps, divider, mute), tempo, swing, the macros, the voice, the modulators themselves; never the structure (which modules, where notes go) |
 | Timing | every 16 samples the modulators move and the routes are added up; the voice follows at once, a module's knobs are read as its track plays a step, a track's steps and divider at the start of its next pass. (A per-route timing override: later, if it's missed) |
