@@ -5,6 +5,12 @@ It starts with its own monophonic subtractive voice. A step sequencer comes next
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
+**The latest build in the emulator** (every page; updated on every push):
+
+![every page of the latest build](https://raw.githubusercontent.com/holyymelon/oldschoolsequencer/builds/screens.png)
+
+Render load and sound: [the branch builds](https://github.com/holyymelon/oldschoolsequencer/tree/builds).
+
 ## What plays now: the OLDSCHOOL voice
 
 | | |
@@ -36,6 +42,8 @@ Every push to `main` builds on GitHub Actions (**Actions → build**):
 - `oldschool.dock`: the module, to add to an installed fm1-dock next to the other synths
   (drop it on fm1-dock's console page, or run `tools/dock.py deploy`).
 - `host-test.wav`: the module played on a Linux computer, as a quick check of the sound.
+- `screens.png`, `screen-start.png`, `emu-audio.wav`, `emu-log.txt`: the firmware run in fm1-emu's emulator:
+  every page, a phrase on the keys, and the render load (`tools/screens.py`).
 
 You'll find them on the run's page (the artifact **oldschool**) and on the branch **builds**.
 

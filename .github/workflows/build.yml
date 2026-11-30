@@ -4,7 +4,8 @@
 #   2. the FM-1 builds, with fm1-dock (holyymelon/fm1-dock) and JieLi's toolchain:
 #        oldschool.fwsc   a standalone firmware with only this module, for the emulator on the phone or an FM-1
 #        oldschool.dock   the module, to deploy into an installed fm1-dock next to the other synths
-#      in the artifact "oldschool" and on the branch "builds".
+#      in the artifact "oldschool" and on the branch "builds"
+#   3. the screens: every page in fm1-emu's emulator, its sound and render load (README.md on "builds")
 name: build
 
 on:
@@ -65,6 +66,42 @@ jobs:
           cp fm1-dock/build/modules/oldschool.dock out/
           cp oss/build/host/oldschool.wav out/host-test.wav
           ls -la out
+
+      # The screens and the sound from fm1-emu's emulator (joakimeriksson/fm1-emu): its latest Linux release,
+      # else built from source. A failure here never stops the firmware from landing.
+      - name: fm1-live (the emulator, headless)
+        id: emu
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2t64 libx11-6 libxkbcommon0 libxcursor1 libxrandr2 libxi6
+          mkdir -p ~/fm1-emu-bin && cd ~/fm1-emu-bin
+          if gh release download -R joakimeriksson/fm1-emu -p '*-linux-x86_64.tar.gz' -O emu.tar.gz; then
+            tar xzf emu.tar.gz --strip-components=1
+          else
+            echo "no release to download: building fm1-live"
+            sudo apt-get install -y -qq libasound2-dev libx11-dev libxkbcommon-dev libxcursor-dev libxrandr-dev libxi-dev pkg-config
+            git clone --depth 1 https://github.com/joakimeriksson/fm1-emu ~/fm1-emu-src
+            (cd ~/fm1-emu-src && cargo build --release --locked -p fm1-live)
+            cp ~/fm1-emu-src/target/release/fm1-live .
+          fi
+          ./fm1-live --version
+          echo "FM1_LIVE=$HOME/fm1-emu-bin/fm1-live" >> "$GITHUB_ENV"
+      - name: Screens and sound from the emulator
+        if: steps.emu.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python3 oss/tools/screens.py fm1-dock/build/oldschool.fwsc fm1-dock out
+          grep -E "render:|last crash|strikes" out/emu-log.txt || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: |
+            out/*.png
+            out/emu-log.txt
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: oldschool
@@ -76,6 +113,28 @@ jobs:
           git init -q -b builds
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          rm -rf emu
           echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}" > BUILD.txt
+          {
+            echo "# oldschool, built from ${GITHUB_SHA::7}"
+            echo
+            if [ -f screens.png ]; then
+              echo "Every page in fm1-emu's emulator (SELECT turned 0..4 times):"
+              echo
+              echo "![every page](screens.png)"
+              echo
+              echo "The render load (the share of the audio time the module takes; fm1-dock stops it past 100 %):"
+              echo
+              echo '```'
+              grep -E "render:|last crash|strikes" emu-log.txt || echo "(no log)"
+              echo '```'
+              echo
+              echo "Sound: emu-audio.wav (the emulator), host-test.wav (the host test)."
+            else
+              echo "No screens this time: the emulator step did not run (see the run's log)."
+            fi
+            echo
+            echo "Firmware: oldschool.fwsc (standalone), oldschool.dock (the module for fm1-dock)."
+          } > README.md
           git add -A && git commit -q -m "oldschool ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" builds
