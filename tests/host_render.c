@@ -285,9 +285,8 @@ int main(int argc, char **argv)
     btn(HB_BTN_GLO); shot("settings");
     btn(HB_BTN_GLO); shot("settings-2");
     btn(HB_BTN_GLO);
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);               /* GLO held alone: the controls */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);               /* GLO held alone: the controls (shot below, with LFO) */
     run_ms(800, 0);
-    shot("help");
     M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
     btn(HB_BTN_ENV); shot("voice");
     btn(HB_BTN_SEQ);
@@ -334,14 +333,169 @@ int main(int argc, char **argv)
         btn(HB_BTN_PLAY);
     }
 
-    /* 9. saving: the set comes back */
+    /* 9. modulation: what a route does to the notes and the sound; the knob as set never moves */
     seq_init();
+    CHECK(route_count() == 4, "the first set has 4 routes (%u)", route_count());
+    run_ms(500, 0);
+    {
+        int16_t lo = 32767, hi = -32767;
+        for (k = 0; k < 100; k++) { run_ms(40, 0); if (mod_out[0] < lo) lo = mod_out[0]; if (mod_out[0] > hi) hi = mod_out[0]; }
+        CHECK(hi - lo > 30000, "1 LFO (2 bars) swings, stopped too (%d..%d)", lo, hi);
+    }
+    for (k = 0; k < NROUTE; k++) route_remove(k);
+    set.ntracks = 8;
+    clear_track(6);                                     /* track 7: EUCLID 4 of 16, on one note */
+    slot_add(6, KIND_RH); slot_type(6, KIND_RH, 0, R_EUCLID);
+    slot_set(&tracks[6].rh[0], KIND_RH, 0, 4);
+    slot_add(6, KIND_PI); slot_type(6, KIND_PI, 0, P_RANDOM);
+    slot_set(&tracks[6].pi[0], KIND_PI, 0, 60); slot_set(&tracks[6].pi[0], KIND_PI, 1, 60);
+    mod_type(4, M_STEP);
+    for (k = 0; k < 16; k++) mods[4].val[k] = 100;      /* 5 STEP: always all the way up */
+    {
+#define HITS7() (count_hits(6))
+        CHECK(route_turn(5, dest_slot(6, 0, 0), 100) >= 0, "a route: 5 STEP > track 7 EUCLID PULSES +100%%");
+        btn(HB_BTN_PLAY);
+        run_ms(2200, 0);
+        CHECK(HITS7() == 16, "+100%%: pulses 4 + 32 > every step plays (%u hits)", HITS7());
+        CHECK(slot_get(&tracks[6].rh[0], KIND_RH, 0) == 4, "the knob as set is still 4");
+        CHECK(dest_live(dest_slot(6, 0, 0)) == 32 && dest_set(dest_slot(6, 0, 0)) == 4, "as played 32, as set 4");
+        route_turn(5, dest_slot(6, 0, 0), -200);       /* -100%: none */
+        run_ms(2200, 0);
+        CHECK(HITS7() == 0, "-100%%: no pulses (%u hits)", HITS7());
+        route_turn(5, dest_slot(6, 0, 0), 100);        /* back to 0: the route is gone */
+        CHECK(dest_routes(dest_slot(6, 0, 0)) == 0, "turned back to nothing, the route is gone");
+        run_ms(2200, 0);
+        CHECK(HITS7() == 4, "no route: 4 pulses again (%u)", HITS7());
+
+        /* VIA: the mod wheel (8 MIDI CC, number 1) lets it through */
+        k = (uint32_t)route_turn(5, dest_slot(6, 0, 0), 100);
+        routes[k].via = 8;
+        M.cc(0, 1, 0);
+        run_ms(2200, 0);
+        CHECK(HITS7() == 4, "VIA the mod wheel at 0: nothing gets through (%u)", HITS7());
+        M.cc(0, 1, 127);
+        run_ms(2400, 0);
+        CHECK(HITS7() == 16, "VIA the mod wheel at 127: all of it (%u)", HITS7());
+        route_remove(k);
+
+        /* the voice: 5 STEP > CUTOFF +50%: 50 + 63 */
+        route_turn(5, 0x4000u | P_CUTOFF, 50);
+        run_ms(50, 0);
+        CHECK(voice_live(P_CUTOFF) == 113 && P[P_CUTOFF] == 50, "the voice's cutoff plays at 113, set at 50 (%u)", voice_live(P_CUTOFF));
+        route_turn(5, 0x4000u | P_CUTOFF, -50);
+
+        /* the steps: taken at the start of the next pass, never in the middle */
+        while (pos[6] < 8) run_ms(5, 0);
+        route_turn(5, 0x2000u | 6u << 4, -10);         /* -10% of 127: 16 > 4 steps */
+        {
+            uint32_t most = 0, after = 0, wrapped = 0, last = pos[6];
+            for (k = 0; k < 400; k++) {
+                run_ms(10, 0);
+                if (!wrapped) { if (pos[6] > most) most = pos[6]; if (pos[6] < last) wrapped = 1; }
+                else if (pos[6] > after) after = pos[6];
+                last = pos[6];
+            }
+            CHECK(most == 15 && wrapped && after == 3, "steps: this pass to 16, the next only 4 (%u, %u)", most + 1, after + 1);
+        }
+        route_turn(5, 0x2000u | 6u << 4, 10);
+
+        /* tempo: 5 STEP > TEMPO +50%: 120 + 100 */
+        route_turn(5, 0x3000u, 50);
+        {
+            uint32_t n = 0, last = pos[6];
+            double t0 = sim_ms;                         /* (a second of the render's own time) */
+            while (sim_ms - t0 < 1000.0) { run_ms(1, 0); if (pos[6] != last) { n++; last = pos[6]; } }
+            CHECK(n >= 14 && n <= 15, "tempo 220: 14-15 steps a second (%u)", n);
+        }
+        route_turn(5, 0x3000u, -50);
+
+        /* ENV, from track 1's notes */
+        mod_type(3, M_ENV);
+        {
+            int16_t most = 0;
+            for (k = 0; k < 100; k++) { run_ms(10, 0); if (mod_out[3] > most) most = mod_out[3]; }
+            CHECK(most > 30000, "4 ENV opens on track 1's notes (%d)", most);
+            btn(HB_BTN_PLAY);
+            run_ms(3000, 0);
+            CHECK(mod_out[3] < 300, "and closes when they stop (%d)", mod_out[3]);
+        }
+
+        /* S&H, LOCK 100: the same 4 values, pass after pass */
+        mod_type(2, M_SH);
+        mod_set(2, 3, 4);                               /* LENGTH 4, RATE 1/16 */
+        mod_set(2, 0, 0);
+        btn(HB_BTN_PLAY);
+        run_ms(1000, 0);
+        mod_set(2, 2, 100);                             /* LOCK */
+        {
+            int16_t a[8];
+            for (k = 0; k < 8; k++) { uint32_t p0 = pos[6]; while (pos[6] == p0) run_ms(2, 0); run_ms(20, 0); a[k] = mod_out[2]; }
+            CHECK(a[0] == a[4] && a[1] == a[5] && a[2] == a[6] && a[3] == a[7] && a[0] != a[1], "S&H locked: a loop of 4 (%d %d %d %d / %d %d %d %d)",
+                  a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+        }
+        btn(HB_BTN_PLAY);
+    }
+
+    /* LFO held + a knob turned: the modulator shown goes there */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); key(6, 1); key(6, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);   /* track 7 */
+    btn(HB_BTN_LFO);                                    /* MODULATION */
+    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 1);      /* 2 LFO */
+    btn(HB_BTN_EDIT);                                   /* track 7, its EUCLID */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_LFO, 0);
+    enc(HB_ENC_KNOB1, 25);
+    M.ui(HB_EV_BTN_UP | HB_BTN_LFO, 0);
+    run_ms(20, 0);
+    {
+        uint32_t found = 0;
+        for (k = 0; k < NROUTE; k++) found += routes[k].src == 2 && routes[k].dest == dest_slot(6, 0, 0) && routes[k].amount == 25;
+        CHECK(found == 1, "LFO + KNOB 1 on track 7's EUCLID: 2 LFO > PULSES +25%%");
+    }
+    btn(HB_BTN_PLAY);
+    run_ms(1500, 0);
+    shot("track-modulated");
+    btn(HB_BTN_SEL); shot("deep-modulated"); btn(HB_BTN_SEL);
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); key(0, 1); key(0, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);   /* track 1 */
+    for (k = 0; k < NROUTE; k++) route_remove(k);
+    mod_defaults();
+    btn(HB_BTN_LFO);
+    run_ms(4000, 0);
+    shot("mod");
+    btn(HB_BTN_SEL); shot("mod-deep"); btn(HB_BTN_SEL);
+    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 4); btn(HB_BTN_SEL); shot("mod-deep-step");   /* 5 STEP */
+    enc(HB_ENC_KNOB1, -50);
+    CHECK(mods[4].val[0] == 50, "STEP's DEEP: KNOB 1 sets step 1 (%d)", mods[4].val[0]);
+    btn(HB_BTN_SEL);
+    btn(HB_BTN_LFO); shot("routes");                    /* LFO again: ROUTES */
+    {
+        uint32_t n = route_count();
+        enc(HB_ENC_SELECT, 1);
+        enc(HB_ENC_KNOB3, 8);                           /* VIA 8 MIDI CC */
+        CHECK(routes[1].via == 8, "ROUTES: KNOB 3 sets VIA (%u)", routes[1].via);
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0);
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_FX, 0); M.ui(HB_EV_BTN_UP | HB_BTN_FX, 0);
+        M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
+        CHECK(route_count() == n - 1, "FUNC+FX removes the route");
+    }
+    btn(HB_BTN_LFO);                                    /* and back */
+    btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 2); run_ms(300, 0); shot("voice-modulated"); enc(HB_ENC_SELECT, -2);
+    btn(HB_BTN_LFO);
+    for (k = 0; k < 6; k++) { enc(HB_ENC_ALGORITHM, 1); enc(HB_ENC_KNOB1 + k % 4, 40); enc(HB_ENC_KNOB2, -70); run_ms(60, 0); }   /* every type */
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(800, 0); shot("help"); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0);
+    btn(HB_BTN_SEQ);
+
+    /* 10. saving: the set comes back, its modulation too */
+    seq_init();
+    route_turn(5, 0x4000u | P_RES, 33);
+    mods[4].val[3] = -77;
     btn(HB_BTN_SAVE);
     CHECK(bank_n > 0 && banks_n[8] > 0, "SAVE writes all the banks");
     tracks[0].rh[0].type = 0;
+    for (k = 0; k < NROUTE; k++) route_remove(k);
+    mods[4].val[3] = 0;
     CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
+    CHECK(route_count() == 5 && dest_routes(0x4000u | P_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
 
-    /* 10. USB clock: start, 6 pulses a step, stop */
+    /* 11. USB clock: start, 6 pulses a step, stop */
     set.clock = 1;
     M.midi(0xFA, 0, 0);
     run_ms(6, 0);
@@ -352,7 +506,7 @@ int main(int argc, char **argv)
     CHECK(!running, "USB stop");
     set.clock = 0;
 
-    /* 11. the voice falls silent */
+    /* 12. the voice falls silent */
     voice_keys_off();
     run_ms(9000, 0);
     CHECK(voice_idle(), "the voice falls silent");

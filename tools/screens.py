@@ -8,8 +8,9 @@ without an FM-1 and without downloading anything.
 writes into OUT-DIR:
   screen-start.png    the tracks screen, playing, at 2 x
   screens.png         every screen side by side: tracks, track set, a track's modules, a link and its deep page,
-                      an FX's WHEN, the notes in four views, 32 steps zoomed, settings, the controls, the voice,
-                      one track alone; the sequencer playing the default set
+                      an FX's WHEN, the notes in four views, 32 steps zoomed, modulation (the 8 modulators, the
+                      routes, an LFO's and a STEP's deep pages), a module's deep page, settings, the controls, the
+                      voice's filter (modulated), one track alone; the sequencer playing the default set
   emu-audio.wav       the default set playing, as the emulated FM-1 sounds
   emu-log.txt         fm1-dock's log and its render load (how much of the audio time the module takes)
 """
@@ -23,10 +24,11 @@ from PIL import Image, ImageDraw
 
 # the panel's ids (fm1-live's FM1_BENCH_KEYS): buttons by hb_module.h's ids, encoders as eN:clicks
 # (e0 SELECT, e1 ALGO, e2..e5 the four knobs, e6 PRESETS)
-FX, SEL, ENV, EDIT, GLO, ARP, SEQ, PLAY = 2, 3, 4, 6, 7, 10, 11, 12
+FX, SEL, ENV, LFO, EDIT, GLO, ARP, SEQ, PLAY = 2, 3, 4, 5, 6, 7, 10, 11, 12
 def press(t, b): return [f"{t}:{b}", f"{t + 40}:{b}^"]
 RUN = press(600, PLAY)
-TRACK2 = RUN + ["800:e0:1"] + press(900, EDIT)          # track 2, its first module
+TRACK2 = RUN + ["800:e0:1"] + press(900, EDIT)          # track 2, its first module (2 LFO moves its pulses)
+LONG = 8000                                             # (the modulators' pictures: 7 seconds of them)
 SHOTS = [
     ("TRACKS", RUN),
     ("TRACK SET", RUN + press(900, SEQ)),
@@ -39,9 +41,14 @@ SHOTS = [
     ("LIST", RUN + press(900, ARP) + press(1100, ARP) + press(1300, ARP)),
     ("GRID", RUN + press(900, ARP) + press(1100, ARP) + press(1300, ARP) + press(1500, ARP)),
     ("32 STEPS", RUN + ["800:e0:3"] + press(900, ARP) + ["1100:e6:1"]),
+    ("MODULATION", RUN + press(900, LFO), LONG),
+    ("ROUTES", RUN + press(900, LFO) + press(1100, LFO)),
+    ("LFO DEEP", RUN + press(900, LFO) + ["1000:e0:1"] + press(1100, SEL), LONG),
+    ("STEP DEEP", RUN + press(900, LFO) + ["1000:e0:4"] + press(1100, SEL), LONG),
+    ("MODULE DEEP", TRACK2 + press(1100, SEL)),
     ("SETTINGS", RUN + press(900, GLO)),
     ("CONTROLS", RUN + [f"900:{GLO}", f"3400:{GLO}^"]),
-    ("VOICE", RUN + press(900, ENV)),
+    ("VOICE FILTER", RUN + press(900, ENV) + press(1100, ENV) + press(1300, ENV)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, GLO) + press(1500, GLO)),
 ]
 SHOT_MS = 3000
@@ -74,8 +81,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     shots = []
-    for i, (name, keys) in enumerate(SHOTS):
-        img = lcd_shot(fw, keys, SHOT_MS)
+    for i, (name, keys, *ms) in enumerate(SHOTS):
+        img = lcd_shot(fw, keys, ms[0] if ms else SHOT_MS)
         if i == 0:
             img.resize((480, 480), Image.NEAREST).save(out / "screen-start.png")
         shots.append((name, img))

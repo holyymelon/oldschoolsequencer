@@ -81,16 +81,16 @@ static float lerp_tab(const float *t, uint32_t last, float x)   /* t[0..last+1],
     return t[i] + (t[i + 1u] - t[i]) * f;
 }
 
-void voice_block(int32_t *out, uint32_t n)
+static void voice_run(int32_t *out, uint32_t n, const uint8_t *Q)   /* Q: the knobs as played (with modulation) */
 {
     uint32_t i;
     float target, inc, dt, pw, sub_dt, lfo, cut, g, k2, a1, a2, a3, b1, b2, b3;
-    float m_saw = (float)P[P_SAW] * (1.0f / 127.0f), m_pulse = (float)P[P_PULSE] * (1.0f / 127.0f);
-    float m_sub = (float)P[P_SUB] * (1.0f / 127.0f), m_noise = (float)P[P_NOISE] * (1.0f / 127.0f);
-    float level = (float)P[P_LEVEL] * (1.0f / 127.0f);
-    float c_att = OSS_ENV[P[P_ATTACK]], c_dec = OSS_ENV[P[P_DECAY]], c_rel = OSS_ENV[P[P_RELEASE]];
-    float sus = (float)P[P_SUSTAIN] * (1.0f / 127.0f);
-    uint32_t gate, vca_gate = P[P_VCA] >= 64u;
+    float m_saw = (float)Q[P_SAW] * (1.0f / 127.0f), m_pulse = (float)Q[P_PULSE] * (1.0f / 127.0f);
+    float m_sub = (float)Q[P_SUB] * (1.0f / 127.0f), m_noise = (float)Q[P_NOISE] * (1.0f / 127.0f);
+    float level = (float)Q[P_LEVEL] * (1.0f / 127.0f);
+    float c_att = OSS_ENV[Q[P_ATTACK]], c_dec = OSS_ENV[Q[P_DECAY]], c_rel = OSS_ENV[Q[P_RELEASE]];
+    float sus = (float)Q[P_SUSTAIN] * (1.0f / 127.0f);
+    uint32_t gate, vca_gate = Q[P_VCA] >= 64u;
 
     /* two players, the keys and the sequencer: the one that struck last plays; a new strike starts the
      * envelope again, a lifted key (or a sequenced note's end) releases it */
@@ -108,30 +108,30 @@ void voice_block(int32_t *out, uint32_t n)
         V.stage = 3u;
 
     /* pitch: glide toward the note, in semitones */
-    V.pitch += (target - V.pitch) * OSS_GLIDE[P[P_GLIDE]];
+    V.pitch += (target - V.pitch) * OSS_GLIDE[Q[P_GLIDE]];
     inc = lerp_tab(OSS_INC, 127u, V.pitch);
     dt = inc;
-    sub_dt = P[P_SUBOCT] >= 64u ? inc * 0.25f : inc * 0.5f;
+    sub_dt = Q[P_SUBOCT] >= 64u ? inc * 0.25f : inc * 0.5f;
 
     /* LFO: a triangle, -1..1, once per block */
-    V.lfo_ph += OSS_LFO[P[P_LFORATE]] * (float)n;
+    V.lfo_ph += OSS_LFO[Q[P_LFORATE]] * (float)n;
     if (V.lfo_ph >= 1.0f) V.lfo_ph -= 1.0f;
     lfo = V.lfo_ph < 0.5f ? 4.0f * V.lfo_ph - 1.0f : 3.0f - 4.0f * V.lfo_ph;
 
     /* pulse width 50 %..95 % (as the knob turns), the LFO on top */
-    pw = 0.5f + (float)P[P_PW] * (0.45f / 127.0f) + lfo * (float)P[P_PWM] * (0.4f / 127.0f);
+    pw = 0.5f + (float)Q[P_PW] * (0.45f / 127.0f) + lfo * (float)Q[P_PWM] * (0.4f / 127.0f);
     if (pw < 0.05f) pw = 0.05f;
     if (pw > 0.95f) pw = 0.95f;
 
     /* the cutoff in semitones (0 = 8 Hz): the knob, the envelope (as it stood at the block's start), the key,
      * the LFO */
-    cut = (float)P[P_CUTOFF] * (135.0f / 127.0f)
-        + V.env * (float)P[P_ENVAMT] * (84.0f / 127.0f)
-        + (V.pitch - 60.0f) * (float)P[P_KEYTRK] * (1.0f / 127.0f)
-        + lfo * (float)P[P_LFOFLT] * (36.0f / 127.0f);
+    cut = (float)Q[P_CUTOFF] * (135.0f / 127.0f)
+        + V.env * (float)Q[P_ENVAMT] * (84.0f / 127.0f)
+        + (V.pitch - 60.0f) * (float)Q[P_KEYTRK] * (1.0f / 127.0f)
+        + lfo * (float)Q[P_LFOFLT] * (36.0f / 127.0f);
     g = lerp_tab(OSS_G, 143u, cut);
     /* stage 1: no resonance (k = sqrt 2); stage 2: resonance 0..127 takes k from 2 to 0.06 */
-    k2 = 2.0f - (float)P[P_RES] * (1.94f / 127.0f);
+    k2 = 2.0f - (float)Q[P_RES] * (1.94f / 127.0f);
     a1 = 1.0f / (1.0f + g * (g + 1.41421356f));
     a2 = g * a1;
     a3 = g * a2;
@@ -216,6 +216,14 @@ void voice_block(int32_t *out, uint32_t n)
     if (!(V.s1a < 50.0f && V.s1a > -50.0f) || !(V.s2a < 50.0f && V.s2a > -50.0f) ||
         !(V.s1b < 50.0f && V.s1b > -50.0f) || !(V.s2b < 50.0f && V.s2b > -50.0f))
         V.s1a = V.s1b = V.s2a = V.s2b = 0.0f;
+}
+
+void voice_block(int32_t *out, uint32_t n)
+{
+    uint8_t Q[NP];
+    uint32_t i;
+    for (i = 0; i < NP; i++) Q[i] = (uint8_t)voice_live(i);
+    voice_run(out, n, Q);
 }
 
 

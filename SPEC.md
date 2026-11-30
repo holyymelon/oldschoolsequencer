@@ -95,20 +95,21 @@ Everywhere: SELECT chooses (track, module, step), ALGO changes the type of the c
 
 | | |
 | --- | --- |
-| Modulators | 8, any type: LFO (synced or free; sine, triangle, saw, square), S&H (with SMOOTH and déjà vu), ENV (from a track's notes), STEP (16 values), CHAOS, key pressure, velocity, MIDI CC |
+| Modulators | 8, any type: LFO (synced 1/16-16 bars or free 0.02-20 Hz; sine, triangle, saw up, saw down, square; phase), S&H (SMOOTH; LOCK and LENGTH: déjà vu), ENV (attack, decay, from a track's notes), STEP (16 values, LENGTH, SMOOTH), CHAOS (a logistic map), VELOCITY (a track's last note), MIDI CC (any number). Key pressure: the FM-1's keys have none |
 | Routes | 64: source, destination, amount (±), optional VIA (a second source scales it) |
 | Destinations | any knob of any module, the track settings (steps, divider, mute), tempo, swing, the macros, the voice, the modulators themselves; never the structure (which modules, where notes go) |
-| Timing | smooth knobs follow at once; stepped knobs (pulses, scale, mode) change at the track's next step; steps and divider at the end of the bar; each route can override |
+| Timing | every 16 samples the modulators move and the routes are added up; the voice follows at once, a module's knobs are read as its track plays a step, a track's steps and divider at the start of its next pass. (A per-route timing override: later, if it's missed) |
 | Assigning | hold LFO and turn a knob: the modulator shown on the MOD screen goes to it, as deep as you turn |
-| On screen | an M on a modulated knob, its live value drawn over its set value; stored values are never changed |
+| On screen | a modulated knob's name inverted; under its value a bar: a tick where it's set, a block where it plays. MODULATION draws the 8 as they played the last 7 seconds; ROUTES lists every route (SOURCE, AMOUNT, VIA on the knobs; FUNC + FX removes one); a modulator's DEEP page draws it big (STEP: its 16 values, 4 at a time). Stored values are never changed |
 
 ## Milestones
 
 1. **Voice** ✔ oscillators, mixer, filter, ADSR, LFO, glide; the dense green screen.
 2. **Engine** ✔ (to try on the FM-1): the pool, lanes, the note pipe, STEPS, EUCLID, CHANCE, TRANSPOSE, QUANTIZE; clock
    (internal + USB, swing); the lanes screen and the four views; the panel takeover; the controls screen; saving.
-3. **Design 2:** tracks (1-8, 1-128 steps, pages and zoom), the RHYTHM and PITCH stacks with links, FX with WHEN,
-   the navigation, full names, big values; modulation (8 modulators, 64 routes).
+3. **Design 2** ✔ tracks (1-8, 1-128 steps, pages and zoom), the RHYTHM and PITCH stacks with links, FX with WHEN,
+   the navigation, full names, big values; **modulation** ✔ (8 modulators: LFO, S&H, ENV, STEP, CHAOS, VELOCITY,
+   MIDI CC; 64 routes with VIA; LFO held + a knob; live bars on modulated knobs).
 4. **Evolving:** TURING, MUTATE (+ FREEZE, UNDO), RANDOM (déjà vu, bias, spread), DRUNK, WEIGHTS.
 5. **Rules and movement:** COND, ACCUM, DIRECTION, ROTATE, MIRROR, RATCHET, ECHO, ARP, HUMANIZE, ORNAMENT, STRUM,
    RECOMBINE, CONNECT, VELO SHAPE, PLOCK; accent and slide on STEPS.

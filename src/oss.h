@@ -109,6 +109,72 @@ int seq_load(void);
 const char *note_name(uint32_t p, char *buf);           /* "C3", "C#3"; REST: "--" */
 const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
 
+/* ---- modulation ----
+ * 8 modulators and 64 routes. A route adds (amount x its source, scaled by VIA's source if it has one) to a knob as
+ * the sequencer and the voice read it; the knob as set is never changed. Destinations, as one number:
+ *   0x1000 | t << 8 | s << 4 | p   track t's slot s (0-2 rhythm, 3-5 pitch, 6-9 FX), knob p (0-7; 8 its link,
+ *                                  10 the link's amount, 11 when, 12 every, 13 chance)
+ *   0x2000 | t << 4 | w            track t's steps (w 0), divider (1), mute (2): taken at the start of its next pass
+ *   0x3000 | w                     tempo (0), swing (1)
+ *   0x4000 | p                     the voice's knob p
+ *   0x5000 | m << 4 | p            modulator m's knob p */
+#define NMOD 8u
+#define NROUTE 64u
+#define NSLOT (NRH + NPI + NFX)
+#define DP_LINK 8u
+#define DP_AMOUNT 10u
+#define DP_WHEN 11u
+#define DP_EVERY 12u
+#define DP_CHANCE 13u
+#define DP_N 14u
+enum { M_OFF, M_LFO, M_SH, M_ENV, M_STEP, M_CHAOS, M_VELO, M_CC, M_NTYPES };
+enum { F_SHAPE = 16, F_STEPS, F_RATE, F_HZ, F_MS, F_TRACK, F_ONOFF };   /* modulators' knob formats */
+
+typedef struct {
+    uint8_t type, p[8];                                 /* p stored as value - lo, like a module's */
+    int8_t val[16];                                     /* STEP: its values, -100..100 */
+} modl_t;
+typedef struct { uint8_t src, via; int8_t amount; uint8_t spare; uint16_t dest; } route_t;   /* src 0: free; 1..8 */
+
+extern const mod_info_t MOD_INFO[M_NTYPES];
+extern modl_t mods[NMOD];
+extern route_t routes[NROUTE];
+extern volatile int16_t mod_out[NMOD];                 /* what each plays now: -32767..32767 (0.. for one-sided) */
+extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI CC modulators */
+
+void mod_init(void);                                    /* main loop, first: tables, and nothing playing */
+void mod_block(uint32_t n);                             /* render: n frames, after the sequencer's */
+void mod_hit(uint32_t t, uint32_t vel);                 /* render: track t played a note (ENV, VELOCITY) */
+void mod_defaults(void);                                /* main loop: the first set's modulators and routes */
+int32_t mod_get(uint32_t m, uint32_t i);                /* a modulator's knob as set */
+void mod_set(uint32_t m, uint32_t i, int32_t v);
+void mod_type(uint32_t m, uint32_t type);               /* its defaults */
+uint32_t mod_bipolar(uint32_t type);
+const char *mod_name(uint32_t m, char *buf);            /* "1 LFO", "3 S&H" */
+const char *mod_fmt(uint32_t m, uint32_t i, char *buf); /* a knob's value in words ("2 BARS", "0.50 HZ") */
+const char *mod_rate(uint32_t m, char *buf);            /* how fast, in words ("" if it has no rate) */
+
+uint16_t dest_slot(uint32_t t, uint32_t si, uint32_t p);
+uint32_t slot_index(uint32_t kind, uint32_t i);        /* 0-2 rhythm, 3-5 pitch, 6-9 FX */
+int dest_range(uint32_t dest, int32_t *lo, int32_t *hi);   /* 0: not a destination (now) */
+int32_t dest_set(uint32_t dest);                        /* as set */
+int32_t dest_live(uint32_t dest);                       /* as played */
+uint32_t dest_routes(uint32_t dest);                    /* how many routes go to it */
+const char *dest_name(uint32_t dest, char *buf);        /* "TRACK 2 EUCLID PULSES", "VOICE CUTOFF" */
+int route_turn(uint32_t src, uint32_t dest, int32_t by);   /* main loop: LFO held + a knob; the route's index, -1 */
+void route_remove(uint32_t r);
+uint32_t route_count(void);
+int route_ok(const route_t *r);                         /* a route a saved set may hold */
+
+/* what the sequencer and the voice read (render): a knob with its routes, clamped to its range */
+int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i);
+uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint32_t hi);   /* link, amount, when... */
+int32_t live_off(uint32_t dest);                        /* the routes' sum, in the knob's own units */
+uint32_t voice_live(uint32_t i);
+
+/* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
+float seq_clock(void);
+
 /* ---- the screens ---- */
 void ui_init(void);
 void ui_event(uint32_t ev, int32_t arg);

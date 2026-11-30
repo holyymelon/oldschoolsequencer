@@ -1,7 +1,8 @@
 # oldschoolsequencer
 
 A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock):
-up to 8 tracks of stacked rhythm, pitch and FX modules that mutate each other, with its own monophonic voice.
+up to 8 tracks of stacked rhythm, pitch and FX modules that mutate each other, 8 modulators routed to any knob, and
+its own monophonic voice.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -53,6 +54,31 @@ solid = a module changed it; an outline = dropped; small = added. The step playi
 SHIFT". The notes come in four views (ARP, again for the next): LIST, GRID, BARS, ROLL; BARS and ROLL zoom out to
 32, 64 or 128 steps (PRESETS). The clock is internal (tempo, swing) or USB MIDI clock. SAVE keeps the whole set.
 
+## Modulation
+
+8 modulators, each any of these:
+
+| Modulator | What it plays |
+| --- | --- |
+| LFO | a wave (sine, triangle, saw up, saw down, square), in time with the tempo (1/16 to 16 bars) or free (0.02-20 Hz) |
+| S&H | a new random value every 1/16 to 16 bars, smoothed or not; LOCK keeps them, so a loop of LENGTH values comes back |
+| ENV | an envelope (attack, decay), started by a track's notes |
+| STEP | its own 16 values, one every 1/16 to 16 bars (set them on its DEEP page) |
+| CHAOS | a restless line that never repeats |
+| VELOCITY | the velocity of a track's last note |
+| MIDI CC | a controller from MIDI in (the mod wheel is 1) |
+
+**Hold LFO and turn any knob, on any page**: the modulator shown on MODULATION goes to that knob, as deep as you turn
+(back to nothing, and the route is gone). 64 routes, each with an amount (±100 %) and an optional VIA: a second
+modulator that scales it (a route VIA the mod wheel only moves while the wheel is up). A route can go to any module's
+knob, a link's type and amount, an FX's WHEN, a track's steps, divider and mute, the tempo and swing, every knob of the
+voice, and the modulators' own knobs. Never to which modules there are or where notes go.
+
+What's set never changes: a modulated knob shows its name inverted, and under its value a bar: the tick where it's
+set, the block where it plays now. A track's steps and divider change at the start of its next pass, never in the
+middle. The first set already moves: 1 LFO opens the voice's filter, 2 LFO and 3 S&H work on track 2's rhythm, and 4
+ENV (track 1's notes) on the voice's resonance.
+
 ## Controls
 
 A button is a page; pressed again, it goes to the next page. The four knobs are always the four values shown in a
@@ -64,15 +90,17 @@ row; SEL goes deeper. GLO held is **FUNC**.
 | EDIT | the chosen track's stacks / again: the module's next page (an FX's WHEN) |
 | ARP | the track's notes / again: the next view |
 | ENV | the voice / again: its next page |
-| SELECT turn | choose: the track, a module or link, the step |
-| ALGO | the chosen module's or link's type; on a "+", adds one |
+| LFO | modulation: the 8 modulators, live / again: every route |
+| LFO held + a knob | route the modulator shown to that knob |
+| SELECT turn | choose: the track, a module or link, the step, the modulator, the route |
+| ALGO | the chosen module's, link's or modulator's type; on a "+", adds one |
 | PRESETS | the page; on the notes: the zoom |
 | KNOB 1-4 | the four values shown |
 | SEL | deeper (every knob, what each link does) / back |
 | FX | add a module to the chosen stack |
 | PLAY / REC | run and stop / the keys write steps |
 | GLO / GLO held | settings / every control |
-| FUNC + FX | remove the chosen module |
+| FUNC + FX | remove the chosen module (on ROUTES: the chosen route) |
 | FUNC + a key | go to track 1-8 |
 | FUNC + ARP | FILL, while held |
 | FUNC + PLAY / SAVE | restart / reload the saved set |
@@ -116,7 +144,7 @@ tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/old
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
-The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes, every link, FLIP evolving, WHEN, 128-step tracks, the clock (internal and USB), recording, FUNC, adding and removing modules, saving, and every screen (pictures in `build/host/`).
+The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes, every link, FLIP evolving, WHEN, 128-step tracks, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob; that nothing as set moves), the clock (internal and USB), recording, FUNC, adding and removing modules, saving, and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

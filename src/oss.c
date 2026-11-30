@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* OLDSCHOOL: a sequencer of stackable modules, with its own monophonic voice, for fm1-dock.
+/* OLDSCHOOL: a sequencer of stacked modules that change each other, with its own monophonic voice, for fm1-dock.
  *
  *   oss_voice.c   the voice: saw, pulse/PWM, sub, noise, 24 dB low-pass, one ADSR, an LFO
- *   oss_seq.c     the sequencer: lanes of modules from one pool, the note pipe, the clock, saving
+ *   oss_seq.c     the sequencer: tracks of stacked rhythm, pitch and FX modules, the clock, saving
+ *   oss_mod.c     modulation: 8 modulators, 64 routes to any knob
  *   oss_ui.c      the screens and the panel: all of the screen (HB_F_SCREEN) and all keys and buttons (HB_F_PANEL)
  *   oss.c         this: the module's calls, MIDI in
  *
@@ -17,6 +18,7 @@ static void render(int32_t *out, uint32_t n)
     for (b = 0; b < n; b += BLK) {
         uint32_t m = n - b < BLK ? n - b : BLK;
         seq_advance(m);
+        mod_block(m);
         voice_block(out + 2u * b, m);
     }
 }
@@ -27,6 +29,7 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
 {
     uint32_t i;
     (void)ch;
+    cc_val[num & 127u] = (uint8_t)(val > 127u ? 127u : val);   /* for MIDI CC modulators */
     switch (num) {                                      /* what fm1-dock's KNOBS CC sends */
     case 74u: i = P_CUTOFF; break;
     case 71u: i = P_RES; break;

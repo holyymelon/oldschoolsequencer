@@ -12,6 +12,9 @@
  *   SEL     DEEP: what the chosen module or link does, and how
  *   ARP     NOTES: the track's steps in the chosen view (LIST, GRID, BARS, ROLL); again: the next view
  *   ENV     the VOICE's pages
+ *   LFO     MODULATION: the 8 modulators, live; again: every ROUTE. Held, with a knob turned anywhere: the modulator
+ *           shown goes to that knob, as deep as it's turned. A modulated knob's name is inverted, and a bar under it
+ *           shows where it plays now (the tick: where it's set)
  *   GLO     SETTINGS (tapped), CONTROLS (held alone); FUNC (held with another control)
  *
  * A step's note: solid = as written; the written note dim and the played one solid = changed; an outline = dropped;
@@ -27,13 +30,16 @@
 #define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* light: rules, empty */
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
-enum { S_TRACKS, S_TRACKSET, S_TRACK, S_DEEP, S_NOTES, S_SET, S_VOICE, S_HELP };
+enum { S_TRACKS, S_TRACKSET, S_TRACK, S_DEEP, S_NOTES, S_SET, S_VOICE, S_HELP, S_MOD, S_MODDEEP };
 static uint32_t scr = S_TRACKS, back_to = S_TRACKS;
 static uint32_t sel, item, page, cursor, zoom, voice_page, set_page, rec_on;
 static int32_t octave;
 static uint8_t key_note[27];
 static uint32_t glo_held, glo_used, glo_long, glo_ms, arp_fill, cursor_ms;
-static char toast_msg[32];
+static uint32_t lfo_held, lfo_used, mod_sel, mod_page, route_sel, step_grp;
+static int16_t scope[NMOD][128];                        /* what each modulator played, the last 7 seconds */
+static uint32_t scope_n, scope_ms;
+static char toast_msg[48];
 static uint32_t toast_until, dirty = 1u, last_paint, led_play = 2u, led_rec = 2u;
 
 /* ---- drawing ---- */
@@ -126,19 +132,32 @@ static void toast(const char *s)
     dirty = 1u;
 }
 
+static uint16_t knob_dest(uint32_t k);
+
 /* the four knobs' values, in a row, in their order: a name above, the value big. A long value may use the
- * empty columns after it; if it can't fit big, it's drawn small, never cut and never into its neighbour. */
+ * empty columns after it; if it can't fit big, it's drawn small, never cut and never into its neighbour.
+ * A modulated knob: its name inverted, and under the value a bar: the tick where it's set, the block where it plays. */
 static void knob_row(int32_t y, const char *const *names, const char *const *values)
 {
     uint32_t i, j;
-    for (i = 0; i < 4u; i++) box(4 + (int32_t)i * 59, y, 55, 1, C2);
+    for (i = 0; i < 4u; i++) box(4 + (int32_t)i * 59, y, 55, 1, C2);   /* (y + 31: the modulated knobs' bars) */
     for (i = 0; i < 4u; i++) {
-        int32_t x = 4 + (int32_t)i * 59, room = 55, n = 0;
+        int32_t x = 4 + (int32_t)i * 59, room = 55, n = 0, lo, hi;
         const char *v = values[i];
+        uint16_t d;
         if (!names[i] || !names[i][0]) continue;
         for (j = i + 1u; j < 4u && (!names[j] || !names[j][0]); j++) room += 59;
         while (v[n]) n++;
-        say(x, y + 4, names[i], C1);
+        d = knob_dest(i);
+        if (d && dest_routes(d) && dest_range(d, &lo, &hi) && hi > lo) {
+            int32_t sx = x + (dest_set(d) - lo) * 54 / (hi - lo), lx = x + (dest_live(d) - lo) * 54 / (hi - lo);
+            box(x - 1, y + 3, width(names[i]) + 2, 9, C1);
+            say(x, y + 4, names[i], C3);
+            for (j = 0; j < 55u; j += 2u) box(x + (int32_t)j, y + 31, 1, 1, C1);   /* its whole range, dotted */
+            box(sx < lx ? sx : lx, y + 30, (sx < lx ? lx - sx : sx - lx) + 1, 3, C1);   /* how far the routes take it */
+            box(sx, y + 29, 1, 5, C1);                  /* where it's set */
+            box(lx - 1, y + 29, 3, 5, C0);              /* where it plays */
+        } else say(x, y + 4, names[i], C1);
         if (n * 12 - 2 <= room) glyphs(x, y + 14, v, C0, 2);
         else if (n * 11 - 1 <= room) glyphs_at(x, y + 14, v, C0, 2, 11);    /* (a pixel closer) */
         else {
@@ -297,7 +316,7 @@ static void fmt_slot(uint32_t kind, const slot_t *s, uint32_t i, char *b) { fmt_
 static uint32_t main_p(uint32_t kind, const slot_t *s) { return kind == KIND_PI && s->type == P_STEPS ? 1u : 0u; }   /* its BASE */
 
 /* ---- TRACKS ---- */
-static void main_knobs(uint32_t t, slot_t **sl, uint32_t *kinds, uint32_t *n)   /* the first 4 modules with knobs */
+static uint32_t main_knobs_at(uint32_t t, slot_t **sl, uint32_t *kinds, uint32_t *idxs, uint32_t *n)
 {
     uint32_t kind, i;
     *n = 0;
@@ -305,9 +324,11 @@ static void main_knobs(uint32_t t, slot_t **sl, uint32_t *kinds, uint32_t *n)   
         for (i = 0; i < stack_used(t, kind) && *n < 4u; i++) {
             slot_t *s = slot_of(t, kind, i);
             if (!slot_info(kind, s->type)->np) continue;
-            sl[*n] = s; kinds[*n] = kind; (*n)++;
+            sl[*n] = s; kinds[*n] = kind; if (idxs) idxs[*n] = i; (*n)++;
         }
+    return *n;
 }
+static void main_knobs(uint32_t t, slot_t **sl, uint32_t *kinds, uint32_t *n) { main_knobs_at(t, sl, kinds, 0, n); }   /* the first 4 modules with knobs */
 
 static void paint_tracks(void)
 {
@@ -439,7 +460,7 @@ static void paint_track(void)
     pagedots(60, pages, page);
     for (i = 0; i < 4u; i++) vals[i][0] = 0;
     if (c.add) {
-        say(4, 74, "ALGO OR FX ADDS A MODULE HERE", C1);
+        say(4, 76, "ALGO OR FX ADDS A MODULE HERE", C1);
     } else if (c.link) {
         static const char *const LN[4] = {"LINK", "BOTH WAYS", "AMOUNT", ""};
         slot_t *s = slot_of(sel, c.kind, c.idx);
@@ -447,7 +468,7 @@ static void paint_track(void)
         cat(vals[1], s->cross ? "ON" : "OFF");
         cat(num(vals[2], s->amount, 0), "%");
         knob_row(70, LN, values);
-        say(4, 104, c.kind == KIND_RH ? "HOW THE TWO RHYTHMS COMBINE" : "HOW THE TWO PITCHES COMBINE", C1);
+        say(4, 106, c.kind == KIND_RH ? "HOW THE TWO RHYTHMS COMBINE" : "HOW THE TWO PITCHES COMBINE", C1);
     } else {
         slot_t *s = slot_of(sel, c.kind, c.idx);
         const mod_info_t *mi = slot_info(c.kind, s->type);
@@ -458,10 +479,10 @@ static void paint_track(void)
             num(vals[1], s->every, 0);
             cat(num(vals[2], s->chance, 0), "%");
             knob_row(70, WN, values);
-            say(4, 104, "WHEN IT ACTS (EVERY: NTH PASS)", C1);
+            say(4, 106, "WHEN IT ACTS (EVERY: NTH PASS)", C1);
         } else if (!mi->np) {
-            say(4, 74, "NO KNOBS: ARP SHOWS ITS NOTES", C1);
-            say(4, 104, mi->about, C1);
+            say(4, 76, "NO KNOBS: ARP SHOWS ITS NOTES", C1);
+            say(4, 106, mi->about, C1);
         } else {
             for (i = 0; i < 4u; i++) {
                 uint32_t pi = page * 4u + i;
@@ -470,7 +491,7 @@ static void paint_track(void)
                 fmt_slot(c.kind, s, pi, vals[i]);
             }
             knob_row(70, names, values);
-            say(4, 104, mi->about, C1);
+            say(4, 106, mi->about, C1);
         }
     }
     box(4, 115, 232, 1, C2);
@@ -546,14 +567,39 @@ static void paint_deep(void)
         say(4, y, "ALL ITS KNOBS", C1);
         y += 11;
         for (i = 0; i < mi->np; i++) {
-            char v[12];
+            char v[28], lv[12];
+            uint16_t d = dest_slot(sel, slot_index(c.kind, c.idx), i);
             fmt_slot(c.kind, s, i, v);
             say(4, y, mi->p[i].name, C0);
+            if (dest_routes(d)) {                       /* as set > as it plays now */
+                char *e = v;
+                fmt_value(mi, i, dest_live(d), lv);
+                while (*e) e++;
+                cat(cat(e, " > "), lv);
+                box(76, y - 1, 9, 9, C1); say(78, y, "M", C3);
+            }
             say_r(236, y, v, C0);
             y += 10;
         }
         y += 8;
-        say(4, y, "MODULATION: THE NEXT MILESTONE", C1);
+        {
+            uint32_t r, any = 0;
+            say(4, y, "MODULATION INTO IT", C1);
+            y += 11;
+            for (r = 0; r < NROUTE && y < 218; r++) {
+                const route_t *rt = &routes[r];
+                char nm[16], b2[40], *q = b2;
+                if (!rt->src || (rt->dest & 0xFFF0u) != (dest_slot(sel, slot_index(c.kind, c.idx), 0) & 0xFFF0u)) continue;
+                if ((rt->dest & 15u) >= 8u) continue;
+                q = cat(q, mod_name(rt->src - 1u, nm)); q = cat(q, " > "); cat(q, mi->p[rt->dest & 7u].name);
+                say(4, y, b2, C0);
+                q = b2; if (rt->amount > 0) q = cat(q, "+"); else if (rt->amount < 0) q = cat(q, "-");
+                cat(num(q, (uint32_t)(rt->amount < 0 ? -rt->amount : rt->amount), 0), "%");
+                say_r(236, y, b2, C0);
+                y += 10; any = 1;
+            }
+            if (!any) say_wrap(4, y, "NONE. HOLD LFO AND TURN ONE OF ITS KNOBS: THE MODULATOR SHOWN ON MODULATION GOES TO IT", C1, 38);
+        }
     }
     footer(F, 4);
 }
@@ -802,7 +848,10 @@ static void paint_voice(void)
         for (r = 0; r < 4u; r++) {
             char v[8];
             voice_value(pg * 4u + r, v);
-            say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C1);
+            if (dest_routes(0x4000u | (pg * 4u + r))) {   /* modulated: its name inverted */
+                box(3 + (int32_t)r * 59, y + 10, width(PARAM_NAME[pg * 4u + r]) + 2, 9, C1);
+                say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C3);
+            } else say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C1);
             say_r(4 + (int32_t)r * 59 + 54, y, v, C0);
         }
     }
@@ -822,7 +871,8 @@ static void paint_help(void)
         "SEQ", "TRACKS / AGAIN: TRACK SET", "EDIT", "THE TRACK / AGAIN: NEXT PAGE",
         "ARP", "ITS NOTES / AGAIN: NEXT VIEW", "ENV", "THE VOICE / AGAIN: NEXT PAGE",
         "SELECT", "CHOOSE: TRACK, MODULE, STEP", "ALGO", "THE CHOSEN THING'S TYPE",
-        "PRESETS", "PAGE (NOTES: ZOOM)", "KNOBS", "THE FOUR VALUES SHOWN",
+        "PRESETS", "PAGE (NOTES: ZOOM)", "LFO", "MODULATION / AGAIN: ROUTES",
+        "LFO+KNOB", "ROUTE THE MODULATOR SHOWN",
         "SEL", "DEEPER / BACK", "FX", "ADD A MODULE",
         "PLAY", "RUN / STOP", "REC", "THE KEYS WRITE STEPS",
         "GLO", "SETTINGS; HELD: FUNC", "FUNC+FX", "REMOVE THE MODULE",
@@ -832,12 +882,205 @@ static void paint_help(void)
     uint32_t i;
     header("CONTROLS");
     for (i = 0; i + 1u < sizeof R / sizeof R[0]; i += 2u) {
-        int32_t y = 14 + (int32_t)(i / 2u) * 12, bw = width(R[i]) + 4;
+        int32_t y = 14 + (int32_t)(i / 2u) * 11, bw = width(R[i]) + 4;
         box(4, y, bw, 10, C0);
         say(6, y + 2, R[i], C3);
         say(66, y + 2, R[i + 1u], C0);
     }
     footer(F, 2);
+}
+
+/* ---- MODULATION ---- */
+static void trace(uint32_t m, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* the last 7 s */
+{
+    int32_t i, prev = -1, bip = (int32_t)mod_bipolar(mods[m].type);
+    for (i = 0; i < w; i++) {
+        uint32_t k = (scope_n + (uint32_t)i * 128u / (uint32_t)w) % 128u;   /* oldest first */
+        int32_t v = scope[m][k], yy;
+        yy = bip ? y + h / 2 - v * (h / 2 - 1) / 32767 : y + h - 1 - (v < 0 ? 0 : v) * (h - 1) / 32767;
+        if (prev < 0) prev = yy;
+        box(x + i, yy < prev ? yy : prev, 1, (yy < prev ? prev - yy : yy - prev) + 1, c);
+        prev = yy;
+    }
+}
+
+static void amount_str(char *b, int32_t a)
+{
+    if (a > 0) b = cat(b, "+"); else if (a < 0) b = cat(b, "-");
+    cat(num(b, (uint32_t)(a < 0 ? -a : a), 0), "%");
+}
+
+static uint32_t route_at(uint32_t i)                    /* the i-th route in use; NROUTE: none */
+{
+    uint32_t r, n = 0;
+    for (r = 0; r < NROUTE; r++) if (routes[r].src && n++ == i) return r;
+    return NROUTE;
+}
+
+static void mod_knobs(const char **names, char (*vals)[16])
+{
+    const mod_info_t *mi = &MOD_INFO[mods[mod_sel].type];
+    uint32_t i;
+    for (i = 0; i < 4u; i++) { names[i] = 0; vals[i][0] = 0; }
+    for (i = 0; i < mi->np && i < 4u; i++) { names[i] = mi->p[i].name; mod_fmt(mod_sel, i, vals[i]); }
+}
+
+static void paint_mod(void)
+{
+    static const char *const F[] = {"LFO+KNOB", "ROUTE", "ALGO", "TYPE", "SEL", "DEEPER"};
+    uint32_t m, r, any = 0;
+    char vals[4][16], nm[16], b[48];
+    const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int32_t y;
+    header("MODULATION");
+    for (m = 0; m < NMOD; m++) {                        /* the eight, as they play */
+        int32_t x = 4 + (int32_t)(m % 4u) * 59, yy = 14 + (int32_t)(m / 4u) * 40;
+        char n[4] = {(char)('1' + m), 0, 0, 0};
+        box(x, yy, 55, 10, m == mod_sel ? C0 : C1);     /* its number on a tag, and what it is, on a bar */
+        box(x, yy, 7, 10, m == mod_sel ? C3 : C0);
+        frame(x, yy, 55, 38, m == mod_sel ? C0 : C2);
+        say(x + 1, yy + 2, n, m == mod_sel ? C0 : C3);
+        say(x + 8, yy + 2, MOD_INFO[mods[m].type].name, C3);
+        if (mods[m].type) trace(m, x + 2, yy + 12, 51, 24, C0);
+        else say(x + 9, yy + 20, "-", C1);
+    }
+    mod_knobs(names, vals);
+    if (mods[mod_sel].type) knob_row(98, names, values);
+    else say(4, 104, "OFF: ALGO CHOOSES WHAT IT IS", C1);
+    y = say_wrap(4, 136, MOD_INFO[mods[mod_sel].type].about, C1, 38) + 4;
+    box(4, y, 232, 1, C2);
+    y += 4;
+    cat(cat(b, mod_name(mod_sel, nm)), " GOES TO");
+    say(4, y, b, C1);
+    y += 11;
+    for (r = 0; r < NROUTE && y < 218; r++) {
+        if (routes[r].src != mod_sel + 1u) continue;
+        dest_name(routes[r].dest, b);
+        say(4, y, b, C0);
+        amount_str(b, routes[r].amount);
+        say_r(236, y, b, C0);
+        y += 10; any = 1;
+    }
+    if (!any) say_wrap(4, y, "NOWHERE YET. HOLD LFO AND TURN ANY KNOB, ON ANY PAGE: IT GOES THERE, AS DEEP AS YOU TURN", C1, 38);
+    footer(F, 6);
+}
+
+static void paint_routes(void)
+{
+    static const char *const F[] = {"SELECT", "PICK", "GLO+FX", "REMOVE", "LFO", "MODULATORS"};
+    static const char *const N[4] = {"SOURCE", "AMOUNT", "VIA", ""};
+    uint32_t n = route_count(), i, first;
+    char vals[4][16], b[48], nm[16], *p;
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("MODULATION > ROUTES");
+    p = num(b, n, 0); cat(p, " OF 64 ROUTES");
+    say(4, 14, b, C1);
+    if (!n) {
+        say_wrap(4, 30, "NONE YET. HOLD LFO AND TURN ANY KNOB, ON ANY PAGE: THE MODULATOR SHOWN ON MODULATION GOES TO IT, "
+                        "AS DEEP AS YOU TURN. TURN IT BACK TO NOTHING AND THE ROUTE IS GONE.", C1, 38);
+        footer(F, 6);
+        return;
+    }
+    if (route_sel >= n) route_sel = n - 1u;
+    first = route_sel < 4u ? 0 : route_sel - 3u;
+    if (first + 8u > n) first = n > 8u ? n - 8u : 0;
+    for (i = first; i < n && i < first + 8u; i++) {     /* two lines a route: where; from what, how deep, via */
+        const route_t *rt = &routes[route_at(i)];
+        int32_t y = 26 + (int32_t)(i - first) * 20;
+        uint16_t c0 = i == route_sel ? C3 : C0, c1 = i == route_sel ? C3 : C1;
+        if (i == route_sel) box(2, y - 2, 236, 20, C0);
+        say(6, y, dest_name(rt->dest, b), c0);
+        p = cat(b, "FROM "); p = cat(p, mod_name(rt->src - 1u, nm));
+        if (rt->via) { p = cat(p, "  VIA "); cat(p, mod_name(rt->via - 1u, nm)); }
+        say(6, y + 9, b, c1);
+        amount_str(b, rt->amount);
+        say_r(234, y + 4, b, c0);
+    }
+    {
+        const route_t *rt = &routes[route_at(route_sel)];
+        mod_name(rt->src - 1u, vals[0]);
+        amount_str(vals[1], rt->amount);
+        if (rt->via) mod_name(rt->via - 1u, vals[2]); else cat(vals[2], "NONE");
+        vals[3][0] = 0;
+        knob_row(194, N, values);
+    }
+    footer(F, 6);
+}
+
+static void paint_moddeep(void)
+{
+    static const char *const F[] = {"SEL", "BACK", "LFO+KNOB", "ROUTE"};
+    char t[48], nm[16], vals[4][16];
+    const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int32_t y;
+    cat(cat(cat(t, "MODULATION > "), mod_name(mod_sel, nm)), " > DEEP");
+    header(t);
+    frame(4, 14, 232, 52, C1);
+    box(5, 39, 230, 1, C2);
+    if (mods[mod_sel].type) trace(mod_sel, 6, 16, 228, 48, C0);
+    y = say_wrap(4, 72, MOD_INFO[mods[mod_sel].type].about, C1, 38) + 4;
+    if (mods[mod_sel].type == M_STEP) {                 /* its 16 values: four at a time on the knobs */
+        static const char *const SN[4][4] = {{"STEP 1", "STEP 2", "STEP 3", "STEP 4"}, {"STEP 5", "STEP 6", "STEP 7", "STEP 8"},
+                                             {"STEP 9", "STEP 10", "STEP 11", "STEP 12"}, {"STEP 13", "STEP 14", "STEP 15", "STEP 16"}};
+        uint32_t i, len = (uint32_t)mod_get(mod_sel, 1);
+        for (i = 0; i < 16u; i++) {
+            int32_t x = 6 + (int32_t)i * 14, v = mods[mod_sel].val[i], h = v * 22 / 100;
+            uint16_t c = i < len ? C0 : C2;
+            box(x, 136, 12, 1, C2);
+            if (h >= 0) box(x, 136 - h, 12, h > 0 ? h : 1, c); else box(x, 137, 12, -h, c);
+            if (i / 4u == step_grp) box(x, 162, 12, 2, C0);
+        }
+        for (i = 0; i < 4u; i++) {
+            int32_t v = mods[mod_sel].val[step_grp * 4u + i];
+            char *p = vals[i];
+            names[i] = SN[step_grp][i];
+            if (v > 0) p = cat(p, "+"); else if (v < 0) p = cat(p, "-");
+            num(p, (uint32_t)(v < 0 ? -v : v), 0);
+        }
+        knob_row(170, names, values);
+        say(4, 208, "SELECT: THE NEXT FOUR STEPS", C1);
+    } else if (mods[mod_sel].type) {
+        uint32_t i;
+        const mod_info_t *mi = &MOD_INFO[mods[mod_sel].type];
+        say(4, y, "ALL ITS KNOBS", C1);
+        y += 11;
+        for (i = 0; i < mi->np; i++) {
+            char v[16];
+            say(4, y, mi->p[i].name, C0);
+            say_r(236, y, mod_fmt(mod_sel, i, v), C0);
+            y += 10;
+        }
+    }
+    footer(F, 4);
+}
+
+/* where a knob on this page goes, for LFO + knob (0: nowhere) */
+static uint16_t knob_dest(uint32_t k)
+{
+    switch (scr) {
+    case S_TRACKS: {
+        slot_t *sl[4];
+        uint32_t kinds[4], idxs[4], n;
+        main_knobs_at(sel, sl, kinds, idxs, &n);
+        return k < n ? dest_slot(sel, slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
+    }
+    case S_TRACKSET: return k == 2u ? 0 : (uint16_t)(0x2000u | sel << 4 | (k == 3u ? 2u : k));
+    case S_TRACK: case S_DEEP: {
+        item_t c = cur_item(0);
+        const slot_t *s = slot_of(sel, c.kind, c.idx);
+        uint32_t si = slot_index(c.kind, c.idx), np, mpages;
+        if (c.add) return 0;
+        if (c.link) return k == 0u ? dest_slot(sel, si, DP_LINK) : k == 2u ? dest_slot(sel, si, DP_AMOUNT) : 0;
+        np = slot_info(c.kind, s->type)->np;
+        mpages = np ? (np + 3u) / 4u : 1u;
+        if (c.kind == KIND_FX && page == mpages) return k < 3u ? dest_slot(sel, si, DP_WHEN + k) : 0;
+        return page * 4u + k < np ? dest_slot(sel, si, page * 4u + k) : 0;
+    }
+    case S_SET: return set_page ? 0 : k == 0u ? 0x3000u : k == 3u ? 0x3001u : 0;
+    case S_VOICE: return (uint16_t)(0x4000u | (voice_page * 4u + k));
+    case S_MOD: return mod_page == 0u && k < MOD_INFO[mods[mod_sel].type].np ? (uint16_t)(0x5000u | mod_sel << 4 | k) : 0;
+    default: return 0;
+    }
 }
 
 /* ---- the frame ---- */
@@ -852,6 +1095,8 @@ static void paint(void)
     case S_SET: paint_set(); break;
     case S_VOICE: paint_voice(); break;
     case S_HELP: paint_help(); break;
+    case S_MOD: if (mod_page) paint_routes(); else paint_mod(); break;
+    case S_MODDEEP: paint_moddeep(); break;
     default: paint_tracks(); break;
     }
 }
@@ -877,6 +1122,13 @@ void ui_draw(uint32_t full)
         glo_long = 1u;
         if (scr != S_HELP) { back_to = scr; scr = S_HELP; }
         dirty = 1u;
+    }
+    if (now - scope_ms >= 55u) {                        /* the modulators, for their pictures */
+        uint32_t m;
+        scope_ms = now;
+        for (m = 0; m < NMOD; m++) scope[m][scope_n % 128u] = mod_out[m];
+        scope_n++;
+        if (scr == S_MOD || scr == S_MODDEEP) dirty = 1u;
     }
     if (led_play != running) { led_play = running; H->led(HB_BTN_PLAY, running ? 1u : 0u); }
     if (led_rec != rec_on) { led_rec = rec_on; H->led(HB_BTN_REC, rec_on ? 1u : 0u); }
@@ -907,9 +1159,34 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note: from the keys
 
 static void go(uint32_t s) { if (s != scr) { scr = s; page = 0; dirty = 1u; } }
 
+static void route_knob(uint32_t k, int32_t arg)         /* LFO held + a knob: the modulator shown goes there */
+{
+    uint16_t d = knob_dest(k);
+    char b[48], nm[16], *p;
+    int r;
+    lfo_used = 1u;
+    if (!d) { toast("THIS KNOB CAN'T BE MODULATED"); return; }
+    if (!mods[mod_sel].type) { toast("THIS MODULATOR IS OFF: ALGO SETS IT"); return; }
+    r = route_turn(mod_sel + 1u, d, arg);
+    if (r < 0) { toast(route_count() >= NROUTE ? "ALL 64 ROUTES ARE IN USE" : "THIS KNOB CAN'T BE MODULATED"); return; }
+    p = cat(b, mod_name(mod_sel, nm));
+    p = cat(p, " > ");
+    {
+        char dn[40], *q = dn;
+        dest_name(d, dn);
+        if (d >> 12 == 1u) { q = dn; while (*q && *q != ' ') q++; if (*q) q++; while (*q && *q != ' ') q++; if (*q) q++; }   /* (no "TRACK n") */
+        p = cat(p, q);
+    }
+    p = cat(p, " ");
+    if (!routes[r].src) cat(p, "GONE");
+    else amount_str(p, routes[r].amount);
+    toast(b);
+}
+
 static void knob(uint32_t k, int32_t arg)
 {
     track_t *tr = &tracks[sel];
+    if (lfo_held) { route_knob(k, arg); dirty = 1u; return; }
     if (glo_held) arg *= 10;                            /* FUNC: ten at a time */
     switch (scr) {
     case S_TRACKS: {
@@ -973,6 +1250,26 @@ static void knob(uint32_t k, int32_t arg)
         P[i] = (uint8_t)clampi((int32_t)P[i] + arg, 0, 127);
         break;
     }
+    case S_MOD:
+        if (!mod_page) {
+            if (mods[mod_sel].type == M_LFO && k == 1u && mod_get(mod_sel, 3)) arg *= 8;   /* in time: a step is a length */
+            mod_set(mod_sel, k, mod_get(mod_sel, k) + arg);
+        } else if (route_count()) {
+            route_t *rt = &routes[route_at(route_sel)];
+            if (k == 0u) rt->src = (uint8_t)(wrap((int32_t)rt->src - 1 + arg, NMOD) + 1u);
+            else if (k == 1u) rt->amount = (int8_t)clampi(rt->amount + arg, -100, 100);
+            else if (k == 2u) rt->via = (uint8_t)wrap((int32_t)rt->via + arg, NMOD + 1u);
+        }
+        break;
+    case S_MODDEEP:
+        if (mods[mod_sel].type == M_STEP) {
+            int8_t *v = &mods[mod_sel].val[(step_grp * 4u + k) % 16u];
+            *v = (int8_t)clampi(*v + arg, -100, 100);
+        } else {
+            if (mods[mod_sel].type == M_LFO && k == 1u && mod_get(mod_sel, 3)) arg *= 8;
+            mod_set(mod_sel, k, mod_get(mod_sel, k) + arg);
+        }
+        break;
     default: break;
     }
     dirty = 1u;
@@ -987,6 +1284,11 @@ static void encoder(uint32_t id, int32_t arg)
         case S_TRACK: { uint32_t n; cur_item(&n); item = (uint32_t)clampi((int32_t)item + arg, 0, (int32_t)n - 1); page = 0; break; }
         case S_NOTES: cursor = wrap((int32_t)cursor + arg, track_len(sel)); cursor_ms = H->ms(); break;
         case S_VOICE: voice_page = wrap((int32_t)voice_page + arg, NPAGE); break;
+        case S_MOD:
+            if (!mod_page) mod_sel = (uint32_t)clampi((int32_t)mod_sel + arg, 0, NMOD - 1);
+            else { uint32_t n = route_count(); route_sel = n ? (uint32_t)clampi((int32_t)route_sel + arg, 0, (int32_t)n - 1) : 0; }
+            break;
+        case S_MODDEEP: step_grp = wrap((int32_t)step_grp + arg, 4); break;
         default: break;
         }
     } else if (id == HB_ENC_ALGORITHM) {
@@ -1003,12 +1305,15 @@ static void encoder(uint32_t id, int32_t arg)
             seq_preview();
         } else if (scr == S_NOTES) {
             set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
+        } else if ((scr == S_MOD && !mod_page) || scr == S_MODDEEP) {
+            mod_type(mod_sel, wrap((int32_t)mods[mod_sel].type + arg, M_NTYPES));
         }
     } else if (id == HB_ENC_PRESETS) {
         if (scr == S_TRACK) { item_t c = cur_item(0); page = wrap((int32_t)page + arg, item_pages(c)); }
         else if (scr == S_NOTES) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
         else if (scr == S_SET) set_page = wrap((int32_t)set_page + arg, 2);
         else if (scr == S_VOICE) voice_page = wrap((int32_t)voice_page + arg, NPAGE);
+        else if (scr == S_MOD) mod_page = wrap((int32_t)mod_page + arg, 2);
     }
     dirty = 1u;
 }
@@ -1027,6 +1332,13 @@ static void button(uint32_t id, int down)
             dirty = 1u;
         } else if (id == HB_BTN_ARP && arp_fill) {
             arp_fill = 0; fill_on = 0; dirty = 1u;
+        } else if (id == HB_BTN_LFO && lfo_held) {
+            lfo_held = 0;
+            if (!lfo_used) {                            /* tapped: modulation, again its routes, again back */
+                if (scr == S_MOD) mod_page = (mod_page + 1u) % 2u;
+                else { scr = S_MOD; mod_page = 0; }
+            }
+            dirty = 1u;
         }
         return;
     }
@@ -1050,9 +1362,16 @@ static void button(uint32_t id, int down)
         if (scr == S_VOICE) voice_page = (voice_page + 1u) % NPAGE;
         else go(S_VOICE);
         break;
-    case HB_BTN_LFO: toast("MODULATION: THE NEXT MILESTONE"); break;
+    case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* (let go: a tap; with a knob turned: a route) */
     case HB_BTN_GLO: glo_held = 1u; glo_used = 0; glo_long = 0; glo_ms = H->ms(); break;
     case HB_BTN_FX:
+        if (scr == S_MOD && mod_page && glo_held) {    /* FUNC+FX on ROUTES: remove the chosen one */
+            if (!route_count()) break;
+            route_remove(route_at(route_sel));
+            if (route_sel && route_sel >= route_count()) route_sel--;
+            toast("ROUTE REMOVED");
+            break;
+        }
         if (scr != S_TRACK && scr != S_DEEP) { go(S_TRACK); break; }
         {
             item_t c = cur_item(0);
@@ -1082,6 +1401,8 @@ static void button(uint32_t id, int down)
         case S_TRACK: go(S_DEEP); break;
         case S_DEEP: scr = S_TRACK; break;
         case S_NOTES: go(S_TRACK); break;
+        case S_MOD: if (!mod_page) { scr = S_MODDEEP; step_grp = 0; } break;
+        case S_MODDEEP: scr = S_MOD; break;
         default: break;
         }
         break;
@@ -1118,6 +1439,7 @@ void ui_init(void)
 {
     scr = S_TRACKS;
     sel = item = page = cursor = zoom = 0;
+    mod_sel = mod_page = route_sel = step_grp = 0;
     dirty = 1u;
     led_play = led_rec = 2u;
 }
