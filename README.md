@@ -88,9 +88,27 @@ A link's AMOUNT sets how often a FLIP happens; BOTH WAYS makes A change B too. P
 
 Every FX has a **WHEN**: ON, SOMETIMES (a pass at random), EVERY (Nth pass), FILL (while SEL + ARP is held), ALTERNATE.
 
-Every **step** has its own NOTE, VELOCITY, LENGTH, ACCENT (louder, the filter's envelope deeper), SLIDE (glides
-into it without starting again), CHANCE, LATE (up to half a step) and its own CUTOFF and DECAY: hold the step in SEQ
-and turn SELECT for its three pages.
+**Writing a line** (SEQ, on the 16 white keys):
+
+- **A tap selects a step** (an empty one gets a note, the last you used); a tap on the selected step turns it off.
+  SEQ's first pages are the selected step's: NOTE, VELOCITY, LENGTH, ACCENT (louder, the filter's envelope deeper);
+  then SLIDE (glides into it without starting again), CHANCE, LATE (up to half a step); then its own CUTOFF and
+  DECAY. No key needs holding (hold several steps to set them together). SELECT on: the track's STEPS, DIVIDER,
+  OUTPUT, MUTE, then the VIEW.
+- **Step record**: REC in SEQ. Every key (or MIDI note) writes the selected step and moves on to the next; SEL
+  tapped leaves a rest; OCT- / OCT+ move the keys' octave; REC again (or leaving SEQ) is done.
+- **The piano roll** (SEQ's view; PRESETS on its VIEW page for LIST, GRID, BARS): a note name on every row, 16
+  steps a page (OCT- / OCT+), the written note an outline and what played solid, joined by a line when a module moved
+  it; under it the selected step spelled out: "STEP 3: C3 > G3 BY SHIFT".
+- Outside SEQ, **the keys light the chosen track's note** as it plays (the keys that pick something keep their own
+  lights).
+- A fresh start (nothing saved) is **a plain set**: track 1 plays exactly what's written, the other tracks empty.
+  GLO's first page: PRESETS chooses a plain set or **the demo** (four tracks that change themselves), SEL loads it.
+  The same page shows when the firmware was built.
+
+**If the white keys play notes in SEQ instead of choosing steps**, fm1-dock's **LOCAL** is OFF (HOME held → OPTIONS
+→ LOCAL → SEL turns it ON): then the keys reach OLDSCHOOL only as MIDI. OLDSCHOOL takes MIDI notes F3-G5 in SEQ as
+its keys anyway and says so once, but elsewhere (the black keys' slots, modulators, scenes, mutes) it needs LOCAL ON.
 
 The screens show what happened to every note: solid = played as written; the written note dim and the played one
 solid = a module changed it; an outline = dropped; small = added. The step playing is spelled out: "7: C3 > G3 BY
@@ -148,22 +166,22 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | | |
 | --- | --- |
 | HOME | every track; the knobs: the chosen track's main knobs / again: PERFORM, ORACLE, SCENES, SONG |
-| SEQ | the chosen track's steps, **on the 16 white keys** / again: the view and zoom |
+| SEQ | the chosen track's steps, **on the 16 white keys**: the selected step's pages, the track's, the view |
 | EDIT | its rhythm and pitch modules |
 | FX | its FX chain |
 | LFO | modulation: the 8 modulators, live / again: their routes / again: where a route goes |
 | ENV | the voice / again: its next page |
-| GLO | settings / again: THE KEY / again: every control |
-| PLAY / REC | run and stop / every key plays and records |
+| GLO | settings (PRESETS: a plain set or the demo) / again: THE KEY / again: every control |
+| PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set |
 | SELECT | the page (the dots at the top right) |
 | ALGORITHM | the track |
-| PRESETS | what goes here: the module in a slot (EMPTY at the left end), the modulator's type, SEQ's view |
+| PRESETS | what goes here: the module in a slot (EMPTY at the left end), the modulator's type, SEQ's view, GLO's new set |
 | KNOB 1-4 | the four values in the row at the bottom of every page |
-| white keys | in SEQ, the steps: off = empty, dim = a note, bright = playing. A tap turns a step on or off; held, the knobs set its NOTE, VELOCITY, LENGTH, ACCENT, and SELECT turns to SLIDE, CHANCE, LATE, then CUTOFF and DECAY (hold several to set them all). On PERFORM and ORACLE, the actions |
+| white keys | in SEQ, the steps: off = empty, dim = a note, bright = playing or held. A tap selects a step (an empty one gets a note); a tap on the selected one turns it off. On PERFORM and ORACLE, the actions |
 | black keys | what the page has: tracks 1-8 (HOME, SEQ); mutes (PERFORM, ORACLE); scenes (SCENES); slots (EDIT: rhythm on the first group of three, pitch on the second; FX: the first four); modulators 1-8 (LFO). Their lights: bright = chosen, dim = in use |
 | other keys | play (with REC, all of them) |
-| OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); elsewhere the octave |
+| OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); in step record and elsewhere the octave |
 | SEL held | the one shift; the screen lists what it does: + a knob, ten at a time; + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute; on SCENES + a black key, keep the scene |
 | ARP | the chosen track's arpeggiator in FX (added if it has none); it glows when the track has one |
 | LFO held + a knob | route the modulator shown to that knob, as deep as you turn (the screen says so while LFO is held) |

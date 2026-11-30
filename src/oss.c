@@ -23,7 +23,7 @@ static void render(int32_t *out, uint32_t n)
     }
 }
 
-static void note(uint32_t ch, uint32_t key, uint32_t vel) { (void)ch; ui_key(key, vel); }
+static void note(uint32_t ch, uint32_t key, uint32_t vel) { (void)ch; ui_note(key, vel); }
 
 static void cc(uint32_t ch, uint32_t num, uint32_t val)
 {

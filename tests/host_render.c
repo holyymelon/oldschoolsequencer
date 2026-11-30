@@ -778,6 +778,66 @@ static void m10_test(void)                              /* the ones that grow, l
     clear_track(7);
 }
 
+static void write_test(void)                            /* writing a line: tap, the STEP page, step record, MIDI keys */
+{
+    uint32_t k, lit = 0, n;
+    uint8_t keep[MAXSTEP];
+    for (k = 0; k < MAXSTEP; k++) keep[k] = tracks[0].note[k];
+    if (running) btn(HB_BTN_PLAY);
+    set.view = VIEW_ROLL;                               /* (as a fresh set opens) */
+    home(); btn(HB_BTN_SEQ);
+    CHECK(ui_where() == (1u << 8 | 0u), "SEQ opens on the selected step's page");
+    tap(WK[2]);                                         /* step 3 holds D#3: a tap selects it, keeps it */
+    CHECK(tracks[0].note[2] == 51, "a tap on a note: selected, still there");
+    enc(HB_ENC_KNOB1, 2);
+    CHECK(tracks[0].note[2] == 53, "KNOB 1 on the STEP page: its note, no key held (%u)", tracks[0].note[2]);
+    tap(WK[2]);
+    CHECK(tracks[0].note[2] == REST, "a tap on the selected step: off");
+    tap(WK[2]);
+    CHECK(tracks[0].note[2] == 53, "and on again, with the last note (%u)", tracks[0].note[2]);
+    shot("seq-roll");
+
+    btn(HB_BTN_REC);                                    /* step record from step 3 */
+    CHECK(leds[HB_BTN_REC] == 1, "REC in SEQ: step record");
+    tap(WK[4]); tap(WK[5]);                             /* C4, D4 */
+    btn(HB_BTN_SEL);                                    /* a rest */
+    M.midi(0x90, 64, 90); run_ms(10, 0); M.midi(0x80, 64, 0); run_ms(10, 0);   /* E4, from MIDI */
+    CHECK(tracks[0].note[2] == 60 && tracks[0].note[3] == 62 && tracks[0].note[4] == REST && tracks[0].note[5] == 64 && tracks[0].vel[5] == 90,
+          "step record: C4 D4, a rest, E4 (from MIDI) (%u %u %u %u)", tracks[0].note[2], tracks[0].note[3], tracks[0].note[4], tracks[0].note[5]);
+    shot("seq-step-record");
+    btn(HB_BTN_REC);
+    CHECK(leds[HB_BTN_REC] == 0, "REC again: done");
+    tap(WK[7]);
+    CHECK(tracks[0].note[7] <= 127u, "the white keys are steps again");
+
+    M.midi(0x90, 53 + 9, 100); run_ms(10, 0); M.midi(0x80, 53 + 9, 0); run_ms(10, 0);   /* LOCAL OFF: key 9 comes back as MIDI */
+    CHECK(tracks[0].note[5] == 64, "a MIDI note in SEQ (LOCAL OFF) acts as its key: step 6 selected (%u)", tracks[0].note[5]);
+    M.midi(0x90, 53 + 9, 100); run_ms(10, 0); M.midi(0x80, 53 + 9, 0); run_ms(10, 0);
+    CHECK(tracks[0].note[5] == REST, "again: off; the keys work as steps");
+
+    btn(HB_BTN_ENV);                                    /* outside SEQ: the keys light the note playing */
+    btn(HB_BTN_PLAY);
+    for (n = 0; n < 200 && !lit; n++) {
+        run_ms(10, 0);
+        if (now_gate[0]) { int32_t kk = (int32_t)now_note[0] - 53; while (kk < 0) kk += 12; while (kk > 26) kk -= 12; lit = LK((uint32_t)kk) == 1; }
+    }
+    btn(HB_BTN_PLAY);
+    CHECK(lit, "ENV: the key of track 1's note lights while it plays");
+
+    btn(HB_BTN_GLO);                                    /* GLO: a plain set, then the demo again */
+    enc(HB_ENC_PRESETS, 1);
+    shot("glo-new-set");
+    btn(HB_BTN_SEL);
+    CHECK(route_count() == 0 && !tracks[1].rh[0].type && tracks[0].rh[0].type == R_STEPS, "GLO, PRESETS, SEL: a plain set");
+    enc(HB_ENC_PRESETS, 2);
+    btn(HB_BTN_SEL);
+    CHECK(route_count() == 4 && tracks[1].rh[0].type == R_EUCLID, "and the demo set again");
+    set.view = VIEW_BARS;
+    for (k = 0; k < MAXSTEP; k++) tracks[0].note[k] = keep[k];
+    seq_preview();
+    home();
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -924,6 +984,11 @@ int main(int argc, char **argv)
     CHECK(M.flags == (HB_F_SCREEN | HB_F_PANEL), "the module must own the screen and the panel");
     CHECK(M.init(&host) == 0, "init");
     M.draw(1);
+    CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].pi[0].type == R_STEPS && !tracks[0].fx[0].type && !tracks[1].rh[0].type
+          && route_count() == 0 && set.view == VIEW_ROLL, "a fresh start: one plain track, nothing routed, the piano roll");
+    CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
+    seq_demo();                                         /* (the tests: the demo set) */
+    set.view = VIEW_BARS;
 
     /* 1. the default set, as written */
     CHECK(disp[0][0].kind == K_CHANGED && disp[0][0].written == 48 && disp[0][0].played == 55 && disp[0][0].by == BY(KIND_FX, F_SHIFT),
@@ -1080,9 +1145,10 @@ int main(int argc, char **argv)
           "held, page 1: ACCENT; page 2: SLIDE, CHANCE 70%%, LATE (%u %u %u)", tracks[0].flags[0], tracks[0].miss[0], tracks[0].late[0]);
     CHECK(tracks[0].lockc[0] == 90 && tracks[0].lockd[0] == 30, "page 3: its own CUTOFF and DECAY (%u %u)", tracks[0].lockc[0], tracks[0].lockd[0]);
     key(WK[0], 1); run_ms(20, 0);
+    enc(HB_ENC_SELECT, -9);                             /* (the pages stay where they were: back to STEP) */
     enc(HB_ENC_KNOB1, -127); enc(HB_ENC_KNOB2, -127); enc(HB_ENC_KNOB3, -127); enc(HB_ENC_KNOB4, -1);
     key(WK[0], 0); run_ms(20, 0);
-    CHECK(tracks[0].note[0] == 0 && tracks[0].vel[0] == 1, "held again: page 1 first (%u)", tracks[0].note[0]);
+    CHECK(tracks[0].note[0] == 0 && tracks[0].vel[0] == 1, "held again, SELECT back: STEP (%u)", tracks[0].note[0]);
     tracks[0].note[0] = 48; tracks[0].vel[0] = 80; tracks[0].gate[0] = 8;
     tracks[0].flags[0] = 0; tracks[0].miss[0] = 0; tracks[0].late[0] = 0; tracks[0].lockc[0] = 0; tracks[0].lockd[0] = 0;
     btn(HB_BTN_PLAY);
@@ -1211,7 +1277,7 @@ int main(int argc, char **argv)
     }
 
     /* 9. modulation: what a route does to the notes and the sound; the knob as set never moves */
-    seq_init();
+    seq_demo();
     CHECK(route_count() == 4, "the first set has 4 routes (%u)", route_count());
     run_ms(500, 0);
     {
@@ -1376,7 +1442,7 @@ int main(int argc, char **argv)
     home();
 
     /* 10. saving: the set comes back, its modulation too */
-    seq_init();
+    seq_demo();
     route_turn(5, 0x4000u | P_RES, 33);
     mods[4].val[3] = -77;
     bank_n = 0;
@@ -1417,6 +1483,8 @@ int main(int argc, char **argv)
     run_ms(10, 0);
     CHECK(!running, "USB stop");
     set.clock = 0;
+
+    write_test();
 
     /* 12. the voice falls silent */
     voice_keys_off();

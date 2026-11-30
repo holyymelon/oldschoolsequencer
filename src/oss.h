@@ -128,7 +128,9 @@ int slot_add(uint32_t t, uint32_t kind);                /* the stack's first emp
 uint32_t track_len(uint32_t t);
 void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n);   /* rhythm module k's hits, as written */
 
-void seq_init(void);                                    /* the default set, or the saved one */
+void seq_init(void);                                    /* the saved set, or a plain one */
+void seq_plain(void);                                   /* a plain set: track 1 plays what's written, the rest empty */
+void seq_demo(void);                                    /* the demo: four tracks that change themselves */
 void seq_advance(uint32_t n);                           /* render: n frames have passed */
 void seq_play(void);                                    /* main loop */
 void seq_stop(void);
@@ -240,6 +242,7 @@ void ui_init(void);
 void ui_event(uint32_t ev, int32_t arg);
 void ui_draw(uint32_t full);
 void ui_key(uint32_t key, uint32_t vel);                /* a note in (keys or MIDI): play it, record it */
+void ui_note(uint32_t key, uint32_t vel);               /* a note from MIDI: in SEQ, F3-G5 act as the keys (LOCAL OFF) */
 uint32_t ui_track(void);                                /* the track chosen (MIDI in plays and sets its voice) */
 uint32_t ui_where(void);                                /* the section and its page: section << 8 | page (the tests) */
 #endif

@@ -753,7 +753,7 @@ static int load_track(uint32_t t)                       /* into tbuf, whole (an 
 
 static void set_defaults(struct oss_set *s)
 {
-    s->tempo = 120u; s->clock = 0; s->view = VIEW_BARS; s->swing = 0; s->ntracks = 4u;
+    s->tempo = 120u; s->clock = 0; s->view = VIEW_ROLL; s->swing = 0; s->ntracks = 4u;
     s->key_root = 0; s->mood = 2; s->walk = 0; s->walk_dir = 0; s->energy = 0; s->steer = 0;
     s->weather = 0; s->heartbeat = 0; s->transpose = 64u; s->keys_mode = 0;
     s->oracle_every = 0; s->oracle_deck = 0; s->scene_a = 0; s->scene_b = 1; s->fade = 0; s->song_on = 0;
@@ -807,19 +807,20 @@ static const uint8_t SOUNDS[3][NP] = {
     {0, 60, 0, 30,   20, 0, 0, 52,    80, 80, 30, 100,  0, 20, 0, 15,   60, 0, 0, 0},
 };
 
-void seq_init(void)
+static const uint8_t BASS[16] = {48, REST, 51, REST, 48, REST, 53, REST, 46, REST, 51, REST, 48, REST, 55, 53};
+static const uint8_t LEAD[16] = {60, REST, REST, 63, REST, REST, 67, REST, 65, REST, REST, 63, REST, 62, REST, REST};
+
+static void set_clear(void)                             /* every track empty, the settings as new (render may be playing) */
 {
-    static const uint8_t BASS[16] = {48, REST, 51, REST, 48, REST, 53, REST, 46, REST, 51, REST, 48, REST, 55, 53};
-    static const uint8_t LEAD[16] = {60, REST, REST, 63, REST, REST, 67, REST, 65, REST, REST, 63, REST, 62, REST, REST};
     uint32_t t, s;
     for (t = 0; t < NTRACK; t++) {
         track_t *tr = &tracks[t];
         uint32_t k;
-        tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
-        for (k = 0; k < NP; k++) tr->snd[k] = t >= 1u && t <= 3u ? SOUNDS[t - 1u][k] : DEF[k];
-        for (k = 0; k < NRH; k++) tr->rh[k].type = 0;
+        for (k = 0; k < NRH; k++) tr->rh[k].type = 0;   /* (silent first, then the rest) */
         for (k = 0; k < NPI; k++) tr->pi[k].type = 0;
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
+        tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
+        for (k = 0; k < NP; k++) tr->snd[k] = t >= 1u && t <= 3u ? SOUNDS[t - 1u][k] : DEF[k];
         for (s = 0; s < MAXSTEP; s++) {
             tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u;
             tr->flags[s] = 0; tr->miss[s] = 0; tr->late[s] = 0; tr->lockc[s] = 0; tr->lockd[s] = 0;
@@ -828,11 +829,37 @@ void seq_init(void)
     }
     set_defaults(&set);
     scene_init();
-    mod_init();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     for (t = 0; t < NMOD; t++) mods[t].type = 0;
-    if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
+}
 
+/* a plain set: track 1 plays exactly the notes written (a bass line), the others empty, nothing routed */
+void seq_plain(void)
+{
+    uint32_t t;
+    set_clear();
+    write_notes(0, BASS, 16);
+    slot_add(0, KIND_RH); slot_add(0, KIND_PI);
+    mod_defaults();
+    for (t = 0; t < NROUTE; t++) routes[t].src = 0;
+    for (t = 0; t < NTRACK; t++) take_len(t);
+    seq_preview();
+}
+
+void seq_init(void)
+{
+    uint32_t t;
+    mod_init();
+    set_clear();
+    if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
+    seq_plain();
+}
+
+/* the demo: four tracks that change themselves */
+void seq_demo(void)
+{
+    uint32_t t;
+    set_clear();
     /* 1: a bass line you wrote, a fifth up every 4th step, in C minor */
     write_notes(0, BASS, 16);
     slot_add(0, KIND_RH); slot_add(0, KIND_PI);

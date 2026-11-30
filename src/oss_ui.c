@@ -29,11 +29,14 @@
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO };
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_N };   /* HOME's pages */
+enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF };   /* what a key held is doing */
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
-static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row, held_page;
+static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row;
+static uint32_t note_ms, midi_said, glo_pick;            /* a step heard while its note turns; LOCAL OFF said once; GLO's set to load */
+static uint8_t note_on = 0xFFu;
 static int32_t octave;
 static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
@@ -361,7 +364,7 @@ static uint32_t npages(void)
 {
     uint32_t w, k;
     switch (sec) {
-    case S_SEQ: return 2u;
+    case S_SEQ: return SP_N;
     case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
     case S_ENV: return NPAGE;
@@ -381,7 +384,7 @@ static uint16_t knob_dest(uint32_t k)
         main_knobs_at(sel, sl, kinds, idxs, &n);
         return k < n ? dest_slot(sel, slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
     }
-    case S_SEQ: return page == 0u && !held_steps && k != 2u ? (uint16_t)(0x2000u | sel << 4 | (k == 3u ? 2u : k)) : 0;
+    case S_SEQ: return page == SP_TRACK && k != 2u ? (uint16_t)(0x2000u | sel << 4 | (k == 3u ? 2u : k)) : 0;
     case S_EDIT: case S_FX: {
         uint32_t kind, idx, what, kp, si;
         const slot_t *s;
@@ -704,11 +707,28 @@ static void view_grid(uint32_t ws)
     }
 }
 
+static void step_info(uint32_t st, char *b)             /* "STEP 5: C3 > G3 BY SHIFT" */
+{
+    const disp_t *d = &disp[sel][st % MAXSTEP];
+    char n1[5], *p = num(cat(b, "STEP "), st + 1u, 0);
+    p = cat(p, ": ");
+    switch (d->kind) {
+    case K_WRITTEN: cat(p, note_name(d->played, n1)); break;
+    case K_CHANGED: p = cat(cat(cat(p, note_name(d->written, n1)), " > "), note_name(d->played, n1)); cat(cat(p, " BY "), by_name(d->by)); break;
+    case K_DROPPED: p = cat(cat(p, note_name(d->written, n1)), " DROPPED"); if (d->by) cat(cat(p, " BY "), by_name(d->by)); break;
+    case K_ADDED: p = cat(cat(p, note_name(d->played, n1)), " ADDED"); if (d->by) cat(cat(p, " BY "), by_name(d->by)); break;
+    default: cat(p, tracks[sel].note[st % MAXSTEP] <= 127u ? note_name(tracks[sel].note[st % MAXSTEP], n1) : "A REST"); break;
+    }
+}
+
+/* the piano roll: a note name for every row, the written note an outline, what played solid (a line between them
+ * when a module moved it), the selected step framed, the playing one marked below */
 static void view_roll(uint32_t ws, uint32_t span)
 {
-    uint32_t lo = 127u, hi = 0u, s, len = track_len(sel);
-    const int32_t top = 26, rh = 10, rows = 15;
-    int32_t r, cw = 192 / (int32_t)span;
+    uint32_t lo = 127u, hi = 0u, s, len = track_len(sel), c = tracks[sel].note[cursor % MAXSTEP];
+    const int32_t top = 26, rh = 10, rows = 15, gx = 28, gw = 208;
+    int32_t r, cw = gw / (int32_t)span;
+    char b[48];
     if (cw < 1) cw = 1;
     for (s = 0; s < len; s++) {
         const disp_t *d = &disp[sel][s];
@@ -716,39 +736,48 @@ static void view_roll(uint32_t ws, uint32_t span)
         if (d->written <= 127u) { if (d->written < lo) lo = d->written; if (d->written > hi) hi = d->written; }
         if (d->played <= 127u) { if (d->played < lo) lo = d->played; if (d->played > hi) hi = d->played; }
     }
+    if (c <= 127u) { if (c < lo) lo = c; if (c > hi) hi = c; }
     if (lo > hi) { lo = 48u; hi = 60u; }
     lo = (lo + hi) / 2u > 7u ? (lo + hi) / 2u - 7u : 0u;
+    if (c <= 127u && c < lo) lo = c;                    /* (the selected step's note always in sight) */
+    if (c <= 127u && c > lo + (uint32_t)rows - 1u) lo = c - (uint32_t)rows + 1u;
     if (lo > 113u) lo = 113u;
     for (r = 0; r < rows; r++) {
         uint32_t p = lo + (uint32_t)(rows - 1 - r), black = (0x54Au >> (p % 12u)) & 1u;
         int32_t y = top + r * rh;
         char n1[5];
-        box(4, y, 14, rh - 1, black ? C0 : C3);
-        frame(4, y, 14, rh, C1);
-        if (p % 12u == 0u) say(20, y + 2, note_name(p, n1), C1);
-        if (black) box(44, y, 192, rh, C2);
+        if (black) box(gx, y, gw, rh, C2);
+        if (p % 12u == 0u) box(gx, y + rh - 1, gw, 1, C1);   /* a C: a line under its row */
+        say(2, y + 2, note_name(p, n1), black ? C1 : C0);
     }
     for (s = 0; s < span && ws + s < len; s++) {
         uint32_t st = ws + s, top_p = lo + (uint32_t)rows - 1u;
         const disp_t *d = &disp[sel][st];
-        int32_t x = 44 + (int32_t)s * cw, w = cw > 2 ? cw - 2 : 1;
+        int32_t x = gx + (int32_t)s * cw, w = cw > 2 ? cw - 2 : 1;
         int32_t yw = d->written <= 127u && d->written >= lo && d->written <= top_p ? top + (int32_t)(top_p - d->written) * rh : -100;
         int32_t yp = d->played <= 127u && d->played >= lo && d->played <= top_p ? top + (int32_t)(top_p - d->played) * rh : -100;
         if (st % 4u == 0u && cw > 3) box(x, top, 1, rows * rh, C1);
+        if (st == cursor) frame(x, top - 1, cw, rows * rh + 2, C0);   /* the selected step */
         switch (d->kind) {
         case K_WRITTEN: if (yp >= 0) box(x + 1, yp + 1, w, rh - 2, C0); break;
         case K_CHANGED:
             if (yw >= 0 && w > 2) frame(x + 1, yw + 1, w, rh - 2, C1);
-            if (yw >= 0 && yp >= 0) { int32_t a = yw < yp ? yw : yp, b = yw < yp ? yp : yw; box(x + 1 + w / 2, a + rh / 2, 1, b - a, C1); }
+            if (yw >= 0 && yp >= 0) { int32_t a2 = yw < yp ? yw : yp, b2 = yw < yp ? yp : yw; box(x + 1 + w / 2, a2 + rh / 2, 1, b2 - a2, C1); }
             if (yp >= 0) box(x + 1, yp + 1, w, rh - 2, C0);
             break;
         case K_DROPPED: if (yw >= 0) { if (w > 2) frame(x + 1, yw + 1, w, rh - 2, C1); else box(x + 1, yw + 4, w, 1, C1); } break;
         case K_ADDED: if (yp >= 0) box(x + 1 + w / 4, yp + 2, w - w / 2 > 0 ? w - w / 2 : 1, rh - 4, C0); break;
-        default: break;
+        default:
+            if (d->kind == K_NONE && tracks[sel].note[st] <= 127u) {   /* written but not played (no rhythm module here) */
+                uint32_t q = tracks[sel].note[st];
+                if (q >= lo && q <= top_p && w > 2) frame(x + 1, top + (int32_t)(top_p - q) * rh + 1, w, rh - 2, C1);
+            }
+            break;
         }
-        if (running && pos[sel] == st) box(x + 1, top + rows * rh + 1, w, 2, C0);
-        if (st == cursor) box(x + 1, top + rows * rh + 4, w, 1, C1);
+        if (running && pos[sel] == st) box(x + 1, top + rows * rh + 2, w, 3, C0);
     }
+    step_info(cursor, b);
+    say(4, 180, b, C0);
 }
 
 static int first_held(void)                             /* the first white key held, as a step; -1 none */
@@ -760,20 +789,25 @@ static int first_held(void)                             /* the first white key h
 
 static void paint_seq(void)
 {
-    static const char *const F[] = {"WHITE KEYS", "STEPS", "OCT", "PAGES", "PRESETS", "VIEW"};
+    static const char *const F[] = {"TAP", "SELECT", "AGAIN", "OFF", "REC", "STEP RECORD"};
+    static const char *const FR[] = {"KEYS", "A NOTE, THEN ON", "SEL", "A REST", "REC", "DONE"};
+    static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW"};
     uint32_t span = note_span(), ws = win_start(sel, span), len = track_len(sel);
     char t[48], vals[4][12], *p;
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    int h = first_held();
+    int h;
+    uint32_t st;
     if (cursor >= len) cursor = len - 1u;
+    h = first_held();
+    st = h >= 0 ? (uint32_t)h : cursor;
     p = cat(t, "SEQ > TRACK ");
     p = num(p, sel + 1u, 0);
-    if (page == 0u) {
-        p = cat(p, " > STEPS "); p = num(p, ws + 1u, 0); p = cat(p, "-"); num(p, ws + span < len ? ws + span : len, 0);
-    } else cat(p, " > VIEW");
+    if (rec_on) cat(p, " > STEP RECORD");
+    else if (page <= SP_LOCKS) { p = cat(p, " > STEP "); num(p, st + 1u, 0); }
+    else { p = cat(p, " > "); cat(p, PG[page % SP_N]); }
     header(t);
     step_map();
-    pagedots(14, 2, page);
+    pagedots(14, SP_N, page);
     switch (set.view) {
     case VIEW_LIST: view_list(ws); break;
     case VIEW_GRID: view_grid(ws); break;
@@ -783,52 +817,50 @@ static void paint_seq(void)
         bars(sel, 22, 26, 214, 146, ws, span, 0);
         for (s = 0; s < span && ws + s < len; s++) {    /* the numbers of the beats, and the cursor's */
             char b[4];
-            uint32_t st = ws + s;
+            uint32_t q = ws + s;
             int32_t x = 22 + (int32_t)(s * 214u / span), cx;
-            if (st % (span / 4u) != 0u && st != cursor) continue;
-            num(b, st + 1u, 0);
+            if (q % (span / 4u) != 0u && q != cursor) continue;
+            num(b, q + 1u, 0);
             cx = x + (int32_t)(107u / span) - width(b) / 2;
             if (cx < 4) cx = 4;
-            if (st == cursor) { box(cx - 2, 176, width(b) + 4, 11, C1); say(cx, 178, b, C3); }
-            else say(cx, 178, b, running && pos[sel] == st ? C0 : C1);
+            if (q == cursor) { box(cx - 2, 176, width(b) + 4, 11, C1); say(cx, 178, b, C3); }
+            else say(cx, 178, b, running && pos[sel] == q ? C0 : C1);
         }
         break;
     }
     }
     for (h = 0; h < 4; h++) vals[h][0] = 0;
-    h = first_held();
-    if (h >= 0) {                                       /* a step held: its knobs, three pages (SELECT) */
+    {
         const track_t *tr = &tracks[sel];
-        pagedots(KNOB_Y - 8, 3, held_page);
-        if (held_page == 0u) {
+        int on = tr->note[st] <= 127u;
+        if (page == SP_STEP) {                          /* the selected step (or the ones held) */
             names[0] = "NOTE"; names[1] = "VELOCITY"; names[2] = "LENGTH"; names[3] = "ACCENT";
-            note_name(tr->note[h], vals[0]);
-            num(vals[1], tr->vel[h], 0);
-            cat(num(vals[2], tr->gate[h], 0), "/16");
-            cat(vals[3], tr->flags[h] & ST_ACCENT ? "ON" : "OFF");
-        } else if (held_page == 1u) {
+            if (on) { note_name(tr->note[st], vals[0]); num(vals[1], tr->vel[st], 0); cat(num(vals[2], tr->gate[st], 0), "/16"); }
+            else { cat(vals[0], "REST"); cat(vals[1], "-"); cat(vals[2], "-"); }
+            cat(vals[3], tr->flags[st] & ST_ACCENT ? "ON" : "OFF");
+        } else if (page == SP_MORE) {
             names[0] = "SLIDE"; names[1] = "CHANCE"; names[2] = "LATE";
-            cat(vals[0], tr->flags[h] & ST_SLIDE ? "ON" : "OFF");
-            cat(num(vals[1], 100u - (tr->miss[h] > 100u ? 100u : tr->miss[h]), 0), "%");
-            cat(num(vals[2], (uint32_t)tr->late[h] * 100u / 48u, 0), "%");
-        } else {
+            cat(vals[0], tr->flags[st] & ST_SLIDE ? "ON" : "OFF");
+            cat(num(vals[1], 100u - (tr->miss[st] > 100u ? 100u : tr->miss[st]), 0), "%");
+            cat(num(vals[2], (uint32_t)tr->late[st] * 100u / 48u, 0), "%");
+        } else if (page == SP_LOCKS) {
             names[0] = "CUTOFF"; names[1] = "DECAY";
-            if (tr->lockc[h]) num(vals[0], tr->lockc[h] - 1u, 0); else cat(vals[0], "AS SET");
-            if (tr->lockd[h]) num(vals[1], tr->lockd[h] - 1u, 0); else cat(vals[1], "AS SET");
+            if (tr->lockc[st]) num(vals[0], tr->lockc[st] - 1u, 0); else cat(vals[0], "AS SET");
+            if (tr->lockd[st]) num(vals[1], tr->lockd[st] - 1u, 0); else cat(vals[1], "AS SET");
+        } else if (page == SP_TRACK) {
+            names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
+            num(vals[0], len, 0);
+            num(vals[1], tr->div < 1u ? 1u : tr->div, 0);
+            cat(vals[2], tr->dest == DEST_VOICE ? "VOICE" : "OFF");
+            cat(vals[3], tr->mute ? "ON" : "OFF");
+        } else {
+            names[0] = "VIEW"; names[1] = "ZOOM";
+            cat(vals[0], VIEW_NAME[set.view % VIEW_N]);
+            num(vals[1], 16u << zoom, 0);
         }
-    } else if (page == 0u) {
-        names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
-        num(vals[0], len, 0);
-        num(vals[1], tracks[sel].div < 1u ? 1u : tracks[sel].div, 0);
-        cat(vals[2], tracks[sel].dest == DEST_VOICE ? "VOICE" : "OFF");
-        cat(vals[3], tracks[sel].mute ? "ON" : "OFF");
-    } else {
-        names[0] = "VIEW"; names[1] = "ZOOM";
-        cat(vals[0], VIEW_NAME[set.view % VIEW_N]);
-        num(vals[1], 16u << zoom, 0);
     }
     knob_row(KNOB_Y, names, values);
-    footer(F, 6);
+    footer(rec_on ? FR : F, 6);
 }
 
 /* ---- EDIT and FX: a slot's module, page by page ---- */
@@ -1265,7 +1297,7 @@ static void paint_glo(void)
         char vals[4][10];
         const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
         header("GLO > SETTINGS");
-        pagedots(14, 2, page);
+        pagedots(14, 3, page);
         num(vals[0], set.tempo, 0);
         vals[1][0] = 0; cat(vals[1], set.clock ? "USB" : "INTERNAL");
         num(vals[2], ntr(), 0);
@@ -1273,6 +1305,19 @@ static void paint_glo(void)
         say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK. CLOCK USB: FOLLOW MIDI CLOCK, START AND STOP FROM THE COMPUTER. "
                         "TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
         say_wrap(4, 100, "GLO AGAIN: THE KEY. AND AGAIN: EVERY CONTROL, ON ONE PAGE.", C1, 38);
+        if (glo_pick) {                                 /* PRESETS: a new set to start from */
+            box(2, 126, 236, 26, C0);
+            say(6, 130, glo_pick == 1u ? "START A PLAIN SET: TRACK 1 AS WRITTEN?" : "LOAD THE DEMO SET: 4 TRACKS?", C3);
+            say(6, 141, "SEL: YES. UNSAVED CHANGES GO.", C3);
+        } else {
+            char b[40], *q = cat(b, "BUILT "), d[] = __DATE__;
+            uint32_t i;
+            for (i = 0; d[i]; i++) if (d[i] >= 'a' && d[i] <= 'z') d[i] = (char)(d[i] - 32);   /* (the font: capitals) */
+            q = cat(cat(q, d), " ");
+            cat(q, __TIME__);
+            say(4, 130, "PRESETS: A PLAIN SET, OR THE DEMO", C1);
+            say(4, 150, b, C1);
+        }
         knob_row(KNOB_Y, N, values);
         footer(F, 4);
     } else if (page == 1u) {
@@ -1303,8 +1348,8 @@ static void paint_glo(void)
             "FX", "THE FX CHAIN", "LFO", "MODULATION", "ENV", "THE VOICE", "GLO", "SETTINGS, AND THIS PAGE",
             "AGAIN", "A BUTTON AGAIN: NEXT PAGE", "SELECT", "THE PAGE", "ALGO", "THE TRACK",
             "PRESETS", "WHAT GOES HERE (EMPTY TOO)", "KNOBS", "THE ROW AT THE BOTTOM",
-            "BLACK KEYS", "TRACKS, SLOTS, MODULATORS", "WHITE KEYS", "SEQ: STEPS. ELSE: PLAY",
-            "OCT", "STEP PAGES, OR OCTAVE", "REC", "THE KEYS PLAY AND RECORD",
+            "BLACK KEYS", "TRACKS, SLOTS, MODULATORS", "WHITE KEYS", "SEQ: TAP A STEP. ELSE: PLAY",
+            "OCT", "STEP PAGES, OR OCTAVE", "REC", "SEQ: STEP RECORD. ELSE: RECORD",
             "SAVE HELD", "SAVE THE SET", "SEL HELD", "MORE: THE SCREEN SAYS WHAT", "LFO+KNOB", "ROUTE THE MODULATOR SHOWN",
         };
         uint32_t i;
@@ -1368,6 +1413,31 @@ static void paint(void)
 /* ---- the lights: the button you're in; the keys' steps, tracks, slots ---- */
 static void led(uint32_t id, uint32_t on) { if (led_now[id] != on) { led_now[id] = (uint8_t)on; H->led(id, on); } }
 
+static int key_has_role(uint32_t k)                     /* the key does something on this page (not a note) */
+{
+    int b = BLACK_OF[k], w = WHITE_OF[k];
+    uint32_t i;
+    switch (sec) {
+    case S_HOME:
+        if (page == HP_PERFORM || page == HP_ORACLE) return (w >= 0 && w < PF_N) || (b >= 0 && b < 8);
+        if (page == HP_SCENES) return b >= 0 && b < (int)NSCENE;
+        return b >= 0 && b < 8;
+    case S_SEQ: return 1;
+    case S_EDIT: for (i = 0; i < 6u; i++) if (EDIT_BLACK[i] == (uint8_t)b && b >= 0) return 1; return 0;
+    case S_FX: return b >= 0 && b < (int)NFX;
+    case S_LFO: return b >= 0 && b < (int)NMOD;
+    default: return 0;
+    }
+}
+
+static uint32_t playing_key(void)                       /* the key of the chosen track's note (an octave that fits) */
+{
+    int32_t k = (int32_t)now_note[sel] - 53 - 12 * octave;
+    while (k < 0) k += 12;
+    while (k > 26) k -= 12;
+    return (uint32_t)k;
+}
+
 static void lights(void)
 {
     static const uint8_t SECBTN[7] = {HB_BTN_HOME, HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_FX, HB_BTN_LFO, HB_BTN_ENV, HB_BTN_GLO};
@@ -1400,6 +1470,7 @@ static void lights(void)
                     }
             } else if (sec == S_FX && b >= 0 && b < (int)NFX) on = (uint32_t)b == f_slot ? 1u : tracks[sel].fx[b].type ? 2u : 0u;
             else if (sec == S_LFO && b >= 0 && b < (int)NMOD) on = (uint32_t)b == mod_sel ? 1u : mods[b].type ? 2u : 0u;
+            else if (sec != S_SEQ && !key_has_role(k) && now_gate[sel] && k == playing_key()) on = 1u;   /* the note playing */
         }
         led(HB_LED_KEY(k), on);
     }
@@ -1420,7 +1491,8 @@ void ui_draw(uint32_t full)
         if (oracle_n != said) { said = oracle_n; toast(oracle_said); }   /* the ORACLE's card */
     }
     if (save_held && !save_done && now - save_ms >= 700u) { save_done = 1u; toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); }
-    if (running && !held_steps && track_len(sel) > 16u && now - page_ms > 4000u && step_page != pos[sel] / 16u) {
+    if (note_on <= 127u && now - note_ms > 300u) { voice_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
+    if (running && !rec_on && !held_steps && track_len(sel) > 16u && now - page_ms > 4000u && step_page != pos[sel] / 16u) {
         step_page = pos[sel] / 16u;                     /* left alone, the step page follows the playhead */
         dirty = 1u;
     }
@@ -1435,6 +1507,22 @@ void ui_draw(uint32_t full)
 /* ---- the panel ---- */
 uint32_t ui_track(void) { return sel; }
 
+static void key_down(uint32_t k, uint32_t vel);
+static void key_up(uint32_t k);
+
+/* With fm1-dock's LOCAL OFF the FM-1's keys never reach the module as keys: they go out as MIDI and come back as
+ * notes (a computer, or an emulator, playing them back). In SEQ, where the keys are the steps, a note F3-G5 is taken
+ * as that key, and the first time the screen says why. */
+void ui_note(uint32_t key, uint32_t vel)
+{
+    if (sec == S_SEQ && !rec_on && key >= 53u && key <= 79u) {
+        if (vel && !midi_said) { midi_said = 1u; toast("MIDI KEYS: IS FM1-DOCK'S LOCAL OFF?"); }
+        if (vel) key_down(key - 53u, vel); else key_up(key - 53u);
+        return;
+    }
+    ui_key(key, vel);
+}
+
 void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys or MIDI: on the chosen track's voice; with REC, recorded */
 {
     track_t *tr = &tracks[sel];
@@ -1442,6 +1530,19 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
     voice_key(sel, key, vel);
     if (vel) shadow_add(key);                           /* (SHADOW hears every key) */
     if (!vel || !rec_on) return;
+    if (sec == S_SEQ) {                                 /* step record: the selected step, then on to the next */
+        s = cursor % MAXSTEP;
+        if (tr->note[s] > 127u) tr->gate[s] = 8u;
+        tr->note[s] = (uint8_t)key;
+        tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
+        last_note[sel] = (uint8_t)key;
+        cursor = (s + 1u) % track_len(sel);
+        step_page = cursor / 16u;
+        page_ms = H->ms();
+        seq_preview();
+        dirty = 1u;
+        return;
+    }
     s = running ? pos[sel] % MAXSTEP : cursor % MAXSTEP;
     tr->note[s] = (uint8_t)key;
     tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
@@ -1454,7 +1555,8 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
 static void go(uint32_t s)                              /* a section's button: in, or its next page */
 {
     if (sec == s) page = (page + 1u) % npages();
-    else { sec = s; page = 0; }
+    else { if (sec == S_SEQ && rec_on) rec_on = 0; sec = s; page = 0; }   /* (leaving SEQ: step record done) */
+    glo_pick = 0;
     held_steps = 0;
     dirty = 1u;
 }
@@ -1470,6 +1572,7 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
 {
     track_t *tr = &tracks[sel];
     uint32_t st = step_page * 16u + w, bit = 1u << w;
+    uint32_t was = cursor;
     if (st >= track_len(sel)) { char b[40]; num(cat(b, "THIS TRACK HAS STEPS 1-"), track_len(sel), 0); toast(b); return; }
     cursor = st;
     page_ms = H->ms();
@@ -1481,12 +1584,12 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
         toast(b);
         return;
     }
-    if (!held_steps) held_page = 0;
     held_steps |= bit;
     held_st[w] = (uint8_t)st;
     held_turned &= ~bit;
-    if (tr->note[st] <= 127u) held_on |= bit;
+    if (tr->note[st] <= 127u) { if (was == st) held_on |= bit; else held_on &= ~bit; }   /* (the selected one: off on a tap) */
     else { held_on &= ~bit; tr->note[st] = last_note[sel]; tr->vel[st] = 100u; tr->gate[st] = 8u; seq_preview(); }
+    if (page >= SP_TRACK) page = SP_STEP;                /* a step chosen: its knobs */
     if (!running) voice_key(sel, tr->note[st], tr->vel[st]);   /* stopped: hear it */
 }
 
@@ -1497,7 +1600,7 @@ static void step_up(uint32_t w)
     if (!(held_steps & bit)) return;
     held_steps &= ~bit;
     if (!running) voice_key(sel, tr->note[st] <= 127u ? tr->note[st] : last_note[sel], 0);
-    if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on a note: off */
+    if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on the selected note: off */
 }
 
 static void key_down(uint32_t k, uint32_t vel)
@@ -1694,17 +1797,17 @@ static void knob(uint32_t k, int32_t arg)
         break;
     }
     case S_SEQ:
-        if (held_steps) {                               /* the steps held */
-            uint32_t w;
+        if (page <= SP_LOCKS) {                         /* the steps held, else the selected one */
+            uint32_t w, many = held_steps ? held_steps : 1u;
             for (w = 0; w < 16u; w++) {
-                uint32_t s = held_st[w];
-                if (!(held_steps & (1u << w))) continue;
-                if (held_page == 0u) {
-                    if (k == 0u) { tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? 48 : (int32_t)tr->note[s] + arg, 0, 127); last_note[sel] = tr->note[s]; }
+                uint32_t s = held_steps ? held_st[w] : cursor % MAXSTEP;
+                if (!(many & (1u << w))) continue;
+                if (page == SP_STEP) {
+                    if (k == 0u) { tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? (int32_t)last_note[sel] : (int32_t)tr->note[s] + arg, 0, 127); last_note[sel] = tr->note[s]; }
                     else if (k == 1u) tr->vel[s] = (uint8_t)clampi((int32_t)tr->vel[s] + arg, 1, 127);
                     else if (k == 2u) tr->gate[s] = (uint8_t)clampi((int32_t)tr->gate[s] + arg, 1, 16);
                     else tr->flags[s] = (uint8_t)(arg > 0 ? tr->flags[s] | ST_ACCENT : tr->flags[s] & ~ST_ACCENT);
-                } else if (held_page == 1u) {
+                } else if (page == SP_MORE) {
                     if (k == 0u) tr->flags[s] = (uint8_t)(arg > 0 ? tr->flags[s] | ST_SLIDE : tr->flags[s] & ~ST_SLIDE);
                     else if (k == 1u) tr->miss[s] = (uint8_t)(100 - clampi(100 - (int32_t)tr->miss[s] + arg, 0, 100));
                     else if (k == 2u) tr->late[s] = (uint8_t)clampi((int32_t)tr->late[s] + arg, 0, 24);
@@ -1714,13 +1817,17 @@ static void knob(uint32_t k, int32_t arg)
                 }
             }
             held_turned |= held_steps;
-        } else if (page == 0u) {
+        } else if (page == SP_TRACK) {
             if (k == 0u) { tr->len = (uint8_t)clampi((int32_t)track_len(sel) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(sel)) step_page = (track_len(sel) - 1u) / 16u; }
             else if (k == 1u) tr->div = (uint8_t)clampi((int32_t)tr->div + arg, 1, 8);
             else if (k == 2u) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
             else tr->mute = arg > 0;
         } else if (k == 0u) set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
         else if (k == 1u) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
+        if (page <= SP_LOCKS && !held_steps && !running) {   /* stopped: hear the selected step */
+            uint32_t q = tr->note[cursor % MAXSTEP];
+            if (q <= 127u && k == 0u) { voice_key(sel, q, tr->vel[cursor % MAXSTEP]); note_ms = H->ms(); note_on = (uint8_t)q; }
+        }
         seq_preview();
         break;
     case S_EDIT: case S_FX: {
@@ -1767,6 +1874,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 {
     switch (sec) {
     case S_SEQ: set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N); break;
+    case S_GLO: if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2); break;
     case S_EDIT: case S_FX: {
         uint32_t kind, idx;
         int32_t ty;
@@ -1788,8 +1896,7 @@ static void encoder(uint32_t id, int32_t arg)
 {
     if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) { knob(id - HB_ENC_KNOB1, arg); return; }
     if (id == HB_ENC_SELECT) {
-        if (sec == S_SEQ && held_steps) held_page = (uint32_t)clampi((int32_t)held_page + arg, 0, 2);   /* a step held: its pages */
-        else page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
+        page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
     }
     else if (id == HB_ENC_ALGORITHM) { uint32_t t = (uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1); if (t != sel) choose_track(t); }
     else if (id == HB_ENC_PRESETS) browse(arg);
@@ -1814,7 +1921,21 @@ static void arp_here(void)                              /* ARP: the track's arpe
 static void button(uint32_t id, int down)
 {
     if (!down) {
-        if (id == HB_BTN_SEL) { sel_held = 0; clip_has = 0; }
+        if (id == HB_BTN_SEL) {
+            sel_held = 0; clip_has = 0;
+            if (sec == S_GLO && page == 0u && glo_pick && !sel_used) {   /* a new set, as PRESETS chose */
+                seq_stop();
+                if (glo_pick == 1u) seq_plain(); else seq_demo();
+                toast(glo_pick == 1u ? "A PLAIN SET: TRACK 1 AS WRITTEN" : "THE DEMO SET");
+                glo_pick = 0; sel = 0; cursor = 0; step_page = 0;
+            }
+            if (sec == S_SEQ && rec_on && !sel_used) {     /* step record: a rest, and on */
+                tracks[sel].note[cursor % MAXSTEP] = REST;
+                cursor = (cursor + 1u) % track_len(sel);
+                step_page = cursor / 16u;
+                seq_preview();
+            }
+        }
         else if (id == HB_BTN_LFO && lfo_held) { lfo_held = 0; if (!lfo_used) go(S_LFO); }
         else if (id == HB_BTN_SAVE && save_held) { save_held = 0; if (!save_done) toast("HOLD SAVE TO SAVE THE SET"); }
         else if (id == HB_BTN_ARP && arp_fill) { arp_fill = 0; fill_on = 0; }
@@ -1841,7 +1962,10 @@ static void button(uint32_t id, int down)
             if (t >= NTRACK) { toast("NO EMPTY TRACK TO CAPTURE INTO"); break; }
             p = num(cat(b, "TRACK "), sel + 1u, 0); p = cat(p, " CAPTURED AS TRACK "); num(p, t + 1u, 0);
             toast(b);
-        } else rec_on = !rec_on;
+        } else {
+            rec_on = !rec_on;
+            if (sec == S_SEQ) toast(rec_on ? "STEP RECORD: PLAY THE NOTES" : "STEP RECORD DONE");
+        }
         break;
     case HB_BTN_HOME: go(S_HOME); break;
     case HB_BTN_SEQ: go(S_SEQ); break;
@@ -1850,7 +1974,7 @@ static void button(uint32_t id, int down)
     case HB_BTN_ENV: go(S_ENV); break;
     case HB_BTN_GLO: go(S_GLO); break;
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */
-    case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; break;
+    case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; break;   /* (let go untouched in step record: a rest) */
     case HB_BTN_SAVE:
         if (sel_held) toast(seq_load() == 0 ? "BACK TO THE SAVED SET" : "NOTHING SAVED YET");
         else { save_held = 1u; save_ms = H->ms(); save_done = 0; }

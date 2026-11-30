@@ -26,12 +26,13 @@ from PIL import Image, ImageDraw
 
 # the panel's ids (fm1-live's FM1_BENCH_KEYS): buttons by hb_module.h's ids, encoders as eN:clicks
 # (e0 SELECT, e1 ALGO, e2..e5 the four knobs, e6 PRESETS)
-OCT_UP, FX, SEL, ENV, LFO, EDIT, GLO, HOME, ARP, SEQ, PLAY = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12
+OCT_UP, FX, SEL, ENV, LFO, EDIT, GLO, HOME, ARP, SEQ, PLAY, REC = 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13
 WHITE = [14 + k for k in (0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26)]   # the keys: 14 + k (F3 = 0)
 BLACK = [14 + k for k in (1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25)]
 def press(t, b): return [f"{t}:{b}", f"{t + 40}:{b}^"]
 def hold(t, b): return [f"{t}:{b}"]                      # (held still when the picture is taken)
-RUN = press(600, PLAY)
+DEMO = press(100, GLO) + ["220:e6:2"] + press(340, SEL) + press(460, HOME)   # GLO, PRESETS, SEL: the demo set
+RUN = DEMO + press(600, PLAY)
 TRACK2 = RUN + ["800:e1:1"]                              # ALGORITHM: track 2
 LONG = 8000                                             # (the modulators' pictures: 7 seconds of them)
 SHOTS = [
@@ -39,7 +40,10 @@ SHOTS = [
     ("SEQ", RUN + press(900, SEQ)),
     ("SEQ, A STEP HELD", RUN + press(900, SEQ) + hold(1100, WHITE[3]) + ["1300:e2:5"]),
     ("SEQ, STEPS 17-32", RUN + ["800:e1:3"] + press(900, SEQ) + press(1100, OCT_UP)),
-    ("SEQ, GRID", RUN + press(900, SEQ) + ["1100:e6:-1"]),
+    ("SEQ, GRID", RUN + press(900, SEQ) + ["1100:e6:-2"]),
+    ("A FRESH START, SEQ", press(600, PLAY) + press(900, SEQ) + press(1100, WHITE[2])),
+    ("SEQ, STEP RECORD", press(900, SEQ) + press(1100, REC) + press(1300, WHITE[4]) + press(1450, WHITE[5])
+     + press(1600, SEL) + press(1750, WHITE[7])),
     ("EDIT", TRACK2 + press(900, EDIT)),
     ("EDIT, LINK", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + ["1300:e0:1"]),
     ("EDIT, HOW", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + ["1300:e0:5"]),
@@ -55,7 +59,7 @@ SHOTS = [
     ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
-    ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
+    ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1000:e0:3", "1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
     ("HOME, PERFORM", RUN + press(900, HOME), LONG),
     ("HOME, ORACLE", RUN + press(900, HOME) + press(1100, HOME)),
     ("HOME, SCENES", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME)),
@@ -65,10 +69,10 @@ SHOTS = [
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
 # CHORDS (the whole chord) in its third pitch slot; then HOME > PERFORM, ENERGY full and BURST held
-STRESS = (press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
-          + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
-          + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
-          + press(2700, HOME) + press(2900, HOME) + ["3100:e2:100"] + press(3300, PLAY) + hold(3500, WHITE[6]))
+STRESS = (DEMO + press(600, FX) + press(800, BLACK[2]) + ["1000:e6:25", "1200:e2:4"]
+          + ["1400:e1:1"] + press(1600, BLACK[2]) + ["1800:e6:12"]
+          + ["2000:e1:1"] + press(2200, EDIT) + press(2400, BLACK[7]) + ["2600:e6:8", "2800:e4:4"]
+          + press(3000, HOME) + press(3200, HOME) + ["3400:e2:100"] + press(3600, PLAY) + hold(3800, WHITE[6]))
 STRESS_MS = 12000
 SHOT_MS = 3000
 
@@ -118,7 +122,7 @@ def main():
     sheet.save(out / "screens.png")
 
     # the sound and the render load: the sequencer playing
-    keys, t = press(400, PLAY), 8400                    # the default set, eight seconds of it
+    keys, t = DEMO + press(600, PLAY), 8600             # the demo set, eight seconds of it
     r = subprocess.run([sys.executable, str(dock / "tools" / "dock.py"), "emu", "--fwsc", str(fw),
                         "--ms", str(t + 800), "--keys", ",".join(keys), "--out", str(out / "emu")],
                        capture_output=True, text=True, env=dict(os.environ))
