@@ -14,7 +14,7 @@
 #define N_POLY 4u                                       /* a voice of its own (a chord's, an echo's): it cuts nothing */
 #define TICKS 48u                                       /* a step, in note times */
 
-typedef struct { uint8_t pitch, vel, gate, flags, at, lockc, lockd, spare; } note_t;   /* gate, at: 1/48 step */
+typedef struct { uint8_t pitch, vel, gate, flags, lockc, lockd; uint16_t at; } note_t;   /* gate, at: 1/48 step */
 typedef struct { uint32_t n; note_t nt[MAXN]; } notes_t;
 typedef struct { uint8_t hit, vel, gate; } rh_out_t;   /* gate: 1/16 of a step */
 
@@ -47,6 +47,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n);
 int fx_on_rests(uint32_t type);                         /* it can add a note where there is none */
 int fx_is_order(uint32_t type);                         /* it chooses which step plays (PATH, ROTATE...) */
 uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st);
+uint32_t fx_pstep(ctx_t *c, slot_t *s, uint32_t pst);   /* which step's note plays (MIRROR: backwards) */
 void slot_pass(ctx_t *c, uint32_t kind, slot_t *s);     /* render: a pass of its track begins */
 void slot_init(slot_t *s, uint32_t kind, uint32_t type);   /* main loop: what it starts with, beyond its knobs */
 void mods_reset(void);                                  /* render, from the top: the modules' own memory */

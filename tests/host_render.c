@@ -186,6 +186,134 @@ static void sweep_test(void)                            /* every module of every
     CHECK(n == (R_NTYPES - 1) + (P_NTYPES - 1) + (F_NTYPES - 1), "every module plays, its knobs at both ends (%u)", n);
 }
 
+/* the steps track 8 plays, in order, from PLAY */
+static void play_order(uint8_t *seq, uint32_t n)
+{
+    uint32_t got = 0, last;
+    if (running) btn(HB_BTN_PLAY);
+    btn(HB_BTN_PLAY);
+    seq[got++] = pos[7]; last = pos[7];
+    while (got < n) { run_ms(5, 0); if (pos[7] != last) { last = pos[7]; seq[got++] = (uint8_t)last; } }
+    btn(HB_BTN_PLAY);
+}
+static uint32_t notes_in(uint32_t ms)                   /* the notes track 8's voices start in ms, from PLAY */
+{
+    uint32_t n;
+    if (running) btn(HB_BTN_PLAY);
+    voice_count[7] = 0;
+    btn(HB_BTN_PLAY);
+    run_ms(ms, 0);
+    n = voice_count[7];
+    btn(HB_BTN_PLAY);
+    run_ms(50, 0);
+    return n;
+}
+static slot_t *fx8(uint32_t type)                       /* track 8, written notes on the even steps, one FX: its slot */
+{
+    t8(R_STEPS, P_STEPS, type);
+    tracks[7].dest = DEST_VOICE;
+    return &tracks[7].fx[0];
+}
+
+static void m5_test(void)
+{
+    uint8_t seq[20], na[MAXSTEP], nb[MAXSTEP];
+    uint32_t base, n, s, k;
+    slot_t *f;
+    fx8(0);
+    base = notes_in(1940);
+    CHECK(base == 8, "track 8 alone: 8 notes a pass (%u)", base);
+
+    f = fx8(F_RULES);                                   /* A:B 1 of 2: every other pass */
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, 0, na); k = pass_kinds(7, 0, nb);
+    CHECK((n == 8 && k == 0) || (n == 0 && k == 8), "RULES 1:2: a pass plays, the next doesn't (%u %u)", n, k);
+    btn(HB_BTN_PLAY);
+    slot_set(f, KIND_FX, 3, 3);                         /* WHERE: on the beat only */
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, 0, na); k = pass_kinds(7, 0, nb);
+    CHECK(n + k == 12, "WHERE ON BEAT: only the beats skip (%u + %u)", n, k);
+    btn(HB_BTN_PLAY);
+
+    f = fx8(F_CLIMB);                                   /* +2 up to 4, WRAP: 0 2 4 0 2 4 */
+    slot_set(f, KIND_FX, 1, 4);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na); pass_kinds(7, 0, nb);
+    k = (uint32_t)(nb[0] + 12 - na[0]) % 12u;
+    CHECK(k == 2 || k == 8, "CLIMB +2 to 4, WRAP: each pass 2 up, then back (%u -> %u)", na[0], nb[0]);
+    btn(HB_BTN_PLAY);
+
+    f = fx8(F_PATH);                                    /* BACKWARD */
+    play_order(seq, 5);
+    CHECK(seq[0] == 15 && seq[1] == 14 && seq[4] == 11, "PATH BACKWARD: 16, 15, 14... (%u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1);
+    slot_set(f, KIND_FX, 0, 2);
+    play_order(seq, 18);
+    CHECK(seq[0] == 0 && seq[15] == 15 && seq[16] == 14 && seq[17] == 13, "PINGPONG: there, then back (%u %u %u)", seq[15] + 1, seq[16] + 1, seq[17] + 1);
+    f = fx8(F_ROTATE);
+    play_order(seq, 3);
+    CHECK(seq[0] == 15 && seq[1] == 0, "ROTATE BY 1: the pattern a step later (%u %u)", seq[0] + 1, seq[1] + 1);
+    f = fx8(F_SHUFFLE);
+    play_order(seq, 4);
+    CHECK(seq[0] == 1 && seq[1] == 0 && seq[2] == 3 && seq[3] == 2, "SHUFFLE PAIRS: 2 1 4 3 (%u %u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1, seq[3] + 1);
+    slot_set(f, KIND_FX, 0, 3);
+    play_order(seq, 16);
+    for (s = 0, k = 0; s < 16; s++) k |= 1u << seq[s];
+    CHECK(k == 0xFFFFu, "SHUFFLE RANDOM: every step once, in a new order");
+
+    f = fx8(F_MIRROR);                                  /* INVERT around C4 (60): 60+k -> 60-k */
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[2] == 58 && na[4] == 56, "MIRROR INVERT around C4: 62 -> 58 (%u %u)", na[2], na[4]);
+    btn(HB_BTN_PLAY);
+    slot_set(f, KIND_FX, 0, 1);                         /* BACKWARDS: step 2's note from step 15's (the last before it: 14) */
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[0] == 74 && na[2] == 72, "MIRROR BACKWARDS: the notes the other way round (%u %u)", na[0], na[2]);
+    btn(HB_BTN_PLAY);
+
+    f = fx8(F_RATCHET);
+    slot_set(f, KIND_FX, 0, 4); slot_set(f, KIND_FX, 1, 100);
+    n = notes_in(1940);
+    CHECK(n == 4 * base, "RATCHET 4, CHANCE 100%%: 4 notes a step (%u)", n);
+    f = fx8(F_ECHO);
+    slot_set(f, KIND_FX, 0, 2); slot_set(f, KIND_FX, 1, 3); slot_set(f, KIND_FX, 2, 0);
+    for (s = 1; s < 16; s++) tracks[7].note[s] = REST;  /* one note, at step 1 */
+    n = notes_in(1940);
+    CHECK(n == 4, "ECHO 3 REPEATS, A STEP APART: the note 4 times (%u)", n);
+    f = fx8(F_ARP);
+    n = notes_in(1940);
+    CHECK(n == 2 * base, "ARP, 2 A STEP: 2 notes each step (%u)", n);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    f = fx8(F_GRACE);
+    slot_set(f, KIND_FX, 1, 100);
+    n = notes_in(1940);
+    CHECK(n == 2 * base, "GRACE FLAM, CHANCE 100%%: 2 notes a step (%u)", n);
+    slot_set(f, KIND_FX, 0, 1);
+    n = notes_in(1940);
+    CHECK(n == 3 * base, "DRAG: 3 (%u)", n);
+    f = fx8(F_CONNECT);
+    slot_set(f, KIND_FX, 0, 100);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, 0); n = pass_kinds(7, 0, na);
+    btn(HB_BTN_PLAY);
+    CHECK(n == 16 && disp[7][1].kind == K_ADDED, "CONNECT 100%%: every rest a note leading on (%u)", n);
+
+    /* the ARP button: the track's arpeggiator, added */
+    btn(HB_BTN_SEQ);
+    enc(HB_ENC_ALGORITHM, 7);
+    clear_track(7);
+    t8(R_STEPS, P_STEPS, 0);
+    btn(HB_BTN_ARP);
+    CHECK(tracks[7].fx[0].type == F_ARP && leds[HB_BTN_FX] == 1, "ARP: an arpeggiator added, and shown in FX");
+    shot("fx-arp");
+    btn(HB_BTN_ARP);
+    CHECK(tracks[7].fx[1].type == 0, "ARP again: the same one");
+    enc(HB_ENC_ALGORITHM, -7);
+    btn(HB_BTN_HOME);
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -287,6 +415,8 @@ static void modules_test(void)
     slot_set(&tracks[7].fx[0], KIND_FX, 4, 0);
     pass_kinds(7, 0, na);
     btn(HB_BTN_PLAY);
+
+    m5_test();
 
     /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
     t8(R_STEPS, P_STEPS, F_WEIGHTS);

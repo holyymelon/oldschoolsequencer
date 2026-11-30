@@ -174,7 +174,7 @@ static uint32_t note_list_n(const track_t *tr, uint8_t *list)
     return n;
 }
 
-typedef struct { notes_t n; disp_t d; uint32_t hit; } step_out_t;
+typedef struct { notes_t n; disp_t d; uint32_t hit, st; } step_out_t;   /* st: the step that played */
 
 /* track t's step at the playhead pos, its hit number h, on pass `pass`; preview: nothing random, nothing rewritten */
 static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int preview, step_out_t *o)
@@ -185,7 +185,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     uint32_t drop_by = 0, add_by = 0, chg_by = 0;
     rh_out_t a, b;
     int r, first, on[NFX];
-    o->n.n = 0; o->hit = 0;
+    o->n.n = 0; o->hit = 0; o->st = posn % track_len(t);
     o->d.written = REST; o->d.played = REST; o->d.kind = K_NONE; o->d.by = 0;
     c.t = t; c.pos = posn; c.h = h; c.pass = pass; c.preview = (uint32_t)preview; c.tr = tr; c.len = track_len(t);
     c.dropped = REST; c.last = last_pitch[t];
@@ -194,6 +194,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     for (k = 0; k < NFX; k++)
         if (tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type)) { c.st = st; st = fx_order(&c, &tr->fx[k], st) % c.len; }
     c.st = st;
+    o->st = st;
     for (k = 0; k < NFX; k++) rests |= tr->fx[k].type && on[k] && fx_on_rests(tr->fx[k].type);
 
     /* rhythm */
@@ -225,8 +226,11 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     if (!r && !first && !rests) return;
     o->hit = (uint32_t)r;
 
-    /* pitch: where there is (or was) a note */
+    /* pitch: where there is (or was) a note; MIRROR may take it from another step */
     if (r || first) {
+        uint32_t pst = st;
+        for (k = 0; k < NFX; k++) if (tr->fx[k].type && on[k]) pst = fx_pstep(&c, &tr->fx[k], pst) % c.len;
+        c.st = pst;
         for (pa0 = 0; pa0 < NPI && !tr->pi[pa0].type; pa0++) {}
         if (pa0 < NPI) {
             uint32_t pa = pi_run(&c, &tr->pi[pa0]);
@@ -248,8 +252,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
                     break;
                 }
                 default:                                /* FLIP: B rewrites A's note at this step, over time */
-                    if (!preview && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) tr->pi[prev].notes[st] = (uint8_t)pb;
-                    if (!preview && s->cross && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) s->notes[st] = (uint8_t)before;
+                    if (!preview && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) tr->pi[prev].notes[c.st] = (uint8_t)pb;
+                    if (!preview && s->cross && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) s->notes[c.st] = (uint8_t)before;
                     break;
                 }
                 if (p != before) chg_by = BY(KIND_PI, s->type);
@@ -258,6 +262,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         } else {
             written = p = 48u;
         }
+        c.st = st;
     }
     if (first && !r) c.dropped = written;
     if (r) {                                            /* the note, with its step's own */
@@ -265,7 +270,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         nt.pitch = (uint8_t)p; nt.vel = a.vel; nt.gate = (uint8_t)(a.gate * 3u);
         nt.flags = (uint8_t)((tr->flags[st] & ST_ACCENT ? N_ACCENT : 0u) | (tr->flags[st] & ST_SLIDE ? N_SLIDE : 0u));
         nt.at = tr->late[st] > 24u ? 24u : tr->late[st];
-        nt.lockc = tr->lockc[st]; nt.lockd = tr->lockd[st]; nt.spare = 0;
+        nt.lockc = tr->lockc[st]; nt.lockd = tr->lockd[st];
         o->n.n = 1; o->n.nt[0] = nt;
     }
 
@@ -273,7 +278,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     for (k = 0; k < NFX; k++) {
         slot_t *s = &tr->fx[k];
         uint32_t had = o->n.n, before = had ? o->n.nt[0].pitch : REST;
-        if (!s->type || !on[k] || fx_is_order(s->type) || (!had && !fx_on_rests(s->type))) continue;
+        if (!s->type || !on[k] || (!had && !fx_on_rests(s->type))) continue;
         fx_note(&c, s, k, &o->n);
         if (had && !o->n.n) { drop_by = BY(KIND_FX, s->type); c.dropped = before; }
         else if (!had && o->n.n) add_by = BY(KIND_FX, s->type);
@@ -306,17 +311,17 @@ void seq_preview(void)
     static step_out_t o;
     for (t = 0; t < NTRACK; t++) {
         uint32_t h = 0, len = track_len(t);
-        for (st = 0; st < MAXSTEP; st++) {
-            if (st >= len) { disp_t d = {REST, REST, K_NONE, 0}; disp[t][st] = d; continue; }
+        for (st = 0; st < MAXSTEP; st++) { disp_t d = {REST, REST, K_NONE, 0}; disp[t][st] = d; }
+        for (st = 0; st < len; st++) {
             run_step(t, st, h, 0, 1, &o);
-            disp[t][st] = o.d;
+            disp[t][o.st] = o.d;
             h += o.hit;
         }
     }
 }
 
 /* ---- the scheduler: notes at their time, to the voices (render) ---- */
-#define NEV 96u
+#define NEV 192u
 typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd; int32_t due, gate; } ev_t;
 static ev_t evq[NEV];
 static uint32_t nev;
@@ -408,9 +413,9 @@ static void tick(void)
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
         if (st == 0u) pass_begins(t, pass);
-        pos[t] = (uint8_t)st;
         run_step(t, st, hits_of[t], pass, 0, &o);
-        disp[t][st] = o.d;
+        pos[t] = (uint8_t)o.st;                         /* (PATH...: the step that plays, where it is) */
+        disp[t][o.st] = o.d;
         hits_of[t] += o.hit;
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
         if (!o.n.n) continue;

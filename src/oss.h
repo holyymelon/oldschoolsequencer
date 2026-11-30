@@ -46,7 +46,9 @@ void voice_keys_off(void);                              /* main loop only */
 /* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
 enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_NTYPES };
-enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_NTYPES };
+enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
+       F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
+       F_CONNECT, F_DYNAMIC, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */

@@ -50,6 +50,13 @@ static const int8_t WHITE_OF[27] = {0, -1, 1, -1, 2, -1, 3, 4, -1, 5, -1, 6, 7, 
 static const int8_t BLACK_OF[27] = {-1, 0, -1, 1, -1, 2, -1, -1, 3, -1, 4, -1, -1, 5, -1, 6, -1, 7, -1, -1, 8, -1, 9, -1, -1, 10, -1};
 static const uint8_t EDIT_BLACK[6] = {0, 1, 2, 5, 6, 7};   /* EDIT's slots: the two groups of three black keys */
 
+static int track_has(uint32_t t, uint32_t fx)          /* the FX slot holding it, or -1 */
+{
+    uint32_t k;
+    for (k = 0; k < NFX; k++) if (tracks[t].fx[k].type == fx) return (int)k;
+    return -1;
+}
+
 static const char *by_name(uint32_t by) { return by ? slot_info(BY_KIND(by), BY_TYPE(by))->name : ""; }
 
 /* ---- drawing ---- */
@@ -724,8 +731,13 @@ static void paint_slots(void)
     for (i = 0; i < 4u; i++) vals[i][0] = 0;
     switch (what) {
     case PG_EMPTY: {
-        char b[96], *q = cat(b, "NOTHING HERE. TURN PRESETS TO PUT A MODULE IN THIS SLOT: ");
-        for (i = 1; i < ntypes(kind); i++) { q = cat(q, slot_info(kind, i)->name); q = cat(q, i + 1u < ntypes(kind) ? ", " : "."); }
+        char b[240], *q = cat(b, "NOTHING HERE. TURN PRESETS TO PUT ONE OF ");
+        q = num(q, ntypes(kind) - 1u, 0);
+        q = cat(q, " MODULES IN THIS SLOT: ");
+        for (i = 1; i < ntypes(kind); i++) {
+            if (q - b > 170) { q = cat(q, "AND "); q = num(q, ntypes(kind) - i, 0); cat(q, " MORE."); break; }
+            q = cat(q, slot_info(kind, i)->name); q = cat(q, i + 1u < ntypes(kind) ? ", " : ".");
+        }
         say_wrap(4, y, b, C1, 38);
         break;
     }
@@ -1190,7 +1202,7 @@ static void lights(void)
     led(HB_BTN_PLAY, running ? 1u : 0u);
     led(HB_BTN_REC, rec_on ? 1u : 0u);
     led(HB_BTN_SEL, sel_held ? 1u : 0u);
-    led(HB_BTN_ARP, arp_fill ? 1u : 0u);
+    led(HB_BTN_ARP, arp_fill ? 1u : track_has(sel, F_ARP) >= 0 ? 2u : 0u);   /* glows: the track has one */
     led(HB_BTN_SAVE, save_held ? 1u : 0u);
     if (sec == S_SEQ && !rec_on) { led(HB_BTN_OCT_DOWN, step_page > 0u ? 1u : 0u); led(HB_BTN_OCT_UP, (step_page + 1u) * 16u < len ? 1u : 0u); }
     else { led(HB_BTN_OCT_DOWN, octave < 0 ? 1u : 0u); led(HB_BTN_OCT_UP, octave > 0 ? 1u : 0u); }
@@ -1523,6 +1535,21 @@ static void encoder(uint32_t id, int32_t arg)
     dirty = 1u;
 }
 
+static void arp_here(void)                              /* ARP: the track's arpeggiator, added if it has none */
+{
+    int k = track_has(sel, F_ARP);
+    if (k < 0) {
+        k = slot_add(sel, KIND_FX);
+        if (k < 0) { toast("NO EMPTY FX SLOT FOR THE ARP"); return; }
+        slot_type(sel, KIND_FX, (uint32_t)k, F_ARP);
+        toast("ARP ADDED");
+    }
+    f_slot = (uint32_t)k;
+    sec = S_FX;
+    page = 0;
+    held_steps = 0;
+}
+
 static void button(uint32_t id, int down)
 {
     if (!down) {
@@ -1561,7 +1588,7 @@ static void button(uint32_t id, int down)
         break;
     case HB_BTN_ARP:
         if (sel_held) { arp_fill = 1u; fill_on = 1u; }  /* SEL+ARP: FILL while held */
-        else toast("ARP: THE ARPEGGIATOR COMES LATER");
+        else arp_here();
         break;
     default: break;
     }
