@@ -14,83 +14,122 @@
 | Priority under load | Sequencer and clock always beat audio |
 | Pattern storage | A fixed pool of module records; sets saved in the module's flash banks (9 x 8 KiB) |
 
-## The sequencer: modular lanes
+## The sequencer (design 2: tracks)
 
-![lanes, edit, controls](docs/mockups/sequencer.png)
+Design 1 (lanes as one chain of modules, built in milestone 2) taught us what reads well on this screen. Design 2
+replaces it; the engine underneath (the pool, the note pipe, what each module did to each note) stays.
 
-Everything is a **module** from one shared pool. A **lane** is a chain of modules of any length; notes flow through it left to right, and each module can change, drop or add them. Stacking is free: any order, the same module twice, two sources merged.
+### Tracks
 
-```
-LANE 1  [EUC] > [MUT] > [CHN] > [QNT]   > VOICE
-LANE 2  [TUR] > [ACC] > [RAT]           > MIDI CH 3
-LANE 3  [IN1] > [TRN] > [CHN]           > MIDI CH 4   (lane 1's notes, transposed, thinned)
-```
+![tracks](docs/mockups/tracks.png)
 
 | | |
 | --- | --- |
-| Pool | 64 modules, each the same fixed-size record: type, 8 parameters (two pages of four knobs), its own state |
-| Modulation | 64 routes: a source (LFO, RANDOM, ENV, another lane's notes) turns any parameter of any module |
-| Lanes | up to 16, four on screen; each a chain from the pool, with a destination (the voice now, a MIDI channel later) |
-| Wiring | chains, plus **LANE IN** (another lane's notes as a source) and **MERGE** (a second source into a chain) |
-| The note | pitch, velocity, length, microtiming, and what happened to it (which module changed, dropped or added it), for the display |
-| Clock | internal tempo, or USB MIDI clock (start / stop / continue); counted in `render()`, so timing is sample-exact |
+| Tracks | **1 to 8**, the number is a setting; the tracks screen grows to fill: 1 track = full screen, 2 = half each, 3-4 = quarters, 5-8 = compact rows |
+| Steps | **1 to 128 per track**; shown 16 at a time, following the playhead, with a strip map of all the steps above; a ZOOM knob shows 16, 32, 64 or 128 at once |
+| Per track | output (the voice now, a MIDI channel later), clock divider, mute |
+| Notes on screen | C3, C#3 (as a DAW writes them) |
 
-### Modules
+### A track = a RHYTHM stack + a PITCH stack + FX
 
-Every idea below is a module in a lane's chain (S = a source, it makes notes; X = a shaper, it changes, drops or adds
-them), a lane setting, or a global feature. The full catalog, with knobs and milestones: [the module catalog](#the-module-catalog).
+![a track's stacks](docs/mockups/track-stacks.png)
 
-### The note views (a setting, to try them all)
+- **RHYTHM** (*when* notes play): up to 3 modules, e.g. STEPS, EUCLID, RANDOM, CELLS, MAPS, FOLLOW (another track).
+  Linked by **OR**, **AND**, **XOR**, **NOT** (A except where B), or **FLIP** (B's hits flip A's steps for good: they
+  mutate each other).
+- **PITCH** (*which* notes): up to 3 modules, e.g. STEPS, TURING, RANDOM, MARKOV, DRUNK, INFINITY, CHORDS, FOLLOW.
+  Linked by **ADD** (B transposes A), **ALTERNATE**, **PICK** (B chooses which of A's notes), or **FLIP** (B rewrites
+  A's notes over time).
+- A link can run **both ways** (cross: A mutates B and B mutates A).
+- **FX**: up to 4 in order (CHANCE, MUTATE, SHIFT, SCALE, RULES, ...), each with **WHEN**: ON, SOMETIMES, EVERY Nth
+  bar, FILL (while held), ALTERNATE (takes turns with the next FX).
+- Every note still remembers what happened to it, for the screens: as written, changed, dropped, added, and by which
+  module.
 
-![four views](docs/mockups/views.png)
+### Names
 
-**SETTINGS > VIEW**: LIST (written / played / by which module), GRID (4 x 4 cells with note names), BARS (height = pitch), ROLL (one lane on a keyboard). In every view: played as written = solid, changed = the written note dim and the played one solid, dropped = an outline or an X, added = a small mark or a +. The view can be switched while it plays.
+![full names](docs/mockups/full-names.png)
 
-### Controls (the sequencer takes the whole panel, `HB_F_PANEL`)
+No abbreviations: every module's name is a real word of at most 7 letters (TRANSPOSE is SHIFT, QUANTIZE is SCALE,
+COND is RULES, ACCUM is CLIMB, DIRECTION is PATH, HUMANIZE is HUMAN, ORNAMENT is GRACE, RECOMBINE is SHUFFLE,
+CONVERSATION is REPLY, LANE IN is FOLLOW, AUTOMATON is CELLS, L-SYSTEM is GROW, BYTEBEAT is BYTES, GRIDS is MAPS,
+KEY WALK is DRIFT, EROSION is ERODE). Knob names are spelled out above their knob; values are big (2 x 2), in a row
+in the knobs' order.
+
+### Navigation (the Elektron way; to try on the FM-1)
+
+![navigation](docs/mockups/navigation.png)
+
+1. Every button is a page; pressing it again goes to its next page.
+2. The 4 knobs always turn the 4 values on screen, drawn in the knobs' order.
+3. Two levels only: page 1 holds the 4 most musical knobs; **SEL** goes deeper (more knobs, modulation into it,
+   options, how it works) and back. A path at the top shows where you are: `TRACK 2 > EUCLID > DEEP`.
+4. **FUNC** (GLO held) for the second job of everything: + knob = fine, + key = jump to a track, + FX = remove,
+   + SAVE = reload, + PLAY = restart.
+
+| Button | Page | Pressed again |
+| --- | --- | --- |
+| SEQ | the tracks (the knobs = the selected track's main knobs) | track settings: steps, divider, output, mute |
+| EDIT | the chosen module, its 4 main knobs | its next page |
+| LFO | modulation: the chosen modulator | its routes |
+| ENV | the voice | its next page |
+| FX | add a module or an FX | |
+| GLO (tapped) | settings: tempo, clock, tracks, view, swing | |
+| ARP | the track's notes, in the chosen view (LIST, GRID, BARS, ROLL) | the next view |
+| PLAY / REC | run, stop / the keys write steps | |
+| SAVE | save the set | |
+
+Everywhere: SELECT chooses (track, module, step), ALGO changes the type of the chosen thing, PRESETS turns pages.
+
+### Playing live without menus
+
+![perform](docs/mockups/perform.png)
+
+- On the tracks screen the 4 knobs are the selected track's main knobs (EUCLID's pulses, TURING's lock, ...).
+- **PERFORM**: 4 pages of 4 knobs you choose yourself (FX held + turn a knob anywhere puts it there).
+- Macros (ENERGY, STEER, MOOD) move many knobs at once; UNDO and RELOAD as safety nets.
+
+### Modulation
+
+![modulation](docs/mockups/modulation.png)
 
 | | |
 | --- | --- |
-| SELECT turn / SEL press | choose a lane or module / open it |
-| ALGORITHM | the module's type |
-| PRESETS | the parameter page |
-| KNOB 1-4 | the four values |
-| SEQ | the lanes screen |
-| EDIT | edit the chosen module |
-| FX / FX + SEL | add a module after the chosen one / remove it |
-| LFO | the modulation routes |
-| ENV | the voice's pages |
-| GLO | settings: tempo, scale, clock, VIEW; held: the controls screen |
-| PLAY / REC | run and stop / record the keys into STEPS |
-| KEYS | notes and steps |
-| SAVE | save the set |
-| HOME held | back to fm1-dock's picker |
-
-Every footer shows the printed button name with what it does; a CONTROLS screen lists them all.
+| Modulators | 8, any type: LFO (synced or free; sine, triangle, saw, square), S&H (with SMOOTH and déjà vu), ENV (from a track's notes), STEP (16 values), CHAOS, key pressure, velocity, MIDI CC |
+| Routes | 64: source, destination, amount (±), optional VIA (a second source scales it) |
+| Destinations | any knob of any module, the track settings (steps, divider, mute), tempo, swing, the macros, the voice, the modulators themselves; never the structure (which modules, where notes go) |
+| Timing | smooth knobs follow at once; stepped knobs (pulses, scale, mode) change at the track's next step; steps and divider at the end of the bar; each route can override |
+| Assigning | hold LFO and turn a knob: the modulator shown on the MOD screen goes to it, as deep as you turn |
+| On screen | an M on a modulated knob, its live value drawn over its set value; stored values are never changed |
 
 ## Milestones
 
 1. **Voice** ✔ oscillators, mixer, filter, ADSR, LFO, glide; the dense green screen.
 2. **Engine** ✔ (to try on the FM-1): the pool, lanes, the note pipe, STEPS, EUCLID, CHANCE, TRANSPOSE, QUANTIZE; clock
    (internal + USB, swing); the lanes screen and the four views; the panel takeover; the controls screen; saving.
-3. **Evolving:** TURING, MUTATE (+ FREEZE, UNDO), RANDOM (déjà vu, bias, spread), DRUNK, WEIGHTS.
-4. **Rules and movement:** COND, ACCUM, DIRECTION, ROTATE, MIRROR, RATCHET, ECHO, ARP, HUMANIZE, ORNAMENT, STRUM,
+3. **Design 2:** tracks (1-8, 1-128 steps, pages and zoom), the RHYTHM and PITCH stacks with links, FX with WHEN,
+   the navigation, full names, big values; modulation (8 modulators, 64 routes).
+4. **Evolving:** TURING, MUTATE (+ FREEZE, UNDO), RANDOM (déjà vu, bias, spread), DRUNK, WEIGHTS.
+5. **Rules and movement:** COND, ACCUM, DIRECTION, ROTATE, MIRROR, RATCHET, ECHO, ARP, HUMANIZE, ORNAMENT, STRUM,
    RECOMBINE, CONNECT, VELO SHAPE, PLOCK; accent and slide on STEPS.
-5. **Lanes together:** LANE IN, MERGE, CANON, CONVERSATION, TIDES, GHOSTS, LANE TRANSPOSE, PHASE.
-6. **Harmony:** the chord lane (CHORDS), QUANTIZE following it, HARMONIZE, TONNETZ, KEY WALK, MOOD.
-7. **Form and keeping:** FORM, CAPTURE, EROSION, longer lanes (32 / 64 steps, paged), pattern chain and song mode,
+6. **Tracks together:** LANE IN, MERGE, CANON, CONVERSATION, TIDES, GHOSTS, LANE TRANSPOSE, PHASE.
+7. **Harmony:** the chord lane (CHORDS), QUANTIZE following it, HARMONIZE, TONNETZ, KEY WALK, MOOD.
+8. **Form and keeping:** FORM, CAPTURE, EROSION, pattern chain and song mode,
    scenes with a crossfade.
-8. **Performance and macros:** ENERGY, STEER, WEATHER, HEARTBEAT, WARP, key transpose, PERFORM keys (punch-ins: stutter,
+9. **Performance and macros:** ENERGY, STEER, WEATHER, HEARTBEAT, WARP, key transpose, PERFORM keys (punch-ins: stutter,
    reverse, half time, jump, re-roll, freeze, burst), FILL, mute groups, SCRUB.
-9. **The lab:** MARKOV, SHADOW, LIFE, AUTOMATON, ANT, CARTESIAN, GRIDS, INFINITY, L-SYSTEM, CHAOS, BYTEBEAT, TOMBOLA,
+10. **The lab:** MARKOV, SHADOW, LIFE, AUTOMATON, ANT, CARTESIAN, GRIDS, INFINITY, L-SYSTEM, CHAOS, BYTEBEAT, TOMBOLA,
    EVOLVE, ORACLE.
-10. **Modulation:** the route list; LFO, RANDOM, ENV and LANE as sources, to any knob of any module.
-11. **Outboard MIDI:** each lane to a MIDI channel over USB, clock out.
+11. **Outboard MIDI:** each track to a MIDI channel over USB, clock out.
 12. **More voice:** a 4-pole ladder, polyphony or paraphony, within the measured CPU budget.
 
 The order can change: any milestone's modules can be pulled forward. The screen style:
 [docs/mockups/screen-sizes.png](docs/mockups/screen-sizes.png) (the dense one, 3, was chosen).
 
 ## The module catalog
+
+The ideas by their first names (design 2 gives them the short names listed under Names); in design 2, sources go
+into the RHYTHM or PITCH stacks, shapers into FX.
 
 S = source (makes notes), X = shaper (changes, drops or adds them), L = a lane setting, G = global (the whole set),
 P = performance (the panel). ✔ = built.
@@ -105,7 +144,7 @@ P = performance (the panel). ✔ = built.
 | TRANSPOSE ✔ | X | moves notes, on every Nth step | SEMI, EVERY |
 | QUANTIZE ✔ | X | pulls notes into a scale (later: the chord lane's chord) | ROOT, SCALE |
 
-### 3. Evolving
+### 4. Evolving
 
 | Module | | What it does | Knobs |
 | --- | --- | --- | --- |
@@ -115,7 +154,7 @@ P = performance (the panel). ✔ = built.
 | DRUNK | X | each note wanders a step or two up or down the scale from the last | STEP, CHANCE |
 | WEIGHTS | X | how likely each scale degree is when notes are picked | 7 degrees (two pages) |
 
-### 4. Rules and movement
+### 5. Rules and movement
 
 | Module | | What it does | Knobs |
 | --- | --- | --- | --- |
@@ -136,7 +175,7 @@ P = performance (the panel). ✔ = built.
 | PLOCK | X | per-step locks of any voice or module knob (Elektron) | (per step) |
 | accent, slide | (STEPS) | per-step flags: accent pushes the filter envelope, slide glides without retrigger (TB-303) | (per step) |
 
-### 5. Lanes together
+### 6. Tracks together
 
 | Module | | What it does | Knobs |
 | --- | --- | --- | --- |
@@ -149,7 +188,7 @@ P = performance (the panel). ✔ = built.
 | LANE TRANSPOSE | X | another lane's notes transpose this one (Squarp Hapax) | LANE, ROOT |
 | PHASE | L | runs a hair faster, drifts out of sync and back in (Steve Reich) | DRIFT |
 
-### 6. Harmony
+### 7. Harmony
 
 | Module | | What it does | Knobs |
 | --- | --- | --- | --- |
@@ -159,18 +198,17 @@ P = performance (the panel). ✔ = built.
 | KEY WALK | G | the key drifts around the circle of fifths every N bars | EVERY, DIRECTION |
 | MOOD | G | one knob through the modes, bright to dark: lydian, ionian, mixolydian, dorian, aeolian, phrygian | MOOD |
 
-### 7. Form and keeping
+### 8. Form and keeping
 
 | Feature | | What it does | Knobs |
 | --- | --- | --- | --- |
 | FORM | X | keeps the bars a lane generates and repeats them in a song shape: A A B A, A B A C... | SHAPE, BARS |
 | CAPTURE | P | prints what a generative lane played over the last bars into a STEPS lane | BARS |
 | EROSION | X | each pass the pattern loses a note until almost silent, then grows back (bloom) | RATE, FLOOR |
-| longer lanes | L | 32 or 64 steps, paged on screen | LENGTH |
 | song mode | G | sets chained into a song | |
 | scenes | G | two stored sets of knob values and a crossfade between them (Elektron Octatrack) | FADE |
 
-### 8. Performance and macros
+### 9. Performance and macros
 
 | Feature | | What it does | Knobs |
 | --- | --- | --- | --- |
@@ -184,7 +222,7 @@ P = performance (the panel). ✔ = built.
 | FILL, mute groups | P | a fill variation while held; several lanes muted at once (Elektron) | |
 | SCRUB | P | a knob drags the playhead back and forth | |
 
-### 9. The lab
+### 10. The lab
 
 | Module | | What it does | Knobs |
 | --- | --- | --- | --- |
@@ -238,6 +276,9 @@ Audio: synth outs → analog mini mixer → Tracker Mini line in, for resampling
 - [ ] Render load of the voice on the FM-1 (milestone 2)
 - [x] The sequencer takes the whole panel (`HB_F_PANEL`); the mapping is above, to try on the device
 - [ ] Which note view sticks (all four are in SETTINGS to try)
+- [ ] Are the FM-1's four knobs in a row (values drawn in a row) or a 2 x 2 block?
+- [ ] The navigation and FUNC (GLO held), to try on the device
+- [ ] Standalone firmware (.fwsc, the whole FM-1) or an fm1-dock module?
 - [ ] Is a module's two pages of four enough, or do some want more?
 - [ ] An identity of its own for the standalone package before sharing it
 - [ ] Texture Lab TRS MIDI: Type A or B?
