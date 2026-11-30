@@ -1,0 +1,408 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* OLDSCHOOL: a monophonic subtractive voice for fm1-dock, the start of oldschoolsequencer.
+ *
+ *   oscillators   saw, pulse with PWM, a sub square (-1 or -2 octaves), noise, into a mixer
+ *   filter        24 dB low-pass (two state-variable stages, the second resonant), env, key and LFO amount
+ *   envelope      one ADSR for filter and amp; the amp can follow the gate instead (VCA GATE)
+ *   LFO           triangle, to pulse width and cutoff
+ *   playing       mono, last note wins; a new note while one is held glides and does not retrigger
+ *
+ *   SELECT        turn: the page (OSC, PULSE, FILTER, ENV, MOD)
+ *   KNOB1..4      the page's four values
+ *   MIDI CC       74 cutoff, 71 resonance, 73 attack, 72 release (what fm1-dock's KNOBS CC sends), 123 all off
+ *
+ * render() runs in the audio interrupt, everything else in the main loop. They share P[] (one byte each, written
+ * by the main loop only) and the note state (written in an order that is safe to see half done). */
+#include "hb_module.h"
+#include "oss_tables.h"
+
+static const hb_host_t *H;
+
+/* ---- parameters: 0..127 each ---- */
+enum {
+    P_SAW, P_PULSE, P_SUB, P_NOISE,                     /* OSC */
+    P_PW, P_PWM, P_SUBOCT, P_LEVEL,                     /* PULSE */
+    P_CUTOFF, P_RES, P_ENVAMT, P_KEYTRK,                /* FILTER */
+    P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,            /* ENV */
+    P_LFORATE, P_LFOFLT, P_GLIDE, P_VCA,                /* MOD */
+    NP
+};
+static const uint8_t DEF[NP] = {
+    110, 0, 60, 0,
+    64, 0, 0, 100,
+    50, 40, 70, 64,
+    0, 50, 40, 20,
+    60, 0, 0, 0,
+};
+static volatile uint8_t P[NP];
+
+#define NPAGE 5u
+static const char *const PAGE_NAME[NPAGE] = {"OSC", "PULSE", "FILTER", "ENV", "MOD"};
+static const char *const PARAM_NAME[NP] = {
+    "SAW", "PULSE", "SUB", "NOISE",
+    "WIDTH", "PWM", "SUB OCT", "LEVEL",
+    "CUTOFF", "RESO", "ENV AMT", "KEY TRK",
+    "ATTACK", "DECAY", "SUSTAIN", "RELEASE",
+    "LFO RATE", "LFO>VCF", "GLIDE", "VCA",
+};
+
+/* ---- the note: main loop writes, render reads ---- */
+static volatile uint8_t n_note = 60;                    /* the pitch to play (set before the gate) */
+static volatile uint8_t n_gate;                         /* 1 while a key is held */
+static volatile uint32_t n_trig;                        /* +1 for every note that starts the envelope again */
+
+#define NHELD 8u
+static uint8_t held[NHELD], n_held;                     /* the keys held, oldest first (main loop only) */
+
+/* ---- the voice: render only ---- */
+#define BLK 16u                                         /* frames between control updates */
+static struct {
+    float ph, sub;                                      /* phases, 0..1 */
+    float pitch;                                        /* the gliding pitch, in semitones */
+    float env;
+    uint32_t stage;                                     /* 0 idle, 1 attack, 2 decay / sustain, 3 release */
+    uint32_t trig_seen;
+    float lfo_ph;
+    float s1a, s1b, s2a, s2b;                           /* the two filter stages' states */
+    uint32_t noise;
+    float dc_x, dc_y;                                   /* the DC blocker's last input and output */
+} V = {0.0f, 0.0f, 60.0f, 0.0f, 0u, 0u, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x12345678u, 0.0f, 0.0f};
+
+static float polyblep(float t, float dt)               /* the step's correction near a jump, dt < 0.5 */
+{
+    if (t < dt) {
+        t = t / dt;
+        return t + t - t * t - 1.0f;
+    }
+    if (t > 1.0f - dt) {
+        t = (t - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+static float softclip(float x)                         /* tanh-like, smooth up to |x| = 3 */
+{
+    if (x > 3.0f) return 1.0f;
+    if (x < -3.0f) return -1.0f;
+    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+}
+
+static float lerp_tab(const float *t, uint32_t last, float x)   /* t[0..last+1], x in 0..last */
+{
+    uint32_t i;
+    float f;
+    if (x <= 0.0f) return t[0];
+    if (x >= (float)last) return t[last];
+    i = (uint32_t)x;
+    f = x - (float)i;
+    return t[i] + (t[i + 1u] - t[i]) * f;
+}
+
+static void block(int32_t *out, uint32_t n)
+{
+    uint32_t i;
+    float target = (float)n_note, inc, dt, pw, sub_dt, lfo, cut, g, k2, a1, a2, a3, b1, b2, b3;
+    float m_saw = (float)P[P_SAW] * (1.0f / 127.0f), m_pulse = (float)P[P_PULSE] * (1.0f / 127.0f);
+    float m_sub = (float)P[P_SUB] * (1.0f / 127.0f), m_noise = (float)P[P_NOISE] * (1.0f / 127.0f);
+    float level = (float)P[P_LEVEL] * (1.0f / 127.0f);
+    float c_att = OSS_ENV[P[P_ATTACK]], c_dec = OSS_ENV[P[P_DECAY]], c_rel = OSS_ENV[P[P_RELEASE]];
+    float sus = (float)P[P_SUSTAIN] * (1.0f / 127.0f);
+    uint32_t gate = n_gate, trig = n_trig, vca_gate = P[P_VCA] >= 64u;
+
+    /* the envelope's stage: a new note starts it again, a lifted key releases it */
+    if (trig != V.trig_seen) {
+        V.trig_seen = trig;
+        V.stage = 1u;
+    }
+    if (!gate && (V.stage == 1u || V.stage == 2u))
+        V.stage = 3u;
+
+    /* pitch: glide toward the note, in semitones */
+    V.pitch += (target - V.pitch) * OSS_GLIDE[P[P_GLIDE]];
+    inc = lerp_tab(OSS_INC, 127u, V.pitch);
+    dt = inc;
+    sub_dt = P[P_SUBOCT] >= 64u ? inc * 0.25f : inc * 0.5f;
+
+    /* LFO: a triangle, -1..1, once per block */
+    V.lfo_ph += OSS_LFO[P[P_LFORATE]] * (float)n;
+    if (V.lfo_ph >= 1.0f) V.lfo_ph -= 1.0f;
+    lfo = V.lfo_ph < 0.5f ? 4.0f * V.lfo_ph - 1.0f : 3.0f - 4.0f * V.lfo_ph;
+
+    /* pulse width 50 %..95 % (as the knob turns), the LFO on top */
+    pw = 0.5f + (float)P[P_PW] * (0.45f / 127.0f) + lfo * (float)P[P_PWM] * (0.4f / 127.0f);
+    if (pw < 0.05f) pw = 0.05f;
+    if (pw > 0.95f) pw = 0.95f;
+
+    /* the cutoff in semitones (0 = 8 Hz): the knob, the envelope (as it stood at the block's start), the key,
+     * the LFO */
+    cut = (float)P[P_CUTOFF] * (135.0f / 127.0f)
+        + V.env * (float)P[P_ENVAMT] * (84.0f / 127.0f)
+        + (V.pitch - 60.0f) * (float)P[P_KEYTRK] * (1.0f / 127.0f)
+        + lfo * (float)P[P_LFOFLT] * (36.0f / 127.0f);
+    g = lerp_tab(OSS_G, 143u, cut);
+    /* stage 1: no resonance (k = sqrt 2); stage 2: resonance 0..127 takes k from 2 to 0.06 */
+    k2 = 2.0f - (float)P[P_RES] * (1.94f / 127.0f);
+    a1 = 1.0f / (1.0f + g * (g + 1.41421356f));
+    a2 = g * a1;
+    a3 = g * a2;
+    b1 = 1.0f / (1.0f + g * (g + k2));
+    b2 = g * b1;
+    b3 = g * b2;
+
+    for (i = 0; i < n; i++) {
+        float t = V.ph, x, saw, pulse, sub, noise, v1, v2, v3, y, amp;
+        int32_t s;
+
+        /* oscillators */
+        saw = 2.0f * t - 1.0f - polyblep(t, dt);
+        {
+            float t2 = t - pw;
+            if (t2 < 0.0f) t2 += 1.0f;
+            pulse = (t < pw ? 1.0f : -1.0f) + polyblep(t, dt) - polyblep(t2, dt);
+        }
+        {
+            float u = V.sub, u2 = u - 0.5f;
+            if (u2 < 0.0f) u2 += 1.0f;
+            sub = (u < 0.5f ? 1.0f : -1.0f) + polyblep(u, sub_dt) - polyblep(u2, sub_dt);
+        }
+        V.noise ^= V.noise << 13;
+        V.noise ^= V.noise >> 17;
+        V.noise ^= V.noise << 5;
+        noise = (float)(int32_t)V.noise * (1.0f / 2147483648.0f);
+
+        V.ph = t + dt;
+        if (V.ph >= 1.0f) V.ph -= 1.0f;
+        V.sub += sub_dt;
+        if (V.sub >= 1.0f) V.sub -= 1.0f;
+
+        x = saw * m_saw + pulse * m_pulse + sub * m_sub + noise * m_noise;
+        x = x * 0.5f;
+
+        /* filter: two zero-delay state-variable low-pass stages */
+        v3 = x - V.s1b;
+        v1 = a1 * V.s1a + a2 * v3;
+        v2 = V.s1b + a2 * V.s1a + a3 * v3;
+        V.s1a = 2.0f * v1 - V.s1a;
+        V.s1b = 2.0f * v2 - V.s1b;
+        x = v2;
+        v3 = x - V.s2b;
+        v1 = b1 * V.s2a + b2 * v3;
+        v2 = V.s2b + b2 * V.s2a + b3 * v3;
+        V.s2a = 2.0f * v1 - V.s2a;
+        V.s2b = 2.0f * v2 - V.s2b;
+        y = softclip(v2 * 1.5f);
+
+        /* envelope */
+        switch (V.stage) {
+        case 1u:
+            V.env += (1.3f - V.env) * c_att;
+            if (V.env >= 1.0f) { V.env = 1.0f; V.stage = 2u; }
+            break;
+        case 2u:
+            V.env += (sus - V.env) * c_dec;
+            break;
+        case 3u:
+            V.env -= V.env * c_rel;
+            if (V.env < 0.0001f) { V.env = 0.0f; V.stage = 0u; }
+            break;
+        default:
+            break;
+        }
+
+        amp = vca_gate ? (gate ? 1.0f : 0.0f) : V.env;
+        y = y * amp * level * 0.6f;
+        {                                               /* DC blocker, ~10 Hz: a narrow pulse leans to one side */
+            float d = y - V.dc_x + 0.9986f * V.dc_y;
+            V.dc_x = y;
+            V.dc_y = d;
+            y = d;
+        }
+        s = (int32_t)(y * 32767.0f);
+        out[2u * i] += s;
+        out[2u * i + 1u] += s;
+    }
+
+    /* the filter's states never run away (a NaN or a huge value would stay forever) */
+    if (!(V.s1a < 50.0f && V.s1a > -50.0f) || !(V.s2a < 50.0f && V.s2a > -50.0f) ||
+        !(V.s1b < 50.0f && V.s1b > -50.0f) || !(V.s2b < 50.0f && V.s2b > -50.0f))
+        V.s1a = V.s1b = V.s2a = V.s2b = 0.0f;
+}
+
+static void render(int32_t *out, uint32_t n)
+{
+    uint32_t b;
+    if (V.stage == 0u && !n_gate && n_trig == V.trig_seen)
+        return;                                         /* silent: costs nothing */
+    for (b = 0; b < n; b += BLK)
+        block(out + 2u * b, n - b < BLK ? n - b : BLK);
+}
+
+/* ---- notes (main loop) ---- */
+static void note(uint32_t ch, uint32_t key, uint32_t vel)
+{
+    uint32_t i, j;
+    (void)ch;
+    if (key > 127u)
+        return;
+    for (i = 0; i < n_held; i++)                        /* the key out of the list, wherever it is */
+        if (held[i] == key) {
+            for (j = i; j + 1u < n_held; j++)
+                held[j] = held[j + 1u];
+            n_held--;
+            break;
+        }
+    if (vel) {
+        if (n_held == NHELD) {                          /* full: the oldest goes */
+            for (j = 0; j + 1u < n_held; j++)
+                held[j] = held[j + 1u];
+            n_held--;
+        }
+        held[n_held++] = (uint8_t)key;
+        n_note = (uint8_t)key;
+        if (n_held == 1u)
+            n_trig = n_trig + 1u;                       /* no key was held: the envelope starts again */
+        n_gate = 1u;
+    } else if (n_held) {
+        n_note = held[n_held - 1u];                     /* back to the last key still held, legato */
+    } else {
+        n_gate = 0u;
+    }
+}
+
+static void all_off(void)
+{
+    n_held = 0;
+    n_gate = 0u;
+}
+
+/* ---- the panel (main loop) ---- */
+static uint32_t page, dirty_page = 1u, dirty_vals = 0xFFFFFFFFu;
+
+static void set_param(uint32_t i, int32_t v)
+{
+    if (i >= NP) return;
+    if (v < 0) v = 0;
+    if (v > 127) v = 127;
+    if (P[i] != (uint8_t)v) {
+        P[i] = (uint8_t)v;
+        dirty_vals |= 1u << i;
+    }
+}
+
+static void cc(uint32_t ch, uint32_t num, uint32_t val)
+{
+    (void)ch;
+    switch (num) {
+    case 74u: set_param(P_CUTOFF, (int32_t)val); break;
+    case 71u: set_param(P_RES, (int32_t)val); break;
+    case 73u: set_param(P_ATTACK, (int32_t)val); break;
+    case 72u: set_param(P_RELEASE, (int32_t)val); break;
+    case 120u:
+    case 123u: all_off(); break;
+    default: break;
+    }
+}
+
+static void ui(uint32_t ev, int32_t arg)
+{
+    uint32_t id;
+    if (HB_EV_KIND(ev) != HB_EV_ENC)
+        return;
+    id = HB_EV_ID(ev);
+    if (id == HB_ENC_SELECT) {
+        int32_t p = (int32_t)page + (arg > 0 ? 1 : arg < 0 ? -1 : 0);
+        if (p < 0) p = (int32_t)NPAGE - 1;
+        if (p >= (int32_t)NPAGE) p = 0;
+        page = (uint32_t)p;
+        dirty_page = 1u;
+    } else if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) {
+        uint32_t i = page * 4u + (id - HB_ENC_KNOB1);
+        set_param(i, (int32_t)P[i] + arg);
+    }
+}
+
+#define C_BG    0u
+#define C_TEXT  0xFFFFu
+#define C_DIM   HB_RGB(110, 110, 110)
+#define C_ACC   HB_RGB(255, 150, 40)
+
+static void value_text(uint32_t i, char *s)            /* what the value shows as, at most 7 characters */
+{
+    uint32_t v = P[i];
+    if (i == P_SUBOCT) { const char *t = v >= 64u ? "-2 OCT" : "-1 OCT"; while ((*s++ = *t++) != 0) {} return; }
+    if (i == P_VCA) { const char *t = v >= 64u ? "GATE" : "ENV"; while ((*s++ = *t++) != 0) {} return; }
+    if (v >= 100u) *s++ = (char)('0' + v / 100u);
+    if (v >= 10u) *s++ = (char)('0' + v / 10u % 10u);
+    *s++ = (char)('0' + v % 10u);
+    *s = 0;
+}
+
+static void draw(uint32_t full)
+{
+    uint32_t r;
+    if (full) {
+        H->fill(0, HB_TOP, 240, 240 - HB_TOP, C_BG);
+        dirty_page = 1u;
+    }
+    if (dirty_page) {
+        char dots[NPAGE * 2u + 1u];
+        uint32_t d;
+        H->fill(0, HB_TOP, 240, 48, C_BG);
+        H->text(0, 32, 240, 1, PAGE_NAME[page], C_ACC, 1);
+        for (d = 0; d < NPAGE; d++) {
+            dots[2u * d] = d == page ? 'o' : '.';
+            dots[2u * d + 1u] = ' ';
+        }
+        dots[NPAGE * 2u - 1u] = 0;
+        H->text(0, 64, 240, 0, dots, C_DIM, 1);
+        dirty_page = 0u;
+        dirty_vals = 0xFFFFFFFFu;
+    }
+    for (r = 0; r < 4u; r++) {
+        uint32_t i = page * 4u + r, w;
+        int32_t y = 92 + (int32_t)r * 36;
+        char v[8];
+        if (!(dirty_vals & (1u << i)))
+            continue;
+        H->fill(0, y, 240, 34, C_BG);
+        H->text(12, y, 120, 0, PARAM_NAME[i], C_TEXT, 0);
+        value_text(i, v);
+        H->text(150, y, 78, 0, v, C_ACC, 0);
+        w = (uint32_t)P[i] * 216u / 127u;              /* the bar under it */
+        H->fill(12, y + 22, (int32_t)w, 4, C_ACC);
+        H->fill(12 + (int32_t)w, y + 22, 216 - (int32_t)w, 4, HB_RGB(40, 40, 40));
+    }
+    dirty_vals = 0u;
+}
+
+/* ---- life ---- */
+#define SAVE_MAGIC 0x4F53u                              /* 'OS': the settings record is ours, this layout */
+static struct { uint16_t magic, n; uint8_t p[NP]; } rec;
+
+static int init(const hb_host_t *h)
+{
+    uint32_t i;
+    if (h->abi < 2u) return 1;
+    H = h;
+    for (i = 0; i < NP; i++) P[i] = DEF[i];
+    if (H->load(&rec, sizeof rec) == 0 && rec.magic == SAVE_MAGIC && rec.n == NP)
+        for (i = 0; i < NP; i++) P[i] = rec.p[i] > 127u ? 127u : rec.p[i];
+    all_off();
+    page = 0;
+    dirty_page = 1u;
+    H->log("oldschool: ready");
+    return 0;
+}
+
+static void release(void)
+{
+    uint32_t i;
+    all_off();
+    rec.magic = SAVE_MAGIC;
+    rec.n = NP;
+    for (i = 0; i < NP; i++) rec.p[i] = P[i];
+    H->save(&rec, sizeof rec);                          /* the sound, as it was left, for next time */
+}
+
+HB_DESC = {HB_ABI, "OLDSCHOOL", init, release, note, cc, render, ui, draw, 0, 0, 0, 0};

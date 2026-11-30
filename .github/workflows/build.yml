@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds OLDSCHOOL on every push (or Actions -> build -> Run workflow):
+#   1. the host test: the module on a Linux computer, a WAV of it (the artifact "host-test")
+#   2. the FM-1 builds, with fm1-dock (holyymelon/fm1-dock) and JieLi's toolchain:
+#        oldschool.fwsc   a standalone firmware with only this module, for the emulator on the phone or an FM-1
+#        oldschool.dock   the module, to deploy into an installed fm1-dock next to the other synths
+#      in the artifact "oldschool" and on the branch "builds".
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write                 # the build also lands on the branch "builds"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: oss
+      - uses: actions/checkout@v4
+        with:
+          repository: holyymelon/fm1-dock
+          path: fm1-dock
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python packages
+        run: pip install Pillow mido python-rtmidi
+
+      - name: Host test (the sound and the logic, in seconds)
+        run: oss/tests/run_host.sh "$GITHUB_WORKSPACE/fm1-dock"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-test
+          path: oss/build/host/oldschool.wav
+
+      - name: JieLi toolchain
+        working-directory: fm1-dock
+        run: tools/get_toolchain.sh
+      - name: JieLi AC79 SDK (three files of it are needed for the package)
+        run: git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
+      - name: The module into fm1-dock's tree
+        run: |
+          rm -rf fm1-dock/modules/oldschool
+          cp -r oss/src fm1-dock/modules/oldschool
+      - name: Build the standalone firmware
+        working-directory: fm1-dock
+        # no --identity: the package carries fm1-dock's own. Fine for the emulator; ask for an identity of its own
+        # (as WORKORDER has FM-1_961) before you share it.
+        run: ./build.sh --modules oldschool --name oldschool --app-name "OLDSCHOOL"
+      - name: Build the module (.dock)
+        working-directory: fm1-dock
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+        run: python3 tools/hbmod.py modules/oldschool
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp fm1-dock/build/oldschool.fwsc fm1-dock/build/oldschool.syms out/
+          cp fm1-dock/build/modules/oldschool.dock out/
+          cp oss/build/host/oldschool.wav out/host-test.wav
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oldschool
+          path: out/*
+          if-no-files-found: error
+      - name: The builds on the branch "builds" too
+        run: |
+          cd out
+          git init -q -b builds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}" > BUILD.txt
+          git add -A && git commit -q -m "oldschool ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" builds
