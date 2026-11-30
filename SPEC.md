@@ -74,7 +74,7 @@ Every footer shows the printed button name with what it does; a CONTROLS screen 
 ## Milestones
 
 1. **Voice** ✔ oscillators, mixer, filter, ADSR, LFO, glide; the dense green screen.
-2. **Engine:** the pool, lanes, the note pipe, STEPS, clock (internal + USB), the lanes screen with all four views in SETTINGS, the panel takeover and controls screen.
+2. **Engine** ✔ (to try on the FM-1): the pool, lanes, the note pipe, STEPS, clock (internal + USB, swing), the lanes screen with all four views in SETTINGS, the panel takeover and controls screen, saving. Brought forward from 3 and 4: EUCLID, CHANCE, QUANTIZE, TRANSPOSE.
 3. **Generators:** EUCLID, TURING, RANDOM; MUTATE (FREEZE, UNDO), CHANCE, QUANT.
 4. **Shapers:** COND, PLOCK, RATCHET, ACCUM, TRANSPOSE, ECHO, ARP, DIRECTION, HUMANIZE; LANE IN, MERGE.
 5. **Modulation:** the route list, LFO / RANDOM / ENV / LANE sources.

@@ -1,17 +1,54 @@
 # oldschoolsequencer
 
-A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock).
-It starts with its own monophonic subtractive voice. A step sequencer comes next, and then sequencing outboard synths over MIDI.
+A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock):
+lanes of stackable modules that make notes and change them, with its own monophonic voice.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
-**The latest build in the emulator** (every page; updated on every push):
+**The latest build in the emulator** (every screen, the default set playing; updated on every push):
 
-![every page of the latest build](https://raw.githubusercontent.com/holyymelon/oldschoolsequencer/builds/screens.png)
+![every screen of the latest build](https://raw.githubusercontent.com/holyymelon/oldschoolsequencer/builds/screens.png)
 
 Render load and sound: [the branch builds](https://github.com/holyymelon/oldschoolsequencer/tree/builds).
 
-## What plays now: the OLDSCHOOL voice
+## The sequencer
+
+A **lane** is a chain of **modules** from one shared pool (64). Notes flow through the chain: the first source writes
+them, and every module after it can change, drop or add notes. The screens show what happened to each one.
+
+| Module | What it does |
+| --- | --- |
+| STEPS | the notes you write (the keys with REC, or the knobs on the lane screen) |
+| EUCLID | pulses spread evenly over the lane: ADD notes, KEEP only the pulses, or CUT them |
+| CHANCE | each note plays with this chance |
+| TRANSPOSE | moves notes by semitones, on every Nth step |
+| QUANTIZE | pulls notes into a scale |
+
+Up to 16 lanes of up to 16 steps, each with its own length, clock divider, output (the voice, or off) and mute. The
+clock is internal (tempo, swing) or USB MIDI clock. The set is saved with SAVE.
+
+**The note views** (SETTINGS > VIEW, or ALGO on the lane screen): LIST, GRID, BARS, ROLL. Solid = played as written;
+the written note dim and the played one solid = a module changed it; an outline = dropped; small = added.
+
+## Controls
+
+| | |
+| --- | --- |
+| SELECT turn | the lane, the step or the module |
+| SEL | open: lanes > lane > module; on INSERT: add it |
+| ALGO | the module's type (EDIT), the view (LANE) |
+| PRESETS | the module's page |
+| KNOB 1-4 | the four values: lane length, divider, output, mute (LANES); note, velocity, gate, on (LANE); the module's (EDIT) |
+| SEQ / EDIT / ENV | the lanes / the chosen module / the voice |
+| FX / FX + SEL | add a module / remove the chosen one |
+| GLO / GLO held | settings / every control |
+| PLAY / REC | run and stop / the keys write steps |
+| ARP | clear the step at the cursor |
+| OCT- / OCT+ | the keys' octave |
+| SAVE | save the set |
+| HOME held | fm1-dock's picker |
+
+## The voice
 
 | | |
 | --- | --- |
@@ -19,21 +56,10 @@ Render load and sound: [the branch builds](https://github.com/holyymelon/oldscho
 | Filter | 24 dB low-pass (two zero-delay state-variable stages, the second resonant), with envelope, key and LFO amounts |
 | Envelope | one ADSR for filter and amp; the amp can follow the gate instead (VCA = GATE) |
 | LFO | triangle, to pulse width and cutoff |
-| Playing | mono, last note wins; a note played while another is held glides there without retriggering |
+| Playing | mono; the keys and the sequencer share it, the last to strike plays |
 
-The screen is all OLDSCHOOL's: a dense tracker page in its own 5 × 7 pixel font (`tools/gen_font.py`), in four handheld greens (the palette is four lines in `src/oss.c`). The page shown has its four values in full, every other page shows as four small bars, and the lower part is kept for the step sequencer.
-
-**SELECT** turns the page, and **KNOB1..4** set the page's four values:
-
-| Page | KNOB1 | KNOB2 | KNOB3 | KNOB4 |
-| --- | --- | --- | --- | --- |
-| OSC | SAW | PULSE | SUB | NOISE |
-| PULSE | WIDTH | PWM | SUB OCT | LEVEL |
-| FILTER | CUTOFF | RESO | ENV AMT | KEY TRK |
-| ENV | ATTACK | DECAY | SUSTAIN | RELEASE |
-| MOD | LFO RATE | LFO>VCF | GLIDE | VCA |
-
-MIDI CC 74, 71, 73 and 72 set cutoff, resonance, attack and release, the same CCs that fm1-dock's KNOBS CC option sends. CC 123 turns all notes off. The sound is saved when you switch to another module.
+ENV opens its five pages (OSC, PULSE, FILTER, ENV, MOD); SELECT turns the page, the knobs set its four values.
+MIDI CC 74, 71, 73 and 72 set cutoff, resonance, attack and release.
 
 ## Try it
 
@@ -43,7 +69,7 @@ Every push to `main` builds on GitHub Actions (**Actions → build**):
   Standalone builds have no Bluetooth MIDI.
 - `oldschool.dock`: the module, to add to an installed fm1-dock next to the other synths
   (drop it on fm1-dock's console page, or run `tools/dock.py deploy`).
-- `host-test.wav`: the module played on a Linux computer, as a quick check of the sound.
+- `host-test.wav`: the sequencer played on a Linux computer, as a quick check of the sound.
 - `screens.png`, `screen-start.png`, `emu-audio.wav`, `emu-log.txt`: the firmware run in fm1-emu's emulator:
   every page, a phrase on the keys, and the render load (`tools/screens.py`).
 
@@ -52,11 +78,11 @@ You'll find them on the run's page (the artifact **oldschool**) and on the branc
 ## Work on it
 
 ```sh
-tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/oldschool.wav, in seconds
+tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/oldschool.wav and screen-*.png, in seconds
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
-The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU). It then plays a phrase, a glide and a filter sweep, turns every knob to both ends, and fails on a NaN, a voice that never goes silent, or clipping.
+The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes, the clock (internal and USB), recording, adding and removing modules, saving, and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

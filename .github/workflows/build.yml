@@ -5,7 +5,7 @@
 #        oldschool.fwsc   a standalone firmware with only this module, for the emulator on the phone or an FM-1
 #        oldschool.dock   the module, to deploy into an installed fm1-dock next to the other synths
 #      in the artifact "oldschool" and on the branch "builds"
-#   3. the screens: every page in fm1-emu's emulator, its sound and render load (README.md on "builds")
+#   3. the screens: every screen in fm1-emu's emulator, its sound and render load (README.md on "builds")
 name: build
 
 on:
@@ -119,7 +119,7 @@ jobs:
             echo "# oldschool, built from ${GITHUB_SHA::7}"
             echo
             if [ -f screens.png ]; then
-              echo "Every page in fm1-emu's emulator (SELECT turned 0..4 times):"
+              echo "Every screen in fm1-emu's emulator, the sequencer playing the default set:"
               echo
               echo "![every page](screens.png)"
               echo
