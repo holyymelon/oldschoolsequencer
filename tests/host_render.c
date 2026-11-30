@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
 #include "../src/oss.h"
 
 extern const hb_module_t hb_module;
@@ -38,7 +39,7 @@ static int h_load(void *p, uint32_t n) { if (!rec_n || n > rec_n) return -1; mem
 static void h_save(const void *p, uint32_t n) { if (n <= sizeof rec_buf) { memcpy(rec_buf, p, n); rec_n = n; } }
 static uint8_t bank[HB_BANK_MAX];
 static uint32_t bank_n;
-static int h_bank_load(void *p, uint32_t n) { if (!bank_n || n > bank_n) return -1; memcpy(p, bank, n); return 0; }
+static int h_bank_load(void *p, uint32_t n) { if (!bank_n || n != bank_n) return -1; memcpy(p, bank, n); return 0; }   /* (n as saved) */
 static int h_bank_save(const void *p, uint32_t n) { if (n > HB_BANK_MAX) return -1; memcpy(bank, p, n); bank_n = n; return 0; }
 static uint8_t banks[10][HB_BANK_MAX];
 static uint32_t banks_n[10];
@@ -84,6 +85,7 @@ static void run_ms(double ms, int keep)                 /* render (and draw, as 
     }
 }
 static void btn(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); M.ui(HB_EV_BTN_UP | id, 0); run_ms(20, 0); }
+static void home(void) { btn(HB_BTN_SEQ); btn(HB_BTN_HOME); }   /* HOME's first page (HOME again: its next) */
 static void enc(uint32_t id, int32_t clicks) { M.ui(HB_EV_ENC | id, clicks); run_ms(20, 0); }
 static void key(uint32_t k, int down) { M.ui((down ? HB_EV_KEY_DOWN : HB_EV_KEY_UP) | k, down ? 100 : 0); }
 
@@ -311,7 +313,7 @@ static void m5_test(void)
     btn(HB_BTN_ARP);
     CHECK(tracks[7].fx[1].type == 0, "ARP again: the same one");
     enc(HB_ENC_ALGORITHM, -7);
-    btn(HB_BTN_HOME);
+    home();
 }
 
 static int hit0(uint32_t s) { const disp_t *d = &disp[0][s % 16u]; return d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED; }
@@ -473,6 +475,106 @@ static void m7_test(void)                               /* the key and the chord
     clear_track(7);
 }
 
+static void passes_from_play(uint8_t (*out)[MAXSTEP], uint32_t n)   /* track 8's first n passes, from PLAY */
+{
+    uint32_t j, s;
+    if (running) btn(HB_BTN_PLAY);
+    btn(HB_BTN_PLAY);
+    for (j = 0; j < n; j++) {
+        while (pos[7] != 15) run_ms(2, 0);
+        run_ms(5, 0);
+        for (s = 0; s < 16; s++) { const disp_t *d = &disp[7][s]; out[j][s] = d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED ? d->played : REST; }
+        while (pos[7] == 15) run_ms(2, 0);
+    }
+    btn(HB_BTN_PLAY);
+}
+
+static void m8_test(void)                               /* FORM, ERODE, scenes, the song, CAPTURE */
+{
+    static uint8_t ps[6][MAXSTEP];
+    uint32_t s, k, n, j, same01, same03, same02;
+    slot_t *f;
+    t8(R_STEPS, P_RANDOM, F_FORM);                      /* random notes, a new line every pass; FORM AABA, a pass a letter */
+    for (s = 0; s < 16; s++) tracks[7].note[s] = 60;
+    slot_set(&tracks[7].pi[0], KIND_PI, 2, 0);          /* LOCK 0 */
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 1, 1);
+    passes_from_play(ps, 5);
+    for (s = 0, same01 = same03 = same02 = 1; s < 16; s++) { same01 &= ps[1][s] == ps[0][s]; same03 &= ps[3][s] == ps[0][s]; same02 &= ps[2][s] == ps[0][s]; }
+    CHECK(same01 && same03 && !same02, "FORM AABA: A, A again, B new, A again (%u %u %u)", same01, !same02, same03);
+    for (s = 0, k = 1; s < 16; s++) k &= ps[4][s] == ps[0][s];
+    CHECK(k, "and round again: A as it was (RENEW NEVER)");
+
+    f = fx8(F_ERODE);                                   /* RATE 50%, FLOOR 0, no BLOOM: all, about half, none */
+    slot_set(f, KIND_FX, 0, 50); slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 2, 0);
+    passes_from_play(ps, 3);
+    for (j = 0; j < 3; j++) { for (s = 0, n = 0; s < 16; s++) n += ps[j][s] <= 127u; ps[5][j] = (uint8_t)n; }
+    CHECK(ps[5][0] == 8 && ps[5][1] > 0 && ps[5][1] < 8 && ps[5][2] == 0, "ERODE: 8 notes, then %u, then none", ps[5][1]);
+
+    /* scenes: keep, fade, bring back */
+    home(); btn(HB_BTN_HOME);
+    CHECK(ui_where() == 1u, "HOME again: SCENES");
+    f = &tracks[0].fx[0];                               /* track 1's SHIFT: SEMITONES */
+    slot_set(f, KIND_FX, 0, 0);
+    down(HB_BTN_SEL); tap(BK[0]); up(HB_BTN_SEL);
+    CHECK(scenes[0].used && LK(BK[0]) == 1, "SEL + black key 1: scene 1 kept");
+    slot_set(f, KIND_FX, 0, 12);
+    tracks[1].mute = 1;
+    down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);
+    enc(HB_ENC_KNOB3, 50);
+    CHECK(slot_get(f, KIND_FX, 0) == 6 && !tracks[1].mute, "FADE 50%%: halfway, 0 to 12 is 6 (%d); a mute changes at half", slot_get(f, KIND_FX, 0));
+    enc(HB_ENC_KNOB3, 1);
+    CHECK(tracks[1].mute, "past half: muted, as in B");
+    shot("home-scenes");
+    tap(BK[0]);
+    CHECK(slot_get(f, KIND_FX, 0) == 0 && !tracks[1].mute, "black key 1: scene 1 back");
+
+    /* the song: scene 2 for a bar, scene 1 for a bar */
+    btn(HB_BTN_HOME);
+    song[0].scene = 1; song[0].bars = 1; song[1].scene = 0; song[1].bars = 1; song[2].scene = SONG_END;
+    enc(HB_ENC_KNOB4, 1);
+    CHECK(set.song_on, "SONG ON");
+    shot("home-song");
+    btn(HB_BTN_PLAY);
+    run_ms(300, 0);
+    CHECK(slot_get(f, KIND_FX, 0) == 12 && song_at == 0, "PLAY: the song's first entry, scene 2");
+    run_ms(2000, 0);
+    CHECK(slot_get(f, KIND_FX, 0) == 0 && song_at == 1, "a bar on: scene 1 (%d, entry %u)", slot_get(f, KIND_FX, 0), song_at + 1u);
+    run_ms(2000, 0);
+    CHECK(song_at == 0 && slot_get(f, KIND_FX, 0) == 12, "then END: round again");
+    btn(HB_BTN_PLAY);
+    enc(HB_ENC_KNOB4, -1);
+    tracks[1].mute = 0;
+    slot_set(f, KIND_FX, 0, 7);
+    scenes[0].used = scenes[1].used = 0;
+    set.fade = 0;
+    scene_init();
+
+    /* CAPTURE: SEL + REC, track 2 as it played, into the next empty track */
+    home();
+    enc(HB_ENC_ALGORITHM, 1);
+    btn(HB_BTN_PLAY);
+    run_ms(2100, 0);
+    btn(HB_BTN_PLAY);
+    clear_track(7);
+    {
+        uint32_t ntr0 = set.ntracks;
+        set.ntracks = 4;
+        down(HB_BTN_SEL); btn(HB_BTN_REC); up(HB_BTN_SEL);
+        for (s = 0, k = 1, n = 0; s < 16; s++) {
+            const disp_t *d = &disp[1][s];
+            int hit = d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED;
+            k &= tracks[4].note[s] == (hit ? d->played : REST);
+            n += (uint32_t)hit;
+        }
+        CHECK(k && n > 0 && set.ntracks == 5 && tracks[4].rh[0].type == R_STEPS && !leds[HB_BTN_REC], "SEL + REC: track 2's notes as played (%u), now track 5", n);
+        clear_track(4);
+        set.ntracks = (uint8_t)ntr0;
+    }
+    enc(HB_ENC_ALGORITHM, -1);
+    seq_preview();
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -555,10 +657,12 @@ static void modules_test(void)
     t8(R_STEPS, P_STEPS, F_MUTATE);
     slot_set(&tracks[7].fx[0], KIND_FX, 0, 100); slot_set(&tracks[7].fx[0], KIND_FX, 2, 0);   /* every step, pitch only */
     btn(HB_BTN_PLAY);
-    pass_kinds(7, 0, na);
-    for (k = 0; k < 4; k++) pass_kinds(7, 0, nb);
-    for (s = 0, k = 0; s < 16; s += 2) k += nb[s] != 60 + s;
-    CHECK(k >= 6, "MUTATE, AMOUNT 100%%: after a few passes the notes have moved (%u of 8)", k);
+    {
+        uint32_t moved = 0, j;
+        for (j = 0; j < 5; j++) { pass_kinds(7, 0, nb); for (s = 0; s < 16; s += 2) moved |= (uint32_t)(nb[s] != 60 + s) << s; }
+        for (s = 0, k = 0; s < 16; s += 2) k += (moved >> s) & 1u;
+    }
+    CHECK(k >= 7, "MUTATE, AMOUNT 100%%: pass by pass the notes move (%u of 8)", k);
     slot_set(&tracks[7].fx[0], KIND_FX, 3, 1);          /* FREEZE */
     pass_kinds(7, 0, na); pass_kinds(7, 0, nb);
     for (s = 0, k = 1; s < 16; s++) k &= na[s] == nb[s];
@@ -578,6 +682,7 @@ static void modules_test(void)
     m5_test();
     m6_test();
     m7_test();
+    m8_test();
 
     /* WEIGHTS: only G weighs, and it is always within REACH 6: every note a G */
     t8(R_STEPS, P_STEPS, F_WEIGHTS);
@@ -896,7 +1001,7 @@ int main(int argc, char **argv)
             }
         }
         btn(HB_BTN_PLAY);
-        btn(HB_BTN_HOME);
+        home();
         CHECK(!running, "stopped after the sweep");
     }
 
@@ -1004,7 +1109,7 @@ int main(int argc, char **argv)
     }
 
     /* LFO: the black keys pick the modulator; held + a knob anywhere: a route */
-    btn(HB_BTN_HOME);
+    home();
     tap(BK[6]);                                         /* track 7 */
     btn(HB_BTN_LFO);
     CHECK(leds[HB_BTN_LFO] == 1, "LFO tapped: modulation, lit");
@@ -1029,7 +1134,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_PLAY);
     for (k = 0; k < NROUTE; k++) route_remove(k);
     mod_defaults();
-    btn(HB_BTN_HOME); tap(BK[0]);
+    home(); tap(BK[0]);
     btn(HB_BTN_PLAY);
     btn(HB_BTN_LFO);
     run_ms(4000, 0);
@@ -1063,7 +1168,7 @@ int main(int argc, char **argv)
     run_ms(300, 0);
     shot("env-modulated");
     btn(HB_BTN_PLAY);
-    btn(HB_BTN_HOME);
+    home();
 
     /* 10. saving: the set comes back, its modulation too */
     seq_init();
@@ -1082,6 +1187,20 @@ int main(int argc, char **argv)
     tracks[0].mute = 1;
     down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
     CHECK(!tracks[0].mute, "SEL + SAVE: back to the saved set");
+    {                                                   /* a set saved by the version before (OSQ4): it loads */
+        static struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
+        uint32_t old = (uint32_t)offsetof(track_t, flags), t;
+        memset(&o4, 0, sizeof o4);
+        o4.magic = 0x3451534Fu; o4.set.tempo = 97; o4.set.ntracks = 3; o4.set.view = VIEW_BARS;
+        memcpy(o4.mods, mods, sizeof mods);
+        memcpy(bank, &o4, sizeof o4); bank_n = sizeof o4;
+        for (t = 0; t < NTRACK; t++) { memcpy(banks[t + 1], &tracks[t], old); banks_n[t + 1] = old; }
+        tracks[0].flags[0] = 3;
+        CHECK(seq_load() == 0 && set.tempo == 97 && set.ntracks == 3 && set.mood == 2, "a set saved before (OSQ4) loads: its tempo, the key new");
+        CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].flags[0] == 0 && tracks[0].note[0] == 48, "its tracks too, each step's own data new");
+        set.tempo = 120; set.ntracks = 4;
+        down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+    }
 
     /* 11. USB clock: start, 6 pulses a step, stop */
     set.clock = 1;

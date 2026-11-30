@@ -28,6 +28,7 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO };
+enum { HP_TRACKS, HP_SCENES, HP_SONG, HP_N };           /* HOME's pages */
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK };            /* what a key held is doing */
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -365,7 +366,7 @@ static uint32_t npages(void)
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
     case S_ENV: return NPAGE;
     case S_GLO: return 3u;
-    default: return 1u;
+    default: return HP_N;
     }
 }
 
@@ -376,6 +377,7 @@ static uint16_t knob_dest(uint32_t k)
     case S_HOME: {
         slot_t *sl[4];
         uint32_t kinds[4], idxs[4], n;
+        if (page != HP_TRACKS) return 0;
         main_knobs_at(sel, sl, kinds, idxs, &n);
         return k < n ? dest_slot(sel, slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
     }
@@ -444,7 +446,72 @@ static void knob_row(int32_t y, const char *const *names, const char *const *val
 #define KNOB_Y 194
 
 /* ---- HOME: every track ---- */
-static void paint_home(void)
+/* ---- HOME > SCENES, HOME > SONG ---- */
+static void paint_scenes(void)
+{
+    static const char *const F[] = {"BLACK KEYS", "SCENE", "SEL+KEY", "KEEP IT HERE"};
+    static const char *const N[4] = {"SCENE A", "SCENE B", "FADE", ""};
+    char vals[4][8];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t i;
+    int32_t hx;
+    header("HOME > SCENES");
+    pagedots(14, HP_N, page);
+    for (i = 0; i < NSCENE; i++) {
+        int32_t x = 4 + (int32_t)i * 59;
+        char nm[3];
+        int ab = i == set.scene_a || i == set.scene_b;
+        frame(x, 28, 55, 44, scenes[i].used ? C0 : C2);
+        num(nm, i + 1u, 0);
+        glyphs(x + 4, 33, nm, scenes[i].used ? C0 : C2, 2);
+        say(x + 4, 58, scenes[i].used ? "KEPT" : "EMPTY", scenes[i].used ? C0 : C2);
+        if (ab) { box(x + 38, 31, 14, 11, C0); say(x + 42, 33, i == set.scene_a ? "A" : "B", C3); }
+    }
+    say(4, 82, "A", C0); say(230, 82, "B", C0);
+    box(14, 86, 212, 1, C1);
+    hx = 14 + (int32_t)(set.fade > 100u ? 100u : set.fade) * 208 / 100;
+    box(hx, 80, 5, 13, C0);
+    say_wrap(4, 102, "SEL AND A BLACK KEY: THE SET AS IT IS NOW, KEPT IN THAT SCENE. A BLACK KEY: THE SCENE BACK. "
+                     "FADE: FROM SCENE A TO SCENE B, EVERY KNOB ON THE WAY.", C1, 38);
+    num(vals[0], set.scene_a + 1u, 0); num(vals[1], set.scene_b + 1u, 0);
+    cat(num(vals[2], set.fade, 0), "%"); vals[3][0] = 0;
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
+static uint32_t song_cur;
+
+static void paint_song(void)
+{
+    static const char *const F[] = {"HOME", "NEXT PAGE", "KNOB 1", "AN ENTRY"};
+    static const char *const N[4] = {"ENTRY", "SCENE", "BARS", "SONG"};
+    char vals[4][8];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t i, end = 0;
+    header("HOME > SONG");
+    pagedots(14, HP_N, page);
+    for (i = 0; i < NSONG; i++) {
+        int32_t x = 4 + (int32_t)(i / 8u) * 118, y = 28 + (int32_t)(i % 8u) * 16;
+        char b[24], *p = b;
+        uint16_t c = end ? C2 : C0;
+        if (i == song_cur) { box(x - 2, y - 3, 114, 14, C0); c = C3; }
+        p = num(p, i + 1u, 0); p = cat(p, i + 1u < 10u ? "  " : " ");
+        if (song[i].scene >= NSCENE) { cat(p, "END"); end = 1u; }
+        else { p = cat(p, "SCENE "); p = num(p, song[i].scene + 1u, 0); p = cat(p, " X "); num(p, song[i].bars, 0); }
+        say(x, y, b, c);
+        if (running && set.song_on && i == song_at) say(x + 100, y, "<", c);
+    }
+    say_wrap(4, 160, "EACH ENTRY: A SCENE FOR SO MANY BARS. SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN.", C1, 38);
+    num(vals[0], song_cur + 1u, 0);
+    vals[1][0] = 0;
+    if (song[song_cur].scene >= NSCENE) cat(vals[1], "END"); else num(vals[1], song[song_cur].scene + 1u, 0);
+    num(vals[2], song[song_cur].bars, 0);
+    vals[3][0] = 0; cat(vals[3], set.song_on ? "ON" : "OFF");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
+static void paint_tracks(void)
 {
     static const char *const F[] = {"ALGO", "TRACK", "SEQ", "STEPS", "EDIT", "MODULES"};
     uint32_t n = ntr(), t, k, nk;
@@ -479,6 +546,15 @@ static void paint_home(void)
     for (k = 0; k < nk; k++) { names[k] = slot_info(kinds[k], sl[k]->type)->name; fmt_slot(kinds[k], sl[k], main_p(kinds[k], sl[k]), vals[k]); }
     knob_row(KNOB_Y, names, values);
     footer(F, 6);
+}
+
+uint32_t ui_where(void) { return sec << 8 | page; }
+
+static void paint_home(void)
+{
+    if (page == HP_SCENES) paint_scenes();
+    else if (page == HP_SONG) paint_song();
+    else paint_tracks();
 }
 
 /* ---- SEQ: the chosen track's steps (on the white keys too) ---- */
@@ -1178,6 +1254,8 @@ static void paint_sel(void)
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
     r[n++] = "PLAY"; r[n++] = "FROM THE TOP";
     r[n++] = "ARP"; r[n++] = "FILL, WHILE HELD";
+    r[n++] = "REC"; r[n++] = "CAPTURE: THE TRACK, AS IT PLAYED";
+    if (sec == S_HOME && page == HP_SCENES) { r[n++] = "BLACK KEY"; r[n++] = "KEEP THE SET IN THAT SCENE"; }
     r[n++] = "SAVE"; r[n++] = "BACK TO THE SAVED SET";
     box(0, 12, 240, 217, C3);
     frame(2, 14, 236, 212, C0);
@@ -1231,7 +1309,8 @@ static void lights(void)
         int b = BLACK_OF[k], w = WHITE_OF[k];
         uint32_t on = key_role[k] == KR_PLAY ? 1u : 0u;  /* a key playing: lit while held */
         if (!rec_on && !on) {
-            if ((sec == S_HOME || sec == S_SEQ) && b >= 0 && b < 8) on = (uint32_t)b == sel ? 1u : (uint32_t)b < ntr() ? 2u : 0u;
+            if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
+            else if ((sec == S_HOME || sec == S_SEQ) && b >= 0 && b < 8) on = (uint32_t)b == sel ? 1u : (uint32_t)b < ntr() ? 2u : 0u;
             else if (sec == S_SEQ && w >= 0) {
                 uint32_t st = step_page * 16u + (uint32_t)w;
                 if (st < len) on = (held_steps >> w) & 1u ? 1u : running && pos[sel] == st ? 1u : tracks[sel].note[st] <= 127u ? 2u : 0u;
@@ -1344,6 +1423,18 @@ static void key_down(uint32_t k, uint32_t vel)
     uint32_t role = KR_PLAY, i;
     if (!rec_on) switch (sec) {
     case S_HOME: case S_SEQ:
+        if (sec == S_HOME && page == HP_SCENES) {       /* black keys 1-4: the scenes */
+            if (b >= 0 && b < (int)NSCENE) {
+                char t[24];
+                num(cat(t, "SCENE "), (uint32_t)b + 1u, 0);
+                if (sel_held) { scene_store((uint32_t)b); sel_used = 1u; cat(t + 7, " KEPT"); }
+                else if (scenes[b].used) { scene_recall((uint32_t)b); cat(t + 7, " BACK"); }
+                else cat(t + 7, " IS EMPTY");
+                toast(t);
+            }
+            if (b >= 0) role = KR_PICK;
+            break;
+        }
         if (b >= 0 && b < 8) { choose_track((uint32_t)b); role = KR_PICK; }
         else if (sec == S_SEQ && w >= 0) { step_down((uint32_t)w); role = KR_STEP; }
         break;
@@ -1455,6 +1546,24 @@ static void knob(uint32_t k, int32_t arg)
     case S_HOME: {
         slot_t *sl[4];
         uint32_t kinds[4], n;
+        if (page == HP_SCENES) {
+            if (k == 0u) set.scene_a = (uint8_t)clampi((int32_t)set.scene_a + arg, 0, NSCENE - 1);
+            else if (k == 1u) set.scene_b = (uint8_t)clampi((int32_t)set.scene_b + arg, 0, NSCENE - 1);
+            else if (k == 2u) {
+                set.fade = (uint8_t)clampi((int32_t)set.fade + arg, 0, 100);
+                if (!scenes[set.scene_a].used || !scenes[set.scene_b].used) toast("KEEP SCENES A AND B FIRST: SEL + A BLACK KEY");
+                scene_fade();
+            }
+            break;
+        }
+        if (page == HP_SONG) {
+            song_t *e = &song[song_cur];
+            if (k == 0u) song_cur = (uint32_t)clampi((int32_t)song_cur + arg, 0, NSONG - 1);
+            else if (k == 1u) e->scene = (uint8_t)clampi((int32_t)e->scene + arg, 0, SONG_END);
+            else if (k == 2u) e->bars = (uint8_t)clampi((int32_t)e->bars + arg, 1, 16);
+            else set.song_on = arg > 0;
+            break;
+        }
         main_knobs(sel, sl, kinds, &n);
         if (k < n) { uint32_t i = main_p(kinds[k], sl[k]); slot_set(sl[k], kinds[k], i, slot_get(sl[k], kinds[k], i) + arg); seq_preview(); }
         break;
@@ -1600,8 +1709,16 @@ static void button(uint32_t id, int down)
         break;
     }
     case HB_BTN_PLAY: if (running && !sel_held) seq_stop(); else seq_play(); break;   /* SEL+PLAY: from the top */
-    case HB_BTN_REC: rec_on = !rec_on; break;
-    case HB_BTN_HOME: if (sec != S_HOME) { sec = S_HOME; page = 0; } break;
+    case HB_BTN_REC:
+        if (sel_held) {                                 /* SEL+REC: CAPTURE */
+            char b[40], *p;
+            uint32_t t = capture(sel);
+            if (t >= NTRACK) { toast("NO EMPTY TRACK TO CAPTURE INTO"); break; }
+            p = num(cat(b, "TRACK "), sel + 1u, 0); p = cat(p, " CAPTURED AS TRACK "); num(p, t + 1u, 0);
+            toast(b);
+        } else rec_on = !rec_on;
+        break;
+    case HB_BTN_HOME: go(S_HOME); break;
     case HB_BTN_SEQ: go(S_SEQ); break;
     case HB_BTN_EDIT: go(S_EDIT); break;
     case HB_BTN_FX: go(S_FX); break;

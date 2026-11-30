@@ -50,6 +50,8 @@ static const char *const VOICING_NAME[3] = {"CLOSE", "OPEN", "SPREAD"};
 static const char *const MOVES_NAME[5] = {"P L R", "L R", "P R", "R L P", "RANDOM"};
 static const char *const ADD_NAME[7] = {"THIRD", "FIFTH", "SIXTH", "OCTAVE", "TRIAD", "SEVENTH", "THE CHORD"};
 static const char *const BELOW_NAME[2] = {"ABOVE", "BELOW"};
+static const char *const FORM_NAME[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA"};
+static const char *const RENEW_NAME[4] = {"NEVER", "EACH TIME", "2ND TIME", "4TH TIME"};
 static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
 static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
@@ -156,6 +158,11 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {K("DRIFT", 1, 64, 8, F_NUM), K("DEPTH", 0, 24, 12, F_STEP48)}},
     {"HARMONY", "ADDS NOTES IN THE KEY (GLO) ABOVE OR BELOW EACH NOTE: A THIRD, A FIFTH, A CHORD...", 3,
      {KL("ADD", 6, 0, ADD_NAME), KL("WHERE", 1, 0, BELOW_NAME), K("LEVEL", 10, 100, 80, F_PCT)}},
+    {"FORM", "A SONG'S FORM FROM WHAT PLAYS: EACH LETTER'S FIRST TIME IS KEPT, AND PLAYS AGAIN WHEN THE LETTER COMES BACK. "
+             "BARS: PASSES A LETTER. RENEW: NEW MATERIAL, SO MANY TIMES ROUND", 3,
+     {KL("SHAPE", 5, 0, FORM_NAME), K("BARS", 1, 8, 2, F_NUM), KL("RENEW", 3, 0, RENEW_NAME)}},
+    {"ERODE", "NOTES FALL AWAY, PASS BY PASS, ALWAYS THE SAME ONES FIRST, DOWN TO FLOOR; BLOOM: THEN THEY GROW BACK", 3,
+     {K("RATE", 1, 50, 10, F_PCT), K("FLOOR", 0, 100, 20, F_PCT), K("BLOOM", 0, 1, 1, F_OFFON)}},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -209,11 +216,14 @@ static uint8_t mut_hbits[NTRACK][NHIST][MAXSTEP / 8u];
 static uint8_t mut_head[NTRACK], mut_n[NTRACK], mut_back[NTRACK];
 
 static uint8_t rule_yes[NTRACK];                        /* RULES: what the last rule said (AFTER YES / NO) */
+typedef struct { uint8_t pitch, vel, gate, flags; } kept_t;
+static kept_t form_kept[NTRACK][3][MAXSTEP];            /* FORM: each letter's first time (the track's first FORM) */
+static uint8_t form_has[NTRACK][3], form_mode[NTRACK], form_L[NTRACK];   /* mode: 0 as it plays, 1 keeping, 2 again */
 
 void mods_reset(void)
 {
     uint32_t t;
-    for (t = 0; t < NTRACK; t++) { mut_n[t] = 0; mut_back[t] = 0; rule_yes[t] = 0; }
+    for (t = 0; t < NTRACK; t++) { mut_n[t] = 0; mut_back[t] = 0; rule_yes[t] = 0; form_has[t][0] = form_has[t][1] = form_has[t][2] = 0; form_mode[t] = 0; }
 }
 
 static uint32_t reg16b(const slot_t *s) { return (uint32_t)s->bits[2] | (uint32_t)s->bits[3] << 8; }
@@ -509,7 +519,7 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
 }
 
 /* ---- FX ---- */
-int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS; }
+int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM; }
 int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE; }
 
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }
@@ -558,12 +568,13 @@ uint32_t fx_pstep(ctx_t *c, slot_t *s, uint32_t pst)
     return pst;
 }
 
-static int first_mutate(const track_t *tr, const slot_t *s)   /* the track's first MUTATE keeps a history */
+static int first_of(const track_t *tr, const slot_t *s, uint32_t type)   /* the track's first of its type */
 {
     uint32_t k;
-    for (k = 0; k < NFX; k++) if (tr->fx[k].type == F_MUTATE) return &tr->fx[k] == s;
+    for (k = 0; k < NFX; k++) if (tr->fx[k].type == type) return &tr->fx[k] == s;
     return 0;
 }
+static int first_mutate(const track_t *tr, const slot_t *s) { return first_of(tr, s, F_MUTATE); }   /* it keeps a history */
 
 static void mutate_pass(ctx_t *c, slot_t *s)            /* a pass begins: keep this one, change a few steps */
 {
@@ -593,8 +604,22 @@ static void mutate_pass(ctx_t *c, slot_t *s)            /* a pass begins: keep t
     }
 }
 
+static uint32_t erode_rank(uint32_t t, uint32_t st)    /* a step's place in the order notes fall away: 0..99 */
+{
+    uint32_t h = (st + 1u) * 2654435761u ^ (t + 1u) * 40503u;
+    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    return h % 100u;
+}
+
 void slot_pass(ctx_t *c, uint32_t kind, slot_t *s)
 {
+    if (kind == KIND_FX && s->type == F_ERODE) {        /* how far it has worn: bits[0]; growing back: bits[1] */
+        uint32_t lvl = s->bits[0], top = 100u - (uint32_t)KN(c, s, KIND_FX, 1), r = (uint32_t)KN(c, s, KIND_FX, 0);
+        if (c->pass == 0u) { lvl = 0; s->bits[1] = 0; }
+        else if (!s->bits[1]) { lvl += r; if (lvl >= top) { lvl = top; s->bits[1] = (uint8_t)KN(c, s, KIND_FX, 2); } }
+        else { lvl = lvl > r ? lvl - r : 0u; if (!lvl) s->bits[1] = 0; }
+        s->bits[0] = (uint8_t)lvl;
+    }
     if (kind == KIND_FX && s->type == F_MUTATE) mutate_pass(c, s);
     if (kind == KIND_FX && s->type == F_SHUFFLE && c->pass % (uint32_t)KN(c, s, KIND_FX, 1) == 0u) {
         uint32_t i, len = c->len;                       /* RANDOM: a new order */
@@ -931,6 +956,38 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         for (i = 0; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[i].at + (uint32_t)KN(c, s, KIND_FX, 1) * tri / 100u);
         break;
     }
+    case F_FORM: {                                      /* each section: keep it (a letter's first time) or play it back */
+        static const char *const SHAPES[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA"};
+        const char *sh = SHAPES[(uint32_t)KN(c, s, KIND_FX, 0) % 6u];
+        uint32_t bars = (uint32_t)KN(c, s, KIND_FX, 1), t = c->t % NTRACK, pp = (c->pass % bars) * c->len + c->pos;
+        kept_t *kp;
+        if (c->preview || !first_of(c->tr, s, F_FORM)) break;
+        if (c->pass % bars == 0u && c->pos == 0u) {     /* a section begins */
+            uint32_t sec = (c->pass / bars) % 4u, round = c->pass / (bars * 4u), renew = (uint32_t)KN(c, s, KIND_FX, 2), j, first = 1;
+            uint32_t L = (uint32_t)(sh[sec] - 'A') % 3u;
+            for (j = 0; j < sec; j++) first &= sh[j] != sh[sec];
+            form_L[t] = (uint8_t)L;
+            if (!form_has[t][L] || (first && round && (renew == 1u || (renew == 2u && round % 2u == 0u) || (renew == 3u && round % 4u == 0u))))
+                { form_mode[t] = 1u; form_has[t][L] = 1u; }
+            else form_mode[t] = 2u;
+        }
+        if (pp >= MAXSTEP || !form_mode[t]) break;      /* (longer than 128 steps a section: as it plays) */
+        kp = &form_kept[t][form_L[t] % 3u][pp];
+        if (form_mode[t] == 1u) {                       /* keeping it, as it plays */
+            kp->pitch = n->n ? n->nt[0].pitch : REST; kp->vel = n->n ? n->nt[0].vel : 0u;
+            kp->gate = n->n ? n->nt[0].gate : 0u; kp->flags = n->n ? n->nt[0].flags : 0u;
+        } else {                                        /* its letter again: as it was */
+            note_t nt = {0, 100u, 24u, 0, 0, 0, 0};
+            if (kp->pitch > 127u) { n->n = 0; break; }
+            nt.pitch = kp->pitch; nt.vel = kp->vel; nt.gate = kp->gate; nt.flags = kp->flags;
+            if (n->n) { nt.at = n->nt[0].at; nt.lockc = n->nt[0].lockc; nt.lockd = n->nt[0].lockd; }
+            n->nt[0] = nt; n->n = 1;
+        }
+        break;
+    }
+    case F_ERODE:
+        if (n->n && erode_rank(c->t, c->st) < (c->preview ? 0u : s->bits[0])) n->n = 0;
+        break;
     case F_WEIGHTS: {                                   /* each note: a likelier one within REACH */
         int32_t reach = KN(c, s, KIND_FX, 0), d;
         for (i = 0; i < n->n; i++) {

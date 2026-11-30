@@ -48,7 +48,7 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ, P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
-       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_NTYPES };
+       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -170,6 +170,23 @@ extern route_t routes[NROUTE];
 extern volatile int16_t mod_out[NMOD];                 /* what each plays now: -32767..32767 (0.. for one-sided) */
 extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI CC modulators */
 extern volatile uint8_t key_pressure;
+
+/* scenes and the song (oss_scene.c, main loop): a scene is every track's knobs, sound and mute; the crossfader goes
+ * from scene A to scene B; the song plays scenes, so many bars each */
+#define NSCENE 4u
+#define NSONG 16u
+typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NP]; } scene_t;
+typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END: the song ends (and starts again) */
+#define SONG_END 4u
+extern scene_t scenes[NSCENE];
+extern song_t song[NSONG];
+extern uint8_t song_at;                                 /* the song's entry playing */
+void scene_store(uint32_t i);
+void scene_recall(uint32_t i);
+void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
+void scene_poll(void);                                  /* main loop: the song moves on */
+void scene_init(void);
+uint32_t capture(uint32_t from);                        /* what a track played, into the next empty track: which (NTRACK: none) */
 extern uint8_t key_now;                                 /* the key's root now: GLO's, walked */
 extern const char *const SCALE_NAME[], *const ROOT_NAME[];                   /* the keys' aftertouch, 0..127, for PRESSURE */
 
@@ -212,4 +229,5 @@ void ui_event(uint32_t ev, int32_t arg);
 void ui_draw(uint32_t full);
 void ui_key(uint32_t key, uint32_t vel);                /* a note in (keys or MIDI): play it, record it */
 uint32_t ui_track(void);                                /* the track chosen (MIDI in plays and sets its voice) */
+uint32_t ui_where(void);                                /* the section and its page: section << 8 | page (the tests) */
 #endif

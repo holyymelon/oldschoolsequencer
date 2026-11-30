@@ -15,6 +15,7 @@
  * The clock counts samples in render() (or follows USB MIDI clock, 6 pulses a step). The tracks are edited by the
  * main loop while the audio interrupt plays them: every module reads its knobs as untrusted bytes (clamped), so a
  * half-done edit plays, at worst, one step oddly. */
+#include <stddef.h>
 #include "oss_eng.h"
 
 const char *const RLINK_NAME[L_RN] = {"OR", "AND", "XOR", "NOT", "FLIP"};
@@ -592,10 +593,27 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
     }
 }
 
-/* ---- the set: settings and modulation in the first flash bank, each track in one of its own ---- */
-#define SET_MAGIC 0x3551534Fu                           /* "OSQ5": steps with their own data; the key, the macros */
-static struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } head;
+/* ---- the set: settings, modulation, scenes and the song in the first flash bank, each track in one of its own ----
+ * Sets saved by earlier versions load too: OSQ4 (before each step had its own data and the key) and OSQ5 (before
+ * scenes); what they lack starts as new. */
+#define SET_MAGIC 0x3651534Fu                           /* "OSQ6": scenes and the song */
+#define OSQ5 0x3551534Fu
+#define OSQ4 0x3451534Fu
+typedef struct {
+    uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
+    scene_t scenes[NSCENE]; song_t song[NSONG];
+    uint8_t spare[256];                                 /* (room to grow without another version) */
+} head_t;
+static union {
+    head_t h;
+    struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o5;
+    struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
+} head;
 static track_t tbuf;
+static modl_t lmods[NMOD];
+static route_t lroutes[NROUTE];
+static struct oss_set lset;
+#define OLD_TRACK ((uint32_t)offsetof(track_t, flags))   /* a track before each step had its own data */
 
 static void copy(void *d, const void *s, uint32_t n)
 {
@@ -606,13 +624,16 @@ static void copy(void *d, const void *s, uint32_t n)
 
 int seq_save(void)
 {
-    uint32_t t;
+    uint32_t t, i;
     if (!HB_HOST_HAS(H, bank_save_n)) return -1;
-    head.magic = SET_MAGIC;
-    head.set = set;
-    copy(head.mods, mods, sizeof mods);
-    copy(head.routes, routes, sizeof routes);
-    if (H->bank_save(&head, sizeof head) < 0) return -1;
+    head.h.magic = SET_MAGIC;
+    head.h.set = set;
+    copy(head.h.mods, mods, sizeof mods);
+    copy(head.h.routes, routes, sizeof routes);
+    copy(head.h.scenes, scenes, sizeof scenes);
+    copy(head.h.song, song, sizeof song);
+    for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
+    if (H->bank_save(&head.h, sizeof head.h) < 0) return -1;
     for (t = 0; t < NTRACK; t++) {
         copy(&tbuf, &tracks[t], sizeof tbuf);
         if (H->bank_save_n(t + 1u, &tbuf, sizeof tbuf) < 0) return -1;
@@ -630,23 +651,56 @@ static int track_ok(const track_t *tr)
     return 1;
 }
 
+static int load_track(uint32_t t)                       /* into tbuf, whole (an older one: its steps' data new) */
+{
+    int n = H->bank_load_n(t + 1u, &tbuf, sizeof tbuf);
+    if (n == (int)OLD_TRACK) {
+        uint8_t *p = (uint8_t *)&tbuf + OLD_TRACK;
+        uint32_t i;
+        for (i = OLD_TRACK; i < sizeof tbuf; i++) *p++ = 0;
+        return track_ok(&tbuf);
+    }
+    return n == (int)sizeof tbuf && track_ok(&tbuf);
+}
+
+static void set_defaults(struct oss_set *s)
+{
+    s->tempo = 120u; s->clock = 0; s->view = VIEW_BARS; s->swing = 0; s->ntracks = 4u;
+    s->key_root = 0; s->mood = 2; s->walk = 0; s->walk_dir = 0; s->energy = 0; s->steer = 0;
+    s->weather = 0; s->heartbeat = 0; s->transpose = 64u; s->keys_mode = 0;
+    s->oracle_every = 0; s->oracle_deck = 0; s->scene_a = 0; s->scene_b = 1; s->fade = 0; s->song_on = 0;
+    s->spare[0] = s->spare[1] = s->spare[2] = s->spare[3] = 0;
+}
+
 int seq_load(void)
 {
-    uint32_t t, i;
-    if (!HB_HOST_HAS(H, bank_load_n) || H->bank_load(&head, sizeof head) != 0 || head.magic != SET_MAGIC) return -1;
-    for (i = 0; i < NMOD; i++) if (head.mods[i].type >= M_NTYPES) return -1;
-    for (i = 0; i < NROUTE; i++) if (!route_ok(&head.routes[i])) return -1;
-    for (t = 0; t < NTRACK; t++)                        /* all eight must be whole before any is taken */
-        if (H->bank_load_n(t + 1u, &tbuf, sizeof tbuf) != (int)sizeof tbuf || !track_ok(&tbuf)) return -1;
-    set = head.set;
+    uint32_t t, i, ver;
+    if (!HB_HOST_HAS(H, bank_load_n)) return -1;
+    if (H->bank_load(&head.h, sizeof head.h) == 0 && head.h.magic == SET_MAGIC) ver = 6;
+    else if (H->bank_load(&head.o5, sizeof head.o5) == 0 && head.o5.magic == OSQ5) ver = 5;
+    else if (H->bank_load(&head.o4, sizeof head.o4) == 0 && head.o4.magic == OSQ4) ver = 4;
+    else return -1;
+    set_defaults(&lset);
+    if (ver == 4) {
+        lset.tempo = head.o4.set.tempo; lset.clock = head.o4.set.clock; lset.view = head.o4.set.view;
+        lset.swing = head.o4.set.swing; lset.ntracks = head.o4.set.ntracks;
+        copy(lmods, head.o4.mods, sizeof lmods); copy(lroutes, head.o4.routes, sizeof lroutes);
+    } else if (ver == 5) {
+        lset = head.o5.set; copy(lmods, head.o5.mods, sizeof lmods); copy(lroutes, head.o5.routes, sizeof lroutes);
+    } else {
+        lset = head.h.set; copy(lmods, head.h.mods, sizeof lmods); copy(lroutes, head.h.routes, sizeof lroutes);
+    }
+    for (i = 0; i < NMOD; i++) if (lmods[i].type >= M_NTYPES) return -1;
+    for (i = 0; i < NROUTE; i++) if (!route_ok(&lroutes[i])) return -1;
+    for (t = 0; t < NTRACK; t++) if (!load_track(t)) return -1;   /* all eight must be whole before any is taken */
+    set = lset;
     for (i = 0; i < NROUTE; i++) routes[i].src = 0;     /* (nothing half-loaded plays) */
     for (i = 0; i < NMOD; i++) mods[i].type = 0;
-    for (i = 0; i < NMOD; i++) { modl_t md = head.mods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
-    for (i = 0; i < NROUTE; i++) { route_t r = head.routes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
-    for (t = 0; t < NTRACK; t++) {
-        H->bank_load_n(t + 1u, &tbuf, sizeof tbuf);
-        copy(&tracks[t], &tbuf, sizeof tbuf);
-    }
+    for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
+    for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
+    if (ver == 6) { copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song); }
+    else scene_init();
+    for (t = 0; t < NTRACK; t++) { load_track(t); copy(&tracks[t], &tbuf, sizeof tbuf); }
     seq_preview();
     return 0;
 }
@@ -684,10 +738,8 @@ void seq_init(void)
         }
         last_pitch[t] = 60u;
     }
-    set.tempo = 120u; set.clock = 0; set.view = VIEW_BARS; set.swing = 0; set.ntracks = 4u;
-    set.key_root = 0; set.mood = 2; set.walk = 0; set.walk_dir = 0; set.energy = 0; set.steer = 0;
-    set.weather = 0; set.heartbeat = 0; set.transpose = 64u; set.keys_mode = 0;
-    set.oracle_every = 0; set.oracle_deck = 0; set.scene_a = 0; set.scene_b = 1; set.fade = 0; set.song_on = 0;
+    set_defaults(&set);
+    scene_init();
     mod_init();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     for (t = 0; t < NMOD; t++) mods[t].type = 0;
