@@ -35,19 +35,6 @@ table("OSS_GLIDE", [1.0] + [1 - math.exp(-16 / (0.002 * 1000 ** (p / 127) * FS))
 # LFO: phase increment per sample, 0.05 Hz .. 30 Hz over param 0..127
 table("OSS_LFO", [0.05 * 600 ** (p / 127) / FS for p in range(128)])
 
-# the knob ring: 48 points on a 270-degree arc (from the lower left, clockwise over the top to the lower right),
-# radius 17, as integer pixel offsets from the centre (screen y down)
-N = 48
-pts = []
-for i in range(N):
-    a = math.radians(225 - 270 * i / (N - 1))
-    pts.append((round(17 * math.cos(a)), round(-17 * math.sin(a))))
-out.append(f"#define OSS_RING_N {N}")
-out.append("static const int8_t OSS_RING[OSS_RING_N][2] = {")
-for i in range(0, N, 8):
-    out.append("    " + ", ".join(f"{{{x}, {y}}}" for x, y in pts[i:i + 8]) + ",")
-out.append("};")
-out.append("")
 out.append("#endif")
 Path(__file__).resolve().parent.parent.joinpath("src", "oss_tables.h").write_text("\n".join(out) + "\n")
 print("src/oss_tables.h written")
