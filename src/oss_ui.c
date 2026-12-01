@@ -27,7 +27,7 @@
 #define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* light: rules, empty */
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
-enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO };
+enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
 enum { GP_SETTINGS, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
@@ -54,6 +54,9 @@ static uint8_t led_now[14u + 27u];
 static const int8_t WHITE_OF[27] = {0, -1, 1, -1, 2, -1, 3, 4, -1, 5, -1, 6, 7, -1, 8, -1, 9, -1, 10, 11, -1, 12, -1, 13, 14, -1, 15};
 static const int8_t BLACK_OF[27] = {-1, 0, -1, 1, -1, 2, -1, -1, 3, -1, 4, -1, -1, 5, -1, 6, -1, 7, -1, -1, 8, -1, 9, -1, -1, 10, -1};
 static const uint8_t EDIT_BLACK[6] = {0, 1, 2, 5, 6, 7};   /* EDIT's slots: the two groups of three black keys */
+static const uint8_t CHAIN_BLACK[10] = {0, 1, 2, 5, 6, 7, 3, 4, 8, 9};   /* CHAIN: and FX on the groups of two */
+static uint32_t chain_pos;                              /* CHAIN: the slot chosen, 0-2 rhythm, 3-5 pitch, 6-9 FX */
+static uint8_t via_chain;                               /* FX's pages opened from CHAIN: EDIT pages on, back to CHAIN */
 
 static int track_has(uint32_t t, uint32_t fx)          /* the FX slot holding it, or -1 */
 {
@@ -347,9 +350,25 @@ static int32_t route_amount(uint32_t d)                 /* the modulator shown, 
 }
 
 /* ---- the chosen slot (EDIT, FX) and its pages ---- */
-enum { PG_KNOBS, PG_LINK, PG_WHEN, PG_HOW, PG_EMPTY };
+enum { PG_KNOBS, PG_LINK, PG_WHEN, PG_HOW, PG_EMPTY, PG_FEEL };
+/* the shared knobs every module of a kind has: rhythm FEEL, pitch REGISTER, FX REACH */
+static const char *const XPAGE[3] = {"FEEL", "REGISTER", "REACH"};
+static const char *const XNAME[3][4] = {{"VELOCITY", "LENGTH", "NUDGE", "CHANCE"}, {"OCTAVE", "RANGE", "HOLD", ""}, {"AMOUNT", "STEPS", "", ""}};
+static const char *const XABOUT[3] = {
+    "HOW ITS HITS PLAY: LOUDER OR SOFTER, LONGER OR SHORTER THAN WRITTEN, A LITTLE LATE, AND HOW OFTEN THEY COUNT",
+    "WHERE ITS NOTES SIT: OCTAVES UP OR DOWN, FOLDED INTO A RANGE OF OCTAVES (ALL: AS THEY COME), ONE NOTE HELD FOR SEVERAL HITS",
+    "WHICH NOTES IT TOUCHES: AMOUNT, THE CHANCE IT ACTS ON EACH; STEPS, WHERE IN THE PASS (ODD: STEPS 1, 3, 5...)",
+};
+static const char *const LEN_NAME[LEN_N] = {"AS IS", "25%", "50%", "75%", "150%", "200%", "300%", "400%"};
+static const char *const FS_NAME[FS_N] = {"ALL", "BEATS", "OFFBEATS", "ODD", "EVEN", "EARLY", "LATE", "LAST BEAT"};
 static void chosen(uint32_t *kind, uint32_t *idx)
 {
+    if (sec == S_CHAIN) {
+        uint32_t c = chain_pos % NSLOT;
+        *kind = c < NRH ? KIND_RH : c < NRH + NPI ? KIND_PI : KIND_FX;
+        *idx = c < NRH ? c : c < NRH + NPI ? c - NRH : c - NRH - NPI;
+        return;
+    }
     if (sec == S_FX) { *kind = KIND_FX; *idx = f_slot % NFX; }
     else { *kind = e_slot < NRH ? KIND_RH : KIND_PI; *idx = e_slot < NRH ? e_slot : (e_slot - NRH) % NPI; }
 }
@@ -366,10 +385,45 @@ static uint32_t slot_pages(uint32_t p, uint32_t *what, uint32_t *kpage)   /* how
     link = kind != KIND_FX && slot_before(sel, kind, idx) >= 0;
     when = kind == KIND_FX;
     if (p < kp) { *what = PG_KNOBS; *kpage = p; }
-    else if (link && p == kp) *what = PG_LINK;
-    else if (when && p == kp + link) *what = PG_WHEN;
+    else if (p == kp) *what = PG_FEEL;
+    else if (link && p == kp + 1u) *what = PG_LINK;
+    else if (when && p == kp + 1u + link) *what = PG_WHEN;
     else *what = PG_HOW;
-    return kp + link + when + 1u;
+    return kp + 1u + link + when + 1u;
+}
+static char *sgn(char *b, int32_t v) { if (v > 0) *b++ = '+'; else if (v < 0) { *b++ = '-'; v = -v; } return num(b, (uint32_t)v, 0); }
+static void xtra_fmt(uint32_t kind, const uint8_t *x, uint32_t k, char *b)
+{
+    b[0] = 0;
+    if (kind == KIND_RH) {
+        if (k == 0u) sgn(b, (int8_t)x[XR_VELO]);
+        else if (k == 1u) cat(b, LEN_NAME[x[XR_LENGTH] % LEN_N]);
+        else if (k == 2u) cat(num(b, (uint32_t)x[XR_NUDGE] * 100u / 48u, 0), "%");
+        else cat(num(b, 100u - (x[XR_MISS] > 100u ? 100u : x[XR_MISS]), 0), "%");
+    } else if (kind == KIND_PI) {
+        if (k == 0u) sgn(b, (int8_t)x[XP_OCTAVE]);
+        else if (k == 1u) { if (x[XP_RANGE]) num(b, x[XP_RANGE], 0); else cat(b, "ALL"); }
+        else if (k == 2u) { if (x[XP_HOLD]) num(b, x[XP_HOLD] + 1u, 0); else cat(b, "OFF"); }
+    } else {
+        if (k == 0u) cat(num(b, 100u - (x[XF_SKIP] > 100u ? 100u : x[XF_SKIP]), 0), "%");
+        else if (k == 1u) cat(b, FS_NAME[x[XF_STEPS] % FS_N]);
+    }
+}
+static void xtra_turn(uint32_t kind, uint8_t *x, uint32_t k, int32_t arg)
+{
+    if (kind == KIND_RH) {
+        if (k == 0u) x[XR_VELO] = (uint8_t)(int8_t)clampi((int8_t)x[XR_VELO] + arg, -64, 63);
+        else if (k == 1u) x[XR_LENGTH] = (uint8_t)clampi((int32_t)(x[XR_LENGTH] % LEN_N) + arg, 0, LEN_N - 1);
+        else if (k == 2u) x[XR_NUDGE] = (uint8_t)clampi((int32_t)x[XR_NUDGE] + arg, 0, 24);
+        else x[XR_MISS] = (uint8_t)(100 - clampi(100 - (int32_t)x[XR_MISS] + arg, 0, 100));
+    } else if (kind == KIND_PI) {
+        if (k == 0u) x[XP_OCTAVE] = (uint8_t)(int8_t)clampi((int8_t)x[XP_OCTAVE] + arg, -3, 3);
+        else if (k == 1u) x[XP_RANGE] = (uint8_t)clampi((int32_t)x[XP_RANGE] + arg, 0, 4);
+        else if (k == 2u) x[XP_HOLD] = (uint8_t)clampi((int32_t)x[XP_HOLD] + arg, 0, 15);
+    } else {
+        if (k == 0u) x[XF_SKIP] = (uint8_t)(100 - clampi(100 - (int32_t)x[XF_SKIP] + arg, 0, 100));
+        else if (k == 1u) x[XF_STEPS] = (uint8_t)clampi((int32_t)(x[XF_STEPS] % FS_N) + arg, 0, FS_N - 1);
+    }
 }
 static uint32_t npages(void)
 {
@@ -377,6 +431,7 @@ static uint32_t npages(void)
     switch (sec) {
     case S_SEQ: return SP_N;
     case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
+    case S_CHAIN: return 1u;
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
     case S_ENV: { uint32_t n; sound_pages(tracks[sel].snd[S_ENGINE] < E_N ? tracks[sel].snd[S_ENGINE] : 0u, &n); return n; }
     case S_GLO: return GP_N;
@@ -396,6 +451,11 @@ static uint16_t knob_dest(uint32_t k)
         return k < n ? dest_slot(sel, slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
     }
     case S_SEQ: return page == SP_TRACK && k != 2u ? (uint16_t)(0x2000u | sel << 4 | (k == 3u ? 2u : k)) : 0;
+    case S_CHAIN: {
+        uint32_t kind, idx;
+        chosen(&kind, &idx);
+        return k < slot_info(kind, slot_of(sel, kind, idx)->type)->np ? dest_slot(sel, slot_index(kind, idx), k) : 0;
+    }
     case S_EDIT: case S_FX: {
         uint32_t kind, idx, what, kp, si;
         const slot_t *s;
@@ -892,6 +952,65 @@ static void slot_row(uint32_t kind, int32_t y, int chosen_idx)
     }
 }
 
+/* ---- EDIT > CHAIN: every slot of the track, in the order it plays ---- */
+static void paint_chain(void)
+{
+    static const char *const F[] = {"SELECT", "SLOT", "PRESETS", "MODULE", "EDIT", "PAGES"};
+    uint32_t i, kind, idx;
+    char t[48], *p, vals[4][12];
+    const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    const slot_t *s;
+    const mod_info_t *mi;
+    p = cat(t, "EDIT > TRACK "); p = num(p, sel + 1u, 0); cat(p, " > CHAIN");
+    header(t);
+    for (i = 0; i < NSLOT; i++) {
+        uint32_t k = i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX, j = k == KIND_RH ? i : k == KIND_PI ? i - NRH : i - NRH - NPI;
+        int32_t y = 15 + (int32_t)i * 12 + (k == KIND_PI ? 3 : k == KIND_FX ? 6 : 0);
+        const slot_t *q = slot_of(sel, k, j);
+        int on = i == chain_pos % NSLOT;
+        uint16_t fg = on ? C3 : C0, dim = on ? C3 : C1;
+        char lb[16];
+        if (on) box(2, y - 2, 236, 12, C0);
+        num(cat(cat(lb, KIND_LABEL[k]), " "), j + 1u, 0);
+        say(4, y, lb, dim);
+        if (!q->type) { say(84, y, "-", dim); continue; }
+        if (k != KIND_FX && slot_before(sel, k, j) >= 0) say(58, y, link_name(k, q), dim);   /* how it joins the one before */
+        say(84, y, slot_info(k, q->type)->name, fg);
+        if (k == KIND_RH) {                             /* its hits, as written */
+            uint8_t h[16];
+            uint32_t c;
+            rhythm_preview(sel, j, h, 16);
+            for (c = 0; c < 16u; c++) {
+                if (h[c]) box(134 + (int32_t)c * 6, y, 4, 7, fg);
+                else box(135 + (int32_t)c * 6, y + 3, 2, 1, dim);
+            }
+        } else if (k == KIND_FX) {
+            const uint8_t *x = tracks[sel].xtra[i];
+            char w[24];
+            cat(w, WHEN_NAME[q->when % W_N]);
+            if (q->when % W_N == W_EVERY) num(cat(w + 5, " "), q->every, 0);
+            if (x[XF_STEPS] % FS_N) cat(cat(w, ", "), FS_NAME[x[XF_STEPS] % FS_N]);
+            say(134, y, w, dim);
+        } else if (slot_info(k, q->type)->np) {        /* its first knob */
+            char v[24], *e = cat(v, slot_info(k, q->type)->p[0].name);
+            *e++ = ' ';
+            fmt_slot(k, q, 0, e);
+            if (width(v) > 102) v[17] = 0;
+            say(134, y, v, dim);
+        }
+    }
+    chosen(&kind, &idx);
+    s = slot_of(sel, kind, idx);
+    mi = slot_info(kind, s->type);
+    if (!s->type) say_wrap(4, 146, "EMPTY. PRESETS: PUT A MODULE HERE. SEL HELD: SELECT MOVES IT, PRESETS COPIES IT, ALGO COPIES IT TO ANOTHER TRACK", C1, 38);
+    else {
+        say_wrap(4, 146, mi->np ? mi->about : "NO KNOBS: SEQ WRITES ITS STEPS", C1, 38);
+        for (i = 0; i < 4u && i < mi->np; i++) { names[i] = mi->p[i].name; fmt_slot(kind, s, i, vals[i]); }
+        knob_row(KNOB_Y, names, values);
+    }
+    footer(F, 6);
+}
+
 static void paint_slots(void)
 {
     static const char *const FE[] = {"BLACK KEYS", "SLOT", "PRESETS", "MODULE"};
@@ -913,6 +1032,7 @@ static void paint_slots(void)
     p = cat(p, " ");
     p = num(p, idx + 1u, 0);
     if (what == PG_LINK) cat(p, " > LINK");
+    else if (what == PG_FEEL) cat(cat(p, " > "), XPAGE[kind]);
     else if (what == PG_WHEN) cat(p, " > WHEN");
     else if (what == PG_HOW) cat(p, " > HOW");
     else if (what == PG_KNOBS && kp) { p = cat(p, " > KNOBS "); num(p, kp + 1u, 0); }
@@ -946,6 +1066,14 @@ static void paint_slots(void)
             fmt_slot(kind, s, pi, vals[i]);
         }
         break;
+    case PG_FEEL: {
+        const uint8_t *x = tracks[sel].xtra[slot_index(kind, idx)];
+        y = say_wrap(4, y, XABOUT[kind], C1, 38) + 4;
+        box(4, y, 232, 1, C2);
+        bars(sel, 8, y + 6, 224, 176 - y - 6, win_start(sel, 16), 16, 1);
+        for (i = 0; i < 4u; i++) if (XNAME[kind][i][0]) { names[i] = XNAME[kind][i]; xtra_fmt(kind, x, i, vals[i]); }
+        break;
+    }
     case PG_LINK: {
         uint32_t a = (uint32_t)slot_before(sel, kind, idx), l;
         names[0] = "LINK"; names[1] = "BOTH WAYS"; names[2] = "AMOUNT";
@@ -1728,7 +1856,7 @@ static void paint_glo(void)
     else {
         static const char *const F[] = {"GLO", "BACK TO SETTINGS"};
         static const char *const R[] = {
-            "HOME", "ALL TRACKS", "SEQ", "STEPS, ON THE WHITE KEYS", "EDIT", "RHYTHM AND PITCH MODULES",
+            "HOME", "ALL TRACKS", "SEQ", "STEPS, ON THE WHITE KEYS", "EDIT", "THE CHAIN; AGAIN: A MODULE",
             "FX", "THE FX CHAIN", "LFO", "MODULATION", "ENV", "THE VOICE", "GLO", "SETTINGS, AND THIS PAGE",
             "AGAIN", "A BUTTON AGAIN: NEXT PAGE", "SELECT", "THE PAGE", "ALGO", "THE TRACK",
             "PRESETS", "WHAT GOES HERE (EMPTY TOO)", "KNOBS", "THE ROW AT THE BOTTOM",
@@ -1751,10 +1879,15 @@ static void paint_glo(void)
 /* ---- SEL held: what it does here ---- */
 static void paint_sel(void)
 {
-    const char *r[16];
+    const char *r[24];
     uint32_t n = 0, i;
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
     if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
+    if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
+        r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
+        r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT";
+        r[n++] = "ALGO"; r[n++] = "COPY IT TO THE NEXT TRACK";
+    }
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
     r[n++] = "PLAY"; r[n++] = "FROM THE TOP";
     r[n++] = "ARP"; r[n++] = "FILL, WHILE HELD";
@@ -1779,6 +1912,7 @@ static void paint(void)
     switch (sec) {
     case S_SEQ: paint_seq(); break;
     case S_EDIT: case S_FX: paint_slots(); break;
+    case S_CHAIN: paint_chain(); break;
     case S_LFO: paint_lfo(); break;
     case S_ENV: paint_env(); break;
     case S_GLO: paint_glo(); break;
@@ -1809,6 +1943,7 @@ static int key_has_role(uint32_t k)                     /* the key does somethin
     case S_SEQ: return 1;
     case S_EDIT: for (i = 0; i < 6u; i++) if (EDIT_BLACK[i] == (uint8_t)b && b >= 0) return 1; return 0;
     case S_FX: return b >= 0 && b < (int)NFX;
+    case S_CHAIN: return b >= 0 && b < (int)NSLOT;
     case S_LFO: return b >= 0 && b < (int)NMOD;
     default: return 0;
     }
@@ -1826,7 +1961,7 @@ static void lights(void)
 {
     static const uint8_t SECBTN[7] = {HB_BTN_HOME, HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_FX, HB_BTN_LFO, HB_BTN_ENV, HB_BTN_GLO};
     uint32_t i, k, len = track_len(sel);
-    for (i = 0; i < 7u; i++) led(SECBTN[i], sec == i || (i == S_LFO && lfo_held) ? 1u : 0u);
+    for (i = 0; i < 7u; i++) led(SECBTN[i], sec == i || (i == S_EDIT && sec == S_CHAIN) || (i == S_LFO && lfo_held) ? 1u : 0u);
     led(HB_BTN_PLAY, running ? 1u : 0u);
     led(HB_BTN_REC, rec_on ? 1u : 0u);
     led(HB_BTN_SEL, sel_held ? 1u : 0u);
@@ -1853,6 +1988,14 @@ static void lights(void)
                         on = i == e_slot ? 1u : s->type ? 2u : 0u;
                     }
             } else if (sec == S_FX && b >= 0 && b < (int)NFX) on = (uint32_t)b == f_slot ? 1u : tracks[sel].fx[b].type ? 2u : 0u;
+            else if (sec == S_CHAIN && b >= 0) {
+                for (i = 0; i < NSLOT; i++)
+                    if (CHAIN_BLACK[i] == (uint8_t)b) {
+                        uint32_t kk = i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX;
+                        const slot_t *s = slot_of(sel, kk, kk == KIND_RH ? i : kk == KIND_PI ? i - NRH : i - NRH - NPI);
+                        on = i == chain_pos % NSLOT ? 1u : s->type ? 2u : 0u;
+                    }
+            }
             else if (sec == S_LFO && b >= 0 && b < (int)NMOD) on = (uint32_t)b == mod_sel ? 1u : mods[b].type ? 2u : 0u;
             else if (sec != S_SEQ && !key_has_role(k) && now_gate[sel] && k == playing_key()) on = 1u;   /* the note playing */
         }
@@ -1945,6 +2088,30 @@ static void go(uint32_t s)                              /* a section's button: i
     dirty = 1u;
 }
 
+static void edit_button(void)                           /* EDIT: CHAIN; again: the chosen slot's pages, on; past the last: CHAIN */
+{
+    if (sec == S_CHAIN) {
+        uint32_t c = chain_pos % NSLOT;
+        if (c >= NRH + NPI) { sec = S_FX; f_slot = c - NRH - NPI; via_chain = 1u; }
+        else { sec = S_EDIT; e_slot = c; via_chain = 0; }
+        page = 0;
+    } else if (sec == S_EDIT || (sec == S_FX && via_chain)) {
+        if (page + 1u < npages()) page++;
+        else {                                          /* back to CHAIN, on the slot it was on */
+            uint32_t kind, idx;
+            chosen(&kind, &idx);
+            chain_pos = slot_index(kind, idx);
+            sec = S_CHAIN; page = 0; via_chain = 0;
+        }
+    } else {
+        if (sec == S_SEQ && rec_on) rec_on = 0;
+        sec = S_CHAIN; page = 0; via_chain = 0;
+    }
+    glo_pick = 0;
+    held_steps = 0;
+    dirty = 1u;
+}
+
 static void choose_track(uint32_t t)
 {
     if (t >= ntr()) { char b[40]; num(cat(b, "TRACKS IN USE: "), ntr(), 0); toast(b); return; }
@@ -2026,6 +2193,9 @@ static void key_down(uint32_t k, uint32_t vel)
         break;
     case S_FX:
         if (b >= 0 && b < (int)NFX) { if (f_slot != (uint32_t)b) { f_slot = (uint32_t)b; page = 0; } role = KR_PICK; }
+        break;
+    case S_CHAIN:
+        for (i = 0; i < NSLOT; i++) if (b >= 0 && CHAIN_BLACK[i] == (uint8_t)b) { chain_pos = i; role = KR_PICK; }
         break;
     case S_LFO:
         if (b >= 0 && b < (int)NMOD) { if (mod_sel != (uint32_t)b) { mod_sel = (uint32_t)b; route_row = 0; if (page >= npages()) page = 0; } role = KR_PICK; }
@@ -2221,6 +2391,7 @@ static void knob(uint32_t k, int32_t arg)
         s = slot_of(sel, kind, idx);
         slot_pages(page, &what, &kp);
         if (what == PG_KNOBS) { uint32_t i = kp * 4u + k; if (i < slot_info(kind, s->type)->np) slot_set(s, kind, i, slot_get(s, kind, i) + arg); }
+        else if (what == PG_FEEL) xtra_turn(kind, tr->xtra[slot_index(kind, idx)], k, arg);
         else if (what == PG_LINK) {
             if (k == 0u) s->link = (uint8_t)wrap((int32_t)s->link + arg, kind == KIND_RH ? L_RN : L_PN);
             else if (k == 1u) s->cross = arg > 0;
@@ -2231,6 +2402,14 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 2u) s->chance = (uint8_t)clampi((int32_t)s->chance + arg, 0, 100);
         }
         seq_preview();
+        break;
+    }
+    case S_CHAIN: {
+        uint32_t kind, idx;
+        slot_t *s;
+        chosen(&kind, &idx);
+        s = slot_of(sel, kind, idx);
+        if (k < slot_info(kind, s->type)->np) { slot_set(s, kind, k, slot_get(s, kind, k) + arg); seq_preview(); }
         break;
     }
     case S_LFO: lfo_knob(k, arg); break;
@@ -2288,10 +2467,20 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         toast(b);
         break;
     }
-    case S_EDIT: case S_FX: {
+    case S_CHAIN: case S_EDIT: case S_FX: {
         uint32_t kind, idx;
         int32_t ty;
         chosen(&kind, &idx);
+        if (sel_held) {                                 /* SEL: a copy, into the next empty slot of its stack */
+            int j = slot_copy(sel, kind, idx, sel);
+            char b[40];
+            sel_used = 1u;
+            if (!slot_of(sel, kind, idx)->type) { toast("NOTHING HERE TO COPY"); break; }
+            if (j < 0) { cat(cat(cat(b, "NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); break; }
+            num(cat(cat(cat(b, "COPIED TO "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0);
+            toast(b);
+            break;
+        }
         ty = clampi((int32_t)slot_of(sel, kind, idx)->type + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
         if ((uint32_t)ty != slot_of(sel, kind, idx)->type) { slot_type(sel, kind, idx, (uint32_t)ty); page = 0; }
         break;
@@ -2308,7 +2497,36 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 static void encoder(uint32_t id, int32_t arg)
 {
     if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) { knob(id - HB_ENC_KNOB1, arg); return; }
-    if (id == HB_ENC_SELECT) {
+    if (id == HB_ENC_SELECT && sel_held && (sec == S_CHAIN || sec == S_EDIT || sec == S_FX)) {   /* SEL: the module moves */
+        uint32_t kind, idx;
+        int j;
+        char b[40];
+        chosen(&kind, &idx);
+        sel_used = 1u;
+        if (!slot_of(sel, kind, idx)->type) toast("NOTHING HERE TO MOVE");
+        else if ((j = slot_move(sel, kind, idx, arg)) < 0) toast(arg < 0 ? "IT'S FIRST ALREADY" : "IT'S LAST ALREADY");
+        else {
+            uint32_t si = slot_index(kind, (uint32_t)j);
+            if (sec == S_CHAIN) chain_pos = si;
+            else if (sec == S_FX) f_slot = (uint32_t)j;
+            else e_slot = si;
+            num(cat(cat(cat(b, "MOVED TO "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0);
+            toast(b);
+        }
+    }
+    else if (id == HB_ENC_ALGORITHM && sel_held && (sec == S_CHAIN || sec == S_EDIT || sec == S_FX)) {   /* SEL: a copy, to a track */
+        uint32_t kind, idx, t2 = (uint32_t)wrap((int32_t)sel + (arg < 0 ? -1 : 1), (int32_t)ntr());
+        int j;
+        char b[48], *q;
+        chosen(&kind, &idx);
+        sel_used = 1u;
+        if (!slot_of(sel, kind, idx)->type) toast("NOTHING HERE TO COPY");
+        else if (t2 == sel) toast("ONE TRACK IN USE (GLO > TRACKS)");
+        else if ((j = slot_copy(sel, kind, idx, t2)) < 0) { q = num(cat(b, "TRACK "), t2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
+        else { q = num(cat(b, "COPIED TO TRACK "), t2 + 1u, 0); num(cat(cat(cat(q, ", "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0); toast(b); }
+    }
+    else if (id == HB_ENC_SELECT && sec == S_CHAIN) chain_pos = (uint32_t)clampi((int32_t)(chain_pos % NSLOT) + arg, 0, NSLOT - 1);
+    else if (id == HB_ENC_SELECT) {
         page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
     }
     else if (id == HB_ENC_ALGORITHM) { uint32_t t = (uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1); if (t != sel) choose_track(t); }
@@ -2382,8 +2600,8 @@ static void button(uint32_t id, int down)
         break;
     case HB_BTN_HOME: go(S_HOME); break;
     case HB_BTN_SEQ: go(S_SEQ); break;
-    case HB_BTN_EDIT: go(S_EDIT); break;
-    case HB_BTN_FX: go(S_FX); break;
+    case HB_BTN_EDIT: edit_button(); break;
+    case HB_BTN_FX: via_chain = 0; go(S_FX); break;
     case HB_BTN_ENV: go(S_ENV); break;
     case HB_BTN_GLO: go(S_GLO); break;
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */

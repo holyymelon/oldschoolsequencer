@@ -48,6 +48,7 @@ extern const float FM_RATIO[18];
 float osc_shape(uint32_t wave, float t, float shape);   /* one oscillator, no band limit (the screen's drawings) */
 extern volatile uint8_t now_note[], now_gate[], played[];   /* what each track's voices play now, for the screens */
 extern volatile uint32_t voice_count[];                /* notes each track has started (the tests count them) */
+extern volatile uint8_t last_vel[], last_gate[];       /* each track's last note: its velocity, its length (1/48 step) */
 
 #define BLK 16u                                         /* frames between control updates */
 void voice_init(void);
@@ -105,7 +106,18 @@ typedef struct {
     uint8_t miss[MAXSTEP];                              /* the chance (%) it does not play; 0: it always does */
     uint8_t late[MAXSTEP];                              /* how late it plays: 0..24 (1/48 of a step) */
     uint8_t lockc[MAXSTEP], lockd[MAXSTEP];             /* its voice's cutoff and decay for that note: 0 none, v + 1 */
+    uint8_t xtra[NRH + NPI + NFX][4];                   /* each slot's shared knobs (XR_, XP_, XF_); 0: as before */
 } track_t;
+/* the shared knobs every module of a kind has (0 is always "no change", so older sets load as they played) */
+enum { XR_VELO, XR_LENGTH, XR_NUDGE, XR_MISS };         /* rhythm: velocity -64..63 (int8), length (LEN_*), late 0..24/48, miss % */
+enum { XP_OCTAVE, XP_RANGE, XP_HOLD };                  /* pitch: octaves -3..3 (int8), fold into 1..4 octaves (0 all), hold 0..15 hits */
+enum { XF_SKIP, XF_STEPS };                             /* FX: the chance (%) a note is left alone (100 - AMOUNT), which steps (FS_*) */
+enum { FS_ALL, FS_BEATS, FS_OFFBEATS, FS_ODD, FS_EVEN, FS_EARLY, FS_LATE, FS_LASTBEAT, FS_N };
+#define LEN_N 8u                                        /* LENGTH: as written, 25 50 75 150 200 300 400% */
+uint8_t *slot_xtra(const slot_t *s);                    /* a slot's shared knobs (a slot not in a track: zeros) */
+int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir);   /* along its stack, with its knobs, routes, scenes; -1 */
+int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2);  /* into t2's first empty slot of the kind: where; -1 */
+int fs_takes(uint32_t which, uint32_t st, uint32_t len);   /* FX STEPS: does it take step st */
 #define ST_ACCENT 1u
 #define ST_SLIDE 2u
 

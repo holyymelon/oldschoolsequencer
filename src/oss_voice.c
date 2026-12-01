@@ -21,6 +21,7 @@
 /* what plays now, for the screen */
 volatile uint8_t now_note[NTRACK], now_gate[NTRACK], played[NTRACK];
 volatile uint32_t voice_count[NTRACK];
+volatile uint8_t last_vel[NTRACK], last_gate[NTRACK];
 
 #define NHELD 8u
 static uint8_t held[NHELD], n_held;                     /* the keys held, oldest first (main loop) */

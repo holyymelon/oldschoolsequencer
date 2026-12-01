@@ -984,6 +984,109 @@ static void fx_test(void)                               /* the shared effects: t
     fx_clear();
 }
 
+static uint32_t changes(const uint8_t *n, uint32_t len) { uint32_t i, c = 0; for (i = 1; i < len; i++) c += n[i] != n[i - 1u]; return c; }
+static void chain_test(void)                            /* EDIT > CHAIN: moving and copying modules; the shared knobs */
+{
+    uint8_t ntr0 = set.ntracks, kinds[16], notes[16], mute[NTRACK];
+    uint32_t k, n, r, found = 0;
+    uint16_t d0 = 0x1000u | 6u << 8 | 0u << 4 | 0u, d1 = 0x1000u | 6u << 8 | 1u << 4 | 0u;
+    if (running) btn(HB_BTN_PLAY);
+    set.ntracks = 8;
+    for (k = 0; k < NTRACK; k++) mute[k] = tracks[k].mute;
+    clear_track(6); clear_track(7);
+    slot_type(6, KIND_RH, 0, R_EUCLID); slot_type(6, KIND_RH, 1, R_RANDOM);
+    slot_type(6, KIND_PI, 0, P_STEPS); slot_type(6, KIND_FX, 0, F_SHIFT);
+    for (k = 0; k < 16; k++) tracks[6].note[k] = 60;
+    for (r = 0; r < NROUTE; r++) route_remove(r);
+    CHECK(route_turn(1, d0, 40) >= 0, "a route to rhythm 1's PULSES");
+    home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 6);
+    btn(HB_BTN_EDIT);
+    CHECK(ui_where() == (7u << 8), "track 7: the CHAIN");
+    down(HB_BTN_SEL); enc(HB_ENC_SELECT, 1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[0].type == R_RANDOM && tracks[6].rh[1].type == R_EUCLID, "SEL + SELECT: EUCLID moves to rhythm 2 (%u %u)",
+          tracks[6].rh[0].type, tracks[6].rh[1].type);
+    for (r = 0; r < NROUTE; r++) found |= routes[r].src && routes[r].dest == d1;
+    CHECK(found && !dest_routes(d0), "its modulation goes with it");
+    down(HB_BTN_SEL); enc(HB_ENC_SELECT, 1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[2].type == R_EUCLID, "and on, to rhythm 3");
+    down(HB_BTN_SEL); enc(HB_ENC_SELECT, 1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[2].type == R_EUCLID, "no further");
+    down(HB_BTN_SEL); enc(HB_ENC_SELECT, -1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[1].type == R_EUCLID && tracks[6].rh[2].type == 0, "and back");
+    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[2].type == R_EUCLID, "SEL + PRESETS: a copy in the next empty slot, rhythm 3");
+    down(HB_BTN_SEL); enc(HB_ENC_ALGORITHM, 1); up(HB_BTN_SEL);
+    CHECK(tracks[7].rh[0].type == R_EUCLID && tracks[6].rh[1].type == R_EUCLID, "SEL + ALGO: a copy on track 8, rhythm 1");
+    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[2].type == R_EUCLID, "SEL + PRESETS, the stack full: nothing changes");
+    shot("chain-moved");
+    enc(HB_ENC_SELECT, 5);                              /* FX 1: SHIFT */
+    enc(HB_ENC_KNOB1, -5);
+    CHECK(slot_get(&tracks[6].fx[0], KIND_FX, 0) == 7, "CHAIN: the knobs turn the chosen module's (%d)", (int)slot_get(&tracks[6].fx[0], KIND_FX, 0));
+    enc(HB_ENC_SELECT, -5);
+    btn(HB_BTN_EDIT); enc(HB_ENC_SELECT, 1);
+    CHECK(ui_where() == (2u << 8 | 1u), "EDIT, SELECT: rhythm 2's FEEL (%04X)", ui_where());
+    enc(HB_ENC_KNOB1, 20); enc(HB_ENC_KNOB2, 5); enc(HB_ENC_KNOB4, -25);
+    CHECK((int8_t)tracks[6].xtra[1][XR_VELO] == 20 && tracks[6].xtra[1][XR_LENGTH] == 5 && tracks[6].xtra[1][XR_MISS] == 25,
+          "FEEL: VELOCITY +20, LENGTH 200%%, CHANCE 75%%");
+    shot("edit-feel");
+    for (k = 0; k < 9 && ui_where() != (7u << 8); k++) btn(HB_BTN_EDIT);
+    CHECK(k == 3, "EDIT on, past its last page (LINK, HOW): the CHAIN again (%u)", k);
+    home();
+
+    /* what they do: track 8 alone */
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = k != 7u;
+    clear_track(7);
+    slot_type(7, KIND_RH, 0, R_STEPS); slot_type(7, KIND_PI, 0, P_STEPS);
+    tracks[7].dest = DEST_VOICE;
+    for (k = 0; k < 16; k++) { tracks[7].note[k] = 60; tracks[7].vel[k] = 100; tracks[7].gate[k] = 8; }
+    tracks[7].xtra[0][XR_VELO] = (uint8_t)(int8_t)-30; tracks[7].xtra[0][XR_LENGTH] = 6;
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, kinds, notes);
+    CHECK(n == 16 && last_vel[7] == 70 && last_gate[7] == 72, "FEEL: VELOCITY -30, LENGTH 300%%: 70, 3 steps (%u %u)", last_vel[7], last_gate[7]);
+    tracks[7].xtra[0][XR_MISS] = 100;
+    n = pass_kinds(7, kinds, notes);
+    CHECK(n == 0, "CHANCE 0%%: none of its hits (%u)", n);
+    tracks[7].xtra[0][XR_MISS] = 0;
+    tracks[7].xtra[3][XP_OCTAVE] = 1;
+    n = pass_kinds(7, kinds, notes);
+    CHECK(notes[0] == 72 && disp[7][0].kind == K_CHANGED, "REGISTER: OCTAVE +1: C4 plays C5 (%u)", notes[0]);
+    tracks[7].xtra[3][XP_OCTAVE] = 0;
+    slot_type(7, KIND_PI, 0, P_RANDOM);
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 30); slot_set(&tracks[7].pi[0], KIND_PI, 1, 100);
+    tracks[7].xtra[3][XP_RANGE] = 1;
+    n = pass_kinds(7, kinds, notes);
+    {
+        uint32_t lo = 127, hi = 0;
+        for (k = 0; k < 16; k++) { if (notes[k] < lo) lo = notes[k]; if (notes[k] > hi) hi = notes[k]; }
+        CHECK(hi - lo <= 11u, "RANGE 1: random notes over 6 octaves, folded into one (%u..%u)", lo, hi);
+    }
+    tracks[7].xtra[3][XP_RANGE] = 0; tracks[7].xtra[3][XP_HOLD] = 3;
+    n = pass_kinds(7, kinds, notes);
+    CHECK(changes(notes, 16) <= 4u, "HOLD 4: a note for four hits (%u changes)", changes(notes, 16));
+    tracks[7].xtra[3][XP_HOLD] = 0;
+    slot_type(7, KIND_PI, 0, P_STEPS);
+    slot_type(7, KIND_FX, 0, F_SHIFT);                  /* +12 */
+    tracks[7].xtra[6][XF_STEPS] = FS_BEATS;
+    n = pass_kinds(7, kinds, notes);
+    for (k = 0, r = 0; k < 16; k++) r += (notes[k] == 72) == (k % 4u == 0u);
+    CHECK(r == 16, "REACH: STEPS BEATS: SHIFT on steps 1, 5, 9, 13 only (%u of 16)", r);
+    tracks[7].xtra[6][XF_STEPS] = FS_ALL; tracks[7].xtra[6][XF_SKIP] = 100;
+    n = pass_kinds(7, kinds, notes);
+    for (k = 0, r = 0; k < 16; k++) r += notes[k] == 60;
+    CHECK(r == 16, "AMOUNT 0%%: it leaves every note (%u)", r);
+    btn(HB_BTN_PLAY);
+    slot_type(7, KIND_FX, 0, 0);
+    CHECK(!tracks[7].xtra[6][XF_SKIP], "an emptied slot: its shared knobs as new");
+    for (r = 0; r < NROUTE; r++) route_remove(r);
+    clear_track(6); clear_track(7);
+    sound_preset(tracks[6].snd, sound_preset_of("CLOSED HAT")); sound_preset(tracks[7].snd, sound_preset_of("PAD"));
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    set.ntracks = ntr0;
+    voice_all_off(); run_ms(3000, 0);
+}
+
 static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
 {
     uint32_t i, k, uq, n = sound_npresets(), bad = 0;
@@ -1308,6 +1411,7 @@ int main(int argc, char **argv)
     modules_test();
     sound_test();
     fx_test();
+    chain_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -1405,11 +1509,16 @@ int main(int argc, char **argv)
     /* 7. EDIT: the black keys pick the slot, PRESETS what's in it, SELECT its pages */
     enc(HB_ENC_ALGORITHM, 1);                           /* track 2: EUCLID XOR RANDOM + RANDOM > CHANCE > SCALE */
     btn(HB_BTN_EDIT);
-    shot("edit");
-    CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2 && LK(BK[2]) == 0 && LK(BK[5]) == 2 && LK(BK[6]) == 0,
-          "EDIT: rhythm 1 bright, rhythm 2 dim, rhythm 3 dark, pitch 1 dim, pitch 2 dark");
+    CHECK(ui_where() == (7u << 8), "EDIT: the CHAIN first (%04X)", ui_where());
+    tap(BK[0]);                                         /* rhythm 1 */
+    shot("chain");
+    CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2 && LK(BK[2]) == 0 && LK(BK[5]) == 2 && LK(BK[6]) == 0 && LK(BK[3]) == 2 && LK(BK[8]) == 0,
+          "CHAIN: rhythm 1 bright, rhythm 2 dim, rhythm 3 dark, pitch 1 dim, pitch 2 dark, FX 1 dim, FX 3 dark");
     tap(BK[1]);                                         /* rhythm 2: RANDOM */
-    enc(HB_ENC_SELECT, 1);                              /* its LINK */
+    btn(HB_BTN_EDIT);
+    CHECK(ui_where() == (2u << 8 | 0u), "EDIT again: rhythm 2's own pages (%04X)", ui_where());
+    shot("edit");
+    enc(HB_ENC_SELECT, 2);                              /* past its knobs and its FEEL: its LINK */
     shot("edit-link");
     enc(HB_ENC_KNOB1, 1);
     CHECK(tracks[1].rh[1].link == L_NOT, "LINK page, KNOB 1: XOR > NOT (%u)", tracks[1].rh[1].link);
@@ -1432,7 +1541,7 @@ int main(int argc, char **argv)
     /* 8. FX: the first four black keys */
     btn(HB_BTN_FX);
     tap(BK[1]);                                         /* FX 2: SCALE */
-    enc(HB_ENC_SELECT, 1);                              /* its WHEN */
+    enc(HB_ENC_SELECT, 2);                              /* past its knobs and its REACH: its WHEN */
     shot("fx-when");
     enc(HB_ENC_KNOB1, 1);
     CHECK(tracks[1].fx[1].when == W_SOMETIMES, "WHEN page, KNOB 1: ON > SOMETIMES (%u)", tracks[1].fx[1].when);
@@ -1675,6 +1784,10 @@ int main(int argc, char **argv)
     fxs[X_RSIZE] = 90; fxs[X_DTIME] = 9;
     CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
     CHECK(fxs[X_RSIZE] == 33 && fxs[X_DTIME] == 2, "with its effects (%u %u)", fxs[X_RSIZE], fxs[X_DTIME]);
+    for (k = 1; k <= NTRACK; k++) banks_n[k] = (uint32_t)(sizeof(track_t) - sizeof tracks[0].xtra);   /* (saved before the shared knobs) */
+    tracks[0].xtra[0][XR_VELO] = 9;
+    CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS && tracks[0].xtra[0][XR_VELO] == 0 && tracks[1].rh[0].type == R_EUCLID,
+          "a set saved before the shared knobs loads, its knobs as new");
     CHECK(route_count() == 5 && dest_routes(0x4000u | A_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
     tracks[0].mute = 1;
     down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);

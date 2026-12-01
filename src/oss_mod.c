@@ -367,6 +367,14 @@ static int where(const slot_t *s, uint32_t *t, uint32_t *si)   /* a slot in trac
     return *si < NSLOT;
 }
 
+uint8_t *slot_xtra(const slot_t *s)
+{
+    static uint8_t none[4];
+    uint32_t t, si;
+    if (!where(s, &t, &si)) { none[0] = none[1] = none[2] = none[3] = 0; return none; }
+    return tracks[t].xtra[si];
+}
+
 int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i)
 {
     const mod_info_t *mi = slot_info(kind, s->type);
