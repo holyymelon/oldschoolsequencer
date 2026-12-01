@@ -1095,6 +1095,22 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     voice_all_off(); run_ms(3000, 0);
 }
 
+static void wav_out(const char *path, uint32_t n)      /* what run_cap kept, as a 16-bit stereo WAV */
+{
+    FILE *f = fopen(path, "wb");
+    uint32_t i, v;
+    if (!f) return;
+    fwrite("RIFF", 1, 4, f); v = 36u + n * 4u; fwrite(&v, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f);
+    v = 16; fwrite(&v, 4, 1, f); v = 1u | 2u << 16; fwrite(&v, 4, 1, f); v = 44100; fwrite(&v, 4, 1, f);
+    v = 44100u * 4u; fwrite(&v, 4, 1, f); v = 4u | 16u << 16; fwrite(&v, 4, 1, f);
+    fwrite("data", 1, 4, f); v = n * 4u; fwrite(&v, 4, 1, f);
+    for (i = 0; i < n; i++) {
+        int16_t a = (int16_t)(cap_l[i] > 32767.0f ? 32767 : cap_l[i] < -32768.0f ? -32768 : cap_l[i]);
+        int16_t b = (int16_t)(cap_r[i] > 32767.0f ? 32767 : cap_r[i] < -32768.0f ? -32768 : cap_r[i]);
+        fwrite(&a, 2, 1, f); fwrite(&b, 2, 1, f);
+    }
+    fclose(f);
+}
 static int fx_in(uint32_t t, uint32_t type) { uint32_t k; for (k = 0; k < NFX; k++) if (tracks[t].fx[k].type == type) return 1; return 0; }
 static void gen_test(void)                              /* HOME > GENERATE, ENDLESS, FREE; MAPS ALL */
 {
@@ -1152,7 +1168,11 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         for (t = 0, total = 0; t < 8; t++) total += stack_used(t, KIND_RH) > 0;
         btn(HB_BTN_PLAY);
         for (t = 0; t < 8; t++) voice_count[t] = 0;
-        run_ms(4000, 0);
+        if (getenv("OSS_STYLE_WAV") && k / GS_N == 1u) {   /* (each style at COMPLEX 50, as a WAV to hear) */
+            char path[128];
+            snprintf(path, sizeof path, "%s/generate-%s.wav", getenv("OSS_STYLE_WAV"), STYLE_NAME[gen.style]);
+            wav_out(path, run_cap(6000));
+        } else run_ms(4000, 0);
         btn(HB_BTN_PLAY);
         for (t = 0, n = 0; t < 8; t++) n += voice_count[t] > 0;
         if (total < 8u || n < 6u) quiet++;

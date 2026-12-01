@@ -87,7 +87,8 @@ buttons didn't mean their labels, levels got you lost, steps were reached with S
 Tried on the device: only track 1 reached the one voice (the others' OUTPUT was OFF), so editing tracks 2-8 changed
 the screen and not the sound. Now every track has its own voice with its own sound (in the track, saved with the set);
 all play at once, mixed through a soft clip. ENV edits the chosen track's sound; the keys and MIDI in play its voice.
-The voice's modulation destinations are per track (`0x4000 | t << 5 | knob`).
+The voice's modulation destinations are per track (`0x4000 | t << 6 | knob`, 64 knobs a sound since the engines;
+older sets' routes are moved to the knob's new place when they load).
 
 ### Playing live without menus
 
@@ -129,7 +130,15 @@ The voice's modulation destinations are per track (`0x4000 | t << 5 | knob`).
    mutes on the black keys), HOME > ORACLE (the cards, TRANSPOSE, KEYS TRANSPOSE), WARP.
 10. **The lab** ✔ MARKOV, SHADOW, LIFE, CELLS, ANT, XY, MAPS, ENDLESS, GROW, CHAOS, BYTES, TOMBOLA, EVOLVE, ORACLE.
 11. **Outboard MIDI:** each track to a MIDI channel over USB, clock out.
-12. **More voice:** a 4-pole ladder, more voice types per track, within the measured CPU budget (a voice per track ✔).
+12. **More voice** ✔ three engines per track: ANALOG (two oscillators, four filter types, two envelopes, two LFOs),
+    FM (four operators, 8 algorithms), DRUMS (five drums, or a KIT played by the note); the sound edited a section a
+    page with pictures; 24 factory sounds on PRESETS; half the voices on the second core.
+13. **Effects** ✔ a track's own DRIVE, CRUSH, LO-FI, PAN; sends to a shared DELAY (at the tempo, ping-pong),
+    REVERB (an 8-line FDN, FOREVER) and CHORUS (or flanger), set on GLO > EFFECTS; on the second core, a block behind.
+14. **The chain** ✔ EDIT > CHAIN: every slot on one page; SEL + SELECT / PRESETS / ALGO move a module, copy it to an
+    empty slot, copy it to the next track; a shared page per kind (FEEL, REGISTER, REACH).
+15. **Generating** ✔ HOME > GENERATE (five styles; COMPLEX, DENSITY; keep tracks; ENDLESS), HOME > FREE (SKIP the
+    steps, or WRITE new ones every few bars); MAPS ALL.
 
 The order can change: any milestone's modules can be pulled forward. The screen style:
 [docs/mockups/screen-sizes.png](docs/mockups/screen-sizes.png) (the dense one, 3, was chosen).
@@ -294,7 +303,7 @@ each track keeps its own bank. Sets saved as OSQ4 or OSQ5 load, what they lack s
 | MIDI clock **in over TRS** | ✘ the host drops realtime messages from the jack (`din_get` in `dock.c`); fixing that means changing the host |
 | MIDI **out** | over USB and Bluetooth (`midi_send`, main loop only), **not** the TRS jack |
 | Audio budget | `render()`: 5.8 ms per 256 frames; aim to stay under half. fm1-dock stops a module that renders slower than real time |
-| Second core | available (`c1_run`) if the voice ever needs it |
+| Second core | `c1_run` / `c1_wait` from the render: OLDSCHOOL runs voices 0-4 and the shared effects there |
 
 So outboard sequencing (milestone 11) goes FM-1 **USB** → a USB host (phone or laptop) → CME U6MIDI Pro → CME Thru5 → synths. Making the FM-1 its own master over TRS would need fm1-dock host changes, or later a hardware USB host.
 
@@ -314,7 +323,7 @@ Audio: synth outs → analog mini mixer → Tracker Mini line in, for resampling
 
 ## Open questions
 
-- [ ] Render load of the voice on the FM-1 (milestone 2)
+- [x] Render load: the emulator's heavy set peaks near 60 % of a block, no overruns (`emu-stress-log.txt` on the builds branch)
 - [x] The sequencer takes the whole panel (`HB_F_PANEL`); the mapping is above
 - [ ] Which note view sticks (all four are on SEQ's PRESETS to try)
 - [x] The FM-1's four knobs are in a row (the photo in fm1-dock's docs): the values are drawn in a row
