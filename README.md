@@ -66,7 +66,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | Module | What it does |
 | --- | --- |
 | STEPS | the steps you write |
-| EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE, VELOCITY |
+| EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE (the pulses later, as the ROTATE FX turns the steps), VELOCITY |
 | RANDOM | random hits: DENSITY, and LOCK keeps them; BEATS makes the beat likelier and the 16ths between rarer |
 | TURING | a loop of random hits LENGTH long; LOCK how likely it stays (Music Thing's Turing Machine) |
 | FOLLOW | plays when another track plays, or only when it doesn't |
@@ -115,6 +115,11 @@ Every FX has a **WHEN**: ON, SOMETIMES (a pass at random), EVERY (Nth pass), FIL
 **Writing a line** (SEQ, on the 16 white keys):
 
 - **A tap selects a step** (an empty one gets a note, the last you used); a tap on the selected step turns it off.
+- **Removing steps:** hold one or more steps and press **OCT-**: they go, the steps after them move up (each with its
+  velocity, length, flags, locks, and each module's memory of it), and the track gets that much shorter.
+- **Clearing:** hold **SEL + OCT-**. At 1 s every step is empty and its settings as new (the modules stay); keep
+  holding to 2 s and the whole track is cleared: STEPS and STEPS, 16 steps, the routes into its modules gone, its
+  sound kept. **SEL + OCT+** brings back what the last clear or remove took (again: redoes it).
   SEQ's first pages are the selected step's: NOTE, VELOCITY, LENGTH, ACCENT (louder, the filter's envelope deeper);
   then SLIDE (glides into it without starting again), CHANCE, LATE (up to half a step); then its own CUTOFF and
   DECAY. No key needs holding (hold several steps to set them together). SELECT on: the track's STEPS, DIVIDER,
@@ -222,8 +227,8 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | white keys | in SEQ, the steps: off = empty, dim = a note, bright = playing or held. A tap selects a step (an empty one gets a note); a tap on the selected one turns it off. On PERFORM and ORACLE, the actions |
 | black keys | what the page has: tracks 1-8 (HOME, SEQ); mutes (PERFORM, ORACLE); scenes (SCENES); slots (CHAIN: rhythm on the first group of three, pitch on the second, FX on the groups of two; EDIT the six; FX: the first four); tracks kept (GENERATE); modulators 1-8 (LFO). Their lights: bright = chosen, dim = in use |
 | other keys | play (with REC, all of them) |
-| OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); in step record and elsewhere the octave |
-| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time; + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute; on SCENES + a black key, keep the scene; in CHAIN, EDIT and FX + SELECT moves the module, + PRESETS copies it to an empty slot, + ALGO copies it to the next track; on GENERATE, SEL alone builds |
+| OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); with steps held, OCT- removes them; in step record and elsewhere the octave |
+| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time; + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute; on SCENES + a black key, keep the scene; + OCT- held, clear (1 s the steps, 2 s the track); + OCT+, undo the last clear or remove; in CHAIN, EDIT and FX + SELECT moves the module, + PRESETS copies it to an empty slot, + ALGO copies it to the next track; on GENERATE, SEL alone builds |
 | ARP | the chosen track's arpeggiator in FX (added if it has none); it glows when the track has one |
 | LFO held + a knob | route the modulator shown to that knob, as deep as you turn (the screen says so while LFO is held) |
 | HOME held | fm1-dock's picker |
@@ -283,7 +288,10 @@ tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/old
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
-The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 62 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, an old save loading...), every link, FLIP evolving, WHEN, 128-step tracks, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
+The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 62 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, an old save loading...), every link, FLIP evolving, WHEN, 128-step tracks, an audit of every module (the notes the voice is given match what
+the screen shows, step by step, and what the module says it does: SHIFT +7 is a fifth up, SCALE lands every note in
+its scale, PATH BACKWARD plays from the end, ECHO's repeats come later and quieter, CHORDS plays the chord's notes,
+MARKOV only moves as the written line does...), removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

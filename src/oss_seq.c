@@ -288,6 +288,138 @@ static void own(uint32_t t, uint32_t k, uint32_t st, uint32_t on)
     *b = (uint8_t)(on ? *b | 1u << (st & 7u) : *b & ~(1u << (st & 7u)));
 }
 
+/* ---- clearing and removing steps; one undo (main loop; render may be playing) ---- */
+static void copy(void *d, const void *s, uint32_t n);
+static track_t undo_tr, undo_tmp, put_tmp;
+static route_t undo_rt[NROUTE], undo_rtmp[NROUTE];
+static uint8_t undo_t = 0xFFu, undo_free;
+static void keep_undo(uint32_t t)
+{
+    undo_t = (uint8_t)t;
+    copy(&undo_tr, &tracks[t], sizeof undo_tr);
+    copy(undo_rt, routes, sizeof routes);
+    undo_free = gen.free[t];
+}
+static slot_t *slot_n(track_t *tr, uint32_t i)          /* slot i of 10: rhythm, pitch, FX */
+{
+    return i < NRH ? &tr->rh[i] : i < NRH + NPI ? &tr->pi[i - NRH] : &tr->fx[(i - NRH - NPI) % NFX];
+}
+static void put_track(uint32_t t, const track_t *src)   /* a whole track in: each slot silent while it changes */
+{
+    track_t *tr = &tracks[t];
+    uint32_t i;
+    for (i = 0; i < NSLOT; i++) slot_n(tr, i)->type = 0;
+    put_tmp = *src;
+    for (i = 0; i < NSLOT; i++) slot_n(&put_tmp, i)->type = 0;
+    copy(tr, &put_tmp, sizeof put_tmp);
+    for (i = 0; i < NSLOT; i++) slot_n(tr, i)->type = slot_n((track_t *)src, i)->type;
+}
+int seq_undo(void)
+{
+    uint32_t t = undo_t, i;
+    uint8_t fr;
+    if (t >= NTRACK) return -1;
+    copy(&undo_tmp, &tracks[t], sizeof undo_tmp);      /* (what's there now becomes the redo) */
+    copy(undo_rtmp, routes, sizeof routes);
+    put_track(t, &undo_tr);
+    for (i = 0; i < NROUTE; i++) { route_t r = undo_rt[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
+    copy(&undo_tr, &undo_tmp, sizeof undo_tr);
+    copy(undo_rt, undo_rtmp, sizeof undo_rt);
+    fr = gen.free[t]; gen.free[t] = undo_free; undo_free = fr;
+    seq_preview();
+    return (int)t;
+}
+static void step_blank(track_t *tr, uint32_t s)
+{
+    tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u; tr->flags[s] = 0;
+    tr->miss[s] = 0; tr->late[s] = 0; tr->lockc[s] = 0; tr->lockd[s] = 0;
+}
+static int bits_by_step(uint32_t kind, uint32_t type)  /* a module whose bits[] are one a step */
+{
+    if (kind == KIND_RH) return type == R_STEPS || type == R_EUCLID || type == R_RANDOM || type == R_TURING || type == R_CELLS || type == R_EVOLVE;
+    return kind == KIND_FX && type == F_MUTATE;
+}
+static int notes_by_step(uint32_t kind, uint32_t type) /* a module whose notes[] are one a step */
+{
+    if (kind == KIND_PI) return type == P_STEPS || type == P_RANDOM || type == P_EVOLVE;
+    return kind == KIND_FX && type == F_MUTATE;
+}
+void seq_clear_steps(uint32_t t)
+{
+    track_t *tr = &tracks[t % NTRACK];
+    uint32_t s, k;
+    keep_undo(t % NTRACK);
+    for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
+    for (k = 0; k < NRH; k++) if (tr->rh[k].type == R_STEPS || tr->rh[k].type == R_EUCLID) for (s = 0; s < MAXSTEP / 8u; s++) tr->rh[k].bits[s] = 0;   /* (their flips) */
+    for (k = 0; k < NPI; k++) if (tr->pi[k].type == P_STEPS) for (s = 0; s < MAXSTEP; s++) tr->pi[k].notes[s] = REST;
+    seq_preview();
+}
+void seq_clear_track(uint32_t t)
+{
+    track_t *tr;
+    uint32_t k, s;
+    t %= NTRACK;
+    tr = &tracks[t];
+    keep_undo(t);
+    for (k = 0; k < NRH; k++) slot_type(t, KIND_RH, k, 0);
+    for (k = 0; k < NPI; k++) slot_type(t, KIND_PI, k, 0);
+    for (k = 0; k < NFX; k++) slot_type(t, KIND_FX, k, 0);
+    for (k = 0; k < NROUTE; k++) {                      /* routes into its modules and steps: gone with them */
+        uint16_t d = routes[k].dest;
+        if (routes[k].src && (((d >> 12) == 1u && ((d >> 8) & 15u) == t) || ((d >> 12) == 2u && ((d >> 4) & 15u) == t))) route_remove(k);
+    }
+    for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
+    tr->len = 16u; tr->div = 1u; tr->mute = 0;
+    gen.free[t] = FREE_OFF;
+    slot_type(t, KIND_RH, 0, R_STEPS);
+    slot_type(t, KIND_PI, 0, P_STEPS);
+    seq_preview();
+}
+uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n)
+{
+    track_t *tr;
+    static uint8_t gone[MAXSTEP], nb[MAXSTEP / 8u], nn[MAXSTEP];
+    uint32_t i, j, len, out = 0, k;
+    t %= NTRACK;
+    tr = &tracks[t];
+    len = tr->len < 1u ? 1u : tr->len > MAXSTEP ? MAXSTEP : tr->len;
+    for (i = 0; i < MAXSTEP; i++) gone[i] = 0;
+    for (i = 0; i < n; i++) if (steps[i] < len && !gone[steps[i]]) { gone[steps[i]] = 1; out++; }
+    if (!out || out >= len) return 0;                   /* (one step at least stays) */
+    keep_undo(t);
+    for (i = 0, j = 0; i < MAXSTEP; i++) {              /* the steps after move up */
+        if (i < len && gone[i]) continue;
+        if (j != i) {
+            tr->note[j] = tr->note[i]; tr->vel[j] = tr->vel[i]; tr->gate[j] = tr->gate[i]; tr->flags[j] = tr->flags[i];
+            tr->miss[j] = tr->miss[i]; tr->late[j] = tr->late[i]; tr->lockc[j] = tr->lockc[i]; tr->lockd[j] = tr->lockd[i];
+        }
+        j++;
+    }
+    for (; j < MAXSTEP; j++) step_blank(tr, j);
+    for (k = 0; k < NSLOT; k++) {                       /* and so does each module's memory of each step */
+        slot_t *sl = slot_n(tr, k);
+        uint32_t kind = k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX;
+        if (!sl->type) continue;
+        if (bits_by_step(kind, sl->type)) {
+            for (i = 0; i < MAXSTEP / 8u; i++) nb[i] = 0;
+            for (i = 0, j = 0; i < MAXSTEP; i++) {
+                if (i < len && gone[i]) continue;
+                if ((sl->bits[i >> 3] >> (i & 7u)) & 1u) nb[j >> 3] |= (uint8_t)(1u << (j & 7u));
+                j++;
+            }
+            for (i = 0; i < MAXSTEP / 8u; i++) sl->bits[i] = nb[i];
+        }
+        if (notes_by_step(kind, sl->type)) {
+            for (i = 0, j = 0; i < MAXSTEP; i++) { if (i < len && gone[i]) continue; nn[j++] = sl->notes[i]; }
+            for (; j < MAXSTEP; j++) nn[j] = sl->type == F_MUTATE ? 64u : REST;
+            for (i = 0; i < MAXSTEP; i++) sl->notes[i] = nn[i];
+        }
+    }
+    tr->len = (uint8_t)(len - out);
+    seq_preview();
+    return out;
+}
+
 /* ---- the shared knobs every module of a kind has ---- */
 static const uint16_t LEN_PCT[LEN_N] = {100, 25, 50, 75, 150, 200, 300, 400};
 static uint8_t hold_note[NTRACK][NPI], hold_left[NTRACK][NPI];
@@ -530,15 +662,17 @@ void seq_preview(void)
 
 /* ---- the scheduler: notes at their time, to the voices (render) ---- */
 #define NEV 192u
-typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd; int32_t due, gate; } ev_t;
+typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd, st; uint16_t pass; int32_t due, gate; } ev_t;
 static ev_t evq[NEV];
 static uint32_t nev;
 
+static uint32_t sched_pass;                             /* (the pass of the step being scheduled: the tests) */
 static void schedule(uint32_t t, const note_t *nt, float step_samples)
 {
     ev_t e;
     if (nev >= NEV) return;                             /* (full: this note is dropped) */
     last_vel[t % NTRACK] = nt->vel; last_gate[t % NTRACK] = nt->gate;
+    e.st = pos[t % NTRACK]; e.pass = (uint16_t)sched_pass;   /* (the step and pass that made it: the tests) */
     e.t = (uint8_t)t; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
     e.due = (int32_t)((float)nt->at * step_samples * (1.0f / (float)TICKS));
     e.gate = (int32_t)((float)(nt->gate ? nt->gate : 1u) * step_samples * (1.0f / (float)TICKS));
@@ -546,14 +680,28 @@ static void schedule(uint32_t t, const note_t *nt, float step_samples)
     evq[nev++] = e;
 }
 
+#ifdef OSS_TEST
+heard_t heard_log[NHEARD_LOG];
+volatile uint32_t heard_n, seq_samples;
+#endif
 static void events(uint32_t n)
 {
+#ifdef OSS_TEST
+    seq_samples += n;
+#endif
     uint32_t i = 0;
     while (i < nev) {
         ev_t *e = &evq[i];
         e->due -= (int32_t)n;
         if (e->due > 0) { i++; continue; }
         voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
+#ifdef OSS_TEST
+        {   /* what each voice was given, and when */
+            heard_t *g = &heard_log[heard_n % NHEARD_LOG];
+            g->t = e->t; g->pitch = e->pitch; g->vel = e->vel; g->st = e->st; g->pass = e->pass; g->gate = e->gate; g->at = seq_samples;
+            heard_n = heard_n + 1u;
+        }
+#endif
         evq[i] = evq[--nev];
     }
 }
@@ -658,6 +806,7 @@ static void track_tick(uint32_t t, float last)
         heard_vel[t] = o.n.nt[0].vel;
         mod_hit(t, o.n.nt[0].vel);
         if (tr->dest != DEST_VOICE || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) return;
+        sched_pass = pass;
         for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div);
     }
 }

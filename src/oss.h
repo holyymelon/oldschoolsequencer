@@ -181,6 +181,17 @@ uint32_t track_len(uint32_t t);
 void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n);   /* rhythm module k's hits, as written */
 
 void seq_init(void);                                    /* the saved set, or a plain one */
+#ifdef OSS_TEST                                         /* the tests: every note the voices were given */
+#define NHEARD_LOG 512u
+typedef struct { uint8_t t, pitch, vel, st; uint16_t pass; int32_t gate; uint32_t at; } heard_t;
+extern heard_t heard_log[NHEARD_LOG];
+extern volatile uint32_t heard_n, seq_samples;
+#endif
+/* clearing (main loop): each keeps the track as it was first, for seq_undo */
+void seq_clear_steps(uint32_t t);                       /* every step empty (modules kept, their edits of the steps gone) */
+void seq_clear_track(uint32_t t);                       /* and its modules: STEPS + STEPS, 16 steps; its sound kept */
+uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n);   /* those steps out, the rest move up: how many */
+int seq_undo(void);                                     /* the track as before the last clear or remove (again: redo); -1 none */
 void seq_plain(void);                                   /* a plain set: track 1 plays what's written, the rest empty */
 void seq_demo(void);                                    /* the demo: four tracks that change themselves */
 void seq_advance(uint32_t n);                           /* render: n frames have passed */

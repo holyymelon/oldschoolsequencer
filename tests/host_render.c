@@ -1321,6 +1321,365 @@ static void pics_test(void)                             /* every module's pictur
     voice_all_off(); run_ms(2000, 0);
 }
 
+/* ---- the audit: what each module says it does, against what the voice is given ---- */
+typedef struct { uint8_t n, p[16], v[16]; uint32_t at[16]; } hstep_t;
+static hstep_t hs[MAXSTEP];
+static uint8_t hseq[512], hseq_v[512];                  /* the pitches in the order they sounded */
+static uint32_t hseq_n;
+static disp_t dsnap[MAXSTEP];
+static uint32_t next_pass = 0xFFFFFFFFu, next_from;
+static uint32_t listen_at(uint32_t t, int cont)         /* a whole pass of track t, as its voice was given it: the next one */
+{                                                        /* to begin, or (cont) the one after the last listened to */
+    uint32_t p, from, i, total = 0;
+    if (!running) btn(HB_BTN_PLAY);
+    if (cont && seq_pass(t) == next_pass) { p = next_pass; from = next_from; }
+    else {
+        p = seq_pass(t);
+        while (seq_pass(t) == p) run_ms(5, 0);
+        p = seq_pass(t);
+        from = heard_n;
+    }
+    while (seq_pass(t) == p) run_ms(5, 0);
+    memcpy(dsnap, disp[t], sizeof dsnap);               /* (what the screen said, for this pass) */
+    next_pass = seq_pass(t); next_from = heard_n;
+    run_ms(500, 0);                                     /* (the late ones: echoes...) */
+    memset(hs, 0, sizeof hs);
+    hseq_n = 0;
+    for (i = from; i != heard_n; i++) {
+        const heard_t *g = &heard_log[i % NHEARD_LOG];
+        hstep_t *h = &hs[g->st % MAXSTEP];
+        if (g->t != t || g->pass != (uint16_t)p) continue;
+        if (h->n < 16u) { h->p[h->n] = g->pitch; h->v[h->n] = g->vel; h->at[h->n] = g->at; h->n++; }
+        if (hseq_n < 512u) { hseq_v[hseq_n] = g->vel; hseq[hseq_n++] = g->pitch; }
+        total++;
+    }
+    return total;
+}
+static uint32_t listen(uint32_t t) { return listen_at(t, 0); }
+static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
+{
+    uint32_t st, j;
+    for (st = 0; st < track_len(t); st++) {
+        const disp_t *d = &dsnap[st];
+        int shown = d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED, in = 0;
+        for (j = 0; j < hs[st].n; j++) in |= hs[st].p[j] == d->played;
+        if (shown != (hs[st].n > 0) || (shown && !in)) {
+            sprintf(why, "step %u: screen %s %u, voice %u notes (%u)", st + 1u, shown ? "played" : "silent", d->played, hs[st].n, hs[st].n ? hs[st].p[0] : 0u);
+            return 0;
+        }
+    }
+    return 1;
+}
+static const uint8_t ALINE[16] = {48, 51, 55, REST, 60, 55, 53, REST, 50, 53, 57, REST, 62, 57, 55, REST};
+static void audit_track(uint32_t rh, uint32_t pi, uint32_t fx, int every_step)   /* track 8 alone: one of each, a line */
+{
+    uint32_t k;
+    t8(rh, pi, fx);
+    tracks[7].dest = DEST_VOICE;
+    for (k = 0; k < 16; k++) { tracks[7].note[k] = every_step && ALINE[k] > 127u ? (uint8_t)(ALINE[k - 1u] + 2u) : ALINE[k]; tracks[7].vel[k] = 100; tracks[7].gate[k] = 8; tracks[7].flags[k] = 0; }
+}
+static uint32_t pc_of(uint32_t p) { return p % 12u; }
+static void audit_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint8_t mute[NTRACK], ntr0 = set.ntracks, root0 = set.key_root, mood0 = set.mood;
+    uint32_t kind, ty, k, st, n, bad, j;
+    char why[96], list[400];
+    slot_t *f;
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    set.ntracks = 8; set.key_root = 0; set.mood = 1;    /* (C major) */
+    for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 7u; }
+
+    /* 1. every module: the screen and the voice agree, step by step */
+    list[0] = 0;
+    for (kind = 0; kind < 3u; kind++)
+        for (ty = 1; ty < ntypes(kind); ty++) {
+            audit_track(kind == KIND_RH ? ty : R_STEPS, kind == KIND_PI ? ty : P_STEPS, kind == KIND_FX ? ty : 0, kind == KIND_PI);
+            listen(7); listen_at(7, 1);
+            if (!screen_agrees(7, why)) { size_t l = strlen(list); snprintf(list + l, sizeof list - l, "%s (%s); ", slot_info(kind, ty)->name, why); }
+        }
+    CHECK(!list[0], "every module: what the screen shows played is what the voice was given: %s", list);
+
+    /* 2. what each says it does */
+    audit_track(R_STEPS, P_STEPS, 0, 0);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) bad += ALINE[st] <= 127u ? !(hs[st].n == 1 && hs[st].p[0] == ALINE[st] && hs[st].v[0] == 100) : hs[st].n != 0;
+    CHECK(n == 12 && !bad, "STEPS + STEPS: the written line, note for note (%u notes, %u wrong)", n, bad);
+
+    audit_track(R_EUCLID, P_STEPS, 0, 0);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 5); slot_set(&tracks[7].rh[0], KIND_RH, 1, 16); slot_set(&tracks[7].rh[0], KIND_RH, 2, 0);
+    n = listen(7);
+    {
+        uint32_t on[16], m = 0, gmax = 0, gmin = 99, first = 99;
+        for (st = 0; st < 16; st++) if (hs[st].n) { on[m++] = st; if (first == 99u) first = st; }
+        for (j = 0; j < m; j++) { uint32_t g = (on[(j + 1u) % m] + 16u - on[j]) % 16u; if (g > gmax) gmax = g; if (g < gmin) gmin = g; }
+        CHECK(m == 5 && gmax - gmin <= 1u, "EUCLID 5 OF 16: five hits, spread evenly (%u, gaps %u..%u)", m, gmin, gmax);
+        slot_set(&tracks[7].rh[0], KIND_RH, 2, 3);
+        n = listen(7);
+        for (j = 0, bad = 0; j < m; j++) bad += !hs[(on[j] + 3u) % 16u].n;
+        CHECK(!bad && n == 5, "ROTATE 3: the same, three steps later (%u off)", bad);
+    }
+    audit_track(R_RANDOM, P_STEPS, 0, 0);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 0); slot_set(&tracks[7].rh[0], KIND_RH, 1, 0);
+    listen(7); n = listen(7);
+    CHECK(n == 0, "RANDOM, DENSITY 0: nothing (%u)", n);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 100);
+    listen(7); n = listen(7);
+    CHECK(n == 16, "DENSITY 100: every step (%u)", n);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 50); listen(7); slot_set(&tracks[7].rh[0], KIND_RH, 1, 100);
+    {
+        uint8_t a[16];
+        listen(7); for (st = 0; st < 16; st++) a[st] = hs[st].n > 0;
+        listen_at(7, 1); for (st = 0, bad = 0; st < 16; st++) bad += a[st] != (hs[st].n > 0);
+        CHECK(!bad, "LOCK 100: the same hits, pass after pass (%u differ)", bad);
+    }
+    audit_track(R_MAPS, P_STEPS, 0, 1);
+    slot_set(&tracks[7].rh[0], KIND_RH, 3, 100);
+    n = listen(7);
+    CHECK(n == 4 && hs[0].n && hs[4].n && hs[8].n && hs[12].n, "MAPS at X 0, Y 0, KICK: four on the floor (%u)", n);
+    audit_track(R_BYTES, P_STEPS, 0, 1);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) {
+        uint32_t v = bytes_value(&tracks[7].rh[0], (seq_pass(7) - 1u) * 16u + st);
+        bad += (v * 100u < (uint32_t)slot_get(&tracks[7].rh[0], KIND_RH, 3) * 256u) != (hs[st].n > 0);
+    }
+    CHECK(!bad, "BYTES: plays where its formula is low enough, exactly (%u off)", bad);
+
+    /* pitch: a hit on every step */
+    audit_track(R_STEPS, P_RANDOM, 0, 1);
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 60); slot_set(&tracks[7].pi[0], KIND_PI, 1, 72); slot_set(&tracks[7].pi[0], KIND_PI, 2, 0);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) bad += !(hs[st].n == 1 && hs[st].p[0] >= 60 && hs[st].p[0] <= 72);
+    CHECK(n == 16 && !bad, "pitch RANDOM, C4..C5: every note in it (%u off)", bad);
+    audit_track(R_STEPS, P_DRUNK, 0, 1);
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 2); slot_set(&tracks[7].pi[0], KIND_PI, 1, 100);
+    listen(7); n = listen(7);
+    for (j = 1, bad = 0; j < hseq_n; j++) { int32_t d = (int32_t)hseq[j] - (int32_t)hseq[j - 1u]; bad += d > 2 || d < -2 || hseq[j] < 48 || hseq[j] > 72; }
+    CHECK(n == 16 && !bad, "DRUNK, STEP 2: each note at most 2 from the last, inside LOW..HIGH (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, 0, 1);                /* track 1 a line, for FOLLOW and CANON */
+    clear_track(0); slot_type(0, KIND_RH, 0, R_STEPS); slot_type(0, KIND_PI, 0, P_STEPS); tracks[0].dest = DEST_VOICE; tracks[0].mute = 0;
+    for (st = 0; st < 16; st++) { tracks[0].note[st] = (uint8_t)(60 + st); tracks[0].vel[st] = 90; }
+    slot_type(7, KIND_PI, 0, P_FOLLOW); slot_set(&tracks[7].pi[0], KIND_PI, 0, 0); slot_set(&tracks[7].pi[0], KIND_PI, 1, 7);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) bad += !(hs[st].n == 1 && hs[st].p[0] == 67 + st);
+    CHECK(!bad, "pitch FOLLOW track 1, +7: track 1's note, a fifth up (%u off)", bad);
+    slot_type(7, KIND_PI, 0, P_CANON); slot_set(&tracks[7].pi[0], KIND_PI, 0, 0); slot_set(&tracks[7].pi[0], KIND_PI, 1, 2); slot_set(&tracks[7].pi[0], KIND_PI, 2, 12);
+    listen(7); n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) bad += !(hs[st].n == 1 && hs[st].p[0] == 72 + (st + 14u) % 16u);
+    CHECK(!bad, "pitch CANON track 1, 2 later, +12: its note two steps back, an octave up (%u off)", bad);
+    tracks[0].mute = 1;
+    audit_track(R_STEPS, P_MARKOV, 0, 1);
+    slot_set(&tracks[7].pi[0], KIND_PI, 1, 0);
+    listen(7); n = listen(7);
+    for (j = 1, bad = 0; j < hseq_n; j++) {            /* each step from one note to the next: one the written line takes */
+        uint32_t q, ok = 0;
+        for (q = 0; q < 16; q++) ok |= tracks[7].note[q] == hseq[j - 1u] && tracks[7].note[(q + 1u) % 16u] == hseq[j];
+        bad += !ok;
+    }
+    CHECK(n == 16 && !bad, "MARKOV: every move it makes is one the written line makes (%u not)", bad);
+    audit_track(R_STEPS, P_GROW, 0, 1);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) {
+        uint32_t q, ok = 0;
+        for (q = 0; q < tracks[7].pi[0].bits[0]; q++) ok |= tracks[7].pi[0].notes[q] == hs[st].p[0];
+        bad += !ok;
+    }
+    CHECK(n == 16 && !bad, "GROW: every note from the melody its rules grew (%u not)", bad);
+    audit_track(R_STEPS, P_CHORDS, 0, 1);
+    slot_set(&tracks[7].pi[0], KIND_PI, 1, 4); slot_set(&tracks[7].pi[0], KIND_PI, 2, 4);
+    {
+        int32_t c0[4], c1[4];
+        chord_now(7, &tracks[7].pi[0], c0); n = listen(7); chord_now(7, &tracks[7].pi[0], c1);
+        for (st = 0, bad = 0; st < 16; st++)
+            for (j = 0; j < hs[st].n; j++) {
+                uint32_t q = pc_of(hs[st].p[j]);
+                bad += q != pc_of((uint32_t)c0[0]) && q != pc_of((uint32_t)c0[1]) && q != pc_of((uint32_t)c0[2])
+                    && q != pc_of((uint32_t)c1[0]) && q != pc_of((uint32_t)c1[1]) && q != pc_of((uint32_t)c1[2]);
+            }
+        CHECK(n >= 16 && !bad, "CHORDS, ALL: the chord's notes, all three each step (%u notes, %u not in it)", n, bad);
+    }
+
+    /* FX: a line through STEPS and STEPS */
+    audit_track(R_STEPS, P_STEPS, F_SHIFT, 0);
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 0, 7); slot_set(f, KIND_FX, 1, 1);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) bad += ALINE[st] <= 127u ? !(hs[st].n == 1 && hs[st].p[0] == ALINE[st] + 7) : hs[st].n != 0;
+    CHECK(n == 12 && !bad, "SHIFT +7: every note a fifth up (%u off)", bad);
+    slot_set(f, KIND_FX, 1, 2);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) if (ALINE[st] <= 127u) bad += hs[st].p[0] != ALINE[st] + (st % 2u ? 0 : 7);
+    CHECK(!bad, "EVERY 2: only on every other step (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_SCALE, 1);
+    for (st = 0; st < 16; st++) tracks[7].note[st] = (uint8_t)(60 + st);   /* chromatic */
+    f = &tracks[7].fx[0]; slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 1);   /* C MAJOR */
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) {
+        int32_t d = (int32_t)hs[st].p[0] - (60 + (int32_t)st);
+        uint32_t q = pc_of(hs[st].p[0]);
+        bad += !(hs[st].n == 1 && (q == 0 || q == 2 || q == 4 || q == 5 || q == 7 || q == 9 || q == 11) && d <= 1 && d >= -1);
+    }
+    CHECK(n == 16 && !bad, "SCALE, C MAJOR: a chromatic run, every note to the nearest in C major (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_CHANCE, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 0);
+    n = listen(7);
+    CHECK(n == 0, "CHANCE 0%%: nothing (%u)", n);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 100);
+    n = listen(7);
+    CHECK(n == 12, "CHANCE 100%%: all of it (%u)", n);
+    audit_track(R_STEPS, P_STEPS, F_MIRROR, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 0); slot_set(&tracks[7].fx[0], KIND_FX, 1, 60);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) if (ALINE[st] <= 127u) bad += !(hs[st].n == 1 && hs[st].p[0] == 120 - ALINE[st]);
+    CHECK(n == 12 && !bad, "MIRROR, INVERT round C4: every note turned over (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_PATH, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 1);
+    n = listen(7);
+    for (j = 0, k = 16, bad = 0; j < hseq_n; j++) { do k--; while (k > 0 && ALINE[k] > 127u); bad += hseq[j] != ALINE[k]; }
+    CHECK(n == 12 && !bad, "PATH BACKWARD: the line from its end (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_ROTATE, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 3); slot_set(&tracks[7].fx[0], KIND_FX, 1, 0);
+    n = listen(7);
+    {
+        uint32_t want[16], m = 0;
+        for (j = 0; j < 16; j++) { uint32_t q = (j + 16u - 3u) % 16u; if (ALINE[q] <= 127u) want[m++] = ALINE[q]; }
+        for (j = 0, bad = 0; j < m && j < hseq_n; j++) bad += hseq[j] != want[j];
+        CHECK(n == 12 && !bad, "ROTATE BY 3: the line three steps round (%u off)", bad);
+    }
+    audit_track(R_STEPS, P_STEPS, F_RATCHET, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 4); slot_set(&tracks[7].fx[0], KIND_FX, 1, 100);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) if (ALINE[st] <= 127u) { for (j = 0; j < hs[st].n; j++) bad += hs[st].p[j] != ALINE[st]; bad += hs[st].n != 4; }
+    CHECK(n == 48 && !bad, "RATCHET 4, 100%%: each note four times in its step (%u notes, %u off)", n, bad);
+    audit_track(R_STEPS, P_STEPS, F_ECHO, 0);
+    f = &tracks[7].fx[0]; slot_set(f, KIND_FX, 1, 3); slot_set(f, KIND_FX, 2, 40); slot_set(f, KIND_FX, 3, 12);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) if (ALINE[st] <= 127u) {
+        bad += hs[st].n != 4;
+        for (j = 1; j < hs[st].n; j++) bad += !(hs[st].p[j] == ALINE[st] + 12u * j && hs[st].v[j] < hs[st].v[j - 1u] && hs[st].at[j] > hs[st].at[j - 1u]);
+    }
+    CHECK(n == 48 && !bad, "ECHO, 3 REPEATS, +12: each note back three times, later, quieter, an octave up each (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_HARMONY, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 0); slot_set(&tracks[7].fx[0], KIND_FX, 1, 0);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) if (ALINE[st] <= 127u) {
+        int32_t d = hs[st].n == 2 ? (int32_t)hs[st].p[1] - (int32_t)hs[st].p[0] : 0;
+        bad += !(hs[st].n == 2 && hs[st].p[0] == ALINE[st] && (d == 3 || d == 4));
+    }
+    CHECK(n == 24 && !bad, "HARMONY, A THIRD ABOVE: each note and a third over it (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_GRACE, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 0); slot_set(&tracks[7].fx[0], KIND_FX, 1, 100);
+    n = listen(7);
+    for (st = 0, bad = 0; st < 16; st++) if (ALINE[st] <= 127u) bad += !(hs[st].n == 2 && hs[st].v[0] < hs[st].v[1] && hs[st].p[1] == ALINE[st]);
+    CHECK(n == 24 && !bad, "GRACE, FLAM: a quiet note just before each (%u off)", bad);
+    audit_track(R_STEPS, P_STEPS, F_CONNECT, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 100);
+    n = listen(7);
+    CHECK(n == 16 && hs[3].n && hs[7].n && hs[11].n, "CONNECT 100%%: every rest gets a note leading on (%u)", n);
+    audit_track(R_STEPS, P_STEPS, F_GHOSTS, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 100); slot_set(&tracks[7].fx[0], KIND_FX, 1, 30);
+    n = listen(7);
+    CHECK(n == 16 && hs[3].v[0] == 30 && hs[7].v[0] == 30 && hs[0].v[0] == 100, "GHOSTS 100%%: the rests get quiet notes, at 30 (%u)", n);
+    audit_track(R_STEPS, P_STEPS, F_DYNAMIC, 1);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 0); slot_set(&tracks[7].fx[0], KIND_FX, 1, 100);
+    n = listen(7);
+    for (j = 1, bad = 0; j < hseq_n; j++) bad += hseq_v[j] < hseq_v[j - 1u];
+    CHECK(n == 16 && !bad && hseq_v[15] > hseq_v[0], "DYNAMIC, RISE: louder step by step (%u to %u)", hseq_v[0], hseq_v[15]);
+    audit_track(R_STEPS, P_STEPS, F_SHUFFLE, 0);
+    n = listen(7);
+    {
+        uint32_t ca[128], cb[128];
+        memset(ca, 0, sizeof ca); memset(cb, 0, sizeof cb);
+        for (st = 0; st < 16; st++) if (ALINE[st] <= 127u) ca[ALINE[st]]++;
+        for (j = 0; j < hseq_n; j++) cb[hseq[j] & 127u]++;
+        CHECK(n == 12 && !memcmp(ca, cb, sizeof ca), "SHUFFLE: the same notes, in another order");
+    }
+    audit_track(R_STEPS, P_STEPS, F_CLIMB, 0);
+    f = &tracks[7].fx[0]; slot_set(f, KIND_FX, 0, 2); slot_set(f, KIND_FX, 1, 12); slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 3, 1);
+    {
+        uint8_t a = 0, b = 0;
+        listen(7); a = hs[0].p[0]; listen_at(7, 1); b = hs[0].p[0];
+        CHECK(b == a + 2 || (a == ALINE[0] + 12 && b == ALINE[0]), "CLIMB +2: each pass two up, back after 12 (%u then %u)", a, b);
+    }
+    audit_track(R_STEPS, P_STEPS, F_ERODE, 0);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 25); slot_set(&tracks[7].fx[0], KIND_FX, 1, 0); slot_set(&tracks[7].fx[0], KIND_FX, 2, 0);
+    {
+        uint32_t a = listen(7), b = listen_at(7, 1), c2 = listen_at(7, 1), d = listen_at(7, 1), e = listen_at(7, 1);
+        CHECK(a >= b && b >= c2 && c2 >= d && d >= e && a > e && e == 0, "ERODE 25%%, FLOOR 0, no BLOOM: notes fall away pass by pass, to none (%u %u %u %u %u)", a, b, c2, d, e);
+    }
+    if (running) btn(HB_BTN_PLAY);
+    voice_all_off(); run_ms(2000, 0);
+    memcpy(tracks, was, sizeof was);                     /* (the set as the rest expects it) */
+    (void)mute; (void)ntr0; (void)root0; (void)mood0;
+    set = set0;
+    seq_preview();
+}
+
+static void clear_test(void)                            /* removing steps, clearing, undo */
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint8_t snd[NS];
+    uint32_t k, r, found;
+    uint16_t dst = 0x1000u | 7u << 8 | 1u << 4 | 0u;
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    set.ntracks = 8;
+    audit_track(R_STEPS, P_STEPS, F_SHIFT, 0);
+    slot_type(7, KIND_RH, 1, R_RANDOM);
+    for (k = 0; k < 16; k++) { tracks[7].vel[k] = (uint8_t)(10 + k); tracks[7].late[k] = (uint8_t)k; }
+    memset(tracks[7].rh[1].bits, 0, sizeof tracks[7].rh[1].bits);
+    tracks[7].rh[1].bits[0] = 0x10;                     /* (its dice: step 5) */
+    for (r = 0; r < NROUTE; r++) route_remove(r);
+    CHECK(route_turn(1, dst, 30) >= 0, "a route to rhythm 2 of track 8");
+    memcpy(snd, tracks[7].snd, NS);
+    home(); enc(HB_ENC_ALGORITHM, 7); btn(HB_BTN_SEQ);
+
+    /* steps held + OCT-: they go, the rest move up */
+    key(WK[1], 1); key(WK[2], 1); run_ms(20, 0);
+    shot("seq-held-steps");
+    btn(HB_BTN_OCT_DOWN);
+    key(WK[1], 0); key(WK[2], 0); run_ms(20, 0);
+    CHECK(tracks[7].len == 14 && tracks[7].note[0] == ALINE[0] && tracks[7].note[1] == ALINE[3] && tracks[7].note[2] == ALINE[4]
+          && tracks[7].vel[2] == 14 && tracks[7].late[2] == 4 && tracks[7].note[13] == ALINE[15] && tracks[7].note[14] == REST,
+          "steps 2 and 3 held, OCT-: gone, the rest one place up, each with all its own (%u steps)", tracks[7].len);
+    CHECK(tracks[7].rh[1].bits[0] == 0x04, "and a module's memory of each step with them (RANDOM's dice: %02X)", tracks[7].rh[1].bits[0]);
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(tracks[7].len == 16 && tracks[7].note[1] == ALINE[1] && tracks[7].vel[2] == 12 && tracks[7].rh[1].bits[0] == 0x10, "SEL + OCT+: undone");
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(tracks[7].len == 14, "again: redone");
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(tracks[7].len == 16, "and undone again");
+
+    /* SEL + OCT- held */
+    down(HB_BTN_SEL); down(HB_BTN_OCT_DOWN); run_ms(500, 0); up(HB_BTN_OCT_DOWN); up(HB_BTN_SEL);
+    CHECK(tracks[7].note[0] == ALINE[0], "SEL + OCT- for half a second: nothing cleared");
+    down(HB_BTN_SEL); down(HB_BTN_OCT_DOWN); run_ms(1150, 0);
+    shot("sel-clearing");
+    up(HB_BTN_OCT_DOWN); up(HB_BTN_SEL);
+    for (k = 0, r = 0; k < MAXSTEP; k++) r += tracks[7].note[k] <= 127u || tracks[7].vel[k] != 100u || tracks[7].late[k];
+    CHECK(!r && tracks[7].len == 16 && tracks[7].rh[1].type == R_RANDOM && tracks[7].fx[0].type == F_SHIFT,
+          "held a second: every step empty, its settings as new; the modules stay (%u left)", r);
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(tracks[7].note[0] == ALINE[0] && tracks[7].vel[3] == 13, "SEL + OCT+: the steps back");
+    down(HB_BTN_SEL); down(HB_BTN_OCT_DOWN); run_ms(2200, 0); up(HB_BTN_OCT_DOWN); up(HB_BTN_SEL);
+    for (r = 0, found = 0; r < NROUTE; r++) found |= routes[r].src && routes[r].dest == dst;
+    CHECK(tracks[7].rh[0].type == R_STEPS && tracks[7].pi[0].type == P_STEPS && !tracks[7].rh[1].type && !tracks[7].fx[0].type
+          && tracks[7].note[0] == REST && tracks[7].len == 16 && !memcmp(snd, tracks[7].snd, NS) && !found,
+          "held two seconds: the whole track, STEPS and STEPS, its sound kept, its routes gone");
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    for (r = 0, found = 0; r < NROUTE; r++) found |= routes[r].src && routes[r].dest == dst;
+    CHECK(tracks[7].rh[1].type == R_RANDOM && tracks[7].fx[0].type == F_SHIFT && tracks[7].note[0] == ALINE[0] && found,
+          "one undo: all of it back, the steps, the modules, the route");
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    for (r = 0; r < NROUTE; r++) route_remove(r);
+    memcpy(tracks, was, sizeof was);
+    set = set0;
+    seq_preview();
+}
+
 static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
 {
     uint32_t i, k, uq, n = sound_npresets(), bad = 0;
@@ -1648,6 +2007,8 @@ int main(int argc, char **argv)
     chain_test();
     gen_test();
     pics_test();
+    audit_test();
+    clear_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");

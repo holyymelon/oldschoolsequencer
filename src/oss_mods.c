@@ -445,7 +445,7 @@ static int euclid(uint32_t step, uint32_t len, uint32_t pulses, uint32_t rot)
 {
     if (!len || !pulses) return 0;
     if (pulses >= len) return 1;
-    return ((step + rot) % len) * pulses % len < pulses;
+    return ((step + len - rot % len) % len) * pulses % len < pulses;   /* (ROTATE: the pulses later, as the ROTATE FX) */
 }
 
 rh_out_t rh_run(ctx_t *c, slot_t *s)

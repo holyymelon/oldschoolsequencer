@@ -42,6 +42,7 @@ static int32_t octave;
 static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
 static uint32_t sel_held, sel_used, lfo_held, lfo_used, save_held, save_ms, save_done, arp_fill;
+static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
 static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NTRACK];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
 static int16_t scope[NMOD][128];                        /* what each modulator played, the last 7 seconds */
@@ -993,7 +994,10 @@ static void paint_seq(void)
         }
     }
     knob_row(KNOB_Y, names, values);
-    footer(rec_on ? FR : F, 6);
+    {
+        static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
+        if (held_steps && !rec_on) footer(FH, 4); else footer(rec_on ? FR : F, 6);
+    }
 }
 
 /* ---- EDIT and FX: a slot's module, page by page ---- */
@@ -1932,6 +1936,8 @@ static void paint_sel(void)
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
     if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
     if (sec == S_HOME && page == HP_GENERATE) { r[n++] = "NOTHING"; r[n++] = "LET GO: BUILD THE TRACKS"; }
+    r[n++] = "OCT- HELD"; r[n++] = "CLEAR: 1 S STEPS, 2 S ALL";
+    r[n++] = "OCT+"; r[n++] = "UNDO THE LAST CLEAR";
     if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
         r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
         r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT";
@@ -1946,8 +1952,15 @@ static void paint_sel(void)
     box(0, 12, 240, 217, C3);
     frame(2, 14, 236, 212, C0);
     say(10, 22, "SEL HELD, AND ...", C1);
+    if (clr_held) {                                     /* SEL + OCT- held: how far it has gone */
+        uint32_t el = H->ms() - clr_ms;
+        int32_t bw = (int32_t)(el > 2000u ? 2000u : el) * 216 / 2000;
+        box(10, 34, 216, 1, C1); box(10 + 108, 31, 1, 7, C1);
+        box(10, 32, bw, 5, C0);
+        say(10, 39, clr_stage >= 2u ? "THE WHOLE TRACK: CLEARED" : clr_stage ? "THE STEPS: CLEARED. ON: THE TRACK" : "THE STEPS AT 1 S, THE TRACK AT 2 S", C0);
+    }
     for (i = 0; i + 1u < n; i += 2u) {
-        int32_t y = 40 + (int32_t)(i / 2u) * 18, bw = width(r[i]) + 4;
+        int32_t y = 48 + (int32_t)(i / 2u) * 17, bw = width(r[i]) + 4;
         box(10, y, bw, 11, C0);
         say(12, y + 2, r[i], C3);
         say(80, y + 2, r[i + 1u], C0);
@@ -2069,6 +2082,18 @@ void ui_draw(uint32_t full)
         if (gen_n != gsaid) { gsaid = gen_n; if (gen_said[0]) toast(gen_said); gen_said[0] = 0; dirty = 1u; }   /* ENDLESS */
     }
     if (save_held && !save_done && now - save_ms >= 700u) { save_done = 1u; toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); }
+    if (clr_held && !sel_held) clr_held = 0;
+    if (clr_held && clr_stage == 0u && now - clr_ms >= 1000u) {   /* SEL + OCT- held a second: the steps */
+        seq_clear_steps(sel); clr_stage = 1u; cursor = 0; step_page = 0; held_steps = 0;
+        toast("STEPS CLEARED. HOLD ON: THE WHOLE TRACK");
+    }
+    if (clr_held && clr_stage == 1u && now - clr_ms >= 2000u) {   /* two: the track (the undo keeps it as before both) */
+        clr_stage = 2u;
+        seq_undo();                                     /* (back to before the steps went, so one undo brings all of it back) */
+        seq_clear_track(sel);
+        toast("TRACK CLEARED: STEPS AND STEPS, ITS SOUND KEPT");
+    }
+    if (clr_held) dirty = 1u;
     if (note_on <= 127u && now - note_ms > 300u) { voice_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
     if (running && !rec_on && !held_steps && track_len(sel) > 16u && now - page_ms > 4000u && step_page != pos[sel] / 16u) {
         step_page = pos[sel] / 16u;                     /* left alone, the step page follows the playhead */
@@ -2645,6 +2670,7 @@ static void button(uint32_t id, int down)
         }
         else if (id == HB_BTN_LFO && lfo_held) { lfo_held = 0; if (!lfo_used) go(S_LFO); }
         else if (id == HB_BTN_SAVE && save_held) { save_held = 0; if (!save_done) toast("HOLD SAVE TO SAVE THE SET"); }
+        else if (id == HB_BTN_OCT_DOWN && clr_held) { clr_held = 0; if (!clr_stage) toast("HOLD LONGER: 1 S THE STEPS, 2 S THE TRACK"); }
         else if (id == HB_BTN_ARP && arp_fill) { arp_fill = 0; fill_on = 0; }
         dirty = 1u;
         return;
@@ -2653,6 +2679,28 @@ static void button(uint32_t id, int down)
     switch (id) {
     case HB_BTN_OCT_DOWN: case HB_BTN_OCT_UP: {
         int32_t d = id == HB_BTN_OCT_UP ? 1 : -1;
+        if (sel_held && d < 0) { clr_held = 1u; clr_ms = H->ms(); clr_stage = 0; sel_used = 1u; break; }   /* hold: clear */
+        if (sel_held) {                                 /* SEL + OCT+: undo the last clear or remove (again: redo) */
+            int t = seq_undo();
+            char b[40];
+            sel_used = 1u;
+            if (t < 0) toast("NOTHING TO UNDO");
+            else { cat(num(cat(b, "TRACK "), (uint32_t)t + 1u, 0), " AS IT WAS"); toast(b); }
+            break;
+        }
+        if (sec == S_SEQ && !rec_on && held_steps && d < 0) {   /* steps held + OCT-: they go, the rest move up */
+            uint8_t list[16];
+            uint32_t n = 0, w, got;
+            char b[40];
+            for (w = 0; w < 16u; w++) if (held_steps >> w & 1u) list[n++] = held_st[w];
+            got = seq_remove_steps(sel, list, n);
+            if (!got) toast("ONE STEP AT LEAST STAYS");
+            else { cat(num(cat(b, got == 1u ? "STEP REMOVED, " : "STEPS REMOVED, "), track_len(sel), 0), " LEFT"); toast(b); }
+            held_steps = 0; held_on = 0;
+            if (cursor >= track_len(sel)) cursor = track_len(sel) - 1u;
+            if (step_page * 16u >= track_len(sel)) step_page = (track_len(sel) - 1u) / 16u;
+            break;
+        }
         if (sec == S_SEQ && !rec_on) {                  /* the 16-step pages */
             int32_t last = (int32_t)((track_len(sel) - 1u) / 16u), p = clampi((int32_t)step_page + d, 0, last);
             step_page = (uint32_t)p;
