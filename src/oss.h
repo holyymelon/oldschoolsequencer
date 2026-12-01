@@ -9,18 +9,43 @@
 extern const hb_host_t *H;
 
 /* ---- the voices: one per track, each with its track's own sound (tracks[t].snd) ---- */
+/* a track's sound: 64 knobs, 0..127 (a list: its index). 0-15 every engine's, 16-63 the engine's own (oss_sound.c) */
+#define NS 64u
 enum {
-    P_SAW, P_PULSE, P_SUB, P_NOISE,                     /* OSC */
-    P_PW, P_PWM, P_SUBOCT, P_LEVEL,                     /* PULSE */
-    P_CUTOFF, P_RES, P_ENVAMT, P_KEYTRK,                /* FILTER */
-    P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE,            /* ENV */
-    P_LFORATE, P_LFOFLT, P_GLIDE, P_VCA,                /* MOD */
-    NP
+    S_ENGINE, S_LEVEL, S_PAN, S_VELO, S_TUNE, S_FINE, S_GLIDE, S_DRIVE,
+    S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_SPARE1, S_SPARE2,
 };
-#define NPAGE 5u
-extern const uint8_t DEF[NP];                          /* a sound: the first set's bass */
-extern const char *const PAGE_NAME[NPAGE];
-extern const char *const PARAM_NAME[NP];
+enum { E_ANALOG, E_FM, E_DRUMS, E_N };
+enum {                                                  /* ANALOG */
+    A_WAVE1 = 16, A_SHAPE1, A_SUB, A_NOISE, A_WAVE2, A_SHAPE2, A_TUNE2, A_DETUNE2,
+    A_MIX, A_SYNC, A_FTYPE, A_FDRIVE, A_CUTOFF, A_RES, A_FENV, A_KEY,
+    A_FA, A_FD, A_FS, A_FR, A_AA, A_AD, A_AS, A_AR,
+    A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT, A_L2RATE, A_L2AMP, A_L2SHAPE, A_L2MIX,
+};
+enum {                                                  /* FM: 4 operators, OP k's knobs at F_OP + 4k */
+    F_ALGO = 16, F_FEEDBACK, F_BRIGHT, F_TOUCH, F_OP,
+    F_AA = 36, F_AD, F_AS, F_AR, F_LRATE, F_VIB, F_SWEEP, F_BLOOM,
+};
+enum { FO_RATIO, FO_FINE, FO_LEVEL, FO_DECAY };
+enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH };   /* DRUMS */
+enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_N };
+enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN };
+typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
+typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
+enum { PIC_SOUND, PIC_WAVE1, PIC_WAVE2, PIC_MIX, PIC_FILTER, PIC_FENV, PIC_AENV, PIC_LFO1, PIC_LFO2, PIC_PLAY,
+       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS };
+const sp_t *sound_param(uint32_t engine, uint32_t i);
+const spage_t *sound_pages(uint32_t engine, uint32_t *n);
+const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *buf);
+void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first sound, its sends and level kept */
+uint32_t sound_npresets(void);
+const char *sound_preset_name(uint32_t i);
+void sound_preset(uint8_t *snd, uint32_t i);            /* a factory sound */
+uint32_t sound_preset_of(const char *name);            /* (its number; the demo's sounds) */
+void sound_from_old(const uint8_t *old, uint8_t *snd);  /* a sound saved before (20 knobs, one subtractive voice) */
+uint32_t sound_old_param(uint32_t p);                   /* an old knob's place now (modulation routes) */
+extern const float FM_RATIO[18];
+float osc_shape(uint32_t wave, float t, float shape);   /* one oscillator, no band limit (the screen's drawings) */
 extern volatile uint8_t now_note[], now_gate[], played[];   /* what each track's voices play now, for the screens */
 extern volatile uint32_t voice_count[];                /* notes each track has started (the tests count them) */
 
@@ -72,7 +97,7 @@ typedef struct {
 
 typedef struct {
     uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */
-    uint8_t snd[NP];                                    /* its voice's sound: the knobs, 0..127 */
+    uint8_t snd[NS];                                    /* its sound: the engine and its knobs (S_*, A_*, F_*, D_*) */
     slot_t rh[NRH], pi[NPI], fx[NFX];
     uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP];  /* the track's STEPS: what the keys write (gate: 1/16 step) */
     /* each step's own (as an Elektron trig's): */
@@ -148,7 +173,7 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
  *                                  10 the link's amount, 11 when, 12 every, 13 chance)
  *   0x2000 | t << 4 | w            track t's steps (w 0), divider (1), mute (2): taken at the start of its next pass
  *   0x3000 | w                     tempo (0), swing (1)
- *   0x4000 | t << 5 | p            track t's voice's knob p
+ *   0x4000 | t << 6 | p            track t's sound's knob p (0-63)
  *   0x5000 | m << 4 | p            modulator m's knob p */
 #define NMOD 8u
 #define NROUTE 64u
@@ -185,7 +210,7 @@ extern int32_t weather_now;                             /* WEATHER's drift now, 
  * from scene A to scene B; the song plays scenes, so many bars each */
 #define NSCENE 4u
 #define NSONG 16u
-typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NP]; } scene_t;
+typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NS]; } scene_t;
 typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END: the song ends (and starts again) */
 #define SONG_END 4u
 extern scene_t scenes[NSCENE];

@@ -16,7 +16,7 @@ for f in src/*.c; do
        -Wno-missing-field-initializers -I"$INC" -Isrc "$f"
 done
 cc -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -I"$INC" -Isrc \
-   -o build/host/oldschool tests/host_render.c src/*.c
+   -o build/host/oldschool tests/host_render.c src/*.c -lm
 build/host/oldschool build/host
 python3 - <<'PY' 2>/dev/null || true
 from pathlib import Path

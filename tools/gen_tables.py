@@ -35,6 +35,12 @@ table("OSS_GLIDE", [1.0] + [1 - math.exp(-16 / (0.002 * 1000 ** (p / 127) * FS))
 # LFO: phase increment per sample, 0.05 Hz .. 30 Hz over param 0..127
 table("OSS_LFO", [0.05 * 600 ** (p / 127) / FS for p in range(128)])
 
+# a sine, one cycle in 2048 (FM's operators, the analog voice's SINE)
+table("OSS_SIN", [math.sin(2 * math.pi * i / 2048) for i in range(2048)])
+
+# a drum's or an FM operator's decay: one-pole coefficient per sample, 5 ms .. 4 s over param 0..127
+table("OSS_DECAY", [1 - math.exp(-1 / (0.005 * 800 ** (p / 127) * FS)) for p in range(128)])
+
 out.append("#endif")
 Path(__file__).resolve().parent.parent.joinpath("src", "oss_tables.h").write_text("\n".join(out) + "\n")
 print("src/oss_tables.h written")

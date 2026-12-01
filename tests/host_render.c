@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <stddef.h>
 #include "../src/oss.h"
 
@@ -79,6 +80,30 @@ static void run_ms(double ms, int keep)                 /* render (and draw, as 
             if (-s > peak) peak = -s;
             sum_sq += (double)s * (double)s;
             if (keep && wav_n < wav_cap) wav[wav_n++] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+        }
+        sim_ms += FRAMES * 1000.0 / FS;
+        M.draw(0);
+    }
+}
+static void run_lr(double ms, double *el, double *er, uint32_t *uniq)   /* render, each channel's energy (and how many
+                                                                            levels the right channel takes) */
+{
+    static uint8_t seen[65536];
+    double end = sim_ms + ms;
+    *el = *er = 0.0; *uniq = 0;
+    memset(seen, 0, sizeof seen);
+    while (sim_ms < end) {
+        int32_t buf[FRAMES * 2u];
+        uint32_t i;
+        memset(buf, 0, sizeof buf);
+        M.render(buf, FRAMES);
+        for (i = 0; i < FRAMES; i++) {
+            int32_t l = buf[2u * i], r = buf[2u * i + 1u];
+            if (l > peak) peak = l;
+            if (r > peak) peak = r;
+            *el += (double)l * l; *er += (double)r * r;
+            r = r > 32767 ? 32767 : r < -32768 ? -32768 : r;
+            if (!seen[r + 32768]) { seen[r + 32768] = 1; (*uniq)++; }
         }
         sim_ms += FRAMES * 1000.0 / FS;
         M.draw(0);
@@ -838,6 +863,75 @@ static void write_test(void)                            /* writing a line: tap, 
     home();
 }
 
+static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
+{
+    uint32_t i, k, uq, n = sound_npresets(), bad = 0;
+    double el, er, worst = 1e30;
+    uint8_t mute[NTRACK], ntr = set.ntracks;
+    char why[64] = "";
+    if (running) btn(HB_BTN_PLAY);
+    for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 7u; }
+    set.ntracks = 8;
+    clear_track(7);
+    slot_add(7, KIND_RH); slot_add(7, KIND_PI);
+    for (k = 0; k < 16; k += 4) tracks[7].note[k] = (uint8_t)(k == 4 ? 50 : k == 8 ? 54 : k == 12 ? 58 : 48);   /* (a kit: kick, snare, hat, open hat) */
+    tracks[7].dest = DEST_VOICE;
+    for (i = 0; i < n; i++) {
+        sound_preset(tracks[7].snd, i);
+        tracks[7].snd[S_DELAY] = tracks[7].snd[S_REVERB] = tracks[7].snd[S_CHORUS] = 0;
+        btn(HB_BTN_PLAY);
+        run_lr(1000, &el, &er, &uq);
+        btn(HB_BTN_PLAY);
+        run_ms(3000, 0);
+        el = sqrt(el / (44100.0 * 1.0));
+        if (el < worst) worst = el;
+        if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(i), el);
+        if (el < 250.0 || el > 30000.0) { bad++; snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(i), el); }
+    }
+    CHECK(!bad, "every factory sound plays (%u of them; the quietest at %.0f RMS) %s", n, worst, why);
+    sound_preset(tracks[7].snd, sound_preset_of("BASS"));
+    tracks[7].snd[S_PAN] = 0;
+    btn(HB_BTN_PLAY); run_lr(1000, &el, &er, &uq); btn(HB_BTN_PLAY); run_ms(2000, 0);
+    CHECK(el > 1e6 && er < el * 1e-6, "PAN all the way left: nothing on the right (%.0f %.0f)", el, er);
+    tracks[7].snd[S_PAN] = 64;
+    tracks[7].snd[S_CRUSH] = 127;
+    btn(HB_BTN_PLAY); run_lr(1000, &el, &er, &uq); btn(HB_BTN_PLAY); run_ms(2000, 0);
+    CHECK(uq < 40, "CRUSH all the way: a handful of levels (%u)", uq);
+    tracks[7].snd[S_CRUSH] = 0;
+    btn(HB_BTN_PLAY); run_lr(1000, &el, &er, &uq); btn(HB_BTN_PLAY); run_ms(2000, 0);
+    CHECK(uq > 400, "no CRUSH: thousands (%u)", uq);
+
+    /* ENV: pages a section each, PRESETS, the engine */
+    home(); enc(HB_ENC_ALGORITHM, 7);
+    btn(HB_BTN_ENV);
+    CHECK(ui_where() == (5u << 8 | 0u), "ENV: the SOUND page");
+    enc(HB_ENC_SELECT, 4);
+    shot("env-filter");
+    enc(HB_ENC_SELECT, 30);
+    CHECK(ui_where() == (5u << 8 | 11u), "ANALOG: 12 pages (%u)", ui_where() & 255u);
+    enc(HB_ENC_SELECT, -40);
+    enc(HB_ENC_PRESETS, 1);
+    CHECK(tracks[7].snd[S_PRESET] == sound_preset_of("ACID") + 1u, "PRESETS: the next factory sound (%u)", tracks[7].snd[S_PRESET]);
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(tracks[7].snd[S_ENGINE] == E_FM && tracks[7].snd[S_PRESET] == 0, "ENGINE turned: FM");
+    shot("env-fm");
+    enc(HB_ENC_SELECT, 1);
+    shot("env-fm-algorithm");
+    enc(HB_ENC_SELECT, 30);
+    CHECK(ui_where() == (5u << 8 | 10u), "FM: 11 pages (%u)", ui_where() & 255u);
+    enc(HB_ENC_SELECT, -40);
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(tracks[7].snd[S_ENGINE] == E_DRUMS, "and DRUMS");
+    enc(HB_ENC_SELECT, 1);
+    shot("env-drums");
+    enc(HB_ENC_ALGORITHM, -7);
+    home();
+    clear_track(7);
+    sound_preset(tracks[7].snd, sound_preset_of("PAD"));
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
+    set.ntracks = ntr;
+}
+
 static void modules_test(void)
 {
     uint8_t a[MAXSTEP], b[MAXSTEP], na[MAXSTEP], nb[MAXSTEP];
@@ -1071,7 +1165,7 @@ int main(int argc, char **argv)
         run_ms(4000, 1);
         btn(HB_BTN_PLAY);
         for (t = 0; t < 4; t++) CHECK(played[t] && tracks[t].dest == DEST_VOICE, "track %u reaches its voice", t + 1);
-        CHECK(tracks[1].snd[P_PULSE] != tracks[0].snd[P_PULSE], "track 2 has a sound of its own");
+        CHECK(tracks[1].snd[A_CUTOFF] != tracks[0].snd[A_CUTOFF], "track 2 has a sound of its own");
         played[1] = 0;
         tracks[1].dest = DEST_OFF;
         btn(HB_BTN_PLAY); run_ms(2000, 0); btn(HB_BTN_PLAY);
@@ -1091,6 +1185,7 @@ int main(int argc, char **argv)
         CHECK(flipped > 0, "FLIP: the euclid's steps changed for good");
     }
     modules_test();
+    sound_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -1322,10 +1417,10 @@ int main(int argc, char **argv)
         route_remove(k);
 
         /* the voice: 5 STEP > CUTOFF +50%: 50 + 63 */
-        route_turn(5, 0x4000u | P_CUTOFF, 50);
+        route_turn(5, 0x4000u | A_CUTOFF, 50);
         run_ms(50, 0);
-        CHECK(voice_live(0, P_CUTOFF) == 113 && tracks[0].snd[P_CUTOFF] == 50, "track 1's cutoff plays at 113, set at 50 (%u)", voice_live(0, P_CUTOFF));
-        route_turn(5, 0x4000u | P_CUTOFF, -50);
+        CHECK(voice_live(0, A_CUTOFF) == 113 && tracks[0].snd[A_CUTOFF] == 50, "track 1's cutoff plays at 113, set at 50 (%u)", voice_live(0, A_CUTOFF));
+        route_turn(5, 0x4000u | A_CUTOFF, -50);
 
         /* the steps: taken at the start of the next pass, never in the middle */
         while (pos[6] < 8) run_ms(5, 0);
@@ -1443,7 +1538,7 @@ int main(int argc, char **argv)
 
     /* 10. saving: the set comes back, its modulation too */
     seq_demo();
-    route_turn(5, 0x4000u | P_RES, 33);
+    route_turn(5, 0x4000u | A_RES, 33);
     mods[4].val[3] = -77;
     bank_n = 0;
     btn(HB_BTN_SAVE);
@@ -1454,21 +1549,33 @@ int main(int argc, char **argv)
     for (k = 0; k < NROUTE; k++) route_remove(k);
     mods[4].val[3] = 0;
     CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
-    CHECK(route_count() == 5 && dest_routes(0x4000u | P_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
+    CHECK(route_count() == 5 && dest_routes(0x4000u | A_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
     tracks[0].mute = 1;
     down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
     CHECK(!tracks[0].mute, "SEL + SAVE: back to the saved set");
     {                                                   /* a set saved by the version before (OSQ4): it loads */
         static struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
-        uint32_t old = (uint32_t)offsetof(track_t, flags), t;
+        static struct { uint8_t len, div, dest, mute, snd[20]; slot_t rh[NRH], pi[NPI], fx[NFX]; uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP]; } ot;
+        uint32_t old = (uint32_t)sizeof ot, t;          /* (a track then: a 20-knob sound, no step data) */
         memset(&o4, 0, sizeof o4);
         o4.magic = 0x3451534Fu; o4.set.tempo = 97; o4.set.ntracks = 3; o4.set.view = VIEW_BARS;
         memcpy(o4.mods, mods, sizeof mods);
+        o4.routes[0].src = 1; o4.routes[0].amount = 20; o4.routes[0].dest = 0x4000u | 8u;   /* an old route: track 1's cutoff */
         memcpy(bank, &o4, sizeof o4); bank_n = sizeof o4;
-        for (t = 0; t < NTRACK; t++) { memcpy(banks[t + 1], &tracks[t], old); banks_n[t + 1] = old; }
+        for (t = 0; t < NTRACK; t++) {
+            memset(&ot, 0, sizeof ot);
+            ot.len = tracks[t].len; ot.div = tracks[t].div; ot.dest = tracks[t].dest;
+            ot.snd[0] = 90; ot.snd[8] = 33; ot.snd[7] = 100;   /* saw 90, cutoff 33, level 100 */
+            memcpy(ot.rh, tracks[t].rh, sizeof ot.rh); memcpy(ot.pi, tracks[t].pi, sizeof ot.pi); memcpy(ot.fx, tracks[t].fx, sizeof ot.fx);
+            memcpy(ot.note, tracks[t].note, MAXSTEP); memcpy(ot.vel, tracks[t].vel, MAXSTEP); memcpy(ot.gate, tracks[t].gate, MAXSTEP);
+            memcpy(banks[t + 1], &ot, old); banks_n[t + 1] = old;
+        }
         tracks[0].flags[0] = 3;
         CHECK(seq_load() == 0 && set.tempo == 97 && set.ntracks == 3 && set.mood == 2, "a set saved before (OSQ4) loads: its tempo, the key new");
         CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].flags[0] == 0 && tracks[0].note[0] == 48, "its tracks too, each step's own data new");
+        CHECK(tracks[0].snd[S_ENGINE] == E_ANALOG && tracks[0].snd[A_CUTOFF] == 33 && tracks[0].snd[A_MIX] == 0 && tracks[0].snd[S_LEVEL] == 100,
+              "an old sound: ANALOG, its cutoff and level, the saw (%u %u)", tracks[0].snd[A_CUTOFF], tracks[0].snd[A_MIX]);
+        CHECK(routes[0].dest == (0x4000u | A_CUTOFF), "an old route to the cutoff: to the cutoff now (%04X)", routes[0].dest);
         set.tempo = 120; set.ntracks = 4;
         down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
     }

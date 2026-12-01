@@ -60,6 +60,10 @@ extern uint32_t eng_tick;                               /* 16ths since PLAY */
 extern uint8_t last_pitch[NTRACK];                      /* each track's last note */
 extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
 int mod_hears(uint32_t kind, uint32_t type);
+/* oss_fx.c: the shared delay, reverb and chorus (render); l, r: the mix, in and out; d, rv, ch: the sends */
+void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, uint32_t n);
+uint32_t fx_idle(void);                                 /* nothing rings on */
+void fx_init(void);
 /* oss_more.c: LIFE, CELLS, ANT, MAPS, BYTES, TOMBOLA, EVOLVE, SHADOW, MARKOV, ENDLESS, GROW, CHAOS, XY */
 int rh_more(ctx_t *c, slot_t *s, rh_out_t *o);
 uint32_t pi_more(ctx_t *c, slot_t *s);

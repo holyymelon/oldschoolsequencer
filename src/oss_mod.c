@@ -50,7 +50,7 @@ volatile uint8_t cc_val[128];
 volatile uint8_t key_pressure;
 
 /* the offsets the routes add, in each knob's own units (render writes, everyone reads) */
-static int16_t off_slot[NTRACK][NSLOT][DP_N], off_track[NTRACK][3], off_glob[2], off_voice[NTRACK][NP], off_mod[NMOD][8];
+static int16_t off_slot[NTRACK][NSLOT][DP_N], off_track[NTRACK][3], off_glob[2], off_voice[NTRACK][NS], off_mod[NMOD][8];
 static uint16_t last_dest[NROUTE];
 
 /* rates and times, from the knob (0-127): free waves 0.02 to 20 Hz, times 1 ms to 8 s, both on a curve */
@@ -178,7 +178,7 @@ static int16_t *off_of(uint32_t d)
     case 1: return a < NTRACK && b < NSLOT && c < DP_N ? &off_slot[a][b][c] : 0;
     case 2: return b < NTRACK && c < 3u && a == 0 ? &off_track[b][c] : 0;
     case 3: return (d & 0xFFFu) < 2u ? &off_glob[d & 0xFFFu] : 0;
-    case 4: return (d & 0xFFFu) >> 5 < NTRACK && (d & 31u) < NP ? &off_voice[(d >> 5) & 7u][d & 31u] : 0;
+    case 4: return (d & 0xFFFu) >> 6 < NTRACK ? &off_voice[(d >> 6) & 7u][d & 63u] : 0;
     case 5: return a == 0 && b < NMOD && c < 8u ? &off_mod[b][c] : 0;
     default: return 0;
     }
@@ -247,7 +247,7 @@ int32_t dest_set(uint32_t d)
     }
     case 2: return c == 0u ? (int32_t)track_len(b) : c == 1u ? (tracks[b].div < 1u ? 1 : tracks[b].div) : tracks[b].mute != 0;
     case 3: return c == 0u ? set.tempo : set.swing;
-    case 4: return tracks[(d >> 5) & 7u].snd[(d & 31u) % NP];
+    case 4: return tracks[(d >> 6) & 7u].snd[d & 63u];
     case 5: return mod_get(b, c);
     default: return 0;
     }
@@ -291,7 +291,14 @@ const char *dest_name(uint32_t d, char *b)
     }
     case 2: put_s(put_s(put_u(put_s(p, "TRACK "), bb + 1u), " "), TW[c % 3u]); break;
     case 3: put_s(p, c ? "SWING" : "TEMPO"); break;
-    case 4: put_s(put_s(put_s(put_s(put_u(put_s(p, "TRACK "), ((d >> 5) & 7u) + 1u), " "), PAGE_NAME[(d & 31u) / 4u % NPAGE]), " "), PARAM_NAME[(d & 31u) % NP]); break;
+    case 4: {                                           /* "TRACK 1 FILTER CUTOFF" */
+        uint32_t t = (d >> 6) & 7u, i = d & 63u, e = tracks[t].snd[S_ENGINE] < E_N ? tracks[t].snd[S_ENGINE] : 0u, np, k, j;
+        const spage_t *pg = sound_pages(e, &np);
+        const char *pn = "SOUND";
+        for (k = 0; k < np; k++) for (j = 0; j < 4u; j++) if (pg[k].p[j] == i) { pn = pg[k].name; k = np; break; }
+        put_s(put_s(put_s(put_s(put_u(put_s(p, "TRACK "), t + 1u), " "), pn), " "), sound_param(e, i)->name);
+        break;
+    }
     case 5: {
         char n[16];
         mod_name(bb, n);
@@ -380,7 +387,7 @@ uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint
 
 uint32_t voice_live(uint32_t t, uint32_t i)
 {
-    int32_t v = (int32_t)tracks[t % NTRACK].snd[i % NP] + off_voice[t % NTRACK][i % NP];
+    int32_t v = (int32_t)tracks[t % NTRACK].snd[i % NS] + off_voice[t % NTRACK][i % NS];
     return v < 0 ? 0u : v > 127 ? 127u : (uint32_t)v;
 }
 
@@ -543,8 +550,8 @@ void mod_defaults(void)
     for (i = 0; i < NMOD; i++) mod_type(i, TYPES[i]);
     mod_set(1, 0, 1); mod_set(1, 1, 11 * 8);           /* 2: a triangle over 4 bars */
     mod_set(2, 1, 20); mod_set(2, 2, 50);               /* 3: smooth, half locked */
-    route_turn(1, 0x4000u | P_CUTOFF, 20);              /* 1 LFO > the voice's cutoff */
+    route_turn(1, 0x4000u | A_CUTOFF, 20);              /* 1 LFO > track 1's cutoff */
     route_turn(2, dest_slot(1, 0, 0), 20);              /* 2 LFO > track 2 EUCLID's pulses */
     route_turn(3, dest_slot(1, 1, 0), 30);              /* 3 S&H > track 2 RANDOM's density */
-    route_turn(4, 0x4000u | P_RES, 20);                 /* 4 ENV (track 1's notes) > the voice's resonance */
+    route_turn(4, 0x4000u | A_RES, 20);                 /* 4 ENV (track 1's notes) > track 1's resonance */
 }

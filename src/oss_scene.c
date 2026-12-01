@@ -38,7 +38,7 @@ void scene_store(uint32_t i)
     for (t = 0; t < NTRACK; t++) {
         sc->mute[t] = tracks[t].mute;
         for (j = 0; j < NRH + NPI + NFX; j++) for (k = 0; k < 8u; k++) sc->p[t][j][k] = slot_n(t, j)->p[k];
-        for (k = 0; k < NP; k++) sc->snd[t][k] = tracks[t].snd[k];
+        for (k = 0; k < NS; k++) sc->snd[t][k] = tracks[t].snd[k];
     }
     sc->used = 1u;
 }
@@ -54,7 +54,10 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
                 s->p[k] = is_choice(kind_n(j), s, k) ? (f <= 50u ? a->p[t][j][k] : b->p[t][j][k])
                                                      : (uint8_t)((a->p[t][j][k] * (100u - f) + b->p[t][j][k] * f + 50u) / 100u);
         }
-        for (k = 0; k < NP; k++) tracks[t].snd[k] = (uint8_t)((a->snd[t][k] * (100u - f) + b->snd[t][k] * f + 50u) / 100u);
+        for (k = 0; k < NS; k++)                        /* (the engine, a list: halfway) */
+            tracks[t].snd[k] = k == S_ENGINE || sound_param(a->snd[t][S_ENGINE], k)->fmt == SF_LIST || sound_param(a->snd[t][S_ENGINE], k)->fmt == SF_ONOFF
+                             ? (f <= 50u ? a->snd[t][k] : b->snd[t][k])
+                             : (uint8_t)((a->snd[t][k] * (100u - f) + b->snd[t][k] * f + 50u) / 100u);
     }
 }
 
@@ -179,7 +182,7 @@ uint32_t capture(uint32_t from)
         dst->vel[s] = src->vel[s] ? src->vel[s] : 100u; dst->gate[s] = src->gate[s] ? src->gate[s] : 8u;
         dst->flags[s] = src->flags[s]; dst->miss[s] = 0; dst->late[s] = 0; dst->lockc[s] = src->lockc[s]; dst->lockd[s] = src->lockd[s];
     }
-    for (s = 0; s < NP; s++) dst->snd[s] = src->snd[s];
+    for (s = 0; s < NS; s++) dst->snd[s] = src->snd[s];
     dst->len = (uint8_t)len; dst->div = src->div; dst->dest = DEST_VOICE; dst->mute = 0;
     for (s = 0; s < NPI; s++) slot_type(t, KIND_PI, s, 0);
     for (s = 0; s < NFX; s++) slot_type(t, KIND_FX, s, 0);

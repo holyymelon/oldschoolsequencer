@@ -31,15 +31,20 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
     (void)ch;
     cc_val[num & 127u] = (uint8_t)(val > 127u ? 127u : val);   /* for MIDI CC modulators */
     switch (num) {                                      /* what fm1-dock's KNOBS CC sends: the chosen track's voice */
-    case 74u: i = P_CUTOFF; break;
-    case 71u: i = P_RES; break;
-    case 73u: i = P_ATTACK; break;
-    case 72u: i = P_RELEASE; break;
+    case 74u: i = 1u; break;                            /* (as the engine has them, below) */
+    case 71u: i = 2u; break;
+    case 73u: i = 3u; break;
+    case 72u: i = 4u; break;
     case 120u:
     case 123u: voice_keys_off(); return;
     default: return;
     }
-    tracks[ui_track()].snd[i] = (uint8_t)(val > 127u ? 127u : val);
+    {
+        static const uint8_t TO[E_N][5] = {{0, A_CUTOFF, A_RES, A_AA, A_AR}, {0, F_BRIGHT, F_FEEDBACK, F_AA, F_AR},
+                                           {0, D_TONE, D_SNAP, D_PUNCH, D_DECAY}};
+        uint8_t *snd = tracks[ui_track()].snd;
+        snd[TO[snd[S_ENGINE] < E_N ? snd[S_ENGINE] : 0u][i]] = (uint8_t)(val > 127u ? 127u : val);
+    }
 }
 
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from USB, BLE and the TRS jack */

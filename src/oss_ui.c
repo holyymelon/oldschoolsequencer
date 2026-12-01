@@ -63,21 +63,31 @@ static int track_has(uint32_t t, uint32_t fx)          /* the FX slot holding it
 
 static const char *by_name(uint32_t by) { return by ? slot_info(BY_KIND(by), BY_TYPE(by))->name : ""; }
 
-/* ---- drawing ---- */
-static uint16_t fb[240 * 240];
+/* ---- drawing ----
+ * The screen is four colours, so it is kept at 2 bits a pixel (14 KB, not 115): a band of 16 rows is turned into
+ * RGB565 only when it changed, as it goes to the display. */
+static uint8_t fb[240 * 240 / 4];                       /* pixel i: bits 2 * (i & 3) of byte i / 4 */
+static uint16_t line[240 * 16];                         /* the band on its way out */
 static uint32_t band_hash[15];
+static const uint16_t PAL[4] = {C0, C1, C2, C3};
+
+static uint32_t cidx(uint16_t c) { return c == C0 ? 0u : c == C1 ? 1u : c == C2 ? 2u : 3u; }
 
 static void box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
 {
-    int32_t i, j;
+    int32_t j;
+    uint32_t ci = cidx(c), full = ci * 0x55u;
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > 240) w = 240 - x;
     if (y + h > 240) h = 240 - y;
     if (w <= 0 || h <= 0) return;
-    for (j = 0; j < h; j++)
-        for (i = 0; i < w; i++)
-            fb[(y + j) * 240 + x + i] = c;
+    for (j = 0; j < h; j++) {
+        uint32_t i = (uint32_t)((y + j) * 240 + x), end = i + (uint32_t)w;
+        for (; i < end && (i & 3u); i++) fb[i >> 2] = (uint8_t)((fb[i >> 2] & ~(3u << (2u * (i & 3u)))) | ci << (2u * (i & 3u)));
+        for (; i + 4u <= end; i += 4u) fb[i >> 2] = (uint8_t)full;   /* four at once */
+        for (; i < end; i++) fb[i >> 2] = (uint8_t)((fb[i >> 2] & ~(3u << (2u * (i & 3u)))) | ci << (2u * (i & 3u)));
+    }
 }
 
 static void frame(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
@@ -271,23 +281,23 @@ static void flush(uint32_t all)
     uint32_t b, i;
     for (b = 0; b < 15u; b++) {
         uint32_t h = 2166136261u;
-        const uint16_t *p = fb + b * 16u * 240u;
-        for (i = 0; i < 16u * 240u; i++) h = (h ^ p[i]) * 16777619u;
+        const uint8_t *p = fb + b * 16u * 240u / 4u;
+        for (i = 0; i < 16u * 240u / 4u; i++) h = (h ^ p[i]) * 16777619u;
         if (all || h != band_hash[b]) {
             band_hash[b] = h;
-            H->blit(0, (int32_t)b * 16, 240, 16, p);
+            for (i = 0; i < 16u * 240u; i++) line[i] = PAL[(p[i >> 2] >> (2u * (i & 3u))) & 3u];
+            H->blit(0, (int32_t)b * 16, 240, 16, line);
         }
     }
 }
 
 static uint32_t sel;
-static void voice_value(uint32_t i, char *v)            /* the chosen track's sound, knob i, in words */
+
+static uint32_t env_engine(void) { uint32_t e = tracks[sel].snd[S_ENGINE]; return e < E_N ? e : E_ANALOG; }
+static const spage_t *env_page(uint32_t *n)
 {
-    const uint8_t *snd = tracks[sel % NTRACK].snd;
-    v[0] = 0;
-    if (i == P_SUBOCT) cat(v, snd[i] >= 64u ? "2 OCTAVES" : "1 OCTAVE");
-    else if (i == P_VCA) cat(v, snd[i] >= 64u ? "GATE" : "ENVELOPE");
-    else num(v, snd[i], 0);
+    const spage_t *pg = sound_pages(env_engine(), n);
+    return &pg[page < *n ? page : 0u];
 }
 
 /* ---- small things ---- */
@@ -367,7 +377,7 @@ static uint32_t npages(void)
     case S_SEQ: return SP_N;
     case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
-    case S_ENV: return NPAGE;
+    case S_ENV: { uint32_t n; sound_pages(tracks[sel].snd[S_ENGINE] < E_N ? tracks[sel].snd[S_ENGINE] : 0u, &n); return n; }
     case S_GLO: return 3u;
     default: return HP_N;
     }
@@ -398,7 +408,7 @@ static uint16_t knob_dest(uint32_t k)
         return 0;
     }
     case S_LFO: return page == 0u && k < MOD_INFO[mods[mod_sel].type].np ? (uint16_t)(0x5000u | mod_sel << 4 | k) : 0;
-    case S_ENV: return (uint16_t)(0x4000u | sel << 5 | ((page % NPAGE) * 4u + k));
+    case S_ENV: { uint32_t n; const spage_t *pg = env_page(&n); return pg->p[k & 3u] < NS ? (uint16_t)(0x4000u | sel << 6 | pg->p[k & 3u]) : 0; }
     case S_GLO: return page == 0u && (k == 0u || k == 3u) ? (uint16_t)(k == 0u ? 0x3000u : 0x3001u) : 0;
     default: return 0;
     }
@@ -413,12 +423,12 @@ static void knob_row(int32_t y, const char *const *names, const char *const *val
     uint32_t i, j;
     for (i = 0; i < 4u; i++) box(4 + (int32_t)i * 59, y, 55, 1, C2);
     for (i = 0; i < 4u; i++) {
-        int32_t x = 4 + (int32_t)i * 59, room = 55, n = 0, lo, hi;
+        int32_t x = 4 + (int32_t)i * 59, room = 55, n = 0, sp = 0, lo, hi;
         const char *v = values[i];
         uint16_t d;
         if (!names[i] || !names[i][0]) continue;
         for (j = i + 1u; j < 4u && (!names[j] || !names[j][0]); j++) room += 59;
-        while (v[n]) n++;
+        while (v[n]) { if (v[n] == ' ') sp = 1; n++; }
         d = knob_dest(i);
         if (lfo_held) {
             char a[8];
@@ -436,7 +446,7 @@ static void knob_row(int32_t y, const char *const *names, const char *const *val
             box(lx - 1, y + 29, 3, 5, C0);              /* where it plays */
         } else say(x, y + 4, names[i], C1);
         if (n * 12 - 2 <= room) glyphs(x, y + 14, v, C0, 2);
-        else if (n * 11 - 1 <= room) glyphs_at(x, y + 14, v, C0, 2, 11);    /* (a pixel closer) */
+        else if (n * 11 - 1 <= room && !sp) glyphs_at(x, y + 14, v, C0, 2, 11);   /* (a pixel closer; words stay apart) */
         else {
             char cut[16];
             int32_t m = (room + 1) / 6;
@@ -1053,9 +1063,16 @@ static int filled_slot(uint32_t t, uint32_t m, uint32_t *kind, uint32_t *idx)   
     return 0;
 }
 static uint32_t filled(uint32_t t) { return stack_used(t, KIND_RH) + stack_used(t, KIND_PI) + stack_used(t, KIND_FX); }
-static uint32_t part_modules(uint32_t part)            /* a track: its steps, its modules, its voice's pages */
+static uint32_t snd_pages(uint32_t t, const spage_t **pg)   /* a track's sound's pages */
 {
-    return part < NTRACK ? 1u + filled(part) + NPAGE : 1u;
+    uint32_t n, e = tracks[t].snd[S_ENGINE];
+    *pg = sound_pages(e < E_N ? e : 0u, &n);
+    return n;
+}
+static uint32_t part_modules(uint32_t part)            /* a track: its steps, its modules, its sound's pages */
+{
+    const spage_t *pg;
+    return part < NTRACK ? 1u + filled(part) + snd_pages(part, &pg) : 1u;
 }
 static void module_name(uint32_t part, uint32_t m, char *b)
 {
@@ -1064,7 +1081,7 @@ static void module_name(uint32_t part, uint32_t m, char *b)
     if (part < NTRACK) {
         if (m == 0u) cat(b, "STEPS, DIVIDER");
         else if (m <= filled(part) && filled_slot(part, m - 1u, &kind, &idx)) cat(b, slot_info(kind, slot_of(part, kind, idx)->type)->name);
-        else cat(b, PAGE_NAME[(m - 1u - filled(part)) % NPAGE]);
+        else { const spage_t *pg; uint32_t np = snd_pages(part, &pg); cat(b, pg[(m - 1u - filled(part)) % np].name); }
     } else if (part == NTRACK) cat(b, "TEMPO, SWING");
     else cat(b, MOD_INFO[mods[part - NTRACK - 1u].type].name);
 }
@@ -1081,8 +1098,9 @@ static uint32_t module_knobs(uint32_t part, uint32_t m, uint16_t *out)   /* its 
             if (kind != KIND_FX && slot_before(part, kind, idx) >= 0) { out[n++] = dest_slot(part, si, DP_LINK); out[n++] = dest_slot(part, si, DP_AMOUNT); }
             if (kind == KIND_FX) for (j = 0; j < 3u; j++) out[n++] = dest_slot(part, si, DP_WHEN + j);
         } else {
-            uint32_t pg = (m - 1u - filled(part)) % NPAGE;
-            for (j = 0; j < 4u; j++) out[n++] = (uint16_t)(0x4000u | part << 5 | (pg * 4u + j));
+            const spage_t *pg;
+            uint32_t np = snd_pages(part, &pg), q = (m - 1u - filled(part)) % np;
+            for (j = 0; j < 4u; j++) if (pg[q].p[j] < NS && pg[q].p[j] != S_ENGINE) out[n++] = (uint16_t)(0x4000u | part << 6 | pg[q].p[j]);
         }
     } else if (part == NTRACK) { out[n++] = 0x3000u; out[n++] = 0x3001u; }
     else { uint32_t mm = part - NTRACK - 1u; for (j = 0; j < MOD_INFO[mods[mm].type].np; j++) out[n++] = (uint16_t)(0x5000u | mm << 4 | j); }
@@ -1114,7 +1132,7 @@ static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, 
     }
     case 2: cat(b, TW[c % 3u]); break;
     case 3: cat(b, c ? "SWING" : "TEMPO"); break;
-    case 4: cat(b, PARAM_NAME[(d & 31u) % NP]); break;
+    case 4: { uint32_t e = tracks[(d >> 6) & 7u].snd[S_ENGINE]; cat(b, sound_param(e < E_N ? e : 0u, d & 63u)->name); break; }
     case 5: cat(b, MOD_INFO[mods[(d >> 4) & 7u].type].p[c & 7u].name); break;
     default: break;
     }
@@ -1135,7 +1153,10 @@ static uint16_t where_default(void)
     if (where_new && dest_range(where_new, &lo, &hi)) return where_new;
     for (m = 0; filled_slot(sel, m, &kind, &idx); m++)  /* the track's first module with knobs */
         if (slot_info(kind, slot_of(sel, kind, idx)->type)->np) return dest_slot(sel, slot_index(kind, idx), 0);
-    return (uint16_t)(0x4000u | sel << 5 | P_CUTOFF);
+    {
+        uint32_t e = env_engine();
+        return (uint16_t)(0x4000u | sel << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : A_CUTOFF));
+    }
 }
 
 static void paint_lfo(void)
@@ -1236,56 +1257,294 @@ static void paint_lfo(void)
     footer(F, 4);
 }
 
-/* ---- ENV: the voice ---- */
+/* ---- ENV: the chosen track's sound, a section a page, each with a drawing ---- */
+
+static void polyline(int32_t x, const int32_t *ys, uint32_t n, uint16_t c)   /* ys[i] at x + i */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        int32_t a2 = ys[i], b2 = i ? ys[i - 1u] : ys[i];
+        box(x + (int32_t)i, a2 < b2 ? a2 : b2, 1, (a2 < b2 ? b2 - a2 : a2 - b2) + 1, c);
+    }
+}
+
+static float exp2_ui(float x)                           /* 2^x, near enough to draw with */
+{
+    int32_t i = (int32_t)(x < 0.0f ? x - 1.0f : x);
+    float f = x - (float)i, r = 1.0f + f * (0.6931f + f * (0.2402f + f * 0.0555f));
+    for (; i > 0; i--) r *= 2.0f;
+    for (; i < 0; i++) r *= 0.5f;
+    return r;
+}
+static float log2_ui(float x)                           /* log2 x, x > 0 */
+{
+    union { float f; uint32_t u; } v;
+    float m;
+    v.f = x;
+    m = (float)(v.u & 0x7FFFFFu) * (1.0f / 8388608.0f);
+    return (float)((int32_t)((v.u >> 23) & 255u) - 127) + m * (1.3466f - 0.3466f * m);
+}
+
+#define PX 4
+#define PY 70
+#define PW 232
+#define PH 96
+static void pic_frame(void) { box(PX, PY + PH + 1, PW, 1, C2); }
+
+static void pic_wave(uint32_t w1, float sh1, uint32_t w2, float sh2, float mix, float ratio)   /* two cycles of OSC 1 */
+{
+    int32_t ys[PW];
+    uint32_t i;
+    for (i = 0; i < PW; i++) {
+        float t = (float)i * (2.0f / (float)PW), t1 = t - (float)(uint32_t)t, t2 = t * ratio, y;
+        t2 -= (float)(uint32_t)t2;
+        y = osc_shape(w1, t1, sh1) * (1.0f - mix) + (mix > 0.0f ? osc_shape(w2, t2, sh2) * mix : 0.0f);
+        ys[i] = PY + PH / 2 - (int32_t)(y * (float)(PH / 2 - 4));
+    }
+    box(PX, PY + PH / 2, PW, 1, C2);
+    polyline(PX, ys, PW, C0);
+}
+
+static void pic_env(uint8_t a, uint8_t d, uint8_t sus, uint8_t r, int hold)   /* an ADSR as set (hold: sustains) */
+{
+    int32_t wa = 4 + a * 50 / 127, wd = 4 + d * 50 / 127, wr = 4 + r * 50 / 127, top = PY + 6, bot = PY + PH - 4;
+    int32_t sy = hold ? bot - sus * (bot - top) / 127 : bot, x0 = PX + 4, i, ys[PW];
+    int32_t ws = PW - 8 - wa - wd - wr;
+    uint32_t n = 0;
+    for (i = 0; i < wa; i++) ys[n++] = bot - (bot - top) * i / wa;
+    for (i = 0; i < wd; i++) ys[n++] = top + (sy - top) * (wd - (wd - i) * (wd - i) / wd) / wd;
+    for (i = 0; i < ws && hold; i++) ys[n++] = sy;
+    for (i = 0; i < wr && hold; i++) ys[n++] = sy + (bot - sy) * (wr - (wr - i) * (wr - i) / wr) / wr;
+    polyline(x0, ys, n, C0);
+    box(PX, bot + 1, PW, 1, C2);
+}
+
+static void pic_filter(uint32_t type, uint8_t cut, uint8_t res, int32_t envamt)   /* the curve, the cutoff, the envelope's reach */
+{
+    int32_t ys[PW];
+    uint32_t i;
+    float fc = (float)cut * (135.0f / 127.0f), Q = 1.0f / (2.0f - (float)res * (1.94f / 127.0f));
+    for (i = 0; i < PW; i++) {
+        float s2 = (float)i * (135.0f / (float)PW), x = exp2_ui((s2 - fc) / 12.0f), x2 = x * x;
+        float den = (1.0f - x2) * (1.0f - x2) + x2 / (Q * Q), m2, db;
+        switch (type) {
+        case 0: m2 = 1.0f / den; break;
+        case 2: m2 = x2 * x2 / den; break;
+        case 3: m2 = x2 / (Q * Q) / den / (Q > 1.0f ? Q * Q : 1.0f); break;
+        default: { float d1 = (1.0f - x2) * (1.0f - x2) + 2.0f * x2; m2 = 1.0f / den / d1; break; }
+        }
+        db = 3.0103f * log2_ui(m2 > 1e-8f ? m2 : 1e-8f);   /* 10 log10 |H|^2 */
+        db = db > 15.0f ? 15.0f : db < -45.0f ? -45.0f : db;
+        ys[i] = PY + 4 + (int32_t)((15.0f - db) * (float)(PH - 8) / 60.0f);
+    }
+    box(PX, PY + 4 + (PH - 8) / 4, PW, 1, C2);          /* 0 dB */
+    polyline(PX, ys, PW, C0);
+    {
+        int32_t xc = PX + (int32_t)(fc * (float)PW / 135.0f), xe = xc + envamt * 84 / 64 * PW / 135;
+        box(xc, PY, 1, PH, C1);
+        if (envamt) { int32_t q; for (q = xc < xe ? xc : xe; q <= (xc < xe ? xe : xc); q += 3) box(q, PY + PH - 3, 1, 3, C1); }
+    }
+}
+
+static void pic_lfo(uint32_t w, uint8_t rate)           /* two of its cycles */
+{
+    int32_t ys[PW];
+    uint32_t i, r = 0x9E3779B9u;
+    float rv = 0.0f;
+    for (i = 0; i < PW; i++) {
+        float t = (float)i * (2.0f / (float)PW), ph = t - (float)(uint32_t)t, y;
+        if (i % (PW / 2u) == 0u || (w == 3u && i % (PW / 8u) == 0u)) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; rv = (float)(int32_t)r * (1.0f / 2147483648.0f); }
+        y = w == 1u ? (ph < 0.5f ? 1.0f : -1.0f) : w == 2u ? 1.0f - 2.0f * ph : w == 3u ? rv : (ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph);
+        ys[i] = PY + PH / 2 - (int32_t)(y * (float)(PH / 2 - 6));
+    }
+    box(PX, PY + PH / 2, PW, 1, C2);
+    polyline(PX, ys, PW, C0);
+    {
+        char b[24];
+        float hz = 0.05f * exp2_ui((float)rate * 9.2288f / 127.0f);   /* 0.05 .. 30 Hz */
+        uint32_t c = (uint32_t)(hz * 100.0f + 0.5f);
+        char *q = num(b, c / 100u, 0);
+        *q++ = '.';
+        q = num(q, c % 100u / 10u, 0);
+        cat(cat(q, c % 10u + '0' == '0' ? "" : ""), " HZ");
+        say_r(PX + PW, PY - 10, b, C1);
+    }
+}
+
+static const uint8_t ALG_M[8][4] = {                    /* (as the voice's: which operators each hears) */
+    {2, 4, 8, 0}, {2, 12, 0, 0}, {6, 0, 8, 0}, {2, 0, 8, 0}, {8, 8, 8, 0}, {0, 0, 8, 0}, {14, 0, 0, 0}, {0, 0, 0, 0},
+};
+static const uint8_t ALG_C[8] = {1, 1, 1, 5, 7, 7, 1, 15};
+
+static void pic_algo(uint32_t alg, int32_t hi, int32_t x0, int32_t step)   /* the operators, carriers below, what each hears above it */
+{
+    int32_t x[4], y[4], k, j;
+    uint32_t depth[4], nd[4] = {0, 0, 0, 0}, col[4] = {0, 0, 0, 0};
+    alg &= 7u;
+    for (k = 0; k < 4; k++) depth[k] = (ALG_C[alg] >> k) & 1u ? 0u : 9u;
+    for (j = 0; j < 4; j++)                             /* a modulator: one row above the highest it feeds */
+        for (k = 3; k >= 0; k--)
+            for (int32_t t = 0; t < 4; t++)
+                if ((ALG_M[alg][t] >> k) & 1u && depth[t] != 9u && (depth[k] == 9u || depth[k] < depth[t] + 1u)) depth[k] = depth[t] + 1u;
+    for (k = 0; k < 4; k++) { if (depth[k] > 3u) depth[k] = 3u; col[k] = nd[depth[k]]++; }
+    for (k = 0; k < 4; k++) {
+        x[k] = x0 + (int32_t)col[k] * step;
+        y[k] = PY + PH - 22 - (int32_t)depth[k] * 24;
+    }
+    for (k = 0; k < 4; k++)
+        for (j = 0; j < 4; j++)
+            if ((ALG_M[alg][k] >> j) & 1u) {            /* j feeds k: a line from j down to k */
+                int32_t x0 = x[j] + 10, x1 = x[k] + 10, y0 = y[j] + 16, y1 = y[k];
+                box(x0, y0, 1, (y1 - y0) / 2, C1);
+                box(x0 < x1 ? x0 : x1, y0 + (y1 - y0) / 2, (x0 < x1 ? x1 - x0 : x0 - x1) + 1, 1, C1);
+                box(x1, y0 + (y1 - y0) / 2, 1, y1 - y0 - (y1 - y0) / 2, C1);
+            }
+    for (k = 0; k < 4; k++) {
+        char b[3];
+        num(b, (uint32_t)k + 1u, 0);
+        if (k == hi) box(x[k], y[k], 22, 16, C0); else frame(x[k], y[k], 22, 16, C0);
+        glyphs(x[k] + 5, y[k] + 2, b, k == hi ? C3 : C0, 1);
+        if ((ALG_C[alg] >> k) & 1u) box(x[k] + 10, y[k] + 16, 1, 6, C0);
+    }
+    box(x[3] + 22, y[3] + 4, 6, 1, C1); box(x[3] + 27, y[3] - 4, 1, 9, C1); box(x[3] + 10, y[3] - 4, 18, 1, C1);   /* OP 4's feedback */
+    box(x[3] + 10, y[3] - 4, 1, 4, C1);
+    box(x0 - 20, PY + PH - 1, PX + PW - x0 + 20, 1, C1);
+    say(x0 - 18, PY + PH + 3, "OUT", C1);
+}
+
+static void pic_decay(uint8_t dk, int pitch, uint8_t punch)   /* a hit: its level falling (and its pitch) */
+{
+    int32_t ys[PW], yp[PW];
+    uint32_t i;
+    float e = 1.0f, pe = 1.0f, c = 1.0f - exp2_ui(-(float)(PW) / (4.0f + (float)dk * 1.5f) / 8.0f);
+    for (i = 0; i < PW; i++) {
+        ys[i] = PY + PH - 4 - (int32_t)(e * (float)(PH - 10));
+        yp[i] = PY + PH - 4 - (int32_t)(pe * (float)punch * (float)(PH - 10) / 127.0f);
+        e -= e * c * 0.25f;
+        pe -= pe * 0.12f;
+    }
+    if (pitch && punch) polyline(PX, yp, PW, C1);
+    polyline(PX, ys, PW, C0);
+    box(PX, PY + PH - 3, PW, 1, C2);
+}
+
+static void pic_fx(uint8_t drive, uint8_t crush)        /* drive's curve, crush's steps */
+{
+    int32_t ys[PW / 2];
+    uint32_t i;
+    float dr = 1.0f + (float)drive * (6.0f / 127.0f), qn = crush ? (float)(1u << (15u - (uint32_t)crush * 13u / 127u)) : 0.0f;
+    if (qn > 8.0f) qn = qn > 64.0f ? 0.0f : qn;          /* (fine steps: drawn as a line) */
+    for (i = 0; i < PW / 2u; i++) {
+        float x = (float)i * (4.0f / (float)(PW / 2u)) - 2.0f, y = x * dr;
+        y = y > 3.0f ? 1.0f : y < -3.0f ? -1.0f : y * (27.0f + y * y) / (27.0f + 9.0f * y * y);
+        if (qn > 0.0f) y = (float)(int32_t)(y * qn + (y < 0.0f ? -0.5f : 0.5f)) / qn;
+        ys[i] = PY + PH / 2 - (int32_t)(y * (float)(PH / 2 - 6));
+    }
+    box(PX + PW / 4, PY, 1, PH, C2);
+    box(PX, PY + PH / 2, PW / 2, 1, C2);
+    polyline(PX, ys, PW / 2u, C0);
+    say(PX + PW / 2 + 12, PY + 10, "IN > OUT", C1);
+    say(PX + PW / 2 + 12, PY + 24, drive ? "DRIVEN" : "CLEAN", C0);
+    say(PX + PW / 2 + 12, PY + 38, crush ? "CRUSHED" : "16 BITS", C0);
+}
+
+static void pic_sends(const uint8_t *snd)
+{
+    static const char *const N[3] = {"DELAY", "REVERB", "CHORUS"};
+    uint32_t i;
+    for (i = 0; i < 3u; i++) {
+        int32_t y = PY + 8 + (int32_t)i * 26, w = snd[S_DELAY + i] * 160 / 127;
+        say(PX, y + 2, N[i], C0);
+        frame(PX + 60, y, 164, 12, C1);
+        box(PX + 62, y + 2, w, 8, C0);
+    }
+}
+
 static void paint_env(void)
 {
-    static const char *const F[] = {"ENV", "NEXT PAGE", "ALGO", "TRACK"};
-    const uint8_t *snd = tracks[sel].snd;
-    uint32_t r, pg, c, nrow = 0;
-    int32_t x = 4;
-    char t[40], vals[4][12], n1[5], *p;
+    static const char *const F[] = {"ENV", "NEXT PAGE", "PRESETS", "A SOUND", "ALGO", "TRACK"};
+    uint8_t *snd = tracks[sel].snd;
+    uint32_t r, n, e = env_engine();
+    const spage_t *pg = env_page(&n);
+    char t[48], vals[4][12], n1[5], *p;
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int32_t y;
     p = cat(t, "ENV > TRACK ");
     p = num(p, sel + 1u, 0);
-    cat(cat(p, " > "), PAGE_NAME[page % NPAGE]);
+    cat(cat(p, " > "), pg->name);
     header(t);
-    for (c = 0; c < NPAGE; c++) {
-        if (c == page) box(x - 2, 15, width(PAGE_NAME[c]) + 4, 11, C0);
-        say(x, 17, PAGE_NAME[c], c == page ? C3 : C1);
-        x += width(PAGE_NAME[c]) + 10;
-    }
-    for (pg = 0; pg < NPAGE; pg++) {                    /* the other pages, at a glance */
-        int32_t y;
-        if (pg == page) continue;
-        y = 32 + (int32_t)nrow++ * 23;
-        say(4, y, PAGE_NAME[pg], C1);
-        for (r = 0; r < 4u; r++) {
-            char v[12];
-            voice_value(pg * 4u + r, v);
-            if (dest_routes(0x4000u | sel << 5 | (pg * 4u + r))) {
-                box(3 + (int32_t)r * 59, y + 10, width(PARAM_NAME[pg * 4u + r]) + 2, 9, C1);
-                say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C3);
-            } else say(4 + (int32_t)r * 59, y + 11, PARAM_NAME[pg * 4u + r], C1);
-            say_r(4 + (int32_t)r * 59 + 54, y, v, C0);
+    pagedots(14, n, page < n ? page : 0u);
+    y = say_wrap(4, 26, pg->about, C1, 38);
+    (void)y;
+    switch (pg->pic) {
+    case PIC_SOUND: {
+        static const char *const EN[E_N] = {"ANALOG", "FM", "DRUMS"};
+        glyphs(PX, PY + 4, EN[e], C0, 2);
+        if (snd[S_PRESET]) { p = cat(t, "FROM "); cat(p, sound_preset_name(snd[S_PRESET] - 1u)); say(PX, PY + 28, t, C1); }
+        say(PX, PY + 40, "NOTE", C1);
+        say(PX + 30, PY + 40, played[sel] ? note_name(now_note[sel], n1) : "--", now_gate[sel] ? C0 : C1);
+        if (e == E_FM) pic_algo(snd[F_ALGO], -1, PX + 116, 30);   /* (smaller, beside the name) */
+        else if (e == E_DRUMS) { char b[12]; glyphs(PX, PY + 62, sound_value(e, D_DRUM, snd[D_DRUM], b), C0, 2); }
+        else {
+            static const char *const CH[5] = {"OSC 1 + 2", "FILTER", "AMP", "FX", "SENDS"};
+            int32_t x = PX;
+            uint32_t k;
+            for (k = 0; k < 5u; k++) {
+                int32_t w = width(CH[k]) + 6;
+                frame(x, PY + 66, w, 14, C0);
+                say(x + 3, PY + 69, CH[k], C0);
+                if (k < 4u) box(x + w, PY + 73, 6, 1, C0);
+                x += w + 6;
+            }
         }
+        break;
     }
-    box(4, 128, 232, 1, C2);
-    {                                                   /* the envelope, as set */
-        int32_t a = 2 + snd[P_ATTACK] * 40 / 127, dd = 2 + snd[P_DECAY] * 40 / 127, rr = 2 + snd[P_RELEASE] * 40 / 127;
-        int32_t top = 136, bot = 176, sy = bot - snd[P_SUSTAIN] * (bot - top) / 127, x0 = 8, i;
-        for (i = 0; i < a; i++) box(x0 + i, bot - (bot - top) * i / a, 1, 1 + (bot - top) * i / a - (bot - top) * (i ? i - 1 : 0) / a, C0);
-        for (i = 0; i < dd; i++) box(x0 + a + i, top + (sy - top) * i / dd, 1, 2, C0);
-        box(x0 + a + dd, sy, 60, 1, C0);
-        for (i = 0; i < rr; i++) box(x0 + a + dd + 60 + i, sy + (bot - sy) * i / rr, 1, 2, C0);
-        box(x0, bot + 1, a + dd + 60 + rr, 1, C2);
+    case PIC_WAVE1: pic_wave(snd[A_WAVE1] & 3u, (float)snd[A_SHAPE1] / 127.0f, 0, 0.0f, 0.0f, 1.0f); break;
+    case PIC_WAVE2: pic_wave(snd[A_WAVE2] & 3u, (float)snd[A_SHAPE2] / 127.0f, 0, 0.0f, 0.0f, 1.0f); break;
+    case PIC_MIX: {
+        int32_t s2 = (int32_t)snd[A_TUNE2] - 64;
+        s2 = s2 < -24 ? -24 : s2 > 24 ? 24 : s2;
+        pic_wave(snd[A_WAVE1] & 3u, (float)snd[A_SHAPE1] / 127.0f, snd[A_WAVE2] & 3u, (float)snd[A_SHAPE2] / 127.0f,
+                 (float)snd[A_MIX] / 127.0f, exp2_ui((float)s2 / 12.0f));
+        break;
     }
-    say(160, 140, "NOTE", C1);
-    say(192, 140, played[sel] ? note_name(now_note[sel], n1) : "--", now_gate[sel] || !played[sel] ? C0 : C1);
-    say(160, 154, "GATE", C1);
-    box(192, 154, 20, 7, now_gate[sel] ? C0 : C2);
-    for (r = 0; r < 4u; r++) { names[r] = PARAM_NAME[(page % NPAGE) * 4u + r]; voice_value((page % NPAGE) * 4u + r, vals[r]); }
+    case PIC_FILTER: pic_filter(snd[A_FTYPE] & 3u, snd[A_CUTOFF], snd[A_RES], (int32_t)snd[A_FENV] - 64); break;
+    case PIC_FENV: pic_env(snd[A_FA], snd[A_FD], snd[A_FS], snd[A_FR], 1); break;
+    case PIC_AENV: pic_env(snd[e == E_FM ? F_AA : A_AA], snd[e == E_FM ? F_AD : A_AD], snd[e == E_FM ? F_AS : A_AS], snd[e == E_FM ? F_AR : A_AR], 1); break;
+    case PIC_LFO1: pic_lfo(e == E_FM ? 0u : snd[A_L1WAVE] & 3u, snd[e == E_FM ? F_LRATE : A_L1RATE]); break;
+    case PIC_LFO2: pic_lfo(0, snd[A_L2RATE]); break;
+    case PIC_ALGO: pic_algo(snd[F_ALGO], -1, PX + 20, 56); break;
+    case PIC_OP: {
+        uint32_t k = page >= 2u ? page - 2u : 0u, alg = snd[F_ALGO] & 7u;
+        char b[24];
+        pic_algo(alg, (int32_t)k, PX + 20, 56);
+        p = cat(t, "RATIO ");
+        p = cat(p, sound_value(e, F_OP + 4u * k, snd[F_OP + 4u * k], b));
+        say_r(PX + PW, PY + 4, t, C0);
+        say_r(PX + PW, PY + 16, (ALG_C[alg] >> k) & 1u ? "HEARD" : "MOVES ANOTHER", C1);
+        break;
+    }
+    case PIC_DRUM: case PIC_HIT: pic_decay(snd[D_DECAY], snd[D_DRUM] == DR_KICK || snd[D_DRUM] == DR_TOM || snd[D_DRUM] == DR_KIT, snd[D_PUNCH]); break;
+    case PIC_FX: pic_fx(snd[S_DRIVE], snd[S_CRUSH]); break;
+    case PIC_SENDS: pic_sends(snd); break;
+    default: {
+        char b[16];
+        say(PX, PY + 10, "NOTE", C1);
+        glyphs(PX, PY + 22, played[sel] ? note_name(now_note[sel], n1) : "--", now_gate[sel] ? C0 : C1, 2);
+        p = cat(t, "PITCH ");
+        cat(p, sound_value(e, S_TUNE, snd[S_TUNE], b));
+        say(PX + 100, PY + 22, t, C0);
+        break;
+    }
+    }
+    pic_frame();
+    for (r = 0; r < 4u; r++) {
+        uint32_t i = pg->p[r];
+        names[r] = i < NS ? sound_param(e, i)->name : "";
+        if (i < NS) sound_value(e, i, snd[i], vals[r]); else vals[r][0] = 0;
+    }
     knob_row(KNOB_Y, names, values);
-    footer(F, 4);
+    footer(F, 6);
 }
 
 /* ---- GLO: settings, and every control ---- */
@@ -1850,7 +2109,21 @@ static void knob(uint32_t k, int32_t arg)
         break;
     }
     case S_LFO: lfo_knob(k, arg); break;
-    case S_ENV: { uint32_t i = (page % NPAGE) * 4u + k; tr->snd[i] = (uint8_t)clampi((int32_t)tr->snd[i] + arg, 0, 127); break; }
+    case S_ENV: {
+        uint32_t n, i = env_page(&n)->p[k & 3u], e = env_engine();
+        int32_t v;
+        if (i >= NS) break;
+        v = clampi((int32_t)tr->snd[i] + arg, 0, sound_param(e, i)->hi);
+        if (i == S_ENGINE) {                            /* another engine: its first sound, the level and sends kept */
+            if ((uint32_t)v != tr->snd[S_ENGINE]) {
+                char t[24], b[12];
+                sound_engine(tr->snd, (uint32_t)v); tr->snd[S_PRESET] = 0; page = 0;
+                cat(cat(t, "ENGINE: "), sound_value((uint32_t)v, S_ENGINE, (uint8_t)v, b));
+                toast(t);
+            }
+        } else tr->snd[i] = (uint8_t)v;
+        break;
+    }
     case S_GLO:
         if (page == 0u) {
             if (k == 0u) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);
@@ -1875,6 +2148,18 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     switch (sec) {
     case S_SEQ: set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N); break;
     case S_GLO: if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2); break;
+    case S_ENV: {                                       /* a factory sound for the chosen track */
+        uint8_t *snd = tracks[sel].snd;
+        uint32_t np = sound_npresets(), cur = snd[S_PRESET] ? snd[S_PRESET] - 1u : np - 1u, nx, n;
+        char b[32];
+        nx = (uint32_t)wrap((int32_t)cur + (snd[S_PRESET] || arg < 0 ? arg : arg - 1), (int32_t)np);
+        sound_preset(snd, nx);
+        sound_pages(env_engine(), &n);
+        if (page >= n) page = 0;
+        cat(cat(b, "SOUND: "), sound_preset_name(nx));
+        toast(b);
+        break;
+    }
     case S_EDIT: case S_FX: {
         uint32_t kind, idx;
         int32_t ty;
