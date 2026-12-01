@@ -544,8 +544,8 @@ static void job(uint32_t arg)                           /* (the second core) voi
 {
     uint32_t i, t;
     (void)arg;
-    for (t = 0; t < NSEQ; t++) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;
-    for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1);
+    for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;   /* (only the ones sounding: */
+    for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1);                                   /*  no other is written or read) */
     for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1);
     for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
     if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fx_n);   /* (a block behind: 0.36 ms) */
@@ -572,7 +572,7 @@ void voice_block(int32_t *out, uint32_t n)
     fx_setup();                                         /* (the tempo, the knobs: read here, on this core) */
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
-    for (t = 0; t < NSEQ; t++) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
+    for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
     for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0);
     for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0);
     if (on1 && H->c1_wait() != 0) job(0);               /* (core 1 did not finish: done here, from the start) */

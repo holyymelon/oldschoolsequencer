@@ -749,6 +749,7 @@ static void kit_mini(int32_t x, int32_t y, int32_t w, int32_t h)   /* the drum m
 {
     uint32_t l, i;
     int32_t rh = h / (int32_t)NLANE > 1 ? h / (int32_t)NLANE : 1, ch = rh > 2 ? rh - 1 : rh, cw = w / 16;
+    for (i = 4; i < 16u; i += 4u) box(x + (int32_t)i * cw - 2, y, 1, rh * (int32_t)NLANE - 1, C2);   /* (the beats) */
     for (l = 0; l < NLANE; l++) {
         uint32_t t = NTRACK + l, len = track_len(t), ws = running ? pos[t] / 16u * 16u : 0u;
         for (i = 0; i < 16u; i++) {
@@ -756,9 +757,8 @@ static void kit_mini(int32_t x, int32_t y, int32_t w, int32_t h)   /* the drum m
             uint8_t k = st < len ? disp[t][st % MAXSTEP].kind : K_NONE;
             int32_t xx = x + (int32_t)i * cw, yy = y + (int32_t)l * rh;
             if (st >= len) continue;
-            if (k == K_WRITTEN || k == K_CHANGED || k == K_ADDED) box(xx, yy, cw - 1, ch, lanes[l].mute ? C1 : C0);
-            else box(xx + cw / 2, yy + ch / 2, 1, 1, C2);
-            if (running && pos[t] == st) box(xx, yy, cw - 1, ch, C1);
+            if (k == K_WRITTEN || k == K_CHANGED || k == K_ADDED) box(xx, yy, cw - 3, ch, lanes[l].mute ? C1 : C0);
+            if (running && pos[t] == st) box(xx - 1, yy, 1, ch, C0);   /* (each lane's playhead: a tick before its step) */
         }
     }
 }
