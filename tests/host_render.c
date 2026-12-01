@@ -1876,6 +1876,57 @@ static void modules_test(void)
     seq_preview();
 }
 
+static void dump(const char *name, uint32_t n)          /* run_cap's capture as a raw float file */
+{
+    char path[256];
+    FILE *f;
+    snprintf(path, sizeof path, "%s/%s.f32", getenv("OSS_NOISE"), name);
+    f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(cap_l, sizeof(float), n, f); fwrite(cap_r, sizeof(float), n, f);
+    fclose(f);
+}
+static void noise_probe(void)
+{
+    uint32_t t, k, n;
+    char nm[32];
+    n = run_cap(1500); dump("boot-stopped", n);       /* a fresh start, nothing playing */
+    seq_demo();
+    for (t = 0; t < NTRACK; t++) tracks[t].mute = 1;
+    btn(HB_BTN_PLAY); n = run_cap(3000); dump("demo-all-muted", n); btn(HB_BTN_PLAY);
+    for (t = 0; t < 4; t++) {                           /* each of the demo's tracks alone, with its sends, then without */
+        for (k = 0; k < NTRACK; k++) tracks[k].mute = k != t;
+        voice_all_off(); run_ms(6000, 0); fx_clear();
+        btn(HB_BTN_PLAY); n = run_cap(4000); btn(HB_BTN_PLAY);
+        snprintf(nm, sizeof nm, "solo%u", t + 1u); dump(nm, n);
+        {
+            uint8_t d = tracks[t].snd[S_DELAY], r = tracks[t].snd[S_REVERB], c = tracks[t].snd[S_CHORUS];
+            tracks[t].snd[S_DELAY] = tracks[t].snd[S_REVERB] = tracks[t].snd[S_CHORUS] = 0;
+            voice_all_off(); run_ms(6000, 0); fx_clear();
+            btn(HB_BTN_PLAY); n = run_cap(4000); btn(HB_BTN_PLAY);
+            snprintf(nm, sizeof nm, "solo%u-dry", t + 1u); dump(nm, n);
+            tracks[t].snd[S_DELAY] = d; tracks[t].snd[S_REVERB] = r; tracks[t].snd[S_CHORUS] = c;
+        }
+    }
+    for (k = 0; k < sound_npresets(); k++) {            /* every factory sound, a held C3, dry */
+        sound_preset(tracks[7].snd, k);
+        tracks[7].snd[S_DELAY] = tracks[7].snd[S_REVERB] = tracks[7].snd[S_CHORUS] = 0;
+        voice_all_off(); run_ms(6000, 0); fx_clear();
+        voice_note(7, 48, 100, 44100 * 2, 0, 0, 0);
+        run_ms(300, 0);
+        n = run_cap(1500);
+        snprintf(nm, sizeof nm, "preset-%02u", k); dump(nm, n);
+        printf("preset %02u %s\n", k, sound_preset_name(k));
+    }
+    sound_preset(tracks[7].snd, sound_preset_of("PAD"));
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = k >= 4u;
+    voice_all_off(); run_ms(6000, 0); fx_clear();
+    btn(HB_BTN_PLAY); n = run_cap(4000); btn(HB_BTN_PLAY); dump("demo", n);
+    n = run_cap(6000); dump("demo-after-stop", n);
+    for (t = 0; t < 4u; t++) printf("track %u: %s, delay %u reverb %u chorus %u\n", t + 1u, sound_preset_name(tracks[t].snd[S_PRESET] ? tracks[t].snd[S_PRESET] - 1u : 0u),
+                                     tracks[t].snd[S_DELAY], tracks[t].snd[S_REVERB], tracks[t].snd[S_CHORUS]);
+}
+
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -1898,6 +1949,7 @@ int main(int argc, char **argv)
     CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].pi[0].type == R_STEPS && !tracks[0].fx[0].type && !tracks[1].rh[0].type
           && route_count() == 0 && set.view == VIEW_ROLL, "a fresh start: one plain track, nothing routed, the piano roll");
     CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
+    if (getenv("OSS_NOISE")) { noise_probe(); return 0; }   /* (a look at the noise floor, then out) */
     seq_demo();                                         /* (the tests: the demo set) */
     set.view = VIEW_BARS;
 

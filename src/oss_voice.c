@@ -89,7 +89,17 @@ static float lerp_tab(const float *t, uint32_t last, float x)   /* t[0..last+1],
     return t[i] + (t[i + 1u] - t[i]) * f;
 }
 
-static float sine(float ph) { return OSS_SIN[(uint32_t)(int32_t)(ph * 2048.0f) & 2047u]; }   /* ph in cycles */
+static float sine(float ph)                             /* ph in cycles: between the table's steps, a straight line */
+{                                                       /* (truncated, its error was a noise floor; FM multiplied it) */
+    float x = ph * 2048.0f, f;
+    int32_t i = (int32_t)x;
+    if (x < (float)i) i--;                              /* (floor, below 0 too) */
+    f = x - (float)i;
+    {
+        float a = OSS_SIN[(uint32_t)i & 2047u], b = OSS_SIN[(uint32_t)(i + 1) & 2047u];
+        return a + (b - a) * f;
+    }
+}
 
 static float rnd_f(voice_t *v)                          /* white noise, -1..1 */
 {
@@ -282,7 +292,7 @@ static float pow16(float a) { a *= a; a *= a; a *= a; return a * a; }   /* a ^ 1
 static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus)
 {
     uint32_t i, k, alg = q[F_ALGO] & 7u, car = ALG_CAR[alg], ncar = 0;
-    float inc[4], lv[4], dec[4], l, p, bright, level, fbk = (float)q[F_FEEDBACK] * (1.2f / 127.0f);
+    float inc[4], lv[4], dec[4], g0[4], gd[4], l, p, bright, level, fbk = (float)q[F_FEEDBACK] * (1.2f / 127.0f);
     float aa = OSS_ENV[q[F_AA]], ad = OSS_ENV[q[F_AD]], as = (float)q[F_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[F_AR]];
     float bloom = 1.0f - pow16(1.0f - OSS_ENV[q[F_BLOOM]]);
     if (v->fresh) {
@@ -310,10 +320,12 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
             inc[k] = ib * FM_RATIO[r < 18u ? r : 17u] * (1.0f + cents(o[FO_FINE]) * 0.0578f);
             lv[k] = (float)o[FO_LEVEL] * (1.0f / 127.0f);
             dec[k] = o[FO_DECAY] >= 127u ? 1.0f : pow16(1.0f - OSS_DECAY[o[FO_DECAY]]);
-            if ((v->op_up >> k) & 1u) {                 /* blooming in */
+            g0[k] = v->op[k];                           /* (from here to the block's end, sample by sample: a step */
+            if ((v->op_up >> k) & 1u) {                 /*  each block was a click, a buzz under every note) blooming in */
                 v->op[k] += (1.0f - v->op[k]) * bloom;
                 if (v->op[k] > 0.98f) { v->op[k] = 1.0f; v->op_up &= (uint8_t)~(1u << k); }
             } else v->op[k] *= dec[k];
+            gd[k] = (v->op[k] - g0[k]) / (float)(n ? n : 1u);
             ncar += (car >> k) & 1u;
         }
     }
@@ -324,11 +336,12 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
     }
     level = level_of(v, q) * 0.5f / (float)(ncar ? ncar : 1u);
     for (i = 0; i < n; i++) {
-        float out[4], y = 0.0f;
+        float out[4], g[4], y = 0.0f;
+        for (k = 0; k < 4u; k++) g[k] = (g0[k] + gd[k] * (float)(i + 1u)) * lv[k];
         for (k = 4u; k-- > 0u;) {
             uint32_t mm = ALG_MOD[alg][k], j;
             float m = 0.0f;
-            for (j = 0; j < 4u; j++) if ((mm >> j) & 1u) m += out[j] * lv[j] * v->op[j];
+            for (j = 0; j < 4u; j++) if ((mm >> j) & 1u) m += out[j] * g[j];
             m *= bright;
             if (k == 3u) m += (v->fb1 + v->fb2) * 0.5f * fbk;
             out[k] = sine(v->ph[k] + m);
@@ -337,7 +350,7 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
         }
         v->fb2 = v->fb1;
         v->fb1 = out[3];
-        for (k = 0; k < 4u; k++) if ((car >> k) & 1u) y += out[k] * lv[k] * v->op[k];
+        for (k = 0; k < 4u; k++) if ((car >> k) & 1u) y += out[k] * g[k];
         adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
         bus[i] += y * v->aenv * level;
     }
@@ -523,8 +536,9 @@ void voice_block(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; }
     fx_n = n;
     for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
-        out[2u * i] += (int32_t)(softclip(mixl[i]) * 32767.0f);
-        out[2u * i + 1u] += (int32_t)(softclip(mixr[i]) * 32767.0f);
+        float a = softclip(mixl[i]) * 32767.0f, b = softclip(mixr[i]) * 32767.0f;   /* (Q15, rounded: truncating */
+        out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */
+        out[2u * i + 1u] += (int32_t)(b + (b < 0.0f ? -0.5f : 0.5f));
     }
     for (t = 0; t < NTRACK; t++) now_gate[t] = 0;
     for (i = 0; i <= NPOOL; i++) {                      /* what plays now, for the screen */

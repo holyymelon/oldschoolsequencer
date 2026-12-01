@@ -71,11 +71,13 @@ const char *fx_value(uint32_t i, uint32_t v, char *b)
     return b;
 }
 
-static float sat(float x)                               /* a soft ceiling at 1 (tanh, near enough) */
+static float sat(float x)                               /* a ceiling at 1: untouched below 0.75, bending softly above */
 {
-    if (x > 3.0f) return 1.0f;
-    if (x < -3.0f) return -1.0f;
-    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+    float a = x < 0.0f ? -x : x;
+    if (a <= 0.75f) return x;
+    a -= 0.75f;
+    a = 0.75f + 0.25f * a / (0.25f + a);
+    return x < 0.0f ? -a : a;
 }
 static int16_t q16(float x) { x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x; return (int16_t)(x * 32767.0f); }   /* (toward 0: tails end) */
 static float psin(float ph)                             /* a sine from a parabola, ph in cycles */
@@ -216,8 +218,29 @@ static float cread(float d)
     return ((float)cbuf[i0] + (float)(cbuf[i1] - cbuf[i0]) * fr) * (1.0f / 32768.0f);
 }
 
+/* ---- half the rate and back: a 39-tap half-band filter, flat to 9 kHz, 75 dB down from 14 kHz (without it, whatever
+ * went in above 11 kHz folded back down, and what came out had a mirror image above: a hiss) ---- */
+#define HBN 10u
+static const float HB[HBN] = {0.31523838f, -0.0972097848f, 0.0497928086f, -0.0278684915f, 0.0154436805f,
+                              -0.00806024406f, 0.00379279199f, -0.00151536255f, 0.0004541708f, -0.0000624727887f};
+static float hx[2][64], hu[2][64];                      /* in: the delay's and the reverb's sends; out: left, right */
+static uint32_t hxp, hup;
+static float down2(const float *x, uint32_t p)          /* x[p] the newest: the half-rate sample centred 19 back */
+{
+    uint32_t c = p - 19u, i;
+    float y = 0.5f * x[c & 63u];
+    for (i = 0; i < HBN; i++) y += HB[i] * (x[(c - 2u * i - 1u) & 63u] + x[(c + 2u * i + 1u) & 63u]);
+    return y;
+}
+static float up2(const float *u, uint32_t m)            /* u[m] the newest: the full-rate sample between u[m-10] and u[m-9] */
+{
+    uint32_t i;
+    float y = 0.0f;
+    for (i = 0; i < HBN; i++) y += HB[i] * (u[(m - 10u - i) & 63u] + u[(m - 9u + i) & 63u]);
+    return 2.0f * y;
+}
+
 /* ---- all three ---- */
-static float pre_d, pre_r, acc_d, acc_r, hl[2], hr[2];
 static uint32_t ph, quiet;
 #define QUIET 44100u                                    /* a second of nothing in, nothing out: stop */
 
@@ -235,17 +258,16 @@ void fx_block(float *l, float *r, const float *d, const float *rv, const float *
     if (!in && quiet >= QUIET && !(rfrozen && rl > 0.0f)) return;
     for (i = 0; i < n; i++) {
         float ol, or_, cy[2];
-        pre_d += 0.55f * (d[i] - pre_d); pre_r += 0.55f * (rv[i] - pre_r);   /* (above 11 kHz: away, before half the rate) */
-        acc_d += pre_d; acc_r += pre_r;
+        hxp = (hxp + 1u) & 63u;
+        hx[0][hxp] = d[i]; hx[1][hxp] = rv[i];
         if (ph) {                                       /* the second of a pair: the half-rate effects */
             float yl, yr, el, er;
-            delay_step(acc_d * 0.5f, &yl, &yr);
-            reverb_step(acc_r * 0.5f + wash * (yl + yr) * 0.5f, &el, &er);
-            acc_d = acc_r = 0.0f;
-            hl[0] = hl[1]; hr[0] = hr[1];
-            hl[1] = yl * dl + el * rl; hr[1] = yr * dl + er * rl;
-            ol = hl[1]; or_ = hr[1];
-        } else { ol = 0.5f * (hl[0] + hl[1]); or_ = 0.5f * (hr[0] + hr[1]); }
+            delay_step(down2(hx[0], hxp), &yl, &yr);
+            reverb_step(down2(hx[1], hxp) + wash * (yl + yr) * 0.5f, &el, &er);
+            hup = (hup + 1u) & 63u;
+            hu[0][hup] = yl * dl + el * rl; hu[1][hup] = yr * dl + er * rl;
+            ol = hu[0][(hup - 10u) & 63u]; or_ = hu[1][(hup - 10u) & 63u];
+        } else { ol = up2(hu[0], hup); or_ = up2(hu[1], hup); }
         ph ^= 1u;
         cph += cinc; if (cph >= 1.0f) cph -= 1.0f;      /* the chorus */
         cy[0] = cread(cbase + cdepth * (0.5f + 0.5f * psin(cph)));
@@ -276,6 +298,7 @@ void fx_clear(void)                                     /* every tail, gone */
     for (i = 0; i < CLEN; i++) cbuf[i] = 0;
     for (i = 0; i < RN; i++) rlp[i] = 0.0f;
     dlp[0] = dlp[1] = dhp[0] = dhp[1] = 0.0f;
-    hl[0] = hl[1] = hr[0] = hr[1] = acc_d = acc_r = pre_d = pre_r = cfb = 0.0f;
+    for (i = 0; i < 64u; i++) hx[0][i] = hx[1][i] = hu[0][i] = hu[1][i] = 0.0f;
+    cfb = 0.0f;
     quiet = QUIET;
 }
