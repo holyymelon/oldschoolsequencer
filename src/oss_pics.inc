@@ -38,14 +38,15 @@ static void blob(int32_t x, int32_t y, int32_t r, uint16_t c)   /* a dot, r 1..4
     box(x - r + 1, y - r, 2 * r - 1, 2 * r + 1, c);
     box(x - r, y - r + 1, 2 * r + 1, 2 * r - 1, c);
 }
+static uint32_t PR(uint32_t t) { uint32_t r = pic_row(t); return r < NPIC ? r : NTRACK; }   /* t's row of what the modules did */
 static int bit_of(const slot_t *s, uint32_t i) { i %= MAXSTEP; return (s->bits[i >> 3] >> (i & 7u)) & 1u; }
-static int own_of(uint32_t t, uint32_t k, uint32_t st) { st %= MAXSTEP; return (own_hit[t % NTRACK][k % NRH][st >> 3] >> (st & 7u)) & 1u; }
+static int own_of(uint32_t t, uint32_t k, uint32_t st) { st %= MAXSTEP; return (own_hit[PR(t)][k % NRH][st >> 3] >> (st & 7u)) & 1u; }
 static int played_at(uint32_t t, uint32_t st)
 {
-    uint8_t k = disp[t % NTRACK][st % MAXSTEP].kind;
+    uint8_t k = disp[t % NSEQ][st % MAXSTEP].kind;
     return k == K_WRITTEN || k == K_CHANGED || k == K_ADDED;
 }
-static int now_at(uint32_t t, uint32_t st) { return running && pos[t % NTRACK] == st; }
+static int now_at(uint32_t t, uint32_t st) { return running && pos[t % NSEQ] == st; }
 static void mark(int32_t cx, int32_t y)                 /* the playhead: a small arrow down */
 {
     box(cx - 3, y, 7, 1, C0); box(cx - 2, y + 1, 5, 1, C0); box(cx - 1, y + 2, 3, 1, C0); box(cx, y + 3, 1, 1, C0);
@@ -301,7 +302,7 @@ static void pic_evolve(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_
     say(x, yb + rh_ / 2 - 3, "TOWARD", ink(0, C1));
     for (i = 0; i < 16u && w0 + i < len; i++) {
         uint32_t st = w0 + i;
-        int on = bit_of(s, st), want = tg == 0u ? tracks[t].note[st] <= 127u : tg == 1u ? st % 4u == 2u || st % 4u == 3u
+        int on = bit_of(s, st), want = tg == 0u ? TR(t)->note[st] <= 127u : tg == 1u ? st % 4u == 2u || st % 4u == 3u
                                        : tg == 2u ? st % 4u == 0u : tg == 3u ? st % 4u == 0u && st % 8u == 0u : st % 16u != 15u;
         int32_t bx = lx + (int32_t)i * cw;
         if (on) box(bx + 1, ya, cw - 2, rh_, C0); else box(bx + cw / 2 - 1, ya + rh_ / 2, 2, 1, C2);
@@ -340,7 +341,7 @@ static void pic_shadow(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32
 
 static void pic_steps(uint32_t t, int32_t x, int32_t y, int32_t w, int32_t h)   /* rhythm STEPS: what's written */
 {
-    const track_t *tr = &tracks[t];
+    const track_t *tr = TR(t);
     uint32_t w0 = win_start(t, 16), len = track_len(t), i;
     int32_t cw = w / 16, hh = h - 8;
     for (i = 0; i < 16u && w0 + i < len; i++) {
@@ -438,7 +439,7 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
     uint32_t lo = 127u, hi = 0u, i, w0 = win_start(t, 16);
     int32_t rx = x + 10, rw = w - 10;
     char b[40], b2[8];
-    notes16(t, own_note[t][k], mine);
+    notes16(t, own_note[PR(t)][k], mine);
     switch (s->type) {
     case P_RANDOM: case P_TURING: case P_DRUNK: case P_BYTES: case P_EVOLVE: case P_CHAOS: {
         uint32_t a = s->type == P_RANDOM ? 0u : s->type == P_BYTES ? 3u : 2u;
@@ -500,7 +501,7 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
             for (j = 0; j < 16; j++) {
                 uint32_t want = tg == 1 ? L + (R - L) * (uint32_t)j / 15u : tg == 2 ? R - (R - L) * (uint32_t)j / 15u
                               : tg == 3 ? L + (R - L) * (uint32_t)(j < 8 ? j : 15 - j) / 7u : tg == 4 ? (L + R) / 2u
-                              : tracks[t].note[(w0 + (uint32_t)j) % MAXSTEP];
+                              : TR(t)->note[(w0 + (uint32_t)j) % MAXSTEP];
                 if (want <= 127u) box(rx + j * (rw / 16) + rw / 32, ny(want, lo, hi, y, h), 2, 1, ink(0, C1));
             }
             fmt_slot(KIND_PI, s, 0, b2);
@@ -604,7 +605,7 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         uint8_t ds[8], cnt[8][8], seq[MAXSTEP];
         uint32_t nd = 0, n = 0, len = track_len(t), a, c2, mx = 1;
         int32_t cs;
-        for (i = 0; i < len; i++) if (tracks[t].note[i] <= 127u) seq[n++] = tracks[t].note[i];
+        for (i = 0; i < len; i++) if (TR(t)->note[i] <= 127u) seq[n++] = TR(t)->note[i];
         for (i = 0; i < n; i++) { for (a = 0; a < nd && ds[a] != seq[i]; a++) {} if (a == nd && nd < 8u) ds[nd++] = seq[i]; }
         for (a = 0; a < nd; a++) for (c2 = a + 1u; c2 < nd; c2++) if (ds[c2] < ds[a]) { uint8_t q = ds[a]; ds[a] = ds[c2]; ds[c2] = q; }
         for (a = 0; a < 8u; a++) for (c2 = 0; c2 < 8u; c2++) cnt[a][c2] = 0;
@@ -671,7 +672,7 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
     }
     default: {                                          /* STEPS, SHADOW: the notes it gives */
         spread(mine, 16, &lo, &hi);
-        if (s->type == P_STEPS) { notes16(t, tracks[t].note, other); spread(other, 16, &lo, &hi); }
+        if (s->type == P_STEPS) { notes16(t, TR(t)->note, other); spread(other, 16, &lo, &hi); }
         wide(&lo, &hi, 12u);
         keys_v(x, y, h, lo, hi);
         if (s->type == P_STEPS) roll(t, other, rx, y, rw, h, lo, hi, C2, 0);
@@ -701,14 +702,14 @@ static void fx_roll(uint32_t t, uint32_t k, int32_t x, int32_t y, int32_t w, int
     int32_t cw = w / 16;
     for (i = 0; i < 16u && w0 + i < len; i++) {
         uint32_t st = w0 + i;
-        if (fx_did[t][k][st] == FD_NONE) continue;
-        if (fx_from[t][k][st] <= 127u) { if (fx_from[t][k][st] < lo) lo = fx_from[t][k][st]; if (fx_from[t][k][st] > hi) hi = fx_from[t][k][st]; }
-        if (fx_to[t][k][st] <= 127u) { if (fx_to[t][k][st] < lo) lo = fx_to[t][k][st]; if (fx_to[t][k][st] > hi) hi = fx_to[t][k][st]; }
+        if (fx_did[PR(t)][k][st] == FD_NONE) continue;
+        if (fx_from[PR(t)][k][st] <= 127u) { if (fx_from[PR(t)][k][st] < lo) lo = fx_from[PR(t)][k][st]; if (fx_from[PR(t)][k][st] > hi) hi = fx_from[PR(t)][k][st]; }
+        if (fx_to[PR(t)][k][st] <= 127u) { if (fx_to[PR(t)][k][st] < lo) lo = fx_to[PR(t)][k][st]; if (fx_to[PR(t)][k][st] > hi) hi = fx_to[PR(t)][k][st]; }
     }
     if (lo > hi) { label(x + 8, y + h / 2 - 3, "NOTHING THROUGH IT YET", C1); return; }
     wide(&lo, &hi, 12u);
     for (i = 0; i < 16u && w0 + i < len; i++) {
-        uint32_t st = w0 + i, d = fx_did[t][k][st], a = fx_from[t][k][st], b = fx_to[t][k][st];
+        uint32_t st = w0 + i, d = fx_did[PR(t)][k][st], a = fx_from[PR(t)][k][st], b = fx_to[PR(t)][k][st];
         int32_t bx = x + (int32_t)i * cw, ya = a <= 127u ? ny(a, lo, hi, y, h) : 0, yb = b <= 127u ? ny(b, lo, hi, y, h) : 0;
         if (d == FD_NONE) continue;
         if (a <= 127u && d != FD_ADDED) frame(bx + 1, ya - 2, cw - 2, 5, C1);
@@ -732,7 +733,7 @@ static void fx_map(uint32_t t, int32_t x, int32_t y, int32_t w, int32_t h)   /* 
         if (f >= w0 && f < w0 + 16u) {
             int32_t bx = lx + (int32_t)(f - w0) * cw + cw / 2;
             ln(ax, y + 9, bx, y + h - 11, f == w0 + i ? C2 : C0);
-            box(bx - 2, y + h - 9, 5, 5, tracks[t].note[f] <= 127u ? C0 : C1);
+            box(bx - 2, y + h - 9, 5, 5, TR(t)->note[f] <= 127u ? C0 : C1);
         }
     }
 }
@@ -781,13 +782,13 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         static const int8_t ADD[7][3] = {{4, 0, 0}, {7, 0, 0}, {9, 0, 0}, {12, 0, 0}, {4, 7, 0}, {4, 7, 11}, {4, 7, 0}};
         uint32_t w0 = win_start(t, 16), len = track_len(t), j, lo = 127u, hi = 0u, a = (uint32_t)slot_get(s, KIND_FX, 0) % 7u;
         int32_t dir = slot_get(s, KIND_FX, 1) ? -1 : 1, cw = w / 16, q;
-        for (j = 0; j < 16u && w0 + j < len; j++) { uint32_t p = fx_to[t][k][w0 + j]; if (fx_did[t][k][w0 + j] && p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; } }
+        for (j = 0; j < 16u && w0 + j < len; j++) { uint32_t p = fx_to[PR(t)][k][w0 + j]; if (fx_did[PR(t)][k][w0 + j] && p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; } }
         if (lo > hi) { label(x + 8, ry + rh / 2 - 3, "NOTHING THROUGH IT YET", C1); break; }
         lo = dir < 0 ? (lo > 14u ? lo - 14u : 0u) : lo; hi = dir > 0 ? hi + 14u : hi;
         for (j = 0; j < 16u && w0 + j < len; j++) {
-            uint32_t p = fx_to[t][k][w0 + j];
+            uint32_t p = fx_to[PR(t)][k][w0 + j];
             int32_t bx = x + (int32_t)j * cw, py = ny(p, lo, hi, ry, rh);
-            if (!fx_did[t][k][w0 + j] || p > 127u) continue;
+            if (!fx_did[PR(t)][k][w0 + j] || p > 127u) continue;
             box(bx + 2, py - 1, cw - 4, 3, C0);
             for (q = 0; q < 3 && ADD[a][q]; q++) {
                 int32_t ay = ny((uint32_t)((int32_t)p + dir * ADD[a][q]), lo, hi, ry, rh);
@@ -918,7 +919,7 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
             }
             {
                 int32_t v = 100 - depth * (100 - (int32_t)g) / 100, bh = v * hh / 100;
-                box(x + (int32_t)j * cw + 2, ry + hh - bh, cw - 4, bh + 1, tracks[t].note[st] <= 127u || played_at(t, st) ? ink(0, C0) : C2);
+                box(x + (int32_t)j * cw + 2, ry + hh - bh, cw - 4, bh + 1, TR(t)->note[st] <= 127u || played_at(t, st) ? ink(0, C0) : C2);
                 if (now_at(t, st)) mark(x + (int32_t)j * cw + cw / 2, ry);
             }
         }
@@ -963,8 +964,8 @@ static void pic_strip(uint32_t t, uint32_t kind, uint32_t idx, int32_t x, int32_
         int32_t bx = lx + (int32_t)i * cw;
         int pl = played_at(t, st);
         if (kind == KIND_RH) mine = (uint32_t)own_of(t, idx, st);
-        else if (kind == KIND_PI) mine = own_note[t][idx][st] <= 127u;
-        else mine = fx_did[t][idx][st] >= FD_CHANGED;
+        else if (kind == KIND_PI) mine = own_note[PR(t)][idx][st] <= 127u;
+        else mine = fx_did[PR(t)][idx][st] >= FD_CHANGED;
         if (mine) box(bx + 1, y, cw - 2, 7, C0); else box(bx + cw / 2, y + 3, 1, 1, C2);
         if (pl) box(bx + 1, y + 10, cw - 2, 7, mine || kind == KIND_FX ? C0 : C1);
         else if (mine && kind == KIND_RH) frame(bx + 1, y + 10, cw - 2, 7, C1);   /* it gave, a link or an FX took away */
@@ -977,17 +978,17 @@ static void pic_mini(uint32_t t, uint32_t kind, uint32_t idx, int32_t x, int32_t
 {
     uint32_t w0 = win_start(t, 16), len = track_len(t), i, lo = 127u, hi = 0u;
     if (kind == KIND_PI)
-        for (i = 0; i < 16u && w0 + i < len; i++) { uint32_t p = own_note[t][idx][w0 + i]; if (p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; } }
+        for (i = 0; i < 16u && w0 + i < len; i++) { uint32_t p = own_note[PR(t)][idx][w0 + i]; if (p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; } }
     for (i = 0; i < 16u && w0 + i < len; i++) {
         uint32_t st = w0 + i;
         int32_t bx = x + (int32_t)i * 6;
         if (kind == KIND_RH) { if (own_of(t, idx, st)) box(bx, y, 4, 7, fg); else box(bx + 1, y + 3, 2, 1, dim); }
         else if (kind == KIND_PI) {
-            uint32_t p = own_note[t][idx][st];
+            uint32_t p = own_note[PR(t)][idx][st];
             if (p <= 127u) box(bx, y + 6 - (hi > lo ? (int32_t)(p - lo) * 6 / (int32_t)(hi - lo) : 3), 4, 2, fg);
             else box(bx + 1, y + 3, 2, 1, dim);
         } else {
-            uint32_t d = fx_did[t][idx][st];
+            uint32_t d = fx_did[PR(t)][idx][st];
             if (d >= FD_CHANGED && d != FD_DROPPED) box(bx, y, 4, 7, fg);
             else if (d == FD_DROPPED) frame(bx, y, 4, 7, fg);
             else if (d == FD_SAME) box(bx + 1, y + 3, 2, 1, fg);

@@ -31,7 +31,8 @@ enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN:
 enum { GP_SETTINGS, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
-enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF };   /* what a key held is doing */
+enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
+enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF, KR_DRUM };   /* what a key held is doing (DRUM: a lane's hit) */
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
@@ -43,7 +44,7 @@ static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
 static uint32_t sel_held, sel_used, lfo_held, lfo_used, save_held, save_ms, save_done, arp_fill;
 static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
-static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NTRACK];
+static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NSEQ];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
 static int16_t scope[NMOD][128];                        /* what each modulator played, the last 7 seconds */
 static uint32_t scope_n, scope_ms;
@@ -62,7 +63,7 @@ static uint8_t via_chain;                               /* FX's pages opened fro
 static int track_has(uint32_t t, uint32_t fx)          /* the FX slot holding it, or -1 */
 {
     uint32_t k;
-    for (k = 0; k < NFX; k++) if (tracks[t].fx[k].type == fx) return (int)k;
+    for (k = 0; k < NFX; k++) if (slot_of(t, KIND_FX, k)->type == fx) return (int)k;
     return -1;
 }
 
@@ -297,11 +298,30 @@ static void flush(uint32_t all)
 }
 
 static uint32_t sel;
+static uint32_t lane;                                   /* the drum machine's lane chosen (SEQ: PRESETS; elsewhere: its key) */
+static int on_kit(void) { return sel == kit_track(); }
+static uint32_t ed(void) { return on_kit() ? NTRACK + lane % NLANE : sel; }   /* what SEQ, EDIT, FX, ENV show: the track, or the lane */
+uint32_t ui_edit(void) { return ed(); }
+static const char *drum_of(uint32_t l, char *b) { return sound_value(E_DRUMS, D_DRUM, lanes[l % NLANE].snd[D_DRUM], b); }
+static char *who(char *p)                               /* "TRACK 3", or "LANE 2 SNARE" */
+{
+    char b[16];
+    if (!on_kit()) return num(cat(p, "TRACK "), sel + 1u, 0);
+    p = num(cat(p, "LANE "), lane + 1u, 0);
+    return cat(cat(p, " "), drum_of(lane, b));
+}
+static void choose_lane(uint32_t l)
+{
+    l %= NLANE;
+    if (l != lane) { lane = l; held_steps = 0; }
+    kit_pic = (uint8_t)l;                               /* (its modules' pictures are kept from now) */
+    dirty = 1u;
+}
 
-static uint32_t env_engine(void) { uint32_t e = tracks[sel].snd[S_ENGINE]; return e < E_N ? e : E_ANALOG; }
+static uint32_t env_engine(void) { uint32_t e = TR(ed())->snd[S_ENGINE]; return on_kit() ? E_DRUMS : e < E_N ? e : E_ANALOG; }
 static const spage_t *env_page(uint32_t *n)
 {
-    const spage_t *pg = sound_pages(env_engine(), n);
+    const spage_t *pg = on_kit() ? lane_pages(n) : sound_pages(env_engine(), n);
     return &pg[page < *n ? page : 0u];
 }
 
@@ -321,6 +341,12 @@ static void sentence(uint32_t t, char *b, uint32_t room)   /* "EUCLID XOR RANDOM
     uint32_t kind, i;
     char tmp[160], *p = tmp;
     *p = 0;
+    if (t == kit_track()) {                             /* the drum machine */
+        p = cat(cat(tmp, "DRUM MACHINE: "), kit_name(set.spare[1]));
+        if ((uint32_t)(p - tmp) > room) { tmp[room - 2u] = '.'; tmp[room - 1u] = '.'; tmp[room] = 0; }
+        cat(b, tmp);
+        return;
+    }
     for (kind = 0; kind < 3u; kind++)
         for (i = 0; i < stack_size(kind); i++) {
             const slot_t *s = slot_of(t, kind, i);
@@ -337,7 +363,7 @@ static void sentence(uint32_t t, char *b, uint32_t room)   /* "EUCLID XOR RANDOM
 /* the window of steps shown: the chosen track's page of 16 (or its zoom), the others' playhead */
 static uint32_t win_start(uint32_t t, uint32_t span)
 {
-    uint32_t len = track_len(t), at = t == sel ? step_page * 16u : running ? pos[t] : 0u;
+    uint32_t len = track_len(t), at = t == ed() ? step_page * 16u : running ? pos[t] : 0u;
     if (span >= len) return 0;
     return at / span * span;
 }
@@ -378,12 +404,12 @@ static uint32_t slot_pages(uint32_t p, uint32_t *what, uint32_t *kpage)   /* how
     uint32_t kind, idx, np, kp, link, when;
     const slot_t *s;
     chosen(&kind, &idx);
-    s = slot_of(sel, kind, idx);
+    s = slot_of(ed(), kind, idx);
     *kpage = 0;
     if (!s->type) { *what = PG_EMPTY; return 1u; }
     np = slot_info(kind, s->type)->np;
     kp = np ? (np + 3u) / 4u : 1u;
-    link = kind != KIND_FX && slot_before(sel, kind, idx) >= 0;
+    link = kind != KIND_FX && slot_before(ed(), kind, idx) >= 0;
     when = kind == KIND_FX;
     if (p < kp) { *what = PG_KNOBS; *kpage = p; }
     else if (p == kp) *what = PG_FEEL;
@@ -430,11 +456,11 @@ static uint32_t npages(void)
 {
     uint32_t w, k;
     switch (sec) {
-    case S_SEQ: return SP_N;
+    case S_SEQ: return on_kit() ? KP_N : SP_N;
     case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
     case S_CHAIN: return 1u;
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
-    case S_ENV: { uint32_t n; sound_pages(tracks[sel].snd[S_ENGINE] < E_N ? tracks[sel].snd[S_ENGINE] : 0u, &n); return n; }
+    case S_ENV: { uint32_t n; env_page(&n); return n; }
     case S_GLO: return GP_N;
     default: return HP_N;
     }
@@ -448,29 +474,29 @@ static uint16_t knob_dest(uint32_t k)
         slot_t *sl[4];
         uint32_t kinds[4], idxs[4], n;
         if (page != HP_TRACKS) return 0;
-        main_knobs_at(sel, sl, kinds, idxs, &n);
-        return k < n ? dest_slot(sel, slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
+        main_knobs_at(ed(), sl, kinds, idxs, &n);
+        return k < n ? dest_slot(ed(), slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
     }
-    case S_SEQ: return page == SP_TRACK && k != 2u ? (uint16_t)(0x2000u | sel << 4 | (k == 3u ? 2u : k)) : 0;
+    case S_SEQ: return page == (on_kit() ? (uint32_t)KP_LANE : (uint32_t)SP_TRACK) && k != 2u ? (uint16_t)(0x2000u | ed() << 4 | (k == 3u ? 2u : k)) : 0;
     case S_CHAIN: {
         uint32_t kind, idx;
         chosen(&kind, &idx);
-        return k < slot_info(kind, slot_of(sel, kind, idx)->type)->np ? dest_slot(sel, slot_index(kind, idx), k) : 0;
+        return k < slot_info(kind, slot_of(ed(), kind, idx)->type)->np ? dest_slot(ed(), slot_index(kind, idx), k) : 0;
     }
     case S_EDIT: case S_FX: {
         uint32_t kind, idx, what, kp, si;
         const slot_t *s;
         chosen(&kind, &idx);
         slot_pages(page, &what, &kp);
-        s = slot_of(sel, kind, idx);
+        s = slot_of(ed(), kind, idx);
         si = slot_index(kind, idx);
-        if (what == PG_KNOBS) return kp * 4u + k < slot_info(kind, s->type)->np ? dest_slot(sel, si, kp * 4u + k) : 0;
-        if (what == PG_LINK) return k == 0u ? dest_slot(sel, si, DP_LINK) : k == 2u ? dest_slot(sel, si, DP_AMOUNT) : 0;
-        if (what == PG_WHEN) return k < 3u ? dest_slot(sel, si, DP_WHEN + k) : 0;
+        if (what == PG_KNOBS) return kp * 4u + k < slot_info(kind, s->type)->np ? dest_slot(ed(), si, kp * 4u + k) : 0;
+        if (what == PG_LINK) return k == 0u ? dest_slot(ed(), si, DP_LINK) : k == 2u ? dest_slot(ed(), si, DP_AMOUNT) : 0;
+        if (what == PG_WHEN) return k < 3u ? dest_slot(ed(), si, DP_WHEN + k) : 0;
         return 0;
     }
     case S_LFO: return page == 0u && k < MOD_INFO[mods[mod_sel].type].np ? (uint16_t)(0x5000u | mod_sel << 4 | k) : 0;
-    case S_ENV: { uint32_t n; const spage_t *pg = env_page(&n); return pg->p[k & 3u] < NS ? (uint16_t)(0x4000u | sel << 6 | pg->p[k & 3u]) : 0; }
+    case S_ENV: { uint32_t n; const spage_t *pg = env_page(&n); return pg->p[k & 3u] < NS ? (uint16_t)(0x4000u | ed() << 6 | pg->p[k & 3u]) : 0; }
     case S_GLO: return page == 0u && (k == 0u || k == 3u) ? (uint16_t)(k == 0u ? 0x3000u : 0x3001u) : 0;
     default: return 0;
     }
@@ -719,6 +745,24 @@ static void paint_free(void)
     footer(F, 4);
 }
 
+static void kit_mini(int32_t x, int32_t y, int32_t w, int32_t h)   /* the drum machine's lanes, small: 16 steps each */
+{
+    uint32_t l, i;
+    int32_t rh = h / (int32_t)NLANE > 1 ? h / (int32_t)NLANE : 1, ch = rh > 2 ? rh - 1 : rh, cw = w / 16;
+    for (l = 0; l < NLANE; l++) {
+        uint32_t t = NTRACK + l, len = track_len(t), ws = running ? pos[t] / 16u * 16u : 0u;
+        for (i = 0; i < 16u; i++) {
+            uint32_t st = ws + i;
+            uint8_t k = st < len ? disp[t][st % MAXSTEP].kind : K_NONE;
+            int32_t xx = x + (int32_t)i * cw, yy = y + (int32_t)l * rh;
+            if (st >= len) continue;
+            if (k == K_WRITTEN || k == K_CHANGED || k == K_ADDED) box(xx, yy, cw - 1, ch, lanes[l].mute ? C1 : C0);
+            else box(xx + cw / 2, yy + ch / 2, 1, 1, C2);
+            if (running && pos[t] == st) box(xx, yy, cw - 1, ch, C1);
+        }
+    }
+}
+
 static void paint_tracks(void)
 {
     static const char *const F[] = {"ALGO", "TRACK", "SEQ", "STEPS", "EDIT", "MODULES"};
@@ -735,11 +779,12 @@ static void paint_tracks(void)
         if (t == sel) box(0, y, 3, hrow - 2, C0);
         num(nm, t + 1u, 0);
         say(6, y + 1, nm, t == sel ? C0 : C1);
-        if (!stack_used(t, KIND_RH)) { say(16, y + 1, "EMPTY: EDIT TO BUILD IT", C1); continue; }
+        if (t != kit_track() && !stack_used(t, KIND_RH)) { say(16, y + 1, "EMPTY: EDIT TO BUILD IT", C1); continue; }
         sentence(t, b, 30);
         say(16, y + 1, b, t == sel ? C0 : C1);
         say_r(236, y + 1, tracks[t].mute ? "MUTE" : tracks[t].dest == DEST_VOICE ? "VOICE" : "OFF", C1);
         if (bh < 4) bh = 4;
+        if (t == kit_track()) { kit_mini(16, y + 10, 220, bh + (hrow >= 40 ? 10 : 0)); continue; }
         bars(t, 16, y + 10, 220, bh, win_start(t, 16), 16, 1);
         if (hrow >= 40) {
             char st[20], *p = st;
@@ -750,7 +795,7 @@ static void paint_tracks(void)
             now_line(t, 236, y + hrow - 11, t == sel ? C0 : C1);
         }
     }
-    main_knobs(sel, sl, kinds, &nk);
+    main_knobs(ed(), sl, kinds, &nk);
     for (k = 0; k < nk; k++) { names[k] = slot_info(kinds[k], sl[k]->type)->name; fmt_slot(kinds[k], sl[k], main_p(kinds[k], sl[k]), vals[k]); }
     knob_row(KNOB_Y, names, values);
     footer(F, 6);
@@ -772,13 +817,13 @@ static void paint_home(void)
 /* ---- SEQ: the chosen track's steps (on the white keys too) ---- */
 static void step_map(void)                              /* every step of the track, the window and the playhead */
 {
-    uint32_t len = track_len(sel), s, span = note_span(), ws = win_start(sel, span);
+    uint32_t len = track_len(ed()), s, span = note_span(), ws = win_start(ed(), span);
     int32_t x0, x1;
     for (s = 0; s < len; s++) {
         int32_t x = 4 + (int32_t)(s * 200u / len), w = (int32_t)(200u / len) > 1 ? (int32_t)(200u / len) - 1 : 1;
-        uint8_t k = disp[sel][s].kind;
+        uint8_t k = disp[ed()][s].kind;
         box(x, 15, w, 4, k == K_NONE ? C2 : k == K_DROPPED ? C1 : C0);
-        if (running && pos[sel] == s) box(x, 20, w, 2, C0);
+        if (running && pos[ed()] == s) box(x, 20, w, 2, C0);
     }
     x0 = 4 + (int32_t)(ws * 200u / len);
     x1 = 4 + (int32_t)((ws + span < len ? ws + span : len) * 200u / len);
@@ -791,12 +836,12 @@ static void view_list(uint32_t ws)
     say(4, 26, "STEP WROTE PLAYED BY", C1);
     for (r = 0; r < 16u; r++) {
         uint32_t s = ws + r;
-        const disp_t *d = &disp[sel][s % MAXSTEP];
+        const disp_t *d = &disp[ed()][s % MAXSTEP];
         int32_t y = 36 + (int32_t)r * 9;
-        int play = running && pos[sel] == s;
+        int play = running && pos[ed()] == s;
         uint16_t fg = play ? C3 : C0, dim = play ? C3 : C1;
         char b[5], n1[5];
-        if (s >= track_len(sel)) break;
+        if (s >= track_len(ed())) break;
         if (play) box(0, y - 1, 240, 9, C0);
         if (s == cursor) say(0, y, ">", play ? C3 : C0);
         num(b, s + 1u, 3);
@@ -818,12 +863,12 @@ static void view_grid(uint32_t ws)
     uint32_t r;
     for (r = 0; r < 16u; r++) {
         uint32_t s = ws + r;
-        const disp_t *d = &disp[sel][s % MAXSTEP];
+        const disp_t *d = &disp[ed()][s % MAXSTEP];
         int32_t x = 4 + (int32_t)(r % 4u) * 58, y = 26 + (int32_t)(r / 4u) * 40;
         char b[5], n1[5];
-        if (s >= track_len(sel)) { frame(x, y, 54, 37, C2); continue; }
-        frame(x, y, 54, 37, running && pos[sel] == s ? C0 : C2);
-        if (running && pos[sel] == s) frame(x + 1, y + 1, 52, 35, C0);
+        if (s >= track_len(ed())) { frame(x, y, 54, 37, C2); continue; }
+        frame(x, y, 54, 37, running && pos[ed()] == s ? C0 : C2);
+        if (running && pos[ed()] == s) frame(x + 1, y + 1, 52, 35, C0);
         if (s == cursor) box(x + 3, y + 33, 48, 2, C1);
         num(b, s + 1u, 0);
         say(x + 3, y + 3, b, C1);
@@ -843,7 +888,7 @@ static void view_grid(uint32_t ws)
 
 static void step_info(uint32_t st, char *b)             /* "STEP 5: C3 > G3 BY SHIFT" */
 {
-    const disp_t *d = &disp[sel][st % MAXSTEP];
+    const disp_t *d = &disp[ed()][st % MAXSTEP];
     char n1[5], *p = num(cat(b, "STEP "), st + 1u, 0);
     p = cat(p, ": ");
     switch (d->kind) {
@@ -851,7 +896,7 @@ static void step_info(uint32_t st, char *b)             /* "STEP 5: C3 > G3 BY S
     case K_CHANGED: p = cat(cat(cat(p, note_name(d->written, n1)), " > "), note_name(d->played, n1)); cat(cat(p, " BY "), by_name(d->by)); break;
     case K_DROPPED: p = cat(cat(p, note_name(d->written, n1)), " DROPPED"); if (d->by) cat(cat(p, " BY "), by_name(d->by)); break;
     case K_ADDED: p = cat(cat(p, note_name(d->played, n1)), " ADDED"); if (d->by) cat(cat(p, " BY "), by_name(d->by)); break;
-    default: cat(p, tracks[sel].note[st % MAXSTEP] <= 127u ? note_name(tracks[sel].note[st % MAXSTEP], n1) : "A REST"); break;
+    default: cat(p, TR(ed())->note[st % MAXSTEP] <= 127u ? note_name(TR(ed())->note[st % MAXSTEP], n1) : "A REST"); break;
     }
 }
 
@@ -859,13 +904,13 @@ static void step_info(uint32_t st, char *b)             /* "STEP 5: C3 > G3 BY S
  * when a module moved it), the selected step framed, the playing one marked below */
 static void view_roll(uint32_t ws, uint32_t span)
 {
-    uint32_t lo = 127u, hi = 0u, s, len = track_len(sel), c = tracks[sel].note[cursor % MAXSTEP];
+    uint32_t lo = 127u, hi = 0u, s, len = track_len(ed()), c = TR(ed())->note[cursor % MAXSTEP];
     const int32_t top = 26, rh = 10, rows = 15, gx = 28, gw = 208;
     int32_t r, cw = gw / (int32_t)span;
     char b[48];
     if (cw < 1) cw = 1;
     for (s = 0; s < len; s++) {
-        const disp_t *d = &disp[sel][s];
+        const disp_t *d = &disp[ed()][s];
         if (d->kind == K_NONE) continue;
         if (d->written <= 127u) { if (d->written < lo) lo = d->written; if (d->written > hi) hi = d->written; }
         if (d->played <= 127u) { if (d->played < lo) lo = d->played; if (d->played > hi) hi = d->played; }
@@ -886,7 +931,7 @@ static void view_roll(uint32_t ws, uint32_t span)
     }
     for (s = 0; s < span && ws + s < len; s++) {
         uint32_t st = ws + s, top_p = lo + (uint32_t)rows - 1u;
-        const disp_t *d = &disp[sel][st];
+        const disp_t *d = &disp[ed()][st];
         int32_t x = gx + (int32_t)s * cw, w = cw > 2 ? cw - 2 : 1;
         int32_t yw = d->written <= 127u && d->written >= lo && d->written <= top_p ? top + (int32_t)(top_p - d->written) * rh : -100;
         int32_t yp = d->played <= 127u && d->played >= lo && d->played <= top_p ? top + (int32_t)(top_p - d->played) * rh : -100;
@@ -902,13 +947,13 @@ static void view_roll(uint32_t ws, uint32_t span)
         case K_DROPPED: if (yw >= 0) { if (w > 2) frame(x + 1, yw + 1, w, rh - 2, C1); else box(x + 1, yw + 4, w, 1, C1); } break;
         case K_ADDED: if (yp >= 0) box(x + 1 + w / 4, yp + 2, w - w / 2 > 0 ? w - w / 2 : 1, rh - 4, C0); break;
         default:
-            if (d->kind == K_NONE && tracks[sel].note[st] <= 127u) {   /* written but not played (no rhythm module here) */
-                uint32_t q = tracks[sel].note[st];
+            if (d->kind == K_NONE && TR(ed())->note[st] <= 127u) {   /* written but not played (no rhythm module here) */
+                uint32_t q = TR(ed())->note[st];
                 if (q >= lo && q <= top_p && w > 2) frame(x + 1, top + (int32_t)(top_p - q) * rh + 1, w, rh - 2, C1);
             }
             break;
         }
-        if (running && pos[sel] == st) box(x + 1, top + rows * rh + 2, w, 3, C0);
+        if (running && pos[ed()] == st) box(x + 1, top + rows * rh + 2, w, 3, C0);
     }
     step_info(cursor, b);
     say(4, 180, b, C0);
@@ -921,21 +966,115 @@ static int first_held(void)                             /* the first white key h
     return -1;
 }
 
+/* ---- SEQ on the drum machine: its 8 lanes, a row each, the page of 16 steps; the chosen lane's steps on the keys ---- */
+static void tune_str(char *b, uint32_t note)            /* a lane's step: its tune against the lane's own */
+{
+    int32_t d = (int32_t)note - 48;
+    b[0] = 0;
+    if (note > 127u) { cat(b, "-"); return; }
+    if (!d) { cat(b, "AS SET"); return; }
+    sgn(b, d);
+}
+static void kit_rows(int32_t y0, int32_t rh, uint32_t first)   /* the lanes: name, then the steps from first */
+{
+    uint32_t l, i;
+    for (i = 0; i < 16u; i += 4u) box(77 + (int32_t)i * 10, y0 - 2, 1, (int32_t)NLANE * rh, C2);   /* (the beats) */
+    for (l = 0; l < NLANE; l++) {
+        const track_t *tr = TR(NTRACK + l);
+        uint32_t t = NTRACK + l, len = track_len(t);
+        int32_t y = y0 + (int32_t)l * rh;
+        int ch = l == lane, mu = tr->mute != 0;
+        char b[24], d[16];
+        cat(cat(num(b, l + 1u, 0), " "), drum_of(l, d));
+        if (ch) { box(2, y - 1, 73, rh - 2, C0); say(4, y + 2, b, C3); }
+        else say(4, y + 2, b, mu ? C2 : C0);
+        if (now_gate[t] && running) box(ch ? 70 : 70, y + 1, 3, rh - 6, ch ? C3 : C0);   /* (it sounds) */
+        for (i = 0; i < 16u; i++) {
+            uint32_t st = first + i;
+            const disp_t *dp = &disp[t][st % MAXSTEP];
+            int32_t x = 78 + (int32_t)i * 10, cy = y + 1, chh = rh - 5;
+            uint16_t ink = mu ? C1 : C0;
+            if (st >= len) { box(x + 4, cy + chh / 2, 1, 1, C2); continue; }
+            switch (dp->kind) {
+            case K_WRITTEN: case K_CHANGED: box(x, cy, 9, chh, tr->vel[st] < 70u ? C1 : ink); break;
+            case K_ADDED: box(x + 2, cy + 2, 5, chh - 4, ink); break;   /* (a module's own hit) */
+            case K_DROPPED: frame(x, cy, 9, chh, C1); break;
+            default:
+                if (tr->note[st] <= 127u) frame(x, cy, 9, chh, C1);   /* (written, no STEPS to play it) */
+                else box(x + 4, cy + chh / 2, 1, 1, C1);
+                break;
+            }
+            if (tr->flags[st] & ST_ACCENT && (dp->kind == K_WRITTEN || dp->kind == K_CHANGED)) box(x + 2, cy + 1, 5, 1, C3);
+            if (running && pos[t] == st) frame(x - 1, cy - 1, 11, chh + 2, C0);
+            if (ch && st == cursor) box(x, cy + chh + 1, 9, 2, C0);
+        }
+    }
+}
+static void paint_kit_seq(void)
+{
+    static const char *const F[] = {"PRESETS", "LANE", "SEL+BLACK", "MUTE A LANE"};
+    static const char *const FR[] = {"KEYS", "HIT THIS STEP", "SEL", "THE NEXT"};
+    static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
+    const track_t *tr = TR(ed());
+    uint32_t len = track_len(ed()), st;
+    char t[56], vals[4][12], b[48], *p;
+    const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int h;
+    if (page >= KP_N) page = KP_STEP;                   /* (from a synth track's later pages) */
+    if (cursor >= len) cursor = len - 1u;
+    h = first_held();
+    st = h >= 0 ? (uint32_t)h : cursor;
+    p = who(cat(t, "SEQ > "));
+    if (rec_on) cat(p, " > STEP RECORD");
+    header(t);
+    step_map();
+    pagedots(14, KP_N, page);
+    kit_rows(26, 18, step_page * 16u);
+    p = num(cat(b, "STEP "), st + 1u, 0);              /* the chosen lane's step, under the rows */
+    if (tr->note[st] > 127u) cat(p, ": EMPTY");
+    else { char v[12]; tune_str(v, tr->note[st]); p = cat(cat(p, ": TUNE "), v); cat(num(cat(p, ", VELOCITY "), tr->vel[st], 0), ""); }
+    say(4, 176, b, C0);
+    p = cat(num(b, kit_used(), 0), "/");              /* (the kit's modules in use) */
+    num(p, NKIT, 0);
+    say_r(236, 176, b, C1);
+    for (h = 0; h < 4; h++) vals[h][0] = 0;
+    if (page == KP_STEP) {
+        names[0] = "TUNE"; names[1] = "VELOCITY"; names[2] = "ACCENT"; names[3] = "CHANCE";
+        tune_str(vals[0], tr->note[st]);
+        if (tr->note[st] <= 127u) num(vals[1], tr->vel[st], 0); else cat(vals[1], "-");
+        cat(vals[2], tr->flags[st] & ST_ACCENT ? "ON" : "OFF");
+        cat(num(vals[3], 100u - (tr->miss[st] > 100u ? 100u : tr->miss[st]), 0), "%");
+    } else if (page == KP_MORE) {
+        names[0] = "LATE"; names[1] = "TONE"; names[2] = "DECAY";
+        cat(num(vals[0], (uint32_t)tr->late[st] * 100u / 48u, 0), "%");
+        if (tr->lockc[st]) num(vals[1], tr->lockc[st] - 1u, 0); else cat(vals[1], "AS SET");
+        if (tr->lockd[st]) num(vals[2], tr->lockd[st] - 1u, 0); else cat(vals[2], "AS SET");
+    } else {
+        names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
+        num(vals[0], len, 0);
+        num(vals[1], tr->div < 1u ? 1u : tr->div, 0);
+        cat(vals[2], tr->dest == DEST_VOICE ? "VOICE" : "OFF");
+        cat(vals[3], tr->mute ? "ON" : "OFF");
+    }
+    knob_row(KNOB_Y, names, values);
+    if (held_steps && !rec_on) footer(FH, 4); else footer(rec_on ? FR : F, 4);
+}
+
 static void paint_seq(void)
 {
     static const char *const F[] = {"TAP", "SELECT", "AGAIN", "OFF", "REC", "STEP RECORD"};
     static const char *const FR[] = {"KEYS", "A NOTE, THEN ON", "SEL", "A REST", "REC", "DONE"};
     static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW"};
-    uint32_t span = note_span(), ws = win_start(sel, span), len = track_len(sel);
+    uint32_t span = note_span(), ws = win_start(ed(), span), len = track_len(ed());
     char t[48], vals[4][12], *p;
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int h;
     uint32_t st;
+    if (on_kit()) { paint_kit_seq(); return; }
     if (cursor >= len) cursor = len - 1u;
     h = first_held();
     st = h >= 0 ? (uint32_t)h : cursor;
-    p = cat(t, "SEQ > TRACK ");
-    p = num(p, sel + 1u, 0);
+    p = who(cat(t, "SEQ > "));
     if (rec_on) cat(p, " > STEP RECORD");
     else if (page <= SP_LOCKS) { p = cat(p, " > STEP "); num(p, st + 1u, 0); }
     else { p = cat(p, " > "); cat(p, PG[page % SP_N]); }
@@ -948,7 +1087,7 @@ static void paint_seq(void)
     case VIEW_ROLL: view_roll(ws, span); break;
     default: {
         uint32_t s;
-        bars(sel, 22, 26, 214, 146, ws, span, 0);
+        bars(ed(), 22, 26, 214, 146, ws, span, 0);
         for (s = 0; s < span && ws + s < len; s++) {    /* the numbers of the beats, and the cursor's */
             char b[4];
             uint32_t q = ws + s;
@@ -958,14 +1097,14 @@ static void paint_seq(void)
             cx = x + (int32_t)(107u / span) - width(b) / 2;
             if (cx < 4) cx = 4;
             if (q == cursor) { box(cx - 2, 176, width(b) + 4, 11, C1); say(cx, 178, b, C3); }
-            else say(cx, 178, b, running && pos[sel] == q ? C0 : C1);
+            else say(cx, 178, b, running && pos[ed()] == q ? C0 : C1);
         }
         break;
     }
     }
     for (h = 0; h < 4; h++) vals[h][0] = 0;
     {
-        const track_t *tr = &tracks[sel];
+        const track_t *tr = TR(ed());
         int on = tr->note[st] <= 127u;
         if (page == SP_STEP) {                          /* the selected step (or the ones held) */
             names[0] = "NOTE"; names[1] = "VELOCITY"; names[2] = "LENGTH"; names[3] = "ACCENT";
@@ -1007,10 +1146,10 @@ static void slot_row(uint32_t kind, int32_t y, int chosen_idx)
     int32_t x = 46;
     say(4, y + 2, KIND_LABEL[kind], C1);
     for (i = 0; i < stack_size(kind); i++) {
-        const slot_t *s = slot_of(sel, kind, i);
+        const slot_t *s = slot_of(ed(), kind, i);
         const char *label = s->type ? slot_info(kind, s->type)->name : "-";
         int32_t w = width(label) + 4;
-        if (kind != KIND_FX && s->type && slot_before(sel, kind, i) >= 0) { say(x, y + 2, link_name(kind, s), C1); x += width(link_name(kind, s)) + 3; }
+        if (kind != KIND_FX && s->type && slot_before(ed(), kind, i) >= 0) { say(x, y + 2, link_name(kind, s), C1); x += width(link_name(kind, s)) + 3; }
         if ((int)i == chosen_idx) { box(x, y, w, 11, C0); say(x + 2, y + 2, label, C3); }
         else { frame(x, y, w, 11, s->type ? C1 : C2); say(x + 2, y + 2, label, s->type ? C0 : C1); }
         if (kind == KIND_FX && s->type && s->when != W_ON) box(x + w - 3, y + 1, 2, 2, (int)i == chosen_idx ? C3 : C0);   /* a WHEN mark */
@@ -1029,12 +1168,12 @@ static void paint_chain(void)
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     const slot_t *s;
     const mod_info_t *mi;
-    p = cat(t, "EDIT > TRACK "); p = num(p, sel + 1u, 0); cat(p, " > CHAIN");
+    p = who(cat(t, "EDIT > ")); cat(p, " > CHAIN");
     header(t);
     for (i = 0; i < NSLOT; i++) {
         uint32_t k = i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX, j = k == KIND_RH ? i : k == KIND_PI ? i - NRH : i - NRH - NPI;
         int32_t y = 15 + (int32_t)i * 12 + (k == KIND_PI ? 3 : k == KIND_FX ? 6 : 0);
-        const slot_t *q = slot_of(sel, k, j);
+        const slot_t *q = slot_of(ed(), k, j);
         int on = i == chain_pos % NSLOT;
         uint16_t fg = on ? C3 : C0, dim = on ? C3 : C1;
         char lb[16];
@@ -1042,17 +1181,17 @@ static void paint_chain(void)
         num(cat(cat(lb, KIND_LABEL[k]), " "), j + 1u, 0);
         say(4, y, lb, dim);
         if (!q->type) { say(84, y, "-", dim); continue; }
-        if (k != KIND_FX && slot_before(sel, k, j) >= 0) say(58, y, link_name(k, q), dim);   /* how it joins the one before */
+        if (k != KIND_FX && slot_before(ed(), k, j) >= 0) say(58, y, link_name(k, q), dim);   /* how it joins the one before */
         say(84, y, slot_info(k, q->type)->name, fg);
-        pic_mini(sel, k, j, 138, y, fg, dim);           /* what it gave, step by step */
+        pic_mini(ed(), k, j, 138, y, fg, dim);           /* what it gave, step by step */
     }
     chosen(&kind, &idx);
-    s = slot_of(sel, kind, idx);
+    s = slot_of(ed(), kind, idx);
     mi = slot_info(kind, s->type);
     if (!s->type) say_wrap(4, 146, "EMPTY. PRESETS: PUT A MODULE HERE. SEL HELD: SELECT MOVES IT, PRESETS COPIES IT, ALGO COPIES IT TO ANOTHER TRACK", C1, 38);
     else {
         box(4, 141, 232, 1, C2);
-        pic_slot(sel, kind, idx, 4, 145, 232, 44);      /* the chosen one's picture */
+        pic_slot(ed(), kind, idx, 4, 145, 232, 44);      /* the chosen one's picture */
         for (i = 0; i < 4u && i < mi->np; i++) { names[i] = mi->p[i].name; fmt_slot(kind, s, i, vals[i]); }
         knob_row(KNOB_Y, names, values);
     }
@@ -1070,11 +1209,11 @@ static void paint_slots(void)
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y0 = sec == S_FX ? 30 : 44, y;
     chosen(&kind, &idx);
-    s = slot_of(sel, kind, idx);
+    s = slot_of(ed(), kind, idx);
     mi = slot_info(kind, s->type);
     n = slot_pages(page, &what, &kp);
-    p = cat(t, sec == S_FX ? "FX > TRACK " : "EDIT > TRACK ");
-    p = num(p, sel + 1u, 0);
+    p = cat(t, sec == S_FX ? "FX > " : "EDIT > ");
+    p = on_kit() ? num(cat(p, "LANE "), lane + 1u, 0) : num(cat(p, "TRACK "), sel + 1u, 0);
     p = cat(p, " > ");
     p = cat(p, KIND_LABEL[kind]);
     p = cat(p, " ");
@@ -1107,9 +1246,9 @@ static void paint_slots(void)
         char ab[44];
         brief(mi->about, ab);
         say(4, y, ab, C1);
-        pic_slot(sel, kind, idx, 4, y + 13, 232, 166 - (y + 13));
+        pic_slot(ed(), kind, idx, 4, y + 13, 232, 166 - (y + 13));
         box(4, 168, 232, 1, C2);
-        pic_strip(sel, kind, idx, 4, 172, 232);
+        pic_strip(ed(), kind, idx, 4, 172, 232);
         for (i = 0; i < 4u; i++) {
             uint32_t pi = kp * 4u + i;
             if (pi >= mi->np) continue;
@@ -1119,15 +1258,15 @@ static void paint_slots(void)
         break;
     }
     case PG_FEEL: {
-        const uint8_t *x = tracks[sel].xtra[slot_index(kind, idx)];
+        const uint8_t *x = TR(ed())->xtra[slot_index(kind, idx)];
         y = say_wrap(4, y, XABOUT[kind], C1, 38) + 4;
         box(4, y, 232, 1, C2);
-        bars(sel, 8, y + 6, 224, 176 - y - 6, win_start(sel, 16), 16, 1);
+        bars(ed(), 8, y + 6, 224, 176 - y - 6, win_start(ed(), 16), 16, 1);
         for (i = 0; i < 4u; i++) if (XNAME[kind][i][0]) { names[i] = XNAME[kind][i]; xtra_fmt(kind, x, i, vals[i]); }
         break;
     }
     case PG_LINK: {
-        uint32_t a = (uint32_t)slot_before(sel, kind, idx), l;
+        uint32_t a = (uint32_t)slot_before(ed(), kind, idx), l;
         names[0] = "LINK"; names[1] = "BOTH WAYS"; names[2] = "AMOUNT";
         cat(vals[0], link_name(kind, s));
         cat(vals[1], s->cross ? "ON" : "OFF");
@@ -1137,8 +1276,8 @@ static void paint_slots(void)
                                                     "A, EXCEPT WHERE B HITS", "B FLIPS A'S STEPS, FOR GOOD"};
             uint8_t ha[16], hb[16];
             uint32_t st;
-            rhythm_preview(sel, a, ha, 16);
-            rhythm_preview(sel, idx, hb, 16);
+            rhythm_preview(ed(), a, ha, 16);
+            rhythm_preview(ed(), idx, hb, 16);
             for (l = 0; l < L_RN; l++) {
                 int on = s->link % L_RN == l;
                 uint16_t fg = on ? C3 : C0, dim = on ? C3 : C1;
@@ -1192,7 +1331,7 @@ static void paint_slots(void)
         y = say_wrap(4, y, mi->about, C1, 38) + 4;
         for (i = 0; i < mi->np; i++) {
             char v[28], lv[12];
-            uint16_t d = dest_slot(sel, slot_index(kind, idx), i);
+            uint16_t d = dest_slot(ed(), slot_index(kind, idx), i);
             fmt_slot(kind, s, i, v);
             say(4, y, mi->p[i].name, C0);
             if (dest_routes(d)) {                       /* as set > as it plays now */
@@ -1211,7 +1350,7 @@ static void paint_slots(void)
         for (r = 0; r < NROUTE && y < 218; r++) {
             const route_t *rt = &routes[r];
             char nm[16], b2[40], *q = b2;
-            if (!rt->src || (rt->dest & 0xFFF0u) != (dest_slot(sel, slot_index(kind, idx), 0) & 0xFFF0u) || (rt->dest & 15u) >= 8u) continue;
+            if (!rt->src || (rt->dest & 0xFFF0u) != (dest_slot(ed(), slot_index(kind, idx), 0) & 0xFFF0u) || (rt->dest & 15u) >= 8u) continue;
             q = cat(q, mod_name(rt->src - 1u, nm)); q = cat(q, " > "); cat(q, mi->p[rt->dest & 7u].name);
             say(4, y, b2, C0);
             amount_str(b2, rt->amount);
@@ -1228,12 +1367,14 @@ static void paint_slots(void)
 }
 
 /* ---- LFO: the modulators, their routes, where they go ---- */
-#define NPART (NTRACK + 1u + NMOD)                       /* where a route can go: 8 tracks (their voices too), the clock, 8 modulators */
+#define NPART (NSEQ + 1u + NMOD)                         /* where a route can go: 8 tracks (their voices too), 8 drum lanes, the clock, 8 modulators */
+static int part_ok(uint32_t p) { return p < NTRACK || p >= NSEQ || kit_track() < NTRACK; }   /* (lanes: with a drum machine) */
 static void part_name(uint32_t part, char *b)
 {
     if (part < NTRACK) num(cat(b, "TRACK "), part + 1u, 0);
-    else if (part == NTRACK) cat(b, "CLOCK");
-    else mod_name(part - NTRACK - 1u, b);
+    else if (part < NSEQ) num(cat(b, "LANE "), part - NTRACK + 1u, 0);
+    else if (part == NSEQ) cat(b, "CLOCK");
+    else mod_name(part - NSEQ - 1u, b);
 }
 static int filled_slot(uint32_t t, uint32_t m, uint32_t *kind, uint32_t *idx)   /* the m-th filled slot of track t */
 {
@@ -1246,30 +1387,30 @@ static int filled_slot(uint32_t t, uint32_t m, uint32_t *kind, uint32_t *idx)   
 static uint32_t filled(uint32_t t) { return stack_used(t, KIND_RH) + stack_used(t, KIND_PI) + stack_used(t, KIND_FX); }
 static uint32_t snd_pages(uint32_t t, const spage_t **pg)   /* a track's sound's pages */
 {
-    uint32_t n, e = tracks[t].snd[S_ENGINE];
-    *pg = sound_pages(e < E_N ? e : 0u, &n);
+    uint32_t n, e = TR(t)->snd[S_ENGINE];
+    *pg = t >= NTRACK ? lane_pages(&n) : sound_pages(e < E_N ? e : 0u, &n);
     return n;
 }
 static uint32_t part_modules(uint32_t part)            /* a track: its steps, its modules, its sound's pages */
 {
     const spage_t *pg;
-    return part < NTRACK ? 1u + filled(part) + snd_pages(part, &pg) : 1u;
+    return part < NSEQ ? 1u + filled(part) + snd_pages(part, &pg) : 1u;
 }
 static void module_name(uint32_t part, uint32_t m, char *b)
 {
     uint32_t kind, idx;
     b[0] = 0;
-    if (part < NTRACK) {
+    if (part < NSEQ) {
         if (m == 0u) cat(b, "STEPS, DIVIDER");
         else if (m <= filled(part) && filled_slot(part, m - 1u, &kind, &idx)) cat(b, slot_info(kind, slot_of(part, kind, idx)->type)->name);
         else { const spage_t *pg; uint32_t np = snd_pages(part, &pg); cat(b, pg[(m - 1u - filled(part)) % np].name); }
-    } else if (part == NTRACK) cat(b, "TEMPO, SWING");
-    else cat(b, MOD_INFO[mods[part - NTRACK - 1u].type].name);
+    } else if (part == NSEQ) cat(b, "TEMPO, SWING");
+    else cat(b, MOD_INFO[mods[part - NSEQ - 1u].type].name);
 }
 static uint32_t module_knobs(uint32_t part, uint32_t m, uint16_t *out)   /* its destinations */
 {
     uint32_t n = 0, j, kind, idx;
-    if (part < NTRACK) {
+    if (part < NSEQ) {
         if (m == 0u) {
             for (j = 0; j < 3u; j++) out[n++] = (uint16_t)(0x2000u | part << 4 | j);
         } else if (m <= filled(part) && filled_slot(part, m - 1u, &kind, &idx)) {
@@ -1283,8 +1424,8 @@ static uint32_t module_knobs(uint32_t part, uint32_t m, uint16_t *out)   /* its 
             uint32_t np = snd_pages(part, &pg), q = (m - 1u - filled(part)) % np;
             for (j = 0; j < 4u; j++) if (pg[q].p[j] < NS && pg[q].p[j] != S_ENGINE) out[n++] = (uint16_t)(0x4000u | part << 6 | pg[q].p[j]);
         }
-    } else if (part == NTRACK) { out[n++] = 0x3000u; out[n++] = 0x3001u; }
-    else { uint32_t mm = part - NTRACK - 1u; for (j = 0; j < MOD_INFO[mods[mm].type].np; j++) out[n++] = (uint16_t)(0x5000u | mm << 4 | j); }
+    } else if (part == NSEQ) { out[n++] = 0x3000u; out[n++] = 0x3001u; }
+    else { uint32_t mm = part - NSEQ - 1u; for (j = 0; j < MOD_INFO[mods[mm].type].np; j++) out[n++] = (uint16_t)(0x5000u | mm << 4 | j); }
     return n;
 }
 static void where_of(uint32_t dest, uint32_t *part, uint32_t *m, uint32_t *k)   /* a destination's part, module, knob */
@@ -1292,10 +1433,10 @@ static void where_of(uint32_t dest, uint32_t *part, uint32_t *m, uint32_t *k)   
     uint32_t p, mm, j, n;
     uint16_t list[16];
     for (p = 0; p < NPART; p++)
-        for (mm = 0; mm < part_modules(p); mm++)
+        for (mm = 0; mm < part_modules(p) && part_ok(p); mm++)
             for (j = 0, n = module_knobs(p, mm, list); j < n; j++)
                 if (list[j] == dest) { *part = p; *m = mm; *k = j; return; }
-    *part = sel; *m = 0; *k = 0;
+    *part = ed(); *m = 0; *k = 0;
 }
 static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, by its own name */
 {
@@ -1304,7 +1445,7 @@ static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, 
     b[0] = 0;
     switch (d >> 12) {
     case 1: {
-        const slot_t *s = slot_of((d >> 8) & 7u, ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX,
+        const slot_t *s = slot_of((d >> 8) & 15u, ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX,
                                   ((d >> 4) & 15u) < NRH ? ((d >> 4) & 15u) : ((d >> 4) & 15u) < NRH + NPI ? ((d >> 4) & 15u) - NRH : ((d >> 4) & 15u) - NRH - NPI);
         uint32_t kind = ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX;
         if (c < 8u) cat(b, c < slot_info(kind, s->type)->np ? slot_info(kind, s->type)->p[c].name : "");
@@ -1313,7 +1454,7 @@ static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, 
     }
     case 2: cat(b, TW[c % 3u]); break;
     case 3: cat(b, c ? "SWING" : "TEMPO"); break;
-    case 4: { uint32_t e = tracks[(d >> 6) & 7u].snd[S_ENGINE]; cat(b, sound_param(e < E_N ? e : 0u, d & 63u)->name); break; }
+    case 4: { uint32_t e = TR((d >> 6) & 15u)->snd[S_ENGINE]; cat(b, sound_param(e < E_N ? e : 0u, d & 63u)->name); break; }
     case 5: cat(b, MOD_INFO[mods[(d >> 4) & 7u].type].p[c & 7u].name); break;
     default: break;
     }
@@ -1332,11 +1473,11 @@ static uint16_t where_default(void)
     int32_t lo, hi;
     uint32_t m;
     if (where_new && dest_range(where_new, &lo, &hi)) return where_new;
-    for (m = 0; filled_slot(sel, m, &kind, &idx); m++)  /* the track's first module with knobs */
-        if (slot_info(kind, slot_of(sel, kind, idx)->type)->np) return dest_slot(sel, slot_index(kind, idx), 0);
+    for (m = 0; filled_slot(ed(), m, &kind, &idx); m++)  /* the track's first module with knobs */
+        if (slot_info(kind, slot_of(ed(), kind, idx)->type)->np) return dest_slot(ed(), slot_index(kind, idx), 0);
     {
         uint32_t e = env_engine();
-        return (uint16_t)(0x4000u | sel << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : A_CUTOFF));
+        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : A_CUTOFF));
     }
 }
 
@@ -1644,14 +1785,13 @@ static void pic_sends(const uint8_t *snd)
 static void paint_env(void)
 {
     static const char *const F[] = {"ENV", "NEXT PAGE", "PRESETS", "A SOUND", "ALGO", "TRACK"};
-    uint8_t *snd = tracks[sel].snd;
+    uint8_t *snd = TR(ed())->snd;
     uint32_t r, n, e = env_engine();
     const spage_t *pg = env_page(&n);
     char t[48], vals[4][12], n1[5], *p;
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
-    p = cat(t, "ENV > TRACK ");
-    p = num(p, sel + 1u, 0);
+    p = who(cat(t, "ENV > "));
     cat(cat(p, " > "), pg->name);
     header(t);
     pagedots(14, n, page < n ? page : 0u);
@@ -1663,7 +1803,7 @@ static void paint_env(void)
         glyphs(PX, PY + 4, EN[e], C0, 2);
         if (snd[S_PRESET]) { p = cat(t, "FROM "); cat(p, sound_preset_name(snd[S_PRESET] - 1u)); say(PX, PY + 28, t, C1); }
         say(PX, PY + 40, "NOTE", C1);
-        say(PX + 30, PY + 40, played[sel] ? note_name(now_note[sel], n1) : "--", now_gate[sel] ? C0 : C1);
+        say(PX + 30, PY + 40, played[ed()] ? note_name(now_note[ed()], n1) : "--", now_gate[ed()] ? C0 : C1);
         if (e == E_FM) pic_algo(snd[F_ALGO], -1, PX + 116, 30);   /* (smaller, beside the name) */
         else if (e == E_DRUMS) { char b[12]; glyphs(PX, PY + 62, sound_value(e, D_DRUM, snd[D_DRUM], b), C0, 2); }
         else {
@@ -1711,7 +1851,7 @@ static void paint_env(void)
     default: {
         char b[16];
         say(PX, PY + 10, "NOTE", C1);
-        glyphs(PX, PY + 22, played[sel] ? note_name(now_note[sel], n1) : "--", now_gate[sel] ? C0 : C1, 2);
+        glyphs(PX, PY + 22, played[ed()] ? note_name(now_note[ed()], n1) : "--", now_gate[ed()] ? C0 : C1, 2);
         p = cat(t, "PITCH ");
         cat(p, sound_value(e, S_TUNE, snd[S_TUNE], b));
         say(PX + 100, PY + 22, t, C0);
@@ -1934,14 +2074,15 @@ static void paint_sel(void)
     const char *r[24];
     uint32_t n = 0, i;
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
-    if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
+    if (sec == S_SEQ && on_kit()) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE LANE 1-8"; }
+    else if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
     if (sec == S_HOME && page == HP_GENERATE) { r[n++] = "NOTHING"; r[n++] = "LET GO: BUILD THE TRACKS"; }
     r[n++] = "OCT- HELD"; r[n++] = "CLEAR: 1 S STEPS, 2 S ALL";
     r[n++] = "OCT+"; r[n++] = "UNDO THE LAST CLEAR";
     if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
         r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
         r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT";
-        r[n++] = "ALGO"; r[n++] = "COPY IT TO THE NEXT TRACK";
+        r[n++] = "ALGO"; r[n++] = on_kit() ? "COPY IT TO THE NEXT LANE" : "COPY IT TO THE NEXT TRACK";
     }
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
     r[n++] = "PLAY"; r[n++] = "FROM THE TOP";
@@ -1957,7 +2098,8 @@ static void paint_sel(void)
         int32_t bw = (int32_t)(el > 2000u ? 2000u : el) * 216 / 2000;
         box(10, 34, 216, 1, C1); box(10 + 108, 31, 1, 7, C1);
         box(10, 32, bw, 5, C0);
-        say(10, 39, clr_stage >= 2u ? "THE WHOLE TRACK: CLEARED" : clr_stage ? "THE STEPS: CLEARED. ON: THE TRACK" : "THE STEPS AT 1 S, THE TRACK AT 2 S", C0);
+        if (on_kit()) say(10, 39, clr_stage >= 2u ? "THE WHOLE LANE: CLEARED" : clr_stage ? "ITS STEPS: CLEARED. ON: THE LANE" : "THE LANE'S STEPS AT 1 S, ALL AT 2 S", C0);
+        else say(10, 39, clr_stage >= 2u ? "THE WHOLE TRACK: CLEARED" : clr_stage ? "THE STEPS: CLEARED. ON: THE TRACK" : "THE STEPS AT 1 S, THE TRACK AT 2 S", C0);
     }
     for (i = 0; i + 1u < n; i += 2u) {
         int32_t y = 48 + (int32_t)(i / 2u) * 17, bw = width(r[i]) + 4;
@@ -2013,7 +2155,7 @@ static int key_has_role(uint32_t k)                     /* the key does somethin
 
 static uint32_t playing_key(void)                       /* the key of the chosen track's note (an octave that fits) */
 {
-    int32_t k = (int32_t)now_note[sel] - 53 - 12 * octave;
+    int32_t k = (int32_t)now_note[ed()] - 53 - 12 * octave;
     while (k < 0) k += 12;
     while (k > 26) k -= 12;
     return (uint32_t)k;
@@ -2022,12 +2164,12 @@ static uint32_t playing_key(void)                       /* the key of the chosen
 static void lights(void)
 {
     static const uint8_t SECBTN[7] = {HB_BTN_HOME, HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_FX, HB_BTN_LFO, HB_BTN_ENV, HB_BTN_GLO};
-    uint32_t i, k, len = track_len(sel);
+    uint32_t i, k, len = track_len(ed());
     for (i = 0; i < 7u; i++) led(SECBTN[i], sec == i || (i == S_EDIT && sec == S_CHAIN) || (i == S_LFO && lfo_held) ? 1u : 0u);
     led(HB_BTN_PLAY, running ? 1u : 0u);
     led(HB_BTN_REC, rec_on ? 1u : 0u);
     led(HB_BTN_SEL, sel_held ? 1u : 0u);
-    led(HB_BTN_ARP, arp_fill ? 1u : track_has(sel, F_ARP) >= 0 ? 2u : 0u);   /* glows: the track has one */
+    led(HB_BTN_ARP, arp_fill ? 1u : track_has(ed(), F_ARP) >= 0 ? 2u : 0u);   /* glows: the track has one */
     led(HB_BTN_SAVE, save_held ? 1u : 0u);
     if (sec == S_SEQ && !rec_on) { led(HB_BTN_OCT_DOWN, step_page > 0u ? 1u : 0u); led(HB_BTN_OCT_UP, (step_page + 1u) * 16u < len ? 1u : 0u); }
     else { led(HB_BTN_OCT_DOWN, octave < 0 ? 1u : 0u); led(HB_BTN_OCT_UP, octave > 0 ? 1u : 0u); }
@@ -2040,27 +2182,29 @@ static void lights(void)
                 else on = w < PF_N ? ((perf >> w) & 1u || (w == PF_FILL && fill_on) ? 1u : 2u) : 0u;
             } else if (sec == S_HOME && page == HP_GENERATE && b >= 0) on = b < 8 && (uint32_t)b < ntr() ? (gen.lock >> b & 1u ? 1u : 2u) : 0u;
             else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
+            else if (on_kit() && sec == S_SEQ && sel_held && b >= 0 && b < (int)NLANE) on = lanes[b].mute ? 2u : 1u;   /* (the lanes' mutes) */
+            else if (on_kit() && sec != S_SEQ && w >= 0 && w < (int)NLANE) on = now_gate[NTRACK + (uint32_t)w] ? 1u : (uint32_t)w == lane ? 2u : 0u;
             else if ((sec == S_HOME || sec == S_SEQ) && b >= 0 && b < 8) on = (uint32_t)b == sel ? 1u : (uint32_t)b < ntr() ? 2u : 0u;
             else if (sec == S_SEQ && w >= 0) {
                 uint32_t st = step_page * 16u + (uint32_t)w;
-                if (st < len) on = (held_steps >> w) & 1u ? 1u : running && pos[sel] == st ? 1u : tracks[sel].note[st] <= 127u ? 2u : 0u;
+                if (st < len) on = (held_steps >> w) & 1u ? 1u : running && pos[ed()] == st ? 1u : TR(ed())->note[st] <= 127u ? 2u : 0u;
             } else if (sec == S_EDIT && b >= 0) {
                 for (i = 0; i < 6u; i++)
                     if (EDIT_BLACK[i] == (uint8_t)b) {
-                        const slot_t *s = slot_of(sel, i < NRH ? KIND_RH : KIND_PI, i % NRH);
+                        const slot_t *s = slot_of(ed(), i < NRH ? KIND_RH : KIND_PI, i % NRH);
                         on = i == e_slot ? 1u : s->type ? 2u : 0u;
                     }
-            } else if (sec == S_FX && b >= 0 && b < (int)NFX) on = (uint32_t)b == f_slot ? 1u : tracks[sel].fx[b].type ? 2u : 0u;
+            } else if (sec == S_FX && b >= 0 && b < (int)NFX) on = (uint32_t)b == f_slot ? 1u : slot_of(ed(), KIND_FX, (uint32_t)b)->type ? 2u : 0u;
             else if (sec == S_CHAIN && b >= 0) {
                 for (i = 0; i < NSLOT; i++)
                     if (CHAIN_BLACK[i] == (uint8_t)b) {
                         uint32_t kk = i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX;
-                        const slot_t *s = slot_of(sel, kk, kk == KIND_RH ? i : kk == KIND_PI ? i - NRH : i - NRH - NPI);
+                        const slot_t *s = slot_of(ed(), kk, kk == KIND_RH ? i : kk == KIND_PI ? i - NRH : i - NRH - NPI);
                         on = i == chain_pos % NSLOT ? 1u : s->type ? 2u : 0u;
                     }
             }
             else if (sec == S_LFO && b >= 0 && b < (int)NMOD) on = (uint32_t)b == mod_sel ? 1u : mods[b].type ? 2u : 0u;
-            else if (sec != S_SEQ && !key_has_role(k) && now_gate[sel] && k == playing_key()) on = 1u;   /* the note playing */
+            else if (sec != S_SEQ && !on_kit() && !key_has_role(k) && now_gate[ed()] && k == playing_key()) on = 1u;   /* the note playing */
         }
         led(HB_LED_KEY(k), on);
     }
@@ -2084,19 +2228,19 @@ void ui_draw(uint32_t full)
     if (save_held && !save_done && now - save_ms >= 700u) { save_done = 1u; toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); }
     if (clr_held && !sel_held) clr_held = 0;
     if (clr_held && clr_stage == 0u && now - clr_ms >= 1000u) {   /* SEL + OCT- held a second: the steps */
-        seq_clear_steps(sel); clr_stage = 1u; cursor = 0; step_page = 0; held_steps = 0;
-        toast("STEPS CLEARED. HOLD ON: THE WHOLE TRACK");
+        seq_clear_steps(ed()); clr_stage = 1u; cursor = 0; step_page = 0; held_steps = 0;
+        toast(on_kit() ? "LANE'S STEPS CLEARED. HOLD ON: ALL OF IT" : "STEPS CLEARED. HOLD ON: THE WHOLE TRACK");
     }
     if (clr_held && clr_stage == 1u && now - clr_ms >= 2000u) {   /* two: the track (the undo keeps it as before both) */
         clr_stage = 2u;
         seq_undo();                                     /* (back to before the steps went, so one undo brings all of it back) */
-        seq_clear_track(sel);
-        toast("TRACK CLEARED: STEPS AND STEPS, ITS SOUND KEPT");
+        seq_clear_track(ed());
+        toast(on_kit() ? "LANE CLEARED: ITS STEPS, ITS SOUND KEPT" : "TRACK CLEARED: STEPS AND STEPS, ITS SOUND KEPT");
     }
     if (clr_held) dirty = 1u;
     if (note_on <= 127u && now - note_ms > 300u) { voice_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
-    if (running && !rec_on && !held_steps && track_len(sel) > 16u && now - page_ms > 4000u && step_page != pos[sel] / 16u) {
-        step_page = pos[sel] / 16u;                     /* left alone, the step page follows the playhead */
+    if (running && !rec_on && !held_steps && track_len(ed()) > 16u && now - page_ms > 4000u && step_page != pos[ed()] / 16u) {
+        step_page = pos[ed()] / 16u;                     /* left alone, the step page follows the playhead */
         dirty = 1u;
     }
     lights();
@@ -2126,10 +2270,46 @@ void ui_note(uint32_t key, uint32_t vel)
     ui_key(key, vel);
 }
 
+static void hear(uint32_t note, uint32_t vel)          /* a step's note, heard (stopped): the voice, or the lane */
+{
+    if (on_kit()) { if (vel) voice_lane_hit(lane, note, vel); }
+    else voice_key(sel, note, vel);
+}
+static void ensure_steps(uint32_t t)                    /* written steps must play: STEPS in its rhythm stack (OR) */
+{
+    uint32_t k;
+    int i;
+    for (k = 0; k < NRH; k++) if (slot_of(t, KIND_RH, k)->type == R_STEPS) return;
+    if ((i = slot_add(t, KIND_RH)) < 0) { toast(t >= NTRACK ? "THE KIT'S MODULES ARE ALL IN USE" : "NO EMPTY RHYTHM SLOT"); return; }
+    slot_type(t, KIND_RH, (uint32_t)i, R_STEPS);
+    slot_of(t, KIND_RH, (uint32_t)i)->link = L_OR;
+}
+static void kit_hit(uint32_t l, uint32_t vel)           /* a lane's key, or its MIDI drum note: it plays, it's chosen; REC keeps it */
+{
+    track_t *tr = TR(NTRACK + l);
+    uint32_t s;
+    voice_lane_hit(l, 48u, vel);
+    if (sec != S_SEQ) choose_lane(l);
+    if (!rec_on) return;
+    s = sec == S_SEQ || !running ? cursor % MAXSTEP : pos[NTRACK + l] % MAXSTEP;   /* (step record: this step, in its lane) */
+    if (s >= track_len(NTRACK + l)) return;
+    if (tr->note[s] > 127u) { tr->note[s] = 48u; tr->gate[s] = 4u; }
+    tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
+    ensure_steps(NTRACK + l);
+    seq_preview();
+    dirty = 1u;
+}
+
 void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys or MIDI: on the chosen track's voice; with REC, recorded */
 {
-    track_t *tr = &tracks[sel];
+    track_t *tr = TR(ed());
     uint32_t s;
+    if (on_kit()) {                                     /* the drum machine: a General MIDI drum note, its lane */
+        uint32_t l = lane_of_note(key);
+        if (vel) shadow_add(key);
+        if (l < NLANE && vel) kit_hit(l, vel);
+        return;
+    }
     voice_key(sel, key, vel);
     if (vel) shadow_add(key);                           /* (SHADOW hears every key) */
     if (!vel || !rec_on) return;
@@ -2138,19 +2318,19 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
         if (tr->note[s] > 127u) tr->gate[s] = 8u;
         tr->note[s] = (uint8_t)key;
         tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
-        last_note[sel] = (uint8_t)key;
-        cursor = (s + 1u) % track_len(sel);
+        last_note[ed()] = (uint8_t)key;
+        cursor = (s + 1u) % track_len(ed());
         step_page = cursor / 16u;
         page_ms = H->ms();
         seq_preview();
         dirty = 1u;
         return;
     }
-    s = running ? pos[sel] % MAXSTEP : cursor % MAXSTEP;
+    s = running ? pos[ed()] % MAXSTEP : cursor % MAXSTEP;
     tr->note[s] = (uint8_t)key;
     tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
-    last_note[sel] = (uint8_t)key;
-    if (!running) cursor = (cursor + 1u) % track_len(sel);
+    last_note[ed()] = (uint8_t)key;
+    if (!running) cursor = (cursor + 1u) % track_len(ed());
     seq_preview();
     dirty = 1u;
 }
@@ -2190,17 +2370,24 @@ static void edit_button(void)                           /* EDIT: CHAIN; again: t
 
 static void choose_track(uint32_t t)
 {
-    if (t >= ntr()) { char b[40]; num(cat(b, "TRACKS IN USE: "), ntr(), 0); toast(b); return; }
+    if (t >= ntr() && !(sel_held && sec == S_SEQ && on_kit())) { char b[40]; num(cat(b, "TRACKS IN USE: "), ntr(), 0); toast(b); return; }
+    if (sel_held && sec == S_SEQ && on_kit()) {         /* the drum machine's SEQ: SEL + black key 1-8 mutes a lane */
+        char b[40], d[16];
+        lanes[t % NLANE].mute = !lanes[t % NLANE].mute; sel_used = 1u;
+        cat(cat(cat(num(cat(b, "LANE "), t % NLANE + 1u, 0), " "), drum_of(t % NLANE, d)), lanes[t % NLANE].mute ? ": MUTED" : ": ON");
+        toast(b);
+        return;
+    }
     if (sel_held) { tracks[t].mute = !tracks[t].mute; sel_used = 1u; toast(tracks[t].mute ? "MUTED" : "UNMUTED"); return; }
     if (t != sel) { sel = t; held_steps = 0; step_page = 0; cursor = 0; }
 }
 
 static void step_down(uint32_t w)                       /* SEQ: a white key */
 {
-    track_t *tr = &tracks[sel];
+    track_t *tr = TR(ed());
     uint32_t st = step_page * 16u + w, bit = 1u << w;
     uint32_t was = cursor;
-    if (st >= track_len(sel)) { char b[40]; num(cat(b, "THIS TRACK HAS STEPS 1-"), track_len(sel), 0); toast(b); return; }
+    if (st >= track_len(ed())) { char b[40]; num(cat(b, on_kit() ? "THIS LANE HAS STEPS 1-" : "THIS TRACK HAS STEPS 1-"), track_len(ed()), 0); toast(b); return; }
     cursor = st;
     page_ms = H->ms();
     if (sel_held) {                                     /* SEL + a step: copy, then paste */
@@ -2215,18 +2402,22 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
     held_st[w] = (uint8_t)st;
     held_turned &= ~bit;
     if (tr->note[st] <= 127u) { if (was == st) held_on |= bit; else held_on &= ~bit; }   /* (the selected one: off on a tap) */
-    else { held_on &= ~bit; tr->note[st] = last_note[sel]; tr->vel[st] = 100u; tr->gate[st] = 8u; seq_preview(); }
-    if (page >= SP_TRACK) page = SP_STEP;                /* a step chosen: its knobs */
-    if (!running) voice_key(sel, tr->note[st], tr->vel[st]);   /* stopped: hear it */
+    else {
+        held_on &= ~bit; tr->note[st] = last_note[ed()]; tr->vel[st] = 100u; tr->gate[st] = (uint8_t)(on_kit() ? 4u : 8u);
+        if (on_kit()) ensure_steps(ed());
+        seq_preview();
+    }
+    if (on_kit() ? page >= KP_LANE : page >= SP_TRACK) page = SP_STEP;   /* a step chosen: its knobs */
+    if (!running) hear(tr->note[st], tr->vel[st]);     /* stopped: hear it */
 }
 
 static void step_up(uint32_t w)
 {
-    track_t *tr = &tracks[sel];
+    track_t *tr = TR(ed());
     uint32_t bit = 1u << w, st = held_st[w];
     if (!(held_steps & bit)) return;
     held_steps &= ~bit;
-    if (!running) voice_key(sel, tr->note[st] <= 127u ? tr->note[st] : last_note[sel], 0);
+    if (!running) hear(tr->note[st] <= 127u ? tr->note[st] : last_note[ed()], 0);
     if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on the selected note: off */
 }
 
@@ -2234,12 +2425,18 @@ static void key_down(uint32_t k, uint32_t vel)
 {
     int b = BLACK_OF[k], w = WHITE_OF[k];
     uint32_t role = KR_PLAY, i;
+    if (on_kit() && w >= 0 && w < (int)NLANE && (rec_on || sec != S_SEQ) && !(sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE))) {
+        kit_hit((uint32_t)w, vel ? vel : 100u);         /* the drum machine: white keys 1-8 hit its lanes (and choose them) */
+        key_role[k] = KR_DRUM;
+        dirty = 1u;
+        return;
+    }
     if (!rec_on) switch (sec) {
     case S_HOME: case S_SEQ:
         if (sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE)) {   /* white keys: actions; black keys: mutes */
             if (w >= 0 && w < PF_N) {
                 if (w == PF_JUMP) perf_jump = perf_jump + 1u;
-                else if (w == PF_REROLL) { seq_reroll(sel); toast("RE-ROLLED: THE TRACK'S DICE"); }
+                else if (w == PF_REROLL) { seq_reroll(ed()); toast("RE-ROLLED: THE TRACK'S DICE"); }
                 else if (w == PF_FILL) fill_on = 1u;
                 else perf |= 1u << w;
             }
@@ -2372,9 +2569,9 @@ static void lfo_knob(uint32_t k, int32_t arg)
         }
         if (k == 0u) {                                  /* the next part with somewhere to go */
             int32_t pp = (int32_t)part;
-            do { pp += arg > 0 ? 1 : -1; } while (pp >= 0 && pp < (int32_t)NPART && !module_knobs((uint32_t)pp, (uint32_t)pp < NTRACK && part_modules((uint32_t)pp) > 1u ? 1u : 0u, opts));
+            do { pp += arg > 0 ? 1 : -1; } while (pp >= 0 && pp < (int32_t)NPART && (!part_ok((uint32_t)pp) || !module_knobs((uint32_t)pp, (uint32_t)pp < NSEQ && part_modules((uint32_t)pp) > 1u ? 1u : 0u, opts)));
             if (pp < 0 || pp >= (int32_t)NPART) return;
-            part = (uint32_t)pp; mo = part < NTRACK && part_modules(part) > 1u ? 1u : 0u; ki = 0;
+            part = (uint32_t)pp; mo = part < NSEQ && part_modules(part) > 1u ? 1u : 0u; ki = 0;
         } else if (k == 1u) { mo = (uint32_t)clampi((int32_t)mo + arg, 0, (int32_t)part_modules(part) - 1); ki = 0; }
         else ki = (uint32_t)((int32_t)ki + arg);
         n = module_knobs(part, mo, opts);
@@ -2388,9 +2585,42 @@ static void lfo_knob(uint32_t k, int32_t arg)
     }
 }
 
+static void kit_knob(uint32_t k, int32_t arg)          /* SEQ on the drum machine: the chosen lane's steps, the lane */
+{
+    track_t *tr = TR(ed());
+    uint32_t t = ed();
+    if (page >= KP_N) page = KP_STEP;
+    if (page == KP_LANE) {
+        if (k == 0u) { tr->len = (uint8_t)clampi((int32_t)track_len(t) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(t)) step_page = (track_len(t) - 1u) / 16u; }
+        else if (k == 1u) tr->div = (uint8_t)clampi((int32_t)tr->div + arg, 1, 8);
+        else if (k == 2u) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
+        else tr->mute = arg > 0;
+    } else {
+        uint32_t w, many = held_steps ? held_steps : 1u;
+        for (w = 0; w < 16u; w++) {
+            uint32_t q = held_steps ? held_st[w] : cursor % MAXSTEP;
+            if (!(many & (1u << w))) continue;
+            if (page == KP_STEP) {
+                if (k == 0u) { tr->note[q] = (uint8_t)clampi(tr->note[q] > 127u ? (int32_t)last_note[t] : (int32_t)tr->note[q] + arg, 24, 72); last_note[t] = tr->note[q]; }
+                else if (k == 1u) tr->vel[q] = (uint8_t)clampi((int32_t)tr->vel[q] + arg, 1, 127);
+                else if (k == 2u) tr->flags[q] = (uint8_t)(arg > 0 ? tr->flags[q] | ST_ACCENT : tr->flags[q] & ~ST_ACCENT);
+                else tr->miss[q] = (uint8_t)(100 - clampi(100 - (int32_t)tr->miss[q] + arg, 0, 100));
+            } else {
+                if (k == 0u) tr->late[q] = (uint8_t)clampi((int32_t)tr->late[q] + arg, 0, 24);
+                else if (k == 1u) tr->lockc[q] = (uint8_t)clampi((int32_t)tr->lockc[q] + arg, 0, 128);   /* 0: as set */
+                else if (k == 2u) tr->lockd[q] = (uint8_t)clampi((int32_t)tr->lockd[q] + arg, 0, 128);
+            }
+        }
+        held_turned |= held_steps;
+        if (page == KP_STEP && k == 0u && !held_steps && !running && tr->note[cursor % MAXSTEP] <= 127u)   /* stopped: hear it */
+            voice_lane_hit(lane, tr->note[cursor % MAXSTEP], tr->vel[cursor % MAXSTEP]);
+    }
+    seq_preview();
+}
+
 static void knob(uint32_t k, int32_t arg)
 {
-    track_t *tr = &tracks[sel];
+    track_t *tr = TR(ed());
     if (lfo_held) { route_knob(k, arg); dirty = 1u; return; }
     if (sel_held) { arg *= 10; sel_used = 1u; }        /* SEL: ten at a time */
     switch (sec) {
@@ -2441,18 +2671,19 @@ static void knob(uint32_t k, int32_t arg)
             else set.song_on = arg > 0;
             break;
         }
-        main_knobs(sel, sl, kinds, &n);
+        main_knobs(ed(), sl, kinds, &n);
         if (k < n) { uint32_t i = main_p(kinds[k], sl[k]); slot_set(sl[k], kinds[k], i, slot_get(sl[k], kinds[k], i) + arg); seq_preview(); }
         break;
     }
     case S_SEQ:
+        if (on_kit()) { kit_knob(k, arg); break; }
         if (page <= SP_LOCKS) {                         /* the steps held, else the selected one */
             uint32_t w, many = held_steps ? held_steps : 1u;
             for (w = 0; w < 16u; w++) {
                 uint32_t s = held_steps ? held_st[w] : cursor % MAXSTEP;
                 if (!(many & (1u << w))) continue;
                 if (page == SP_STEP) {
-                    if (k == 0u) { tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? (int32_t)last_note[sel] : (int32_t)tr->note[s] + arg, 0, 127); last_note[sel] = tr->note[s]; }
+                    if (k == 0u) { tr->note[s] = (uint8_t)clampi(tr->note[s] > 127u ? (int32_t)last_note[ed()] : (int32_t)tr->note[s] + arg, 0, 127); last_note[ed()] = tr->note[s]; }
                     else if (k == 1u) tr->vel[s] = (uint8_t)clampi((int32_t)tr->vel[s] + arg, 1, 127);
                     else if (k == 2u) tr->gate[s] = (uint8_t)clampi((int32_t)tr->gate[s] + arg, 1, 16);
                     else tr->flags[s] = (uint8_t)(arg > 0 ? tr->flags[s] | ST_ACCENT : tr->flags[s] & ~ST_ACCENT);
@@ -2467,7 +2698,7 @@ static void knob(uint32_t k, int32_t arg)
             }
             held_turned |= held_steps;
         } else if (page == SP_TRACK) {
-            if (k == 0u) { tr->len = (uint8_t)clampi((int32_t)track_len(sel) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(sel)) step_page = (track_len(sel) - 1u) / 16u; }
+            if (k == 0u) { tr->len = (uint8_t)clampi((int32_t)track_len(ed()) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(ed())) step_page = (track_len(ed()) - 1u) / 16u; }
             else if (k == 1u) tr->div = (uint8_t)clampi((int32_t)tr->div + arg, 1, 8);
             else if (k == 2u) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
             else tr->mute = arg > 0;
@@ -2483,7 +2714,7 @@ static void knob(uint32_t k, int32_t arg)
         uint32_t kind, idx, what, kp;
         slot_t *s;
         chosen(&kind, &idx);
-        s = slot_of(sel, kind, idx);
+        s = slot_of(ed(), kind, idx);
         slot_pages(page, &what, &kp);
         if (what == PG_KNOBS) { uint32_t i = kp * 4u + k; if (i < slot_info(kind, s->type)->np) { slot_set(s, kind, i, slot_get(s, kind, i) + arg); hint_set(slot_index(kind, idx), i); } }
         else if (what == PG_FEEL) xtra_turn(kind, tr->xtra[slot_index(kind, idx)], k, arg);
@@ -2503,7 +2734,7 @@ static void knob(uint32_t k, int32_t arg)
         uint32_t kind, idx;
         slot_t *s;
         chosen(&kind, &idx);
-        s = slot_of(sel, kind, idx);
+        s = slot_of(ed(), kind, idx);
         if (k < slot_info(kind, s->type)->np) { slot_set(s, kind, k, slot_get(s, kind, k) + arg); hint_set(slot_index(kind, idx), k); seq_preview(); }
         break;
     }
@@ -2513,6 +2744,9 @@ static void knob(uint32_t k, int32_t arg)
         int32_t v;
         if (i >= NS) break;
         v = clampi((int32_t)tr->snd[i] + arg, 0, sound_param(e, i)->hi);
+        if (on_kit() && i == D_DRUM && v == DR_KIT) v = clampi(v + (arg > 0 ? 1 : -1), 0, DR_N - 1);   /* (a lane: one drum, never KIT) */
+        if (on_kit() && i == D_DRUM && v == DR_KIT) v = (int32_t)tr->snd[i];
+        if (i == S_ENGINE && on_kit()) break;
         if (i == S_ENGINE) {                            /* another engine: its first sound, the level and sends kept */
             if ((uint32_t)v != tr->snd[S_ENGINE]) {
                 char t[24], b[12];
@@ -2548,17 +2782,37 @@ static void knob(uint32_t k, int32_t arg)
 static void browse(int32_t arg)                         /* PRESETS: what goes in the chosen place */
 {
     switch (sec) {
-    case S_SEQ: set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N); break;
+    case S_SEQ:
+        if (on_kit()) {                                 /* the drum machine: its lanes */
+            char b[32], d[16];
+            choose_lane((uint32_t)wrap((int32_t)lane + arg, NLANE));
+            cat(cat(num(cat(b, "LANE "), lane + 1u, 0), " "), drum_of(lane, d));
+            toast(b);
+        }
+        else set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
+        break;
     case S_GLO: if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2); break;
-    case S_ENV: {                                       /* a factory sound for the chosen track */
-        uint8_t *snd = tracks[sel].snd;
-        uint32_t np = sound_npresets(), cur = snd[S_PRESET] ? snd[S_PRESET] - 1u : np - 1u, nx, n;
-        char b[32];
-        nx = (uint32_t)wrap((int32_t)cur + (snd[S_PRESET] || arg < 0 ? arg : arg - 1), (int32_t)np);
-        sound_preset(snd, nx);
-        sound_pages(env_engine(), &n);
+    case S_ENV: {                                       /* a factory sound for the chosen track, or a kit (the drum machine, here) */
+        uint32_t np = sound_npresets(), nk = kit_count(), n;
+        char b[48];
+        if (on_kit()) {                                 /* the kits, then none: the track plays its own sound again */
+            int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk);
+            if ((uint32_t)nx >= nk) { kit_park(); cat(num(cat(b, "NO DRUM MACHINE: TRACK "), sel + 1u, 0), " AS IT WAS"); }
+            else { kit_load(sel, (uint32_t)nx); cat(cat(b, "KIT: "), kit_name((uint32_t)nx)); }
+        } else {
+            uint8_t *snd = tracks[sel].snd;
+            uint32_t cur = snd[S_PRESET] ? snd[S_PRESET] - 1u : np - 1u, nx;
+            nx = (uint32_t)wrap((int32_t)cur + (snd[S_PRESET] || arg < 0 ? arg : arg - 1), (int32_t)(np + nk));
+            if (nx >= np) {                             /* past the sounds: the kits (the drum machine comes to this track) */
+                uint32_t was = kit_track();
+                kit_load(sel, nx - np);
+                choose_lane(lane);
+                if (was < NTRACK && was != sel) cat(num(cat(cat(cat(b, "KIT: "), kit_name(nx - np)), ", MOVED FROM TRACK "), was + 1u, 0), "");
+                else cat(cat(b, "KIT: "), kit_name(nx - np));
+            } else { sound_preset(snd, nx); cat(cat(b, "SOUND: "), sound_preset_name(nx)); }
+        }
+        env_page(&n);
         if (page >= n) page = 0;
-        cat(cat(b, "SOUND: "), sound_preset_name(nx));
         toast(b);
         break;
     }
@@ -2567,17 +2821,21 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         int32_t ty;
         chosen(&kind, &idx);
         if (sel_held) {                                 /* SEL: a copy, into the next empty slot of its stack */
-            int j = slot_copy(sel, kind, idx, sel);
+            int j = slot_copy(ed(), kind, idx, ed());
             char b[40];
             sel_used = 1u;
-            if (!slot_of(sel, kind, idx)->type) { toast("NOTHING HERE TO COPY"); break; }
+            if (!slot_of(ed(), kind, idx)->type) { toast("NOTHING HERE TO COPY"); break; }
+            if (j == -2) { toast("THE KIT'S MODULES ARE ALL IN USE"); break; }
             if (j < 0) { cat(cat(cat(b, "NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); break; }
             num(cat(cat(cat(b, "COPIED TO "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0);
             toast(b);
             break;
         }
-        ty = clampi((int32_t)slot_of(sel, kind, idx)->type + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
-        if ((uint32_t)ty != slot_of(sel, kind, idx)->type) { slot_type(sel, kind, idx, (uint32_t)ty); page = 0; }
+        ty = clampi((int32_t)slot_of(ed(), kind, idx)->type + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
+        if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
+            if (slot_type(ed(), kind, idx, (uint32_t)ty) < 0) { char b[48]; cat(num(cat(b, "THE KIT'S "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
+            page = 0;
+        }
         break;
     }
     case S_LFO: {
@@ -2598,8 +2856,8 @@ static void encoder(uint32_t id, int32_t arg)
         char b[40];
         chosen(&kind, &idx);
         sel_used = 1u;
-        if (!slot_of(sel, kind, idx)->type) toast("NOTHING HERE TO MOVE");
-        else if ((j = slot_move(sel, kind, idx, arg)) < 0) toast(arg < 0 ? "IT'S FIRST ALREADY" : "IT'S LAST ALREADY");
+        if (!slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO MOVE");
+        else if ((j = slot_move(ed(), kind, idx, arg)) < 0) toast(arg < 0 ? "IT'S FIRST ALREADY" : "IT'S LAST ALREADY");
         else {
             uint32_t si = slot_index(kind, (uint32_t)j);
             if (sec == S_CHAIN) chain_pos = si;
@@ -2615,9 +2873,16 @@ static void encoder(uint32_t id, int32_t arg)
         char b[48], *q;
         chosen(&kind, &idx);
         sel_used = 1u;
-        if (!slot_of(sel, kind, idx)->type) toast("NOTHING HERE TO COPY");
+        if (on_kit()) {                                 /* the drum machine: to the next lane */
+            uint32_t l2 = (uint32_t)wrap((int32_t)lane + (arg < 0 ? -1 : 1), NLANE);
+            if (!slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO COPY");
+            else if ((j = slot_copy(ed(), kind, idx, NTRACK + l2)) == -2) toast("THE KIT'S MODULES ARE ALL IN USE");
+            else if (j < 0) { q = num(cat(b, "LANE "), l2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
+            else { q = num(cat(b, "COPIED TO LANE "), l2 + 1u, 0); num(cat(cat(cat(q, ", "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0); toast(b); }
+        }
+        else if (!slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO COPY");
         else if (t2 == sel) toast("ONE TRACK IN USE (GLO > TRACKS)");
-        else if ((j = slot_copy(sel, kind, idx, t2)) < 0) { q = num(cat(b, "TRACK "), t2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
+        else if ((j = slot_copy(ed(), kind, idx, t2)) < 0) { q = num(cat(b, "TRACK "), t2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
         else { q = num(cat(b, "COPIED TO TRACK "), t2 + 1u, 0); num(cat(cat(cat(q, ", "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0); toast(b); }
     }
     else if (id == HB_ENC_SELECT && sec == S_CHAIN) chain_pos = (uint32_t)clampi((int32_t)(chain_pos % NSLOT) + arg, 0, NSLOT - 1);
@@ -2631,11 +2896,11 @@ static void encoder(uint32_t id, int32_t arg)
 
 static void arp_here(void)                              /* ARP: the track's arpeggiator, added if it has none */
 {
-    int k = track_has(sel, F_ARP);
+    int k = track_has(ed(), F_ARP);
     if (k < 0) {
-        k = slot_add(sel, KIND_FX);
+        k = slot_add(ed(), KIND_FX);
         if (k < 0) { toast("NO EMPTY FX SLOT FOR THE ARP"); return; }
-        slot_type(sel, KIND_FX, (uint32_t)k, F_ARP);
+        slot_type(ed(), KIND_FX, (uint32_t)k, F_ARP);
         toast("ARP ADDED");
     }
     f_slot = (uint32_t)k;
@@ -2661,9 +2926,9 @@ static void button(uint32_t id, int down)
                 toast(glo_pick == 1u ? "A PLAIN SET: TRACK 1 AS WRITTEN" : "THE DEMO SET");
                 glo_pick = 0; sel = 0; cursor = 0; step_page = 0;
             }
-            if (sec == S_SEQ && rec_on && !sel_used) {     /* step record: a rest, and on */
-                tracks[sel].note[cursor % MAXSTEP] = REST;
-                cursor = (cursor + 1u) % track_len(sel);
+            if (sec == S_SEQ && rec_on && !sel_used) {     /* step record: a rest, and on (the drum machine: on) */
+                if (!on_kit()) TR(ed())->note[cursor % MAXSTEP] = REST;
+                cursor = (cursor + 1u) % track_len(ed());
                 step_page = cursor / 16u;
                 seq_preview();
             }
@@ -2685,6 +2950,7 @@ static void button(uint32_t id, int down)
             char b[40];
             sel_used = 1u;
             if (t < 0) toast("NOTHING TO UNDO");
+            else if ((uint32_t)t >= NTRACK) { cat(num(cat(b, "LANE "), (uint32_t)t - NTRACK + 1u, 0), " AS IT WAS"); toast(b); }
             else { cat(num(cat(b, "TRACK "), (uint32_t)t + 1u, 0), " AS IT WAS"); toast(b); }
             break;
         }
@@ -2693,16 +2959,16 @@ static void button(uint32_t id, int down)
             uint32_t n = 0, w, got;
             char b[40];
             for (w = 0; w < 16u; w++) if (held_steps >> w & 1u) list[n++] = held_st[w];
-            got = seq_remove_steps(sel, list, n);
+            got = seq_remove_steps(ed(), list, n);
             if (!got) toast("ONE STEP AT LEAST STAYS");
-            else { cat(num(cat(b, got == 1u ? "STEP REMOVED, " : "STEPS REMOVED, "), track_len(sel), 0), " LEFT"); toast(b); }
+            else { cat(num(cat(b, got == 1u ? "STEP REMOVED, " : "STEPS REMOVED, "), track_len(ed()), 0), " LEFT"); toast(b); }
             held_steps = 0; held_on = 0;
-            if (cursor >= track_len(sel)) cursor = track_len(sel) - 1u;
-            if (step_page * 16u >= track_len(sel)) step_page = (track_len(sel) - 1u) / 16u;
+            if (cursor >= track_len(ed())) cursor = track_len(ed()) - 1u;
+            if (step_page * 16u >= track_len(ed())) step_page = (track_len(ed()) - 1u) / 16u;
             break;
         }
         if (sec == S_SEQ && !rec_on) {                  /* the 16-step pages */
-            int32_t last = (int32_t)((track_len(sel) - 1u) / 16u), p = clampi((int32_t)step_page + d, 0, last);
+            int32_t last = (int32_t)((track_len(ed()) - 1u) / 16u), p = clampi((int32_t)step_page + d, 0, last);
             step_page = (uint32_t)p;
             page_ms = H->ms();
             held_steps = 0;
@@ -2713,13 +2979,15 @@ static void button(uint32_t id, int down)
     case HB_BTN_REC:
         if (sel_held) {                                 /* SEL+REC: CAPTURE */
             char b[40], *p;
-            uint32_t t = capture(sel);
+            uint32_t t = capture(ed());
+            if (on_kit()) { cat(num(cat(b, "LANE "), lane + 1u, 0), ": WHAT IT PLAYED, NOW ITS STEPS"); toast(b); break; }
             if (t >= NTRACK) { toast("NO EMPTY TRACK TO CAPTURE INTO"); break; }
             p = num(cat(b, "TRACK "), sel + 1u, 0); p = cat(p, " CAPTURED AS TRACK "); num(p, t + 1u, 0);
             toast(b);
         } else {
             rec_on = !rec_on;
-            if (sec == S_SEQ) toast(rec_on ? "STEP RECORD: PLAY THE NOTES" : "STEP RECORD DONE");
+            if (sec == S_SEQ) toast(rec_on ? (on_kit() ? "STEP RECORD: KEYS 1-8 HIT, SEL ON" : "STEP RECORD: PLAY THE NOTES") : "STEP RECORD DONE");
+            else if (rec_on && on_kit()) toast("REC: KEYS 1-8 RECORD WHERE THEY PLAY");
         }
         break;
     case HB_BTN_HOME: go(S_HOME); break;
@@ -2767,9 +3035,10 @@ void ui_init(void)
     sel_held = lfo_held = save_held = arp_fill = rec_on = 0;
     for (i = 0; i < sizeof led_now; i++) led_now[i] = 0xFFu;   /* every light set once */
     for (i = 0; i < 27u; i++) key_role[i] = KR_NONE;
-    for (t = 0; t < NTRACK; t++) {                      /* a new step's note: the track's first written one */
+    for (t = 0; t < NSEQ; t++) {                        /* a new step's note: the track's first written one (a lane: C3) */
         last_note[t] = 48u;
-        for (s = 0; s < MAXSTEP; s++) if (tracks[t].note[s] <= 127u) { last_note[t] = tracks[t].note[s]; break; }
+        for (s = 0; s < MAXSTEP && t < NTRACK; s++) if (tracks[t].note[s] <= 127u) { last_note[t] = tracks[t].note[s]; break; }
     }
+    lane = 0; kit_pic = 0;
     dirty = 1u;
 }

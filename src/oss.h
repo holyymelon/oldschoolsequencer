@@ -28,7 +28,7 @@ enum {                                                  /* FM: 4 operators, OP k
 };
 enum { FO_RATIO, FO_FINE, FO_LEVEL, FO_DECAY };
 enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH };   /* DRUMS */
-enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_N };
+enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL, DR_N };   /* (HAT: closed) */
 enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN };
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
@@ -36,6 +36,7 @@ enum { PIC_SOUND, PIC_WAVE1, PIC_WAVE2, PIC_MIX, PIC_FILTER, PIC_FENV, PIC_AENV,
        PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS };
 const sp_t *sound_param(uint32_t engine, uint32_t i);
 const spage_t *sound_pages(uint32_t engine, uint32_t *n);
+const spage_t *lane_pages(uint32_t *n);                 /* a drum lane's sound, on ENV */
 const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *buf);
 void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first sound, its sends and level kept */
 uint32_t sound_npresets(void);
@@ -58,15 +59,20 @@ uint32_t voice_idle(void);                              /* every voice silent */
  * its own cutoff and decay (0 none, v + 1) */
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd);
 void voice_all_off(void);                               /* render only */
+void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop: a drum lane hit now (a key; C3: as set) */
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 
 /* ---- the sequencer (design 2: tracks) ---- */
 #define NTRACK 8u
+#define NLANE 8u                                        /* the drum machine's lanes (one machine a set, on any track) */
+#define NSEQ (NTRACK + NLANE)                           /* what the sequencer plays: 0-7 the tracks, 8-15 the lanes */
+#define NKIT 32u                                        /* the modules the lanes share */
 #define MAXSTEP 128u
 #define NRH 3u                                          /* rhythm modules in a track */
 #define NPI 3u                                          /* pitch modules */
 #define NFX 4u                                          /* FX */
+#define NSLOT (NRH + NPI + NFX)                         /* a track's slots: 0-2 rhythm, 3-5 pitch, 6-9 FX */
 #define REST 255u
 
 /* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
@@ -96,17 +102,21 @@ typedef struct {
     uint8_t notes[MAXSTEP];                             /* pitch: random notes / FLIP overrides (REST: none) */
 } slot_t;
 
-typedef struct {
-    uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */
-    uint8_t snd[NS];                                    /* its sound: the engine and its knobs (S_*, A_*, F_*, D_*) */
-    slot_t rh[NRH], pi[NPI], fx[NFX];
-    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP];  /* the track's STEPS: what the keys write (gate: 1/16 step) */
-    /* each step's own (as an Elektron trig's): */
-    uint8_t flags[MAXSTEP];                             /* ST_ACCENT, ST_SLIDE */
-    uint8_t miss[MAXSTEP];                              /* the chance (%) it does not play; 0: it always does */
-    uint8_t late[MAXSTEP];                              /* how late it plays: 0..24 (1/48 of a step) */
-    uint8_t lockc[MAXSTEP], lockd[MAXSTEP];             /* its voice's cutoff and decay for that note: 0 none, v + 1 */
+/* a track, and a drum lane: what both have, in this order (a lane is a track without its slots: its modules are the
+ * kit's, from a shared pool) */
+#define SEQ_PART                                                                                                        \
+    uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */                 \
+    uint8_t snd[NS];                                    /* its sound: the engine and its knobs (S_*, A_*, F_*, D_*) */  \
+    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP]; /* the STEPS: what the keys write (gate: 1/16 step) */          \
+    uint8_t flags[MAXSTEP];                             /* each step's own: ST_ACCENT, ST_SLIDE */                      \
+    uint8_t miss[MAXSTEP];                              /* the chance (%) it does not play; 0: it always does */        \
+    uint8_t late[MAXSTEP];                              /* how late it plays: 0..24 (1/48 of a step) */                 \
+    uint8_t lockc[MAXSTEP], lockd[MAXSTEP];             /* its voice's cutoff and decay for that note: 0 none, v + 1 */ \
     uint8_t xtra[NRH + NPI + NFX][4];                   /* each slot's shared knobs (XR_, XP_, XF_); 0: as before */
+typedef struct { SEQ_PART } lane_t;
+typedef struct {
+    SEQ_PART
+    slot_t rh[NRH], pi[NPI], fx[NFX];
 } track_t;
 /* the shared knobs every module of a kind has (0 is always "no change", so older sets load as they played) */
 enum { XR_VELO, XR_LENGTH, XR_NUDGE, XR_MISS };         /* rhythm: velocity -64..63 (int8), length (LEN_*), late 0..24/48, miss % */
@@ -120,13 +130,15 @@ int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2);  /* into t2's
 int fs_takes(uint32_t which, uint32_t st, uint32_t len);   /* FX STEPS: does it take step st */
 /* what each module did at each step, as the steps last ran (or would run, stopped): for the modules' pictures */
 enum { FD_NONE, FD_SAME, FD_CHANGED, FD_ADDED, FD_DROPPED, FD_MORE };   /* an FX: off, on but no change, ... more notes */
-extern uint8_t own_hit[NTRACK][NRH][MAXSTEP / 8u];     /* a rhythm module's own hits (before its links) */
-extern uint8_t own_note[NTRACK][NPI][MAXSTEP];         /* a pitch module's own note (REST: none) */
-extern uint8_t fx_did[NTRACK][NFX][MAXSTEP];           /* an FX's FD_* */
-extern uint8_t fx_from[NTRACK][NFX][MAXSTEP], fx_to[NTRACK][NFX][MAXSTEP];   /* the note into it, out of it */
+#define NPIC (NTRACK + 1u)                              /* (the tracks', and one row: the drum lane on show, kit_pic) */
+extern uint8_t own_hit[NPIC][NRH][MAXSTEP / 8u];       /* a rhythm module's own hits (before its links) */
+extern uint8_t own_note[NPIC][NPI][MAXSTEP];           /* a pitch module's own note (REST: none) */
+extern uint8_t fx_did[NPIC][NFX][MAXSTEP];             /* an FX's FD_* */
+extern uint8_t fx_from[NPIC][NFX][MAXSTEP], fx_to[NPIC][NFX][MAXSTEP];   /* the note into it, out of it */
+uint32_t pic_row(uint32_t t);                           /* t's row in those (a lane not on show: NPIC) */
 uint32_t seq_pass(uint32_t t);                          /* the pass a track is on */
 uint32_t seq_bar(void);                                 /* bars since PLAY */
-extern uint8_t played_from[NTRACK][MAXSTEP];            /* at each playhead step, the step that played (PATH, ROTATE...) */
+extern uint8_t played_from[NSEQ][MAXSTEP];            /* at each playhead step, the step that played (PATH, ROTATE...) */
 uint32_t fx_scale_pcs(const slot_t *s);                 /* SCALE: the pitch classes it pulls to (bits) */
 uint32_t turing_value(uint32_t reg, uint32_t len);      /* a TURING register as 0..255 */
 uint32_t maps_level(const slot_t *s, uint32_t inst, uint32_t st);   /* MAPS: a drum's level at a step, 0..255 */
@@ -156,8 +168,10 @@ enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];
 extern const char *const RLINK_NAME[L_RN], *const PLINK_NAME[L_PN], *const WHEN_NAME[W_N];
 extern track_t tracks[NTRACK];
-extern disp_t disp[NTRACK][MAXSTEP];
-extern volatile uint8_t pos[NTRACK];                    /* the step each track played last */
+extern lane_t lanes[NLANE];
+extern disp_t disp[NSEQ][MAXSTEP];
+extern volatile uint8_t pos[NSEQ];                      /* the step each track (and lane) played last */
+track_t *TR(uint32_t t);                                /* track t, or (t >= NTRACK) drum lane t - NTRACK: its slots, never */
 extern volatile uint8_t running, fill_on;
 extern struct oss_set {
     uint8_t tempo, clock, view, swing, ntracks;
@@ -175,9 +189,26 @@ int slot_before(uint32_t t, uint32_t kind, uint32_t i); /* the filled slot a lin
 uint32_t ntypes(uint32_t kind);
 int32_t slot_get(const slot_t *s, uint32_t kind, uint32_t i);
 void slot_set(slot_t *s, uint32_t kind, uint32_t i, int32_t v);
-void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type);   /* type 0: empties it (the others stay) */
+int slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type);   /* type 0: empties it (the others stay); -1: no
+                                                         * room (a lane: the kit's pool is full) */
 int slot_add(uint32_t t, uint32_t kind);                /* the stack's first empty slot, a default type; -1 full */
 uint32_t track_len(uint32_t t);
+
+/* ---- the drum machine: one a set, on any track (it plays its 8 lanes, not its own stacks). A lane is a sequence of
+ * its own (NTRACK + lane: steps, length, divider, mute, a DRUMS sound) whose modules come from a pool of NKIT the
+ * lanes share; it plays on a voice of its own. A kit (oss_sound.c) is 8 lanes' sounds. */
+extern slot_t kit_slot[NKIT];
+extern uint8_t kit_own[NKIT], lane_slot[NLANE][NSLOT];
+extern volatile uint8_t kit_pic;                        /* the lane on show (main loop sets) */
+uint32_t kit_track(void);                               /* the track that is the drum machine; NTRACK: none */
+uint32_t kit_used(void);                                /* pool slots in use */
+int kit_load(uint32_t t, uint32_t kit);                 /* main loop: a kit's sounds on the lanes, the machine on track t */
+void kit_park(void);                                    /* main loop: no track is the machine (its lanes kept) */
+uint32_t kit_count(void);                               /* the factory kits (oss_sound.c) */
+const char *kit_name(uint32_t k);
+void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd); /* kit k's sound for a lane */
+uint32_t lane_of_note(uint32_t note);                   /* a General MIDI drum note's lane; NLANE: none */
+extern const uint8_t LANE_GM[NLANE];                    /* each lane's own General MIDI note */
 void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n);   /* rhythm module k's hits, as written */
 
 void seq_init(void);                                    /* the saved set, or a plain one */
@@ -215,7 +246,6 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
  *   0x5000 | m << 4 | p            modulator m's knob p */
 #define NMOD 8u
 #define NROUTE 64u
-#define NSLOT (NRH + NPI + NFX)
 #define DP_LINK 8u
 #define DP_AMOUNT 10u
 #define DP_WHEN 11u
@@ -252,6 +282,10 @@ typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[
 typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END: the song ends (and starts again) */
 #define SONG_END 4u
 extern scene_t scenes[NSCENE];
+#define KSND 24u                                        /* a lane's sound in a scene: its first knobs (the common ones, the drum's) */
+typedef struct { uint8_t mute[NLANE], snd[NLANE][KSND], p[NKIT][8]; } kscene_t;   /* the drum machine's part of a scene */
+extern kscene_t kscenes[NSCENE];
+void kscene_init(void);
 extern song_t song[NSONG];
 extern uint8_t song_at;                                 /* the song's entry playing */
 void scene_store(uint32_t i);
@@ -259,6 +293,7 @@ void scene_recall(uint32_t i);
 void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);
+uint8_t *scene_knobs(uint32_t sc, uint32_t t, uint32_t si);   /* a scene's 8 knobs of slot si of t (a lane's: by its pool slot) */
 uint32_t capture(uint32_t from);
 void seq_reroll(uint32_t t);
 void shadow_add(uint32_t note);                         /* main loop: a key played, for SHADOW */                            /* RE-ROLL: the track's random modules roll their dice again */
@@ -344,5 +379,6 @@ void ui_draw(uint32_t full);
 void ui_key(uint32_t key, uint32_t vel);                /* a note in (keys or MIDI): play it, record it */
 void ui_note(uint32_t key, uint32_t vel);               /* a note from MIDI: in SEQ, F3-G5 act as the keys (LOCAL OFF) */
 uint32_t ui_track(void);                                /* the track chosen (MIDI in plays and sets its voice) */
+uint32_t ui_edit(void);                                 /* what ENV shows: the track, or (the drum machine) its lane */
 uint32_t ui_where(void);                                /* the section and its page: section << 8 | page (the tests) */
 #endif

@@ -23,13 +23,14 @@ const char *const PLINK_NAME[L_PN] = {"ADD", "ALT", "PICK", "FLIP"};
 const char *const WHEN_NAME[W_N] = {"ON", "SOMETIMES", "EVERY", "FILL", "ALTERNATE"};
 
 track_t tracks[NTRACK];
-disp_t disp[NTRACK][MAXSTEP];
-volatile uint8_t pos[NTRACK];
+lane_t lanes[NLANE];
+disp_t disp[NSEQ][MAXSTEP];
+volatile uint8_t pos[NSEQ];
 volatile uint8_t running, fill_on;
 struct oss_set set = {120, 0, VIEW_BARS, 0, 4};
 uint32_t eng_tick;
-uint8_t fx_pass_on[NTRACK][NFX];                        /* SOMETIMES: this pass's dice */
-uint8_t last_pitch[NTRACK];
+uint8_t fx_pass_on[NSEQ][NFX];                          /* SOMETIMES: this pass's dice */
+uint8_t last_pitch[NSEQ];
 uint8_t key_now;
 uint16_t chord_mask = 0x0089u;                         /* (C minor's first chord) */
 static uint8_t walk_off;                                /* how far the key has walked since PLAY */
@@ -47,11 +48,56 @@ const mod_info_t *slot_info(uint32_t kind, uint32_t type)
 uint32_t stack_size(uint32_t kind) { return kind == KIND_RH ? NRH : kind == KIND_PI ? NPI : NFX; }
 uint32_t ntypes(uint32_t kind) { return kind == KIND_RH ? R_NTYPES : kind == KIND_PI ? P_NTYPES : F_NTYPES; }
 
+/* ---- the drum machine: one a set (on the track set.spare[0] - 1), 8 lanes; their modules from a shared pool ---- */
+slot_t kit_slot[NKIT];
+uint8_t kit_own[NKIT];                                  /* a pool slot's lane << 4 | its place (0-9); 0xFF: free */
+uint8_t lane_slot[NLANE][NSLOT];                        /* each lane's places: a pool slot + 1; 0: empty */
+volatile uint8_t kit_pic;                               /* the lane on show (its modules' pictures are kept) */
+static slot_t no_slot;                                  /* an empty place of a lane reads as this */
+
+track_t *TR(uint32_t t)
+{
+    if (t >= NTRACK && t < NSEQ) return (track_t *)(void *)&lanes[t - NTRACK];   /* (the parts both have, never slots) */
+    return &tracks[t % NTRACK];
+}
+uint32_t kit_track(void) { return set.spare[0] >= 1u && set.spare[0] <= NTRACK ? set.spare[0] - 1u : NTRACK; }
+uint32_t pic_row(uint32_t t) { return t < NTRACK ? t : t == NTRACK + kit_pic % NLANE ? NTRACK : NPIC; }
+uint32_t kit_used(void) { uint32_t p, n = 0; for (p = 0; p < NKIT; p++) n += kit_own[p] != 0xFFu; return n; }
+
 slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i)
 {
-    track_t *tr = &tracks[t % NTRACK];
+    track_t *tr;
     if (i >= stack_size(kind)) i = 0;
+    if (t >= NTRACK && t < NSEQ) {
+        uint32_t q = lane_slot[t - NTRACK][slot_index(kind, i)];
+        if (q >= 1u && q <= NKIT) return &kit_slot[q - 1u];
+        no_slot.type = 0;
+        return &no_slot;
+    }
+    tr = &tracks[t % NTRACK];
     return kind == KIND_RH ? &tr->rh[i] : kind == KIND_PI ? &tr->pi[i] : &tr->fx[i];
+}
+
+static int kit_take(uint32_t l, uint32_t si)            /* a pool slot for lane l's place si (its own if it has one); -1 full */
+{
+    uint32_t q;
+    if (lane_slot[l][si]) return lane_slot[l][si] - 1;
+    for (q = 0; q < NKIT; q++)
+        if (kit_own[q] == 0xFFu) {
+            kit_slot[q].type = 0;                       /* (silent, then its owner, then it's the lane's) */
+            kit_own[q] = (uint8_t)(l << 4 | si);
+            lane_slot[l][si] = (uint8_t)(q + 1u);
+            return (int)q;
+        }
+    return -1;
+}
+static void kit_free(uint32_t l, uint32_t si)
+{
+    uint32_t q = lane_slot[l][si];
+    if (!q || q > NKIT) { lane_slot[l][si] = 0; return; }
+    lane_slot[l][si] = 0;                               /* (the lane lets go first) */
+    kit_slot[q - 1u].type = 0;
+    kit_own[q - 1u] = 0xFFu;
 }
 
 uint32_t stack_used(uint32_t t, uint32_t kind)          /* how many of its slots hold a module */
@@ -67,7 +113,7 @@ int slot_before(uint32_t t, uint32_t kind, uint32_t i)  /* the filled slot a lin
     return -1;
 }
 
-uint32_t track_len(uint32_t t) { uint32_t l = tracks[t % NTRACK].len; return l < 1u ? 1u : l > MAXSTEP ? MAXSTEP : l; }
+uint32_t track_len(uint32_t t) { uint32_t l = TR(t)->len; return l < 1u ? 1u : l > MAXSTEP ? MAXSTEP : l; }
 
 /* a knob's byte: 0-7 in p[], more (WEIGHTS) at the end of notes[] */
 static const uint8_t *cell_c(const slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[MAXSTEP - 13u + i]; }
@@ -142,11 +188,12 @@ static void slot_defaults(slot_t *s, uint32_t kind, uint32_t type)
     s->type = (uint8_t)type;
 }
 
-void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
+int slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
 {
     uint32_t n = stack_size(kind);
     slot_t *s;
-    if (t >= NTRACK || i >= n || type >= ntypes(kind)) return;
+    if (t >= NSEQ || i >= n || type >= ntypes(kind)) return -1;
+    if (t >= NTRACK && type && kit_take(t - NTRACK, slot_index(kind, i)) < 0) return -1;   /* the kit's pool: full */
     s = slot_of(t, kind, i);
     if (type) {
         uint8_t link = s->link, cross = s->cross, amount = s->amount, when = s->when, every = s->every, ch = s->chance;
@@ -156,11 +203,13 @@ void slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
         s->link = link; s->cross = cross; s->amount = amount ? amount : 50u;
         s->when = when; s->every = every ? every : 4u; s->chance = ch ? ch : 50u;
     } else {                                            /* emptied: the others stay where they are; its shared knobs, as new */
-        uint8_t *x = tracks[t].xtra[slot_index(kind, i)];
+        uint8_t *x = TR(t)->xtra[slot_index(kind, i)];
         s->type = 0;
         x[0] = x[1] = x[2] = x[3] = 0;
+        if (t >= NTRACK) kit_free(t - NTRACK, slot_index(kind, i));
     }
     seq_preview();
+    return 0;
 }
 
 void seq_reroll(uint32_t t)
@@ -168,7 +217,7 @@ void seq_reroll(uint32_t t)
     uint32_t kind, i, j;
     for (kind = 0; kind < 2u; kind++)
         for (i = 0; i < stack_size(kind); i++) {
-            slot_t *s = slot_of(t % NTRACK, kind, i);
+            slot_t *s = slot_of(t % NSEQ, kind, i);
             uint32_t ty = s->type;
             if (!(kind == KIND_RH ? ty == R_RANDOM || ty == R_TURING : ty == P_RANDOM || ty == P_TURING || ty == P_DRUNK)) continue;
             if (kind == KIND_RH && ty == R_RANDOM) for (j = 0; j < MAXSTEP / 8u; j++) s->bits[j] = 0;
@@ -181,9 +230,10 @@ int slot_add(uint32_t t, uint32_t kind)                 /* into the first empty 
 {
     uint32_t i;
     slot_t *s;
-    if (t >= NTRACK) return -1;
+    if (t >= NSEQ) return -1;
     for (i = 0; i < stack_size(kind) && slot_of(t, kind, i)->type; i++) {}
     if (i >= stack_size(kind)) return -1;
+    if (t >= NTRACK && kit_take(t - NTRACK, slot_index(kind, i)) < 0) return -1;
     s = slot_of(t, kind, i);
     s->link = kind == KIND_RH ? L_OR : L_ADD;
     s->cross = 0; s->amount = 50u; s->when = W_ON; s->every = 4u; s->chance = 50u;
@@ -194,11 +244,11 @@ int slot_add(uint32_t t, uint32_t kind)                 /* into the first empty 
 
 /* ---- playing a step ---- */
 /* the FX that act on this pass (WHEN) */
-static void fx_active(const track_t *tr, uint32_t t, uint32_t pass, int preview, int *on)
+static void fx_active(slot_t *const *FX, uint32_t t, uint32_t pass, int preview, int *on)
 {
     uint32_t k;
     for (k = 0; k < NFX; k++) {
-        const slot_t *s = &tr->fx[k];
+        const slot_t *s = FX[k];
         uint32_t ev = slot_u8_live(s, DP_EVERY, s->every < 1u ? 1u : s->every, 1, 16);
         switch (slot_u8_live(s, DP_WHEN, s->when % W_N, 0, W_N - 1u)) {
         case W_SOMETIMES: on[k] = !preview && fx_pass_on[t][k]; break;
@@ -210,8 +260,8 @@ static void fx_active(const track_t *tr, uint32_t t, uint32_t pass, int preview,
     }
     for (k = 0; k + 1u < NFX; k++) {                    /* ALTERNATE: the next one takes the other passes */
         uint32_t j = k + 1u;
-        while (j < NFX && !tr->fx[j].type) j++;
-        if (j < NFX && tr->fx[k].type && slot_u8_live(&tr->fx[k], DP_WHEN, tr->fx[k].when % W_N, 0, W_N - 1u) == W_ALT)
+        while (j < NFX && !FX[j]->type) j++;
+        if (j < NFX && FX[k]->type && slot_u8_live(FX[k], DP_WHEN, FX[k]->when % W_N, 0, W_N - 1u) == W_ALT)
             on[j] = on[j] && pass % 2u == 1u;
     }
 }
@@ -236,19 +286,31 @@ static void slot_bytes(slot_t *d, const slot_t *s)      /* all but its type */
 typedef char type_comes_first[offsetof(slot_t, type) == 0 ? 1 : -1];
 int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir)
 {
-    uint32_t n = stack_size(kind), j, si, sj, k, s;
+    uint32_t n = stack_size(kind), j, si, sj, k, sc;
     slot_t *a, *b, tmp;
     uint8_t ta, tb;
-    if (t >= NTRACK || i >= n || !dir || (dir < 0 && i == 0u) || (dir > 0 && i + 1u >= n)) return -1;
+    if (t >= NSEQ || i >= n || !dir || (dir < 0 && i == 0u) || (dir > 0 && i + 1u >= n)) return -1;
     j = dir > 0 ? i + 1u : i - 1u;
+    si = slot_index(kind, i); sj = slot_index(kind, j);
     a = slot_of(t, kind, i); b = slot_of(t, kind, j);
     ta = a->type; tb = b->type;
-    a->type = 0; b->type = 0;
-    slot_bytes(&tmp, a); slot_bytes(a, b); slot_bytes(b, &tmp);
-    si = slot_index(kind, i); sj = slot_index(kind, j);
-    for (k = 0; k < 4u; k++) { uint8_t q = tracks[t].xtra[si][k]; tracks[t].xtra[si][k] = tracks[t].xtra[sj][k]; tracks[t].xtra[sj][k] = q; }
-    for (s = 0; s < NSCENE; s++)
-        for (k = 0; k < 8u; k++) { uint8_t q = scenes[s].p[t][si][k]; scenes[s].p[t][si][k] = scenes[s].p[t][sj][k]; scenes[s].p[t][sj][k] = q; }
+    if (t >= NTRACK) {                                  /* a lane: its places swap pool slots (their scenes go with them) */
+        uint32_t l = t - NTRACK;
+        uint8_t qa = lane_slot[l][si], qb = lane_slot[l][sj];
+        if (qa) kit_slot[qa - 1u].type = 0;
+        if (qb) kit_slot[qb - 1u].type = 0;
+        lane_slot[l][si] = qb; lane_slot[l][sj] = qa;
+        if (qa) kit_own[qa - 1u] = (uint8_t)(l << 4 | sj);
+        if (qb) kit_own[qb - 1u] = (uint8_t)(l << 4 | si);
+        if (qa) kit_slot[qa - 1u].type = ta;
+        if (qb) kit_slot[qb - 1u].type = tb;
+    } else {
+        a->type = 0; b->type = 0;
+        slot_bytes(&tmp, a); slot_bytes(a, b); slot_bytes(b, &tmp);
+        for (sc = 0; sc < NSCENE; sc++)
+            for (k = 0; k < 8u; k++) { uint8_t q = scenes[sc].p[t][si][k]; scenes[sc].p[t][si][k] = scenes[sc].p[t][sj][k]; scenes[sc].p[t][sj][k] = q; }
+    }
+    for (k = 0; k < 4u; k++) { uint8_t q = TR(t)->xtra[si][k]; TR(t)->xtra[si][k] = TR(t)->xtra[sj][k]; TR(t)->xtra[sj][k] = q; }
     for (k = 0; k < NROUTE; k++) {                      /* its modulation goes with it */
         uint16_t d = routes[k].dest;
         uint32_t q = (d >> 4) & 15u;
@@ -256,54 +318,77 @@ int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir)
         routes[k].dest = (uint16_t)((d & ~0xF0u) | (q == si ? sj : si) << 4);
     }
     if (kind == KIND_FX) { uint8_t q = fx_pass_on[t][i]; fx_pass_on[t][i] = fx_pass_on[t][j]; fx_pass_on[t][j] = q; }
-    a->type = tb; b->type = ta;
+    if (t < NTRACK) { a->type = tb; b->type = ta; }
     seq_preview();
     return (int)j;
 }
 int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2)
 {
-    uint32_t n = stack_size(kind), j, si, sj, k, s;
+    uint32_t n = stack_size(kind), j, si, sj, k, sc;
     slot_t *a, *b;
-    if (t >= NTRACK || t2 >= NTRACK || i >= n) return -1;
+    if (t >= NSEQ || t2 >= NSEQ || i >= n) return -1;
     a = slot_of(t, kind, i);
     if (!a->type) return -1;
     for (j = 0; j < n && slot_of(t2, kind, j)->type; j++) {}
     if (j >= n) return -1;
-    b = slot_of(t2, kind, j);
-    slot_bytes(b, a);
     si = slot_index(kind, i); sj = slot_index(kind, j);
-    for (k = 0; k < 4u; k++) tracks[t2].xtra[sj][k] = tracks[t].xtra[si][k];
-    for (s = 0; s < NSCENE; s++) for (k = 0; k < 8u; k++) scenes[s].p[t2][sj][k] = scenes[s].p[t][si][k];
+    if (t2 >= NTRACK && kit_take(t2 - NTRACK, sj) < 0) return -2;   /* (the kit's pool: full) */
+    b = slot_of(t2, kind, j);
+    b->type = 0;
+    slot_bytes(b, a);
+    for (k = 0; k < 4u; k++) TR(t2)->xtra[sj][k] = TR(t)->xtra[si][k];
+    for (sc = 0; sc < NSCENE; sc++) { const uint8_t *from = scene_knobs(sc, t, si); uint8_t *to = scene_knobs(sc, t2, sj); for (k = 0; k < 8u; k++) to[k] = from[k]; }
     if (kind == KIND_FX) fx_pass_on[t2][j] = fx_pass_on[t][i];
     b->type = a->type;
     seq_preview();
     return (int)j;
 }
 
-uint8_t own_hit[NTRACK][NRH][MAXSTEP / 8u], own_note[NTRACK][NPI][MAXSTEP], played_from[NTRACK][MAXSTEP];
-uint8_t fx_did[NTRACK][NFX][MAXSTEP], fx_from[NTRACK][NFX][MAXSTEP], fx_to[NTRACK][NFX][MAXSTEP];
+uint8_t own_hit[NPIC][NRH][MAXSTEP / 8u], own_note[NPIC][NPI][MAXSTEP], played_from[NSEQ][MAXSTEP];
+uint8_t fx_did[NPIC][NFX][MAXSTEP], fx_from[NPIC][NFX][MAXSTEP], fx_to[NPIC][NFX][MAXSTEP];
 static void own(uint32_t t, uint32_t k, uint32_t st, uint32_t on)
 {
-    uint8_t *b = &own_hit[t % NTRACK][k % NRH][(st % MAXSTEP) >> 3];
+    uint32_t r = pic_row(t);
+    uint8_t *b;
+    if (r >= NPIC) return;
+    b = &own_hit[r][k % NRH][(st % MAXSTEP) >> 3];
     *b = (uint8_t)(on ? *b | 1u << (st & 7u) : *b & ~(1u << (st & 7u)));
 }
 
 /* ---- clearing and removing steps; one undo (main loop; render may be playing) ---- */
 static void copy(void *d, const void *s, uint32_t n);
-static track_t undo_tr, undo_tmp, put_tmp;
+typedef struct { lane_t l; slot_t s[NSLOT]; uint8_t has[NSLOT]; } lane_keep_t;   /* a lane, and its modules */
+typedef union { track_t t; lane_keep_t k; } keep_t;
+static keep_t undo_tr, undo_tmp;
+static track_t put_tmp;
 static route_t undo_rt[NROUTE], undo_rtmp[NROUTE];
 static uint8_t undo_t = 0xFFu, undo_free;
+static void keep_seq(keep_t *d, uint32_t t)             /* track t (or a lane, its modules too) as it is */
+{
+    if (t < NTRACK) { copy(&d->t, &tracks[t], sizeof d->t); return; }
+    {
+        uint32_t i;
+        copy(&d->k.l, &lanes[t - NTRACK], sizeof d->k.l);
+        for (i = 0; i < NSLOT; i++) {
+            uint32_t q = lane_slot[t - NTRACK][i];
+            d->k.has[i] = q >= 1u && q <= NKIT;
+            if (d->k.has[i]) copy(&d->k.s[i], &kit_slot[q - 1u], sizeof(slot_t));
+        }
+    }
+}
 static void keep_undo(uint32_t t)
 {
     undo_t = (uint8_t)t;
-    copy(&undo_tr, &tracks[t], sizeof undo_tr);
+    keep_seq(&undo_tr, t);
     copy(undo_rt, routes, sizeof routes);
-    undo_free = gen.free[t];
+    undo_free = t < NTRACK ? gen.free[t] : 0u;
 }
 static slot_t *slot_n(track_t *tr, uint32_t i)          /* slot i of 10: rhythm, pitch, FX */
 {
     return i < NRH ? &tr->rh[i] : i < NRH + NPI ? &tr->pi[i - NRH] : &tr->fx[(i - NRH - NPI) % NFX];
 }
+static uint32_t kind_of(uint32_t i) { return i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX; }
+static uint32_t idx_of(uint32_t i) { return i < NRH ? i : i < NRH + NPI ? i - NRH : i - NRH - NPI; }
 static void put_track(uint32_t t, const track_t *src)   /* a whole track in: each slot silent while it changes */
 {
     track_t *tr = &tracks[t];
@@ -314,18 +399,30 @@ static void put_track(uint32_t t, const track_t *src)   /* a whole track in: eac
     copy(tr, &put_tmp, sizeof put_tmp);
     for (i = 0; i < NSLOT; i++) slot_n(tr, i)->type = slot_n((track_t *)src, i)->type;
 }
+static void put_lane(uint32_t t, const lane_keep_t *k)  /* a lane back, its modules into the pool (as there is room) */
+{
+    uint32_t l = t - NTRACK, i;
+    for (i = 0; i < NSLOT; i++) kit_free(l, i);
+    copy(&lanes[l], &k->l, sizeof k->l);
+    for (i = 0; i < NSLOT; i++) {
+        int q;
+        if (!k->has[i] || !k->s[i].type || (q = kit_take(l, i)) < 0) continue;
+        slot_bytes(&kit_slot[q], &k->s[i]);
+        kit_slot[q].type = k->s[i].type;
+    }
+}
 int seq_undo(void)
 {
     uint32_t t = undo_t, i;
     uint8_t fr;
-    if (t >= NTRACK) return -1;
-    copy(&undo_tmp, &tracks[t], sizeof undo_tmp);      /* (what's there now becomes the redo) */
+    if (t >= NSEQ) return -1;
+    keep_seq(&undo_tmp, t);                             /* (what's there now becomes the redo) */
     copy(undo_rtmp, routes, sizeof routes);
-    put_track(t, &undo_tr);
+    if (t < NTRACK) put_track(t, &undo_tr.t); else put_lane(t, &undo_tr.k);
     for (i = 0; i < NROUTE; i++) { route_t r = undo_rt[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
     copy(&undo_tr, &undo_tmp, sizeof undo_tr);
     copy(undo_rt, undo_rtmp, sizeof undo_rt);
-    fr = gen.free[t]; gen.free[t] = undo_free; undo_free = fr;
+    if (t < NTRACK) { fr = gen.free[t]; gen.free[t] = undo_free; undo_free = fr; }
     seq_preview();
     return (int)t;
 }
@@ -346,20 +443,25 @@ static int notes_by_step(uint32_t kind, uint32_t type) /* a module whose notes[]
 }
 void seq_clear_steps(uint32_t t)
 {
-    track_t *tr = &tracks[t % NTRACK];
+    track_t *tr;
     uint32_t s, k;
-    keep_undo(t % NTRACK);
+    t %= NSEQ;
+    tr = TR(t);
+    keep_undo(t);
     for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
-    for (k = 0; k < NRH; k++) if (tr->rh[k].type == R_STEPS || tr->rh[k].type == R_EUCLID) for (s = 0; s < MAXSTEP / 8u; s++) tr->rh[k].bits[s] = 0;   /* (their flips) */
-    for (k = 0; k < NPI; k++) if (tr->pi[k].type == P_STEPS) for (s = 0; s < MAXSTEP; s++) tr->pi[k].notes[s] = REST;
+    for (k = 0; k < NRH; k++) {
+        slot_t *sl = slot_of(t, KIND_RH, k);
+        if (sl->type == R_STEPS || sl->type == R_EUCLID) for (s = 0; s < MAXSTEP / 8u; s++) sl->bits[s] = 0;   /* (their flips) */
+    }
+    for (k = 0; k < NPI; k++) { slot_t *sl = slot_of(t, KIND_PI, k); if (sl->type == P_STEPS) for (s = 0; s < MAXSTEP; s++) sl->notes[s] = REST; }
     seq_preview();
 }
 void seq_clear_track(uint32_t t)
 {
     track_t *tr;
     uint32_t k, s;
-    t %= NTRACK;
-    tr = &tracks[t];
+    t %= NSEQ;
+    tr = TR(t);
     keep_undo(t);
     for (k = 0; k < NRH; k++) slot_type(t, KIND_RH, k, 0);
     for (k = 0; k < NPI; k++) slot_type(t, KIND_PI, k, 0);
@@ -370,9 +472,9 @@ void seq_clear_track(uint32_t t)
     }
     for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
     tr->len = 16u; tr->div = 1u; tr->mute = 0;
-    gen.free[t] = FREE_OFF;
+    if (t < NTRACK) gen.free[t] = FREE_OFF;
     slot_type(t, KIND_RH, 0, R_STEPS);
-    slot_type(t, KIND_PI, 0, P_STEPS);
+    if (t < NTRACK) slot_type(t, KIND_PI, 0, P_STEPS);  /* (a lane plays its steps' own tune: no pitch STEPS) */
     seq_preview();
 }
 uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n)
@@ -380,8 +482,8 @@ uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n)
     track_t *tr;
     static uint8_t gone[MAXSTEP], nb[MAXSTEP / 8u], nn[MAXSTEP];
     uint32_t i, j, len, out = 0, k;
-    t %= NTRACK;
-    tr = &tracks[t];
+    t %= NSEQ;
+    tr = TR(t);
     len = tr->len < 1u ? 1u : tr->len > MAXSTEP ? MAXSTEP : tr->len;
     for (i = 0; i < MAXSTEP; i++) gone[i] = 0;
     for (i = 0; i < n; i++) if (steps[i] < len && !gone[steps[i]]) { gone[steps[i]] = 1; out++; }
@@ -397,8 +499,8 @@ uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n)
     }
     for (; j < MAXSTEP; j++) step_blank(tr, j);
     for (k = 0; k < NSLOT; k++) {                       /* and so does each module's memory of each step */
-        slot_t *sl = slot_n(tr, k);
-        uint32_t kind = k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX;
+        slot_t *sl = slot_of(t, kind_of(k), idx_of(k));
+        uint32_t kind = kind_of(k);
         if (!sl->type) continue;
         if (bits_by_step(kind, sl->type)) {
             for (i = 0; i < MAXSTEP / 8u; i++) nb[i] = 0;
@@ -422,7 +524,7 @@ uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n)
 
 /* ---- the shared knobs every module of a kind has ---- */
 static const uint16_t LEN_PCT[LEN_N] = {100, 25, 50, 75, 150, 200, 300, 400};
-static uint8_t hold_note[NTRACK][NPI], hold_left[NTRACK][NPI];
+static uint8_t hold_note[NSEQ][NPI], hold_left[NSEQ][NPI];
 static void rh_feel(const slot_t *s, rh_out_t *o, int preview)   /* rhythm: its hits' chance, velocity, length */
 {
     const uint8_t *x = slot_xtra(s);
@@ -472,48 +574,55 @@ int fs_takes(uint32_t which, uint32_t st, uint32_t len)
 /* track t's step at the playhead pos, its hit number h, on pass `pass`; preview: nothing random, nothing rewritten */
 static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int preview, step_out_t *o)
 {
-    track_t *tr = &tracks[t];
+    track_t *tr = TR(t);
+    slot_t *RH[NRH], *PI[NPI], *FX[NFX];
     ctx_t c;
     uint32_t k, ra, pa0, prev, p = REST, written = REST, st, rests = 0;
     uint32_t drop_by = 0, add_by = 0, chg_by = 0, nudge, rnote;
-    int skip = gen.free[t % NTRACK] == FREE_SKIP;       /* FREE SKIP: the STEPS modules sit out */
+    int skip = t < NTRACK && gen.free[t] == FREE_SKIP;  /* FREE SKIP: the STEPS modules sit out */
+    uint32_t pr = pic_row(t);                           /* (what each module did: kept for the tracks, the lane on show) */
     rh_out_t a, b;
     int r, first, on[NFX];
+    for (k = 0; k < NRH; k++) RH[k] = slot_of(t, KIND_RH, k);
+    for (k = 0; k < NPI; k++) PI[k] = slot_of(t, KIND_PI, k);
+    for (k = 0; k < NFX; k++) FX[k] = slot_of(t, KIND_FX, k);
     o->n.n = 0; o->hit = 0; o->st = posn % track_len(t);
     o->d.written = REST; o->d.played = REST; o->d.kind = K_NONE; o->d.by = 0;
     c.t = t; c.pos = posn; c.h = h; c.pass = pass; c.preview = (uint32_t)preview; c.tr = tr; c.len = track_len(t);
     c.dropped = REST; c.last = last_pitch[t]; c.nextra = 0; c.extra_of = REST;
     if (!running) key_now = (uint8_t)(set.key_root % 12u);
-    fx_active(tr, t, pass, preview, on);
+    fx_active(FX, t, pass, preview, on);
     for (k = 0; k < NFX; k++)                           /* each FX's STEPS and AMOUNT */
-        if (tr->fx[k].type && on[k]) {
+        if (FX[k]->type && on[k]) {
             const uint8_t *x = tr->xtra[NRH + NPI + k];
             if (!fs_takes(x[XF_STEPS] % FS_N, posn % c.len, c.len)) on[k] = 0;
             else if (x[XF_SKIP] && !preview && chance(x[XF_SKIP] > 100u ? 100u : x[XF_SKIP])) on[k] = 0;
         }
     st = posn % c.len;                                  /* which step plays: the order FX, in their order */
     for (k = 0; k < NFX; k++)
-        if (tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type)) { c.st = st; st = fx_order(&c, &tr->fx[k], st) % c.len; }
+        if (FX[k]->type && on[k] && fx_is_order(FX[k]->type)) { c.st = st; st = fx_order(&c, FX[k], st) % c.len; }
     c.st = st;
     o->st = st;
     played_from[t][posn % c.len] = (uint8_t)st;
     for (k = 0; k < NRH; k++) own(t, k, st, 0);         /* (what each module did here: none yet) */
-    for (k = 0; k < NPI; k++) own_note[t][k][st] = REST;
-    for (k = 0; k < NFX; k++) fx_did[t][k][st] = tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type) ? FD_SAME : FD_NONE;
-    for (k = 0; k < NFX; k++) rests |= tr->fx[k].type && on[k] && fx_on_rests(tr->fx[k].type);
+    if (pr < NPIC) {
+        for (k = 0; k < NPI; k++) own_note[pr][k][st] = REST;
+        for (k = 0; k < NFX; k++) fx_did[pr][k][st] = FX[k]->type && on[k] && fx_is_order(FX[k]->type) ? FD_SAME : FD_NONE;
+    }
+    for (k = 0; k < NFX; k++) rests |= FX[k]->type && on[k] && fx_on_rests(FX[k]->type);
 
     /* rhythm */
-    for (ra = 0; ra < NRH && (!tr->rh[ra].type || (skip && tr->rh[ra].type == R_STEPS)); ra++) {}   /* the first rhythm module: A */
+    for (ra = 0; ra < NRH && (!RH[ra]->type || (skip && RH[ra]->type == R_STEPS)); ra++) {}   /* the first rhythm module: A */
     if (ra >= NRH) return;
-    a = rh_run(&c, &tr->rh[ra]);
-    rh_feel(&tr->rh[ra], &a, preview);
+    a = rh_run(&c, RH[ra]);
+    rh_feel(RH[ra], &a, preview);
     own(t, ra, st, a.hit);
     nudge = tr->xtra[ra][XR_NUDGE];
     rnote = a.note;
     first = a.hit;
     r = a.hit;
     for (k = ra + 1u, prev = ra; k < NRH; k++) {
-        slot_t *s = &tr->rh[k];
+        slot_t *s = RH[k];
         int was = r;
         if (!s->type || (skip && s->type == R_STEPS)) continue;
         b = rh_run(&c, s);
@@ -525,7 +634,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         case L_XOR: r = r != (int)b.hit; break;
         case L_NOT: r = r && !b.hit; break;
         default:                                        /* FLIP: B's hits flip A's step, for good */
-            if (!preview && b.hit && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(&tr->rh[prev], st);
+            if (!preview && b.hit && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(RH[prev], st);
             if (!preview && s->cross && was && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(s, st);
             break;
         }
@@ -540,23 +649,23 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     /* pitch: where there is (or was) a note; MIRROR may take it from another step */
     if (r || first) {
         uint32_t pst = st;
-        for (k = 0; k < NFX; k++) if (tr->fx[k].type && on[k]) pst = fx_pstep(&c, &tr->fx[k], pst) % c.len;
+        for (k = 0; k < NFX; k++) if (FX[k]->type && on[k]) pst = fx_pstep(&c, FX[k], pst) % c.len;
         c.st = pst;
-        for (pa0 = 0; pa0 < NPI && (!tr->pi[pa0].type || (skip && tr->pi[pa0].type == P_STEPS)); pa0++) {}
+        for (pa0 = 0; pa0 < NPI && (!PI[pa0]->type || (skip && PI[pa0]->type == P_STEPS)); pa0++) {}
         if (pa0 < NPI && rnote > 127u) {
-            uint32_t pa = pi_run(&c, &tr->pi[pa0]);
+            uint32_t pa = pi_run(&c, PI[pa0]);
             written = pa <= 127u ? pa : 48u;
-            p = pi_reg(&c, &tr->pi[pa0], pa0, written);
-            own_note[t][pa0][st] = (uint8_t)p;
-            if (p != written) chg_by = BY(KIND_PI, tr->pi[pa0].type);
+            p = pi_reg(&c, PI[pa0], pa0, written);
+            if (pr < NPIC) own_note[pr][pa0][st] = (uint8_t)p;
+            if (p != written) chg_by = BY(KIND_PI, PI[pa0]->type);
             for (k = pa0 + 1u, prev = pa0; k < NPI; k++) {
-                slot_t *s = &tr->pi[k];
+                slot_t *s = PI[k];
                 uint32_t pb, before = p;
                 if (!s->type || (skip && s->type == P_STEPS)) continue;
                 pb = pi_run(&c, s);
                 if (pb > 127u) { prev = k; continue; }
                 pb = pi_reg(&c, s, k, pb);
-                own_note[t][k][st] = (uint8_t)pb;
+                if (pr < NPIC) own_note[pr][k][st] = (uint8_t)pb;
                 switch (slot_u8_live(s, DP_LINK, s->link % L_PN, 0, L_PN - 1u)) {
                 case L_ADD: p = clamp_note((int32_t)p + (int32_t)pb - (int32_t)pi_base(s)); break;
                 case L_ALT: if (h % 2u) p = pb; break;
@@ -567,7 +676,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
                     break;
                 }
                 default:                                /* FLIP: B rewrites A's note at this step, over time */
-                    if (!preview && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) tr->pi[prev].notes[c.st] = (uint8_t)pb;
+                    if (!preview && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) PI[prev]->notes[c.st] = (uint8_t)pb;
                     if (!preview && s->cross && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) s->notes[c.st] = (uint8_t)before;
                     break;
                 }
@@ -575,7 +684,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
                 prev = k;
             }
         } else {
-            written = p = rnote <= 127u ? rnote : 48u;  /* (a drum's own note, MAPS ALL; else C3) */
+            if (t >= NTRACK) written = p = tr->note[st] <= 127u ? tr->note[st] : 48u;   /* a lane: its step's tune (C3: as set) */
+            else written = p = rnote <= 127u ? rnote : 48u;   /* (a drum's own note, MAPS ALL; else C3) */
         }
         c.st = st;
         if (c.nextra && c.extra_of <= 127u)             /* a chord: its other notes, moved as its own was */
@@ -594,14 +704,16 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
 
     /* FX, in their order (the order FX have acted) */
     for (k = 0; k < NFX; k++) {
-        slot_t *s = &tr->fx[k];
+        slot_t *s = FX[k];
         uint32_t had = o->n.n, before = had ? o->n.nt[0].pitch : REST;
         if (!s->type || !on[k] || (!had && !fx_on_rests(s->type))) continue;
         fx_note(&c, s, k, &o->n);
-        fx_from[t][k][st] = (uint8_t)before;
-        fx_to[t][k][st] = (uint8_t)(o->n.n ? o->n.nt[0].pitch : REST);
-        fx_did[t][k][st] = (uint8_t)(had && !o->n.n ? FD_DROPPED : !had && o->n.n ? FD_ADDED : o->n.n > had ? FD_MORE
-                                    : had && o->n.nt[0].pitch != before ? FD_CHANGED : FD_SAME);
+        if (pr < NPIC) {
+            fx_from[pr][k][st] = (uint8_t)before;
+            fx_to[pr][k][st] = (uint8_t)(o->n.n ? o->n.nt[0].pitch : REST);
+            fx_did[pr][k][st] = (uint8_t)(had && !o->n.n ? FD_DROPPED : !had && o->n.n ? FD_ADDED : o->n.n > had ? FD_MORE
+                                         : had && o->n.nt[0].pitch != before ? FD_CHANGED : FD_SAME);
+        }
         if (had && !o->n.n) { drop_by = BY(KIND_FX, s->type); c.dropped = before; }
         else if (!had && o->n.n) add_by = BY(KIND_FX, s->type);
         else if (had && o->n.n && o->n.nt[0].pitch != before) chg_by = BY(KIND_FX, s->type);
@@ -641,15 +753,16 @@ void rhythm_preview(uint32_t t, uint32_t k, uint8_t *out, uint32_t n)
 {
     uint32_t i;
     ctx_t c;
-    c.t = t % NTRACK; c.tr = &tracks[t % NTRACK]; c.len = track_len(t); c.preview = 1; c.h = 0; c.pass = 0; c.dropped = REST; c.last = 60;
-    for (i = 0; i < n; i++) { c.pos = c.st = i % MAXSTEP; out[i] = k < NRH && c.tr->rh[k].type ? rh_run(&c, &c.tr->rh[k]).hit : 0u; }
+    slot_t *s = slot_of(t % NSEQ, KIND_RH, k % NRH);
+    c.t = t % NSEQ; c.tr = TR(c.t); c.len = track_len(c.t); c.preview = 1; c.h = 0; c.pass = 0; c.dropped = REST; c.last = 60;
+    for (i = 0; i < n; i++) { c.pos = c.st = i % MAXSTEP; out[i] = k < NRH && s->type ? rh_run(&c, s).hit : 0u; }
 }
 
 void seq_preview(void)
 {
     uint32_t t, st;
     static step_out_t o;
-    for (t = 0; t < NTRACK; t++) {
+    for (t = 0; t < NSEQ; t++) {
         uint32_t h = 0, len = track_len(t);
         for (st = 0; st < MAXSTEP; st++) { disp_t d = {REST, REST, K_NONE, 0}; disp[t][st] = d; }
         for (st = 0; st < len; st++) {
@@ -671,8 +784,8 @@ static void schedule(uint32_t t, const note_t *nt, float step_samples)
 {
     ev_t e;
     if (nev >= NEV) return;                             /* (full: this note is dropped) */
-    last_vel[t % NTRACK] = nt->vel; last_gate[t % NTRACK] = nt->gate;
-    e.st = pos[t % NTRACK]; e.pass = (uint16_t)sched_pass;   /* (the step and pass that made it: the tests) */
+    last_vel[t % NSEQ] = nt->vel; last_gate[t % NSEQ] = nt->gate;
+    e.st = pos[t % NSEQ]; e.pass = (uint16_t)sched_pass;   /* (the step and pass that made it: the tests) */
     e.t = (uint8_t)t; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
     e.due = (int32_t)((float)nt->at * step_samples * (1.0f / (float)TICKS));
     e.gate = (int32_t)((float)(nt->gate ? nt->gate : 1u) * step_samples * (1.0f / (float)TICKS));
@@ -708,11 +821,11 @@ static void events(uint32_t n)
 
 /* ---- the clock (render) ---- */
 static float acc, since, step_n = 5512.5f, mclk;
-static uint32_t tick_n, hits_of[NTRACK];
-static uint32_t stp[NTRACK], pass_of[NTRACK];          /* the step each track is at, and its pass */
-static uint8_t stut_at[NTRACK] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};   /* STUTTER: its beat's first step */
+static uint32_t tick_n, hits_of[NSEQ];
+static uint32_t stp[NSEQ], pass_of[NSEQ];              /* the step each track (and lane) is at, and its pass */
+static uint8_t stut_at[NSEQ];                           /* STUTTER: its beat's first step (0xFF: none; restart sets) */
 static uint32_t jump_seen;
-static uint8_t cur_len[NTRACK], cur_div[NTRACK], set_len[NTRACK];   /* length and divider for this pass */
+static uint8_t cur_len[NSEQ], cur_div[NSEQ], set_len[NSEQ];   /* length and divider for this pass */
 static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's requests, counted */
 static uint32_t seen_start, seen_stop, seen_cont;
 static volatile uint32_t usb_steps, usb_epoch;
@@ -725,7 +838,7 @@ static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
 }
 static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tempo, 40, 240) / 4.0f; }
 float seq_sixteenth(void) { return base_len(); }
-uint32_t seq_pass(uint32_t t) { return pass_of[t % NTRACK]; }
+uint32_t seq_pass(uint32_t t) { return pass_of[t % NSEQ]; }
 uint32_t seq_bar(void) { return eng_tick / 16u; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
@@ -739,20 +852,20 @@ static float step_len(void)                             /* samples per 16th at t
 }
 static void take_len(uint32_t t)                        /* length and divider for the pass starting now */
 {
-    set_len[t] = tracks[t].len;
+    set_len[t] = TR(t)->len;
     cur_len[t] = (uint8_t)live_u(0x2000u | t << 4, (int32_t)track_len(t), 1, MAXSTEP);
-    cur_div[t] = (uint8_t)live_u(0x2001u | t << 4, tracks[t].div < 1u ? 1 : tracks[t].div, 1, 8);
+    cur_div[t] = (uint8_t)live_u(0x2001u | t << 4, TR(t)->div < 1u ? 1 : TR(t)->div, 1, 8);
 }
 float seq_clock(void) { return mclk; }
 
 static void pass_begins(uint32_t t, uint32_t pass)      /* a track's pass begins: its modules hear of it */
 {
-    track_t *tr = &tracks[t];
+    track_t *tr = TR(t);
     ctx_t c;
     uint32_t kind, i;
     c.t = t; c.pos = c.st = 0; c.h = hits_of[t]; c.pass = pass; c.preview = 0; c.tr = tr; c.len = track_len(t);
     c.dropped = REST; c.last = last_pitch[t];
-    for (i = 0; i < NFX; i++) fx_pass_on[t][i] = (uint8_t)chance(slot_u8_live(&tr->fx[i], DP_CHANCE, tr->fx[i].chance, 0, 100));
+    for (i = 0; i < NFX; i++) { const slot_t *f = slot_of(t, KIND_FX, i); fx_pass_on[t][i] = (uint8_t)chance(slot_u8_live(f, DP_CHANCE, f->chance, 0, 100)); }
     for (kind = 0; kind < 3u; kind++)
         for (i = 0; i < stack_size(kind); i++) {
             slot_t *s = slot_of(t, kind, i);
@@ -770,10 +883,10 @@ static int listens(uint32_t t)                          /* a module of it hears 
 
 static void track_tick(uint32_t t, float last)
 {
-    track_t *tr = &tracks[t];
-    uint32_t div, st, pass, i;
+    track_t *tr = TR(t);
+    uint32_t div, st, pass, i, kit = kit_track();
     static step_out_t o;
-    heard[t][tick_n % NHEARD] = REST;
+    if (t < NTRACK) heard[t][tick_n % NHEARD] = REST;
     if (tr->len != set_len[t]) {                        /* the steps knob turned: now, not at the next pass */
         take_len(t);
         if (stp[t] >= cur_len[t]) stp[t] = 0;
@@ -802,10 +915,13 @@ static void track_tick(uint32_t t, float last)
         }
         if (!o.n.n) return;
         last_pitch[t] = o.n.nt[0].pitch;
-        heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;     /* (muted or not: others may follow it) */
-        heard_vel[t] = o.n.nt[0].vel;
-        mod_hit(t, o.n.nt[0].vel);
+        if (t < NTRACK) {
+            heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;   /* (muted or not: others may follow it) */
+            heard_vel[t] = o.n.nt[0].vel;
+        }
+        mod_hit(t < NTRACK ? t : kit, o.n.nt[0].vel);   /* (a lane's hit: the drum machine's track played) */
         if (tr->dest != DEST_VOICE || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) return;
+        if (t >= NTRACK && (kit >= NTRACK || tracks[kit].dest != DEST_VOICE || live_u(0x2002u | kit << 4, tracks[kit].mute != 0, 0, 1))) return;
         sched_pass = pass;
         for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div);
     }
@@ -813,7 +929,7 @@ static void track_tick(uint32_t t, float last)
 
 static void tick(void)
 {
-    uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, l[NTRACK];
+    uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, l[NTRACK], kit = kit_track();
     float last = since > 0.0f && set.clock ? since : step_len();
     since = 0.0f;
     if (set.clock) step_n = last;
@@ -826,7 +942,7 @@ static void tick(void)
     key_now = (uint8_t)((set.key_root + walk_off) % 12u);
     if (perf_jump != jump_seen) {                       /* JUMP: every track to its first step */
         jump_seen = perf_jump;
-        for (t = 0; t < NTRACK; t++) stp[t] = 0;
+        for (t = 0; t < NSEQ; t++) stp[t] = 0;
     }
     if (tick_n % 16u == 0u) {                           /* WEATHER: a slow drift, a new heading each bar */
         static int32_t head;
@@ -844,9 +960,10 @@ static void tick(void)
     if (beat_ph >= 1.0f) beat_ph -= 1.0f;
     chords_tick(tick_n);
     for (t = 0; t < n; t++) l[t] = (uint32_t)listens(t);
-    for (t = 0; t < n; t++) if (!l[t]) track_tick(t, last);   /* those that only speak first, */
-    for (t = 0; t < n; t++) if (l[t]) track_tick(t, last);    /* then those that listen: they hear this 16th */
-    for (t = n; t < NTRACK; t++) heard[t][tick_n % NHEARD] = REST;
+    for (t = 0; t < n; t++) if (!l[t] && t != kit) track_tick(t, last);   /* those that only speak first, */
+    for (t = 0; t < n; t++) if (l[t] && t != kit) track_tick(t, last);    /* then those that listen: they hear this 16th */
+    if (kit < n) for (t = NTRACK; t < NSEQ; t++) track_tick(t, last);       /* the drum machine: its lanes, not its own stacks */
+    for (t = 0; t < NTRACK; t++) if (t >= n || t == kit) heard[t][tick_n % NHEARD] = REST;
     tick_n++;
 }
 
@@ -854,10 +971,10 @@ static void restart(void)
 {
     uint32_t t;
     tick_n = 0;
-    for (t = 0; t < NTRACK; t++) {
+    for (t = 0; t < NSEQ; t++) {
         uint32_t i;
-        stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t);
-        for (i = 0; i < NHEARD; i++) heard[t][i] = REST;
+        stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; stut_at[t] = 0xFFu; take_len(t);
+        if (t < NTRACK) for (i = 0; i < NHEARD; i++) heard[t][i] = REST;
     }
     mods_reset();
     walk_off = 0;
@@ -973,11 +1090,13 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
     }
 }
 
-/* ---- the set: settings, modulation, scenes and the song in the first flash bank, each track in one of its own ----
+/* ---- the set: settings, modulation, scenes and the song in the first flash bank, each track in one of its own (and
+ * with it a lane of the drum machine and an eighth of the kit's pool) ----
  * Sets saved by earlier versions load too: OSQ4 (before each step had its own data and the key), OSQ5 (before
- * scenes), OSQ6 (before the engines: its sounds become ANALOG ones, as near as they go); what they lack starts as
- * new. */
-#define SET_MAGIC 0x3751534Fu                           /* "OSQ7": the engines, 64 knobs a sound */
+ * scenes), OSQ6 (before the engines: its sounds become ANALOG ones, as near as they go), OSQ7 (before the drum
+ * machine: a track's slots came before its steps); what they lack starts as new. */
+#define SET_MAGIC 0x3851534Fu                           /* "OSQ8": the drum machine */
+#define OSQ7 0x3751534Fu
 #define OSQ6 0x3651534Fu
 #define OSQ5 0x3551534Fu
 #define OSQ4 0x3451534Fu
@@ -997,6 +1116,20 @@ typedef struct {                                        /* a track as OSQ4-6 kep
     slot_t rh[NRH], pi[NPI], fx[NFX];
     uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP], flags[MAXSTEP], miss[MAXSTEP], late[MAXSTEP], lockc[MAXSTEP], lockd[MAXSTEP];
 } track_old_t;
+typedef struct {                                        /* a track as OSQ7 kept it: its slots before its steps */
+    uint8_t len, div, dest, mute, snd[NS];
+    slot_t rh[NRH], pi[NPI], fx[NFX];
+    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP], flags[MAXSTEP], miss[MAXSTEP], late[MAXSTEP], lockc[MAXSTEP], lockd[MAXSTEP];
+    uint8_t xtra[NRH + NPI + NFX][4];
+} track7_t;
+#define KPER (NKIT / NLANE)                             /* the pool slots kept with each track */
+typedef struct {                                        /* lane t, its places, pool slots KPER t.., the kit's scenes of them */
+    lane_t lane;
+    uint8_t map[NSLOT];
+    slot_t slot[KPER];
+    uint8_t smute[NSCENE], ssnd[NSCENE][KSND], sp[NSCENE][KPER][8];
+} kitpart_t;
+typedef struct { track_t tr; kitpart_t kp; } bank8_t;
 static union {
     head_t h;
     struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; scene_old_t scenes[NSCENE];
@@ -1004,14 +1137,15 @@ static union {
     struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o5;
     struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
 } head;
-static union { track_t n; track_old_t o; } tb;
+static union { bank8_t n; track7_t n7; track_old_t o; } tb;
 static track_t tbuf;
 static modl_t lmods[NMOD];
 static route_t lroutes[NROUTE];
 static struct oss_set lset;
 #define OLD_STEPS ((uint32_t)offsetof(track_old_t, flags))   /* OSQ4-5: before each step had its own data */
-typedef char track_sizes_differ[sizeof(track_t) - sizeof(((track_t *)0)->xtra) != sizeof(track_old_t)
-                                && sizeof(track_t) - sizeof(((track_t *)0)->xtra) != OLD_STEPS ? 1 : -1];
+typedef char track_sizes_differ[sizeof(track7_t) - sizeof(((track7_t *)0)->xtra) != sizeof(track_old_t)
+                                && sizeof(track7_t) - sizeof(((track7_t *)0)->xtra) != OLD_STEPS
+                                && sizeof(track7_t) == sizeof(track_t) && sizeof(bank8_t) <= HB_BANK_MAX ? 1 : -1];
 
 static void copy(void *d, const void *s, uint32_t n)
 {
@@ -1022,7 +1156,7 @@ static void copy(void *d, const void *s, uint32_t n)
 
 int seq_save(void)
 {
-    uint32_t t, i;
+    uint32_t t, i, k, sc;
     if (!HB_HOST_HAS(H, bank_save_n)) return -1;
     head.h.magic = SET_MAGIC;
     head.h.set = set;
@@ -1038,8 +1172,20 @@ int seq_save(void)
     head.h.gen[31] = FX_MARK;
     if (H->bank_save(&head.h, sizeof head.h) < 0) return -1;
     for (t = 0; t < NTRACK; t++) {
-        copy(&tbuf, &tracks[t], sizeof tbuf);
-        if (H->bank_save_n(t + 1u, &tbuf, sizeof tbuf) < 0) return -1;
+        kitpart_t *kp = &tb.n.kp;
+        copy(&tb.n.tr, &tracks[t], sizeof(track_t));
+        copy(&kp->lane, &lanes[t], sizeof(lane_t));
+        copy(kp->map, lane_slot[t], NSLOT);
+        for (k = 0; k < KPER; k++) {
+            copy(&kp->slot[k], &kit_slot[t * KPER + k], sizeof(slot_t));
+            if (kit_own[t * KPER + k] == 0xFFu) kp->slot[k].type = 0;
+        }
+        for (sc = 0; sc < NSCENE; sc++) {
+            kp->smute[sc] = kscenes[sc].mute[t];
+            copy(kp->ssnd[sc], kscenes[sc].snd[t], KSND);
+            for (k = 0; k < KPER; k++) copy(kp->sp[sc][k], kscenes[sc].p[t * KPER + k], 8);
+        }
+        if (H->bank_save_n(t + 1u, &tb.n, sizeof tb.n) < 0) return -1;
     }
     return 0;
 }
@@ -1054,18 +1200,35 @@ static int track_ok(const track_t *tr)
     for (i = 0; i < NFX; i++) if (tr->fx[i].type >= F_NTYPES) return 0;
     return 1;
 }
+static int kit_ok(const kitpart_t *kp)
+{
+    uint32_t i;
+    for (i = 0; i < NS; i++) if (kp->lane.snd[i] > 127u) return 0;
+    for (i = 0; i < NSLOT; i++) if (kp->map[i] > NKIT) return 0;
+    for (i = 0; i < KPER; i++) if (kp->slot[i].type >= 32u) return 0;   /* (its kind is its owner's: checked as it's taken) */
+    return 1;
+}
 
-static int load_track(uint32_t t)                       /* into tbuf, whole (an older one: as near as it goes) */
+static int load_track(uint32_t t, uint32_t ver)         /* into tbuf, whole (an older one: as near as it goes); its kit part
+                                                         * stays in tb (OSQ8) */
 {
     int n = H->bank_load_n(t + 1u, &tb, sizeof tb);
     uint32_t i;
     uint8_t *x = &tbuf.xtra[0][0];
-    if (n == (int)sizeof(track_t) || n == (int)(sizeof(track_t) - sizeof tbuf.xtra)) {   /* (before the shared knobs: none) */
-        copy(&tbuf, &tb.n, sizeof tbuf);
-        if (n != (int)sizeof(track_t)) for (i = 0; i < sizeof tbuf.xtra; i++) x[i] = 0;
+    if (ver >= 8) {
+        if (n != (int)sizeof(bank8_t) || !kit_ok(&tb.n.kp)) return 0;
+        copy(&tbuf, &tb.n.tr, sizeof tbuf);
         return track_ok(&tbuf);
     }
     for (i = 0; i < sizeof tbuf.xtra; i++) x[i] = 0;
+    if (n == (int)sizeof(track7_t) || n == (int)(sizeof(track7_t) - sizeof tb.n7.xtra)) {   /* (before the shared knobs: none) */
+        tbuf.len = tb.n7.len; tbuf.div = tb.n7.div; tbuf.dest = tb.n7.dest; tbuf.mute = tb.n7.mute;
+        copy(tbuf.snd, tb.n7.snd, NS);
+        copy(tbuf.rh, tb.n7.rh, sizeof tbuf.rh); copy(tbuf.pi, tb.n7.pi, sizeof tbuf.pi); copy(tbuf.fx, tb.n7.fx, sizeof tbuf.fx);
+        copy(tbuf.note, tb.n7.note, 8u * MAXSTEP);      /* (note .. lockd: in a row in both) */
+        if (n == (int)sizeof(track7_t)) copy(tbuf.xtra, tb.n7.xtra, sizeof tbuf.xtra);
+        return track_ok(&tbuf);
+    }
     if (n != (int)sizeof(track_old_t) && n != (int)OLD_STEPS) return 0;
     if (n == (int)OLD_STEPS) { uint8_t *p = (uint8_t *)&tb.o + OLD_STEPS; for (i = OLD_STEPS; i < sizeof(track_old_t); i++) *p++ = 0; }
     for (i = 0; i < NOLD; i++) if (tb.o.snd[i] > 127u) return 0;
@@ -1077,6 +1240,8 @@ static int load_track(uint32_t t)                       /* into tbuf, whole (an 
     copy(tbuf.lockc, tb.o.lockc, MAXSTEP); copy(tbuf.lockd, tb.o.lockd, MAXSTEP);
     return track_ok(&tbuf);
 }
+typedef char steps_in_a_row[offsetof(track_t, lockd) - offsetof(track_t, note) == 7u * MAXSTEP
+                            && offsetof(track7_t, lockd) - offsetof(track7_t, note) == 7u * MAXSTEP ? 1 : -1];
 
 static void set_defaults(struct oss_set *s)
 {
@@ -1087,11 +1252,28 @@ static void set_defaults(struct oss_set *s)
     s->spare[0] = s->spare[1] = s->spare[2] = s->spare[3] = 0;
 }
 
+static void kit_blank(void)                             /* no drum machine: every lane as new, the pool free */
+{
+    uint32_t l, i;
+    set.spare[0] = 0;
+    for (l = 0; l < NLANE; l++) for (i = 0; i < NSLOT; i++) lane_slot[l][i] = 0;
+    for (i = 0; i < NKIT; i++) { kit_slot[i].type = 0; kit_own[i] = 0xFFu; }
+    for (l = 0; l < NLANE; l++) {
+        track_t *tr = TR(NTRACK + l);
+        uint32_t s;
+        tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;
+        kit_sound(0, l, tr->snd);
+        for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
+        for (i = 0; i < NSLOT; i++) tr->xtra[i][0] = tr->xtra[i][1] = tr->xtra[i][2] = tr->xtra[i][3] = 0;
+        last_pitch[NTRACK + l] = 48u;
+    }
+}
+
 int seq_load(void)
 {
     uint32_t t, i, ver;
     if (!HB_HOST_HAS(H, bank_load_n)) return -1;
-    if (H->bank_load(&head.h, sizeof head.h) == 0 && head.h.magic == SET_MAGIC) ver = 7;
+    if (H->bank_load(&head.h, sizeof head.h) == 0 && (head.h.magic == SET_MAGIC || head.h.magic == OSQ7)) ver = head.h.magic == SET_MAGIC ? 8 : 7;
     else if (H->bank_load(&head.o6, sizeof head.o6) == 0 && head.o6.magic == OSQ6) ver = 6;
     else if (H->bank_load(&head.o5, sizeof head.o5) == 0 && head.o5.magic == OSQ5) ver = 5;
     else if (H->bank_load(&head.o4, sizeof head.o4) == 0 && head.o4.magic == OSQ4) ver = 4;
@@ -1108,6 +1290,7 @@ int seq_load(void)
     } else {
         lset = head.h.set; copy(lmods, head.h.mods, sizeof lmods); copy(lroutes, head.h.routes, sizeof lroutes);
     }
+    if (ver < 8) lset.spare[0] = lset.spare[1] = 0;     /* (no drum machine then) */
     if (ver < 7)                                        /* routes to an old sound's knob: to its place now */
         for (i = 0; i < NROUTE; i++) {
             uint16_t d = lroutes[i].dest;
@@ -1115,22 +1298,23 @@ int seq_load(void)
         }
     for (i = 0; i < NMOD; i++) if (lmods[i].type >= M_NTYPES) return -1;
     for (i = 0; i < NROUTE; i++) if (!route_ok(&lroutes[i])) return -1;
-    for (t = 0; t < NTRACK; t++) if (!load_track(t)) return -1;   /* all eight must be whole before any is taken */
-    set = lset;
+    for (t = 0; t < NTRACK; t++) if (!load_track(t, ver)) return -1;   /* all eight must be whole before any is taken */
     for (i = 0; i < NROUTE; i++) routes[i].src = 0;     /* (nothing half-loaded plays) */
     for (i = 0; i < NMOD; i++) mods[i].type = 0;
+    kit_blank();
+    set = lset;
     for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
     for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
-    if (ver == 7 && head.h.gen[31] == FX_MARK) {
+    if (ver >= 7 && head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
         if (gen.style >= GS_N) gen.style = 0;
         for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] >= PART_N) gen.part[i] = 0; }
     }
     fx_defaults();                                      /* the effects: as saved, else as new */
-    if (ver == 7 && head.h.fx[31] == FX_MARK)
+    if (ver >= 7 && head.h.fx[31] == FX_MARK)
         for (i = 0; i < X_N; i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
-    if (ver == 7) { copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song); }
+    if (ver >= 7) { copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song); }
     else if (ver == 6) {                                /* the scenes: their sounds as near as they go */
         for (i = 0; i < NSCENE; i++) {
             const scene_old_t *o = &head.o6.scenes[i];
@@ -1141,7 +1325,37 @@ int seq_load(void)
         }
         copy(song, head.o6.song, sizeof song);
     } else scene_init();
-    for (t = 0; t < NTRACK; t++) { load_track(t); copy(&tracks[t], &tbuf, sizeof tbuf); }
+    if (ver < 8) kscene_init();
+    for (t = 0; t < NTRACK; t++) {
+        uint32_t k, sc;
+        load_track(t, ver);
+        copy(&tracks[t], &tbuf, sizeof tbuf);
+        if (ver < 8) continue;
+        {
+            const kitpart_t *kp = &tb.n.kp;
+            copy(&lanes[t], &kp->lane, sizeof(lane_t));
+            lanes[t].snd[S_ENGINE] = E_DRUMS;
+            for (k = 0; k < KPER; k++) { copy(&kit_slot[t * KPER + k], &kp->slot[k], sizeof(slot_t)); kit_slot[t * KPER + k].type = 0; }
+            for (k = 0; k < NSLOT; k++) lane_slot[t][k] = kp->map[k];
+            for (sc = 0; sc < NSCENE; sc++) {
+                kscenes[sc].mute[t] = kp->smute[sc];
+                copy(kscenes[sc].snd[t], kp->ssnd[sc], KSND);
+                for (k = 0; k < KPER; k++) copy(kscenes[sc].p[t * KPER + k], kp->sp[sc][k], 8);
+            }
+        }
+    }
+    if (ver >= 8) {                                     /* the pool: each slot its one owner, of the right kind; then it plays */
+        static uint8_t ty[NKIT];
+        for (t = 0; t < NTRACK; t++) { if (!load_track(t, ver)) continue; for (i = 0; i < KPER; i++) ty[t * KPER + i] = tb.n.kp.slot[i].type; }
+        for (t = 0; t < NLANE; t++)
+            for (i = 0; i < NSLOT; i++) {
+                uint32_t q = lane_slot[t][i], kind = i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX;
+                if (!q) continue;
+                if (kit_own[q - 1u] != 0xFFu || !ty[q - 1u] || ty[q - 1u] >= ntypes(kind)) { lane_slot[t][i] = 0; continue; }
+                kit_own[q - 1u] = (uint8_t)(t << 4 | i);
+            }
+        for (i = 0; i < NKIT; i++) if (kit_own[i] != 0xFFu) kit_slot[i].type = ty[i];
+    }
     seq_preview();
     return 0;
 }
@@ -1162,6 +1376,8 @@ static const uint8_t LEAD[16] = {60, REST, REST, 63, REST, REST, 67, REST, 65, R
 static void set_clear(void)                             /* every track empty, the settings as new (render may be playing) */
 {
     uint32_t t, s;
+    kit_blank();
+    kscene_init();
     for (t = 0; t < NTRACK; t++) {
         track_t *tr = &tracks[t];
         uint32_t k;
@@ -1182,6 +1398,34 @@ static void set_clear(void)                             /* every track empty, th
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     for (t = 0; t < NMOD; t++) mods[t].type = 0;
 }
+
+/* ---- the drum machine onto a track (main loop) ---- */
+int kit_load(uint32_t t, uint32_t k)
+{
+    uint32_t l, s;
+    if (t >= NTRACK || k >= kit_count()) return -1;
+    for (l = 0; l < NLANE; l++) {                       /* the kit's sounds (each lane's mix too) */
+        uint8_t q[NS];
+        kit_sound(k, l, q);
+        q[S_ENGINE] = E_DRUMS;
+        for (s = 0; s < NS; s++) lanes[l].snd[s] = q[s];
+    }
+    if (!kit_used()) {                                  /* a first beat: each lane its STEPS; kick, snare, hats */
+        for (l = 0; l < NLANE; l++) {
+            track_t *tr = TR(NTRACK + l);
+            slot_type(NTRACK + l, KIND_RH, 0, R_STEPS);
+            for (s = 0; s < 16u; s++) {
+                int on = l == 0u ? s % 4u == 0u : l == 1u ? s % 8u == 4u : l == 3u ? s % 4u == 2u : 0;
+                if (on) { tr->note[s] = 48u; tr->vel[s] = (uint8_t)(l == 3u ? 90u : 110u); tr->gate[s] = 4u; }
+            }
+        }
+    }
+    set.spare[1] = (uint8_t)k;
+    set.spare[0] = (uint8_t)(t + 1u);                   /* (last: now it plays) */
+    seq_preview();
+    return 0;
+}
+void kit_park(void) { set.spare[0] = 0; seq_preview(); }
 
 /* a plain set: track 1 plays exactly the notes written (a bass line), the others empty, nothing routed */
 void seq_plain(void)

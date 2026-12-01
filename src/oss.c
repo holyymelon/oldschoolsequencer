@@ -42,7 +42,7 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
     {
         static const uint8_t TO[E_N][5] = {{0, A_CUTOFF, A_RES, A_AA, A_AR}, {0, F_BRIGHT, F_FEEDBACK, F_AA, F_AR},
                                            {0, D_TONE, D_SNAP, D_PUNCH, D_DECAY}};
-        uint8_t *snd = tracks[ui_track()].snd;
+        uint8_t *snd = TR(ui_edit())->snd;               /* (the drum machine: the lane chosen) */
         snd[TO[snd[S_ENGINE] < E_N ? snd[S_ENGINE] : 0u][i]] = (uint8_t)(val > 127u ? 127u : val);
     }
 }

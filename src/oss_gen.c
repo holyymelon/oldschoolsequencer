@@ -6,6 +6,8 @@
  * in turn.
  * FREE (HOME), a track at a time: SKIP plays without its STEPS modules (its written steps), its stacks filled in the
  * style where they have nothing else; WRITE writes it new steps every few bars, in the key and the style.
+ * The drum machine's track is built as its lanes: each by its drum, in the style (a kick by MAPS in IDM, four on the
+ * floor in TECHNO...), from the kit's shared pool, the main parts first.
  * Main loop only: the render may be playing (each slot changes through slot_type, silent while it does). */
 #include "oss_eng.h"
 
@@ -61,14 +63,14 @@ static void feel(slot_t *s, uint32_t x, uint32_t v) { if (s) slot_xtra(s)[x] = (
 static void sound(const char *a, const char *b, const char *c)   /* one of these, and the sends as the part has them */
 {
     const char *n = c && rn(3) == 2u ? c : b && rn(2) ? b : a;
-    uint8_t *q = tracks[T].snd;
+    uint8_t *q = TR(T)->snd;
     if (!(MASK & B_SOUND)) return;
     sound_preset(q, sound_preset_of(n));
     if (set.ntracks > 4u) q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 4u / 5u);   /* (more tracks: each a little quieter) */
 }
 static void sends(int32_t d, int32_t r, int32_t c)
 {
-    uint8_t *q = tracks[T].snd;
+    uint8_t *q = TR(T)->snd;
     if (!(MASK & B_SOUND)) return;
     q[S_DELAY] = (uint8_t)(d < 0 ? 0 : d > 127 ? 127 : d);
     q[S_REVERB] = (uint8_t)(r < 0 ? 0 : r > 127 ? 127 : r);
@@ -213,9 +215,73 @@ static void build_part(uint32_t part, uint32_t style)
     }
 }
 
+/* ---- the drum machine: each lane by its drum ---- */
+static void build_lane(uint32_t l, uint32_t style, uint32_t order)
+{
+    uint32_t drum = lanes[l].snd[D_DRUM], k, idm = style == GS_IDM, amb = style == GS_AMBIENT, four = style == GS_TECHNO || style == GS_ACID;
+    slot_t *s;
+    T = NTRACK + l; MASK = B_RH | B_PI | B_FX;
+    for (k = 0; k < NFX; k++) slot_type(T, KIND_FX, k, 0);
+    for (k = 0; k < NPI; k++) slot_type(T, KIND_PI, k, 0);
+    for (k = 0; k < NRH; k++) slot_type(T, KIND_RH, k, 0);
+    lanes[l].mute = 0; lanes[l].div = 1u;
+    lanes[l].len = (uint8_t)(idm && order >= 2u && cx(35) ? rr(11, 15) : 16);   /* (IDM: some lanes their own length) */
+    switch (drum) {
+    case DR_KICK:
+        if (idm) maps(0, 60);
+        else if (amb) euclid(rr(1, 3), 16, 0);
+        else euclid(4, 16, 0);
+        if (!amb && cx(55)) { s = random_rh(8, 90, 60); set_link(s, L_OR); feel(s, XR_VELO, (uint32_t)(int8_t)-30); }
+        break;
+    case DR_SNARE: case DR_CLAP:
+        if (idm) maps(1, 55);
+        else if (amb) euclid(1, 16, rr(8, 12));
+        else euclid(2, 16, 4);
+        if (cx(60)) { s = put(KIND_FX, F_GHOSTS); kn(s, KIND_FX, 0, 10 + (int32_t)gen.complexity / 5); }
+        break;
+    case DR_HAT:
+        if (four) { euclid(style == GS_ACID ? rr(8, 12) : 4, 16, 2); if (cx(40)) set_link(random_rh(30, 70, 0), L_OR); }
+        else if (idm) { s = put(KIND_RH, rn(2) ? R_TURING : R_BYTES); kn(s, KIND_RH, s && s->type == R_TURING ? 2u : 3u, dens(50)); }
+        else random_rh(15, 50, 30);
+        if (cx(45)) { s = put(KIND_FX, F_RATCHET); kn(s, KIND_FX, 0, rr(2, 4)); kn(s, KIND_FX, 1, 15 + (int32_t)gen.complexity / 4); }
+        if (cx(30)) put(KIND_FX, F_HUMAN);
+        break;
+    case DR_OHAT: case DR_CYMBAL:
+        if (four) euclid(4, 16, 2);
+        else if (amb) random_rh(6, 60, 0);
+        else random_rh(12, 60, 20);
+        break;
+    default:                                            /* toms, rim, cowbell, blips, metal: the color */
+        if (order >= 4u && !cx(20 + (int32_t)order * 8)) { put(KIND_RH, R_STEPS); break; }   /* (quieter: its steps, as written) */
+        if (idm && cx(40)) { s = put(KIND_RH, R_CELLS); kn(s, KIND_RH, 0, rr(30, 225)); }
+        else euclid(rr(2, 5), rn(2) ? 16 : rr(7, 13), rr(0, 7));
+        if ((idm || amb) && cx(45)) { s = range(P_RANDOM, 43, 55); kn(s, KIND_PI, 2, rr(40, 90)); }   /* (tuned: melodic toms, blips) */
+        if ((idm || amb) && cx(55)) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 3, rn(2) ? 7 : -5); }
+        break;
+    }
+    if (cx(85)) put(KIND_FX, F_ERODE);                  /* (the strange end: it wears away) */
+}
+static void build_kit(uint32_t style)                   /* every lane: the kick, snares, hats first (the pool is shared) */
+{
+    static const uint8_t RANK[DR_N] = {0, 1, 2, 1, 4, 9, 3, 5, 5, 4, 5, 5};
+    uint8_t ord[NLANE];
+    uint32_t i, j;
+    for (i = 0; i < NLANE; i++) ord[i] = (uint8_t)i;
+    for (i = 1; i < NLANE; i++)                         /* (by rank: a stable insertion sort) */
+        for (j = i; j > 0u && RANK[lanes[ord[j]].snd[D_DRUM] % DR_N] < RANK[lanes[ord[j - 1u]].snd[D_DRUM] % DR_N]; j--) {
+            uint8_t q = ord[j]; ord[j] = ord[j - 1u]; ord[j - 1u] = q;
+        }
+    for (i = 0; i < NLANE; i++) build_lane(ord[i], style, i);
+}
+
 static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 {
     uint32_t k;
+    if (t % NTRACK == kit_track() && mask == (B_SOUND | B_RH | B_PI | B_FX)) {   /* the drum machine: its lanes */
+        build_kit(style);
+        gen.part[t % NTRACK] = PART_KIT;
+        return;
+    }
     T = t % NTRACK; MASK = mask;
     if (mask & B_RH) for (k = 0; k < NRH; k++) slot_type(T, KIND_RH, k, 0);
     if (mask & B_PI) for (k = 0; k < NPI; k++) slot_type(T, KIND_PI, k, 0);
@@ -288,6 +354,7 @@ void gen_free(uint32_t t, uint32_t mode)
 {
     uint32_t part = gen_part(t), mask = 0;
     t %= NTRACK;
+    if (t == kit_track()) { gen.free[t] = FREE_OFF; return; }   /* (the drum machine: its lanes play their own) */
     gen.free[t] = (uint8_t)(mode % FREE_N);
     if (mode == FREE_SKIP) {                            /* where a stack has only STEPS: modules in the style */
         if (!has_other(t, KIND_RH)) mask |= B_RH;
@@ -339,7 +406,7 @@ void gen_poll(void)
     if (bar == last) return;
     last = bar;
     for (t = 0; t < n; t++)
-        if (gen.free[t] == FREE_WRITE && bar % EVERY_BARS[gen.every[t] % EVERY_N] == 0u) gen_write(t);
+        if (gen.free[t] == FREE_WRITE && t != kit_track() && bar % EVERY_BARS[gen.every[t] % EVERY_N] == 0u) gen_write(t);
     if (gen.endless % ENDLESS_N && bar % ENDLESS_BARS[gen.endless % ENDLESS_N] == 0u) {   /* one track again, in turn */
         uint32_t k;
         for (k = 0; k < n; k++) {

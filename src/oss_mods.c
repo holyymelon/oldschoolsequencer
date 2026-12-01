@@ -258,19 +258,47 @@ static uint32_t span_hi(int32_t lo, int32_t hi) { return (uint32_t)(lo < hi ? hi
 
 /* ---- what plays only while playing: per track ---- */
 #define NHIST 8u
-static uint8_t mut_hist[NTRACK][NHIST][MAXSTEP];         /* MUTATE: its pitch offsets, pass by pass (the newest at head) */
-static uint8_t mut_hbits[NTRACK][NHIST][MAXSTEP / 8u];
-static uint8_t mut_head[NTRACK], mut_n[NTRACK], mut_back[NTRACK];
+#define NLROW 2u                                        /* MUTATE's and FORM's memories for drum lanes: two lanes each */
+#define NROWS (NTRACK + NLROW)
+static uint8_t mut_hist[NROWS][NHIST][MAXSTEP];          /* MUTATE: its pitch offsets, pass by pass (the newest at head) */
+static uint8_t mut_hbits[NROWS][NHIST][MAXSTEP / 8u];
+static uint8_t mut_head[NROWS], mut_n[NROWS], mut_back[NROWS];
 
-static uint8_t rule_yes[NTRACK];                        /* RULES: what the last rule said (AFTER YES / NO) */
+static uint8_t rule_yes[NSEQ];                          /* RULES: what the last rule said (AFTER YES / NO) */
 typedef struct { uint8_t pitch, vel, gate, flags; } kept_t;
-static kept_t form_kept[NTRACK][3][MAXSTEP];            /* FORM: each letter's first time (the track's first FORM) */
-static uint8_t form_has[NTRACK][3], form_mode[NTRACK], form_L[NTRACK];   /* mode: 0 as it plays, 1 keeping, 2 again */
+static kept_t form_kept[NROWS][3][MAXSTEP];             /* FORM: each letter's first time (the track's first FORM) */
+static uint8_t form_has[NROWS][3], form_mode[NROWS], form_L[NROWS];   /* mode: 0 as it plays, 1 keeping, 2 again */
+static uint8_t mut_lane[NLROW] = {0xFF, 0xFF}, form_lane[NLROW] = {0xFF, 0xFF};   /* the lanes that have them */
+
+static int fx_in(uint32_t t, uint32_t type)             /* t has an FX of this type */
+{
+    uint32_t k;
+    for (k = 0; k < NFX; k++) if (slot_of(t, KIND_FX, k)->type == type) return 1;
+    return 0;
+}
+static uint32_t row_of(uint8_t *own, uint32_t t, uint32_t type, int claim)   /* t's memory; NROWS: none (all taken) */
+{
+    uint32_t i;
+    if (t < NTRACK) return t;
+    for (i = 0; i < NLROW; i++) if (own[i] == t) return NTRACK + i;
+    if (!claim) return NROWS;
+    for (i = 0; i < NLROW; i++)
+        if (own[i] >= NSEQ || !fx_in(own[i], type)) {   /* free, or its lane has none now: this lane's, from new */
+            uint32_t r = NTRACK + i;
+            own[i] = (uint8_t)t;
+            mut_n[r] = mut_back[r] = mut_head[r] = 0;
+            form_has[r][0] = form_has[r][1] = form_has[r][2] = 0; form_mode[r] = 0;
+            return r;
+        }
+    return NROWS;
+}
 
 void mods_reset(void)
 {
     uint32_t t;
-    for (t = 0; t < NTRACK; t++) { mut_n[t] = 0; mut_back[t] = 0; rule_yes[t] = 0; form_has[t][0] = form_has[t][1] = form_has[t][2] = 0; form_mode[t] = 0; }
+    for (t = 0; t < NROWS; t++) { mut_n[t] = 0; mut_back[t] = 0; form_has[t][0] = form_has[t][1] = form_has[t][2] = 0; form_mode[t] = 0; }
+    for (t = 0; t < NSEQ; t++) rule_yes[t] = 0;
+    for (t = 0; t < NLROW; t++) mut_lane[t] = form_lane[t] = 0xFFu;
 }
 
 static uint32_t reg16b(const slot_t *s) { return (uint32_t)s->bits[2] | (uint32_t)s->bits[3] << 8; }
@@ -338,7 +366,7 @@ void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs)   /* (the screens) CH
 {
     ctx_t c;
     chord_t ch;
-    c.t = t % NTRACK; c.tr = &tracks[c.t]; c.len = track_len(c.t); c.preview = 0; c.h = 0; c.pass = 0; c.pos = c.st = 0;
+    c.t = t % NSEQ; c.tr = TR(c.t); c.len = track_len(c.t); c.preview = 0; c.h = 0; c.pass = 0; c.pos = c.st = 0;
     c.dropped = REST; c.last = 60; c.nextra = 0; c.extra_of = REST;
     if (s->type == P_TONNETZ) tonnetz_at(&c, s, &ch); else chords_at(&c, s, eng_tick, &ch);
     rtfs[0] = ch.r; rtfs[1] = ch.t; rtfs[2] = ch.f; rtfs[3] = ch.s;
@@ -371,14 +399,15 @@ void chords_tick(uint32_t tick)
 {
     static const uint8_t MOVES[5][3] = {{0, 1, 2}, {1, 2, 2}, {0, 2, 2}, {2, 1, 0}, {0, 0, 0}};
     static const uint8_t MLEN[5] = {3, 2, 2, 3, 1};
-    uint32_t t, i, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, found = 0;
+    uint32_t t, i, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, found = 0, kit = kit_track();
     ctx_t c;
     c.preview = 0;
-    for (t = 0; t < n; t++)
+    for (t = 0; t < NSEQ; t++)
         for (i = 0; i < NPI; i++) {
-            slot_t *s = &tracks[t].pi[i];
+            slot_t *s = slot_of(t, KIND_PI, i);
             chord_t ch;
-            c.t = t; c.tr = &tracks[t];
+            if (t < NTRACK ? t >= n || t == kit : kit >= n) break;   /* (the tracks that play, the lanes if they do) */
+            c.t = t; c.tr = TR(t);
             if (s->type == P_TONNETZ) {
                 uint32_t mv = (uint32_t)KN(&c, s, KIND_PI, 0) % 5u, m = tick / (16u * (uint32_t)KN(&c, s, KIND_PI, 1)), done = reg16b(s);
                 if (m < done || done > m + 64u || tick == 0u) {   /* from the top: the key's own chord */
@@ -389,7 +418,7 @@ void chords_tick(uint32_t tick)
                 tonnetz_at(&c, s, &ch);
             } else if (s->type == P_CHORDS) chords_at(&c, s, tick, &ch);
             else continue;
-            if (!found) { chord_mask = chord_bits(&ch, KN(&c, s, KIND_PI, 2) == 5); found = 1; }
+            if (!found && t < NTRACK) { chord_mask = chord_bits(&ch, KN(&c, s, KIND_PI, 2) == 5); found = 1; }
         }
     if (!found) {                                       /* no chords: the key's own first chord */
         uint8_t deg[12];
@@ -647,17 +676,17 @@ uint32_t fx_pstep(ctx_t *c, slot_t *s, uint32_t pst)
     return pst;
 }
 
-static int first_of(const track_t *tr, const slot_t *s, uint32_t type)   /* the track's first of its type */
+static int first_of(uint32_t t, const slot_t *s, uint32_t type)   /* the track's (or lane's) first of its type */
 {
     uint32_t k;
-    for (k = 0; k < NFX; k++) if (tr->fx[k].type == type) return &tr->fx[k] == s;
+    for (k = 0; k < NFX; k++) { const slot_t *f = slot_of(t, KIND_FX, k); if (f->type == type) return f == s; }
     return 0;
 }
-static int first_mutate(const track_t *tr, const slot_t *s) { return first_of(tr, s, F_MUTATE); }   /* it keeps a history */
 
 static void mutate_pass(ctx_t *c, slot_t *s)            /* a pass begins: keep this one, change a few steps */
 {
-    uint32_t t = c->t, i, back = (uint32_t)slot_get(s, KIND_FX, 4), hist = first_mutate(c->tr, s);
+    uint32_t t = row_of(mut_lane, c->t, F_MUTATE, 1), i, back = (uint32_t)slot_get(s, KIND_FX, 4);
+    uint32_t hist = t < NROWS && first_of(c->t, s, F_MUTATE);   /* it keeps a history (a lane: if one's free) */
     if (hist && back == 0u && mut_back[t]) {            /* back to NOW from a pass ago: that one is now, the rest gone */
         uint32_t h = (mut_head[t] + NHIST - mut_back[t]) % NHIST;
         for (i = 0; i < MAXSTEP; i++) s->notes[i] = mut_hist[t][h][i];
@@ -731,10 +760,10 @@ static int rule_says(ctx_t *c, slot_t *s)
     case 3: yes = c->pass != 0u; break;
     case 4: yes = !c->preview && fill_on; break;
     case 5: yes = c->preview || !fill_on; break;
-    case 6: return rule_yes[c->t % NTRACK];
-    default: return !rule_yes[c->t % NTRACK];
+    case 6: return rule_yes[c->t % NSEQ];
+    default: return !rule_yes[c->t % NSEQ];
     }
-    if (!c->preview) rule_yes[c->t % NTRACK] = (uint8_t)yes;
+    if (!c->preview) rule_yes[c->t % NSEQ] = (uint8_t)yes;
     return yes;
 }
 
@@ -751,7 +780,7 @@ static uint32_t next_note(const ctx_t *c, uint32_t *gap)  /* the next note the t
 {
     uint32_t i;
     for (i = 1; i < c->len; i++) {
-        const disp_t *d = &disp[c->t % NTRACK][(c->st + i) % c->len];
+        const disp_t *d = &disp[c->t % NSEQ][(c->st + i) % c->len];
         if (d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED) { *gap = i; return d->played; }
     }
     *gap = 1;
@@ -811,12 +840,12 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         break;
     }
     case F_MUTATE: {                                    /* this pass's changes (or a pass ago's) */
-        uint32_t st = c->st, back = first_mutate(c->tr, s) ? mut_back[c->t] : 0u;
+        uint32_t st = c->st, row = row_of(mut_lane, c->t, F_MUTATE, 0), back = row < NROWS && first_of(c->t, s, F_MUTATE) ? mut_back[row] : 0u;
         uint8_t off, fl;
         if (back) {
-            uint32_t h = (mut_head[c->t] + NHIST - back) % NHIST;
-            off = mut_hist[c->t][h][st];
-            fl = (uint8_t)(mut_hbits[c->t][h][st >> 3] >> (st & 7u) & 1u);
+            uint32_t h = (mut_head[row] + NHIST - back) % NHIST;
+            off = mut_hist[row][h][st];
+            fl = (uint8_t)(mut_hbits[row][h][st >> 3] >> (st & 7u) & 1u);
         } else { off = s->notes[st]; fl = (uint8_t)bit(s, st); }
         if (fl) {
             if (n->n) n->n = 0;                         /* a note became a rest */
@@ -1039,9 +1068,10 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
     case F_FORM: {                                      /* each section: keep it (a letter's first time) or play it back */
         static const char *const SHAPES[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA"};
         const char *sh = SHAPES[(uint32_t)KN(c, s, KIND_FX, 0) % 6u];
-        uint32_t bars = (uint32_t)KN(c, s, KIND_FX, 1), t = c->t % NTRACK, pp = (c->pass % bars) * c->len + c->pos;
+        uint32_t bars = (uint32_t)KN(c, s, KIND_FX, 1), t, pp = (c->pass % bars) * c->len + c->pos;
         kept_t *kp;
-        if (c->preview || !first_of(c->tr, s, F_FORM)) break;
+        if (c->preview || !first_of(c->t, s, F_FORM)) break;
+        if ((t = row_of(form_lane, c->t, F_FORM, 1)) >= NROWS) break;   /* (a lane: two have FORM's memory at once) */
         if (c->pass % bars == 0u && c->pos == 0u) {     /* a section begins */
             uint32_t sec = (c->pass / bars) % 4u, round = c->pass / (bars * 4u), renew = (uint32_t)KN(c, s, KIND_FX, 2), j, first = 1;
             uint32_t L = (uint32_t)(sh[sec] - 'A') % 3u;

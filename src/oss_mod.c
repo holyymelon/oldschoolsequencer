@@ -50,7 +50,7 @@ volatile uint8_t cc_val[128];
 volatile uint8_t key_pressure;
 
 /* the offsets the routes add, in each knob's own units (render writes, everyone reads) */
-static int16_t off_slot[NTRACK][NSLOT][DP_N], off_track[NTRACK][3], off_glob[2], off_voice[NTRACK][NS], off_mod[NMOD][8];
+static int16_t off_slot[NSEQ][NSLOT][DP_N], off_track[NSEQ][3], off_glob[2], off_voice[NSEQ][NS], off_mod[NMOD][8];   /* (8-15: the lanes) */
 static uint16_t last_dest[NROUTE];
 
 /* rates and times, from the knob (0-127): free waves 0.02 to 20 Hz, times 1 ms to 8 s, both on a curve */
@@ -162,7 +162,7 @@ const char *mod_rate(uint32_t m, char *b)
 
 /* ---- where a destination is, and how far it goes ---- */
 uint32_t slot_index(uint32_t kind, uint32_t i) { return kind == KIND_RH ? i : kind == KIND_PI ? NRH + i : NRH + NPI + i; }
-uint16_t dest_slot(uint32_t t, uint32_t si, uint32_t p) { return (uint16_t)(0x1000u | (t & 7u) << 8 | (si & 15u) << 4 | (p & 15u)); }
+uint16_t dest_slot(uint32_t t, uint32_t si, uint32_t p) { return (uint16_t)(0x1000u | (t & 15u) << 8 | (si & 15u) << 4 | (p & 15u)); }
 
 static const slot_t *slot_at(uint32_t t, uint32_t si, uint32_t *kind, uint32_t *idx)
 {
@@ -175,10 +175,10 @@ static int16_t *off_of(uint32_t d)
 {
     uint32_t a = (d >> 8) & 15u, b = (d >> 4) & 15u, c = d & 15u;
     switch (d >> 12) {
-    case 1: return a < NTRACK && b < NSLOT && c < DP_N ? &off_slot[a][b][c] : 0;
-    case 2: return b < NTRACK && c < 3u && a == 0 ? &off_track[b][c] : 0;
+    case 1: return a < NSEQ && b < NSLOT && c < DP_N ? &off_slot[a][b][c] : 0;
+    case 2: return b < NSEQ && c < 3u && a == 0 ? &off_track[b][c] : 0;
     case 3: return (d & 0xFFFu) < 2u ? &off_glob[d & 0xFFFu] : 0;
-    case 4: return (d & 0xFFFu) >> 6 < NTRACK ? &off_voice[(d >> 6) & 7u][d & 63u] : 0;
+    case 4: return (d & 0xFFFu) >> 6 < NSEQ ? &off_voice[(d >> 6) & 15u][d & 63u] : 0;
     case 5: return a == 0 && b < NMOD && c < 8u ? &off_mod[b][c] : 0;
     default: return 0;
     }
@@ -245,9 +245,9 @@ int32_t dest_set(uint32_t d)
         if (c == DP_EVERY) return s->every < 1u ? 1 : s->every;
         return s->chance;
     }
-    case 2: return c == 0u ? (int32_t)track_len(b) : c == 1u ? (tracks[b].div < 1u ? 1 : tracks[b].div) : tracks[b].mute != 0;
+    case 2: return c == 0u ? (int32_t)track_len(b) : c == 1u ? (TR(b)->div < 1u ? 1 : TR(b)->div) : TR(b)->mute != 0;
     case 3: return c == 0u ? set.tempo : set.swing;
-    case 4: return tracks[(d >> 6) & 7u].snd[d & 63u];
+    case 4: return TR((d >> 6) & 15u)->snd[d & 63u];
     case 5: return mod_get(b, c);
     default: return 0;
     }
@@ -283,20 +283,20 @@ const char *dest_name(uint32_t d, char *b)
         uint32_t kind, idx;
         const slot_t *s = slot_at(a, bb, &kind, &idx);
         const mod_info_t *mi = slot_info(kind, s->type);
-        p = put_u(put_s(p, "TRACK "), a + 1u);
+        p = a < NTRACK ? put_u(put_s(p, "TRACK "), a + 1u) : put_u(put_s(p, "LANE "), a - NTRACK + 1u);
         p = put_s(put_s(p, " "), mi->name);
         if (c < 8u) put_s(put_s(p, " "), mi->p[c].name);
         else put_s(p, c == DP_LINK ? " LINK" : c == DP_AMOUNT ? " LINK AMOUNT" : c == DP_WHEN ? " WHEN" : c == DP_EVERY ? " EVERY" : " CHANCE");
         break;
     }
-    case 2: put_s(put_s(put_u(put_s(p, "TRACK "), bb + 1u), " "), TW[c % 3u]); break;
+    case 2: put_s(put_s(put_u(put_s(p, bb < NTRACK ? "TRACK " : "LANE "), bb < NTRACK ? bb + 1u : bb - NTRACK + 1u), " "), TW[c % 3u]); break;
     case 3: put_s(p, c ? "SWING" : "TEMPO"); break;
     case 4: {                                           /* "TRACK 1 FILTER CUTOFF" */
-        uint32_t t = (d >> 6) & 7u, i = d & 63u, e = tracks[t].snd[S_ENGINE] < E_N ? tracks[t].snd[S_ENGINE] : 0u, np, k, j;
-        const spage_t *pg = sound_pages(e, &np);
+        uint32_t t = (d >> 6) & 15u, i = d & 63u, e = TR(t)->snd[S_ENGINE] < E_N ? TR(t)->snd[S_ENGINE] : 0u, np, k, j;
+        const spage_t *pg = t < NTRACK ? sound_pages(e, &np) : lane_pages(&np);
         const char *pn = "SOUND";
         for (k = 0; k < np; k++) for (j = 0; j < 4u; j++) if (pg[k].p[j] == i) { pn = pg[k].name; k = np; break; }
-        put_s(put_s(put_s(put_s(put_u(put_s(p, "TRACK "), t + 1u), " "), pn), " "), sound_param(e, i)->name);
+        put_s(put_s(put_s(put_s(put_u(put_s(p, t < NTRACK ? "TRACK " : "LANE "), t < NTRACK ? t + 1u : t - NTRACK + 1u), " "), pn), " "), sound_param(e, i)->name);
         break;
     }
     case 5: {
@@ -354,8 +354,14 @@ typedef char slots_in_a_row[offsetof(track_t, fx) == offsetof(track_t, rh) + (NR
 
 static int where(const slot_t *s, uint32_t *t, uint32_t *si)   /* a slot in tracks[]: its track and place */
 {
-    uintptr_t b = (uintptr_t)tracks, p = (uintptr_t)s;
+    uintptr_t b = (uintptr_t)tracks, p = (uintptr_t)s, k = (uintptr_t)kit_slot;
     uint32_t off, in;
+    if (p >= k && p < k + sizeof kit_slot) {            /* the drum machine's pool: its owner, a lane */
+        uint32_t q = (uint32_t)(p - k) / (uint32_t)sizeof(slot_t), o = kit_own[q];
+        if ((uint32_t)(p - k) % (uint32_t)sizeof(slot_t) || o == 0xFFu || (o & 15u) >= NSLOT || (o >> 4) >= NLANE) return 0;
+        *t = NTRACK + (o >> 4); *si = o & 15u;
+        return 1;
+    }
     if (p < b || p >= b + sizeof tracks) return 0;
     off = (uint32_t)(p - b);
     *t = off / (uint32_t)sizeof(track_t);
@@ -372,7 +378,7 @@ uint8_t *slot_xtra(const slot_t *s)
     static uint8_t none[4];
     uint32_t t, si;
     if (!where(s, &t, &si)) { none[0] = none[1] = none[2] = none[3] = 0; return none; }
-    return tracks[t].xtra[si];
+    return TR(t)->xtra[si];
 }
 
 int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i)
@@ -395,7 +401,7 @@ uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint
 
 uint32_t voice_live(uint32_t t, uint32_t i)
 {
-    int32_t v = (int32_t)tracks[t % NTRACK].snd[i % NS] + off_voice[t % NTRACK][i % NS];
+    int32_t v = (int32_t)TR(t % NSEQ)->snd[i % NS] + off_voice[t % NSEQ][i % NS];
     return v < 0 ? 0u : v > 127 ? 127u : (uint32_t)v;
 }
 

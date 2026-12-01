@@ -13,8 +13,8 @@ writes into OUT-DIR:
                       SEL held, one track; the sequencer playing the default set
   emu-audio.wav       the default set playing, as the emulated FM-1 sounds
   emu-log.txt         fm1-dock's log and its render load (how much of the audio time the module takes)
-  emu-stress-log.txt  the same, the set made heavy: chords, harmony and echoes on voices of their own, every
-                      note burst three times, ENERGY full
+  emu-stress-log.txt  the same, the set made heavy: chords, harmony and echoes on voices of their own, the drum
+                      machine's 8 lanes, every note burst three times, ENERGY full
 """
 import os
 import subprocess
@@ -86,13 +86,19 @@ SHOTS = [
     ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
+    ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:15"] + press(1300, SEQ)),
+    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:15"] + press(1300, SEQ) + ["1500:e6:2"]
+     + press(1700, EDIT)),
+    ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:15"] + press(1300, HOME)),
 ]
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
-# CHORDS (the whole chord) in its third pitch slot; then HOME > PERFORM, ENERGY full and BURST held
+# CHORDS (the whole chord) in its third pitch slot, track 4 the drum machine (a kit: 8 lanes on voices of their own);
+# then HOME > PERFORM, ENERGY full and BURST held
 STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
                       + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
                       + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
+                      + ["2560:e1:1"] + press(2600, ENV) + ["2650:e6:15"]
                       + press(2700, HOME) + press(2900, HOME) + ["3100:e2:100"] + press(3300, PLAY) + hold(3500, WHITE[6]), 900)
 STRESS_MS = 12000
 # (the scripts after RUN were written for a PLAY at 0.6 s: they move on with it)

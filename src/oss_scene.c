@@ -11,6 +11,7 @@
 #include "oss_eng.h"
 
 scene_t scenes[NSCENE];
+kscene_t kscenes[NSCENE];                               /* the drum machine's: its lanes' mutes and sounds, its pool's knobs */
 char oracle_said[96];
 volatile uint32_t oracle_n;
 static uint32_t oracle_bar = 0xFFFFFFFFu;
@@ -31,15 +32,26 @@ static int is_choice(uint32_t kind, const slot_t *s, uint32_t k)   /* a knob tha
     return f == F_LIST || f == F_OFFON || f == F_PMODE || f == F_TRACKN || f == F_ROOT || f == F_SCALE_N;
 }
 
+uint8_t *scene_knobs(uint32_t sc, uint32_t t, uint32_t si)
+{
+    static uint8_t none[8];
+    sc %= NSCENE; si %= NSLOT;
+    if (t < NTRACK) return scenes[sc].p[t][si];
+    if (t < NSEQ && lane_slot[t - NTRACK][si] >= 1u && lane_slot[t - NTRACK][si] <= NKIT) return kscenes[sc].p[lane_slot[t - NTRACK][si] - 1u];
+    return none;
+}
 void scene_store(uint32_t i)
 {
     scene_t *sc = &scenes[i % NSCENE];
+    kscene_t *ks = &kscenes[i % NSCENE];
     uint32_t t, j, k;
     for (t = 0; t < NTRACK; t++) {
         sc->mute[t] = tracks[t].mute;
         for (j = 0; j < NRH + NPI + NFX; j++) for (k = 0; k < 8u; k++) sc->p[t][j][k] = slot_n(t, j)->p[k];
         for (k = 0; k < NS; k++) sc->snd[t][k] = tracks[t].snd[k];
     }
+    for (t = 0; t < NLANE; t++) { ks->mute[t] = lanes[t].mute; for (k = 0; k < KSND; k++) ks->snd[t][k] = lanes[t].snd[k]; }
+    for (j = 0; j < NKIT; j++) for (k = 0; k < 8u; k++) ks->p[j][k] = kit_slot[j].p[k];
     sc->used = 1u;
 }
 
@@ -58,6 +70,24 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
             tracks[t].snd[k] = k == S_ENGINE || sound_param(a->snd[t][S_ENGINE], k)->fmt == SF_LIST || sound_param(a->snd[t][S_ENGINE], k)->fmt == SF_ONOFF
                              ? (f <= 50u ? a->snd[t][k] : b->snd[t][k])
                              : (uint8_t)((a->snd[t][k] * (100u - f) + b->snd[t][k] * f + 50u) / 100u);
+    }
+    {                                                   /* the drum machine: its lanes, its pool's modules */
+        const kscene_t *ka = &kscenes[a - scenes], *kb = &kscenes[b - scenes];
+        for (t = 0; t < NLANE; t++) {
+            lanes[t].mute = f <= 50u ? ka->mute[t] : kb->mute[t];
+            for (k = 1; k < KSND; k++)                  /* (the engine stays DRUMS) */
+                lanes[t].snd[k] = k == D_DRUM || sound_param(E_DRUMS, k)->fmt == SF_LIST ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])
+                                : (uint8_t)((ka->snd[t][k] * (100u - f) + kb->snd[t][k] * f + 50u) / 100u);
+        }
+        for (j = 0; j < NKIT; j++) {
+            slot_t *s = &kit_slot[j];
+            uint32_t kind;
+            if (kit_own[j] == 0xFFu || !s->type) continue;
+            kind = kind_n(kit_own[j] & 15u);
+            for (k = 0; k < 8u; k++)
+                s->p[k] = is_choice(kind, s, k) ? (f <= 50u ? ka->p[j][k] : kb->p[j][k])
+                                                : (uint8_t)((ka->p[j][k] * (100u - f) + kb->p[j][k] * f + 50u) / 100u);
+        }
     }
 }
 
@@ -87,7 +117,7 @@ static void oracle_draw(void)
     uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, t, deck = set.oracle_deck % 3u, r = ornd() % 100u, i;
     uint8_t live[NTRACK];
     char *p = put(oracle_said, "TRACK "), b[16];
-    for (t = 0, i = 0; t < n; t++) if (stack_used(t, KIND_RH)) live[i++] = (uint8_t)t;   /* a track that plays */
+    for (t = 0, i = 0; t < n; t++) if (stack_used(t, KIND_RH) && t != kit_track()) live[i++] = (uint8_t)t;   /* a track that plays */
     if (!i) return;
     t = live[ornd() % i];
     p = putn(p, t + 1u);
@@ -159,6 +189,14 @@ void scene_poll(void)
     if (song[song_at].scene < NSCENE) scene_recall(song[song_at].scene);
 }
 
+void kscene_init(void)                                  /* (a set from before the drum machine: its scenes keep lanes as new) */
+{
+    uint32_t i, t, k;
+    for (i = 0; i < NSCENE; i++) {
+        for (t = 0; t < NLANE; t++) { uint8_t q[NS]; kscenes[i].mute[t] = 0; kit_sound(0, t, q); for (k = 0; k < KSND; k++) kscenes[i].snd[t][k] = q[k]; }
+        for (t = 0; t < NKIT; t++) for (k = 0; k < 8u; k++) kscenes[i].p[t][k] = 0;
+    }
+}
 void scene_init(void)
 {
     uint32_t i;
@@ -172,6 +210,22 @@ uint32_t capture(uint32_t from)
 {
     uint32_t t, s, len = track_len(from);
     track_t *src = &tracks[from % NTRACK], *dst;
+    if (from >= NTRACK && from < NSEQ) {                /* a drum lane: what it played becomes its steps, its modules go */
+        track_t *tr = TR(from);
+        uint32_t k;
+        for (s = 0; s < MAXSTEP; s++) {
+            const disp_t *d = &disp[from][s];
+            int hit = s < len && (d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED);
+            tr->note[s] = hit ? d->played : REST;
+            if (hit && !tr->vel[s]) tr->vel[s] = 100u;
+        }
+        for (k = 0; k < NRH; k++) slot_type(from, KIND_RH, k, 0);
+        for (k = 0; k < NPI; k++) slot_type(from, KIND_PI, k, 0);
+        for (k = 0; k < NFX; k++) slot_type(from, KIND_FX, k, 0);
+        slot_type(from, KIND_RH, 0, R_STEPS);
+        seq_preview();
+        return from;
+    }
     for (t = 0; t < NTRACK && stack_used(t, KIND_RH); t++) {}
     if (t >= NTRACK) return NTRACK;
     dst = &tracks[t];

@@ -8,7 +8,11 @@
  *   FM       four sine operators in one of 8 algorithms, OP 4 with feedback; each its ratio, level and decay
  *            (modulators blooming in with BLOOM); brightness from BRIGHT, the velocity (TOUCH) and the LFO (SWEEP)
  *   DRUMS    kick and tom (a sine falling in pitch, a click), snare (a body and filtered noise), hat (six squares
- *            and noise, high-passed), clap (bursts of filtered noise, then its tail); KIT: the note picks the drum
+ *            and noise, high-passed; open, it rings, and a closed one in the same kit cuts it), clap (bursts of
+ *            filtered noise, then its tail), rim (two short sines, a click), cowbell (two squares, band-passed),
+ *            cymbal (higher squares and noise, ringing), FM blip (a sine moving another, falling fast), metal (sines
+ *            at odd ratios, moving each other); KIT: the note picks the drum
+ *   lanes    the drum machine's 8 lanes, each a voice of its own (a lane's hit cuts its last), outside the pool
  *   a note   its velocity (VELOCITY: how much), ACCENT (louder, the filter's envelope deeper), SLIDE (glides to
  *            it on the voice still sounding), a step's own cutoff and decay
  *   the pool a track's notes are mono (each cuts the one before); a chord's or an echo's, and a KIT's, take voices
@@ -19,16 +23,19 @@
 #include "oss_tables.h"
 
 /* what plays now, for the screen */
-volatile uint8_t now_note[NTRACK], now_gate[NTRACK], played[NTRACK];
-volatile uint32_t voice_count[NTRACK];
-volatile uint8_t last_vel[NTRACK], last_gate[NTRACK];
+volatile uint8_t now_note[NSEQ], now_gate[NSEQ], played[NSEQ];
+volatile uint32_t voice_count[NSEQ];
+volatile uint8_t last_vel[NSEQ], last_gate[NSEQ];
 
 #define NHELD 8u
 static uint8_t held[NHELD], n_held;                     /* the keys held, oldest first (main loop) */
 
 #define NPOOL 10u
 #define KEYV NPOOL                                       /* the keys' voice */
+#define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
+#define NVO (LV0 + NLANE)
 #define SPLIT 5u                                         /* voices 0..4 on the second core, when there is one */
+#define LSPLIT 4u                                        /* (and lanes 0..3) */
 typedef struct {
     /* the keys (KEYV only): main loop writes (the pitch before the strike), render reads */
     volatile uint8_t k_note, k_gate;
@@ -47,22 +54,25 @@ typedef struct {
     float s1a, s1b, s2a, s2b;                           /* filter states */
     float op[4], fb1, fb2;                              /* FM: the operators' envelopes, OP 4's last two outputs */
     float penv, nenv, clock;                            /* DRUMS: the pitch's and the noise's envelopes, time since */
+    uint8_t choke;                                      /* an open hat a closed one cut: going, fast */
     uint32_t noise;
     float dc_x, dc_y;                                   /* the DC blocker's last input and output */
 } voice_t;
-static voice_t VO[NPOOL + 1u];
+static voice_t VO[NVO];
+static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
+static uint8_t lane_seen[NLANE];
 static uint8_t main_of[NTRACK];                         /* the voice playing each track's mono notes (NPOOL: none) */
 static uint32_t ages;
 static volatile uint8_t key_trk;
 
 /* a block: each core sums its voices per track; then each track's own, into the stereo mix and the sends */
-static float bus0[NTRACK][BLK], bus1[NTRACK][BLK];
-static uint8_t Q[NTRACK][NS];                            /* each track's sound, as played this block */
-static uint8_t q_ok[NTRACK];
+static float bus0[NSEQ][BLK], bus1[NSEQ][BLK];         /* (8-15: the lanes) */
+static uint8_t Q[NSEQ][NS];                              /* each track's (and lane's) sound, as played this block */
+static uint8_t q_ok[NSEQ];
 static uint32_t job_n;
 static float mixl[BLK], mixr[BLK], snd_d[BLK], snd_r[BLK], snd_c[BLK];
-static float ins_hold[NTRACK];                          /* LO-FI: the sample it holds, and for how long more */
-static uint32_t ins_cnt[NTRACK];
+static float ins_hold[NSEQ];                            /* LO-FI: the sample it holds, and for how long more */
+static uint32_t ins_cnt[NSEQ];
 
 static float polyblep(float t, float dt)               /* the step's correction near a jump, dt < 0.5 */
 {
@@ -362,6 +372,10 @@ static const uint8_t KIT_DRUM[12] = {DR_KICK, DR_KICK, DR_SNARE, DR_CLAP, DR_SNA
 static const int8_t KIT_UP[12] = {0, 5, 0, 0, 4, -5, 0, 0, 2, 5, 0, 3};
 static const float HAT_HZ[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
 
+static int tuned_by_note(uint32_t drum)                /* on a track: the note tunes these (the hats and claps: as set) */
+{
+    return drum != DR_HAT && drum != DR_OHAT && drum != DR_CLAP && drum != DR_CYMBAL;
+}
 static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
     uint32_t i, k, drum = q[D_DRUM] < DR_N ? q[D_DRUM] : DR_KICK, dk = q[D_DECAY];
@@ -374,38 +388,50 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         up += (float)KIT_UP[pc];
         if (pc == 10u) dk = dk + 30u > 127u ? 127u : dk + 30u;   /* the open hat */
         if (pc == 6u || pc == 8u) dk = dk / 3u;
-    } else if (drum != DR_HAT && drum != DR_CLAP) up += (float)v->note - 48.0f;   /* one drum: the note tunes it */
+    } else if (v->trk >= NTRACK || tuned_by_note(drum)) up += (float)v->note - 48.0f;   /* one drum (a lane: any): the note tunes it */
     if (v->fresh) {
         v->fresh = 0;
-        v->astage = 1u; v->aenv = 1.0f; v->penv = 1.0f; v->nenv = 1.0f; v->clock = 0.0f;
+        v->astage = 1u; v->aenv = 1.0f; v->penv = 1.0f; v->nenv = 1.0f; v->clock = 0.0f; v->choke = 0;
         for (k = 0; k < 6u; k++) v->ph[k] = 0.0f;
-        v->s1a = v->s1b = 0.0f;
+        v->s1a = v->s1b = v->s2a = v->s2b = 0.0f;
+        v->fb1 = v->fb2 = 0.0f;
     }
     if (!v->astage) return;
     level = level_of(v, q) * 0.8f;
     cd = OSS_DECAY[dk];
     cn = OSS_DECAY[drum == DR_SNARE ? dk : dk / 2u];
     cp = OSS_DECAY[8];                                  /* the pitch's fall: ~10 ms */
-    base = drum == DR_KICK ? 31.0f : drum == DR_TOM ? 43.0f : 54.0f;   /* 49 Hz, 98 Hz, 185 Hz */
+    switch (drum) {
+    case DR_KICK: base = 31.0f; break;                  /* 49 Hz */
+    case DR_TOM: base = 43.0f; break;                   /* 98 Hz */
+    case DR_RIM: base = 89.0f; break;                   /* 1.4 kHz (and a third of it) */
+    case DR_COWBELL: base = 73.0f; break;               /* 554 Hz, and 1.48 x */
+    case DR_BLIP: base = 72.0f; break;                  /* 523 Hz */
+    case DR_METAL: base = 66.0f; break;                 /* 370 Hz */
+    default: base = 54.0f; break;                       /* 185 Hz */
+    }
+    if (drum == DR_RIM) cd = OSS_DECAY[dk / 4u];         /* (short: a knock) */
     {
         float inc = inc_of(base + up);
         float bp, f, y, nz;
-        g = lerp_tab(OSS_G, 143u, drum == DR_HAT ? 112.0f + tone * 20.0f : drum == DR_CLAP ? 88.0f + tone * 14.0f
-                                                                                           : 100.0f + tone * 30.0f);
-        kq = drum == DR_CLAP ? 0.7f : 1.2f;
+        g = lerp_tab(OSS_G, 143u, drum == DR_HAT || drum == DR_OHAT ? 112.0f + tone * 20.0f : drum == DR_CYMBAL ? 104.0f + tone * 24.0f
+                                  : drum == DR_CLAP ? 88.0f + tone * 14.0f : drum == DR_COWBELL ? 90.0f + tone * 20.0f
+                                  : 100.0f + tone * 30.0f);
+        kq = drum == DR_CLAP ? 0.7f : drum == DR_COWBELL ? 0.9f : 1.2f;
         for (i = 0; i < n; i++) {
             nz = rnd_f(v);
             switch (drum) {
-            case DR_HAT: {                              /* six squares and noise, high-passed */
-                float m = 0.0f, lp;
+            case DR_HAT: case DR_OHAT: case DR_CYMBAL: {   /* six squares and noise, high-passed (a cymbal: higher, more noise) */
+                float m = 0.0f, lp, mul = (drum == DR_CYMBAL ? 1.9f : 1.0f) * (1.0f / 44100.0f) * (1.0f + up * 0.0578f);
+                float sn = drum == DR_CYMBAL ? 0.3f + snap * 0.5f : snap * 0.6f;
                 for (k = 0; k < 6u; k++) {
-                    v->ph[k] += HAT_HZ[k] * (1.0f / 44100.0f) * (1.0f + up * 0.0578f);
+                    v->ph[k] += HAT_HZ[k] * mul;
                     if (v->ph[k] >= 1.0f) v->ph[k] -= 1.0f;
                     m += v->ph[k] < 0.5f ? 1.0f : -1.0f;
                 }
-                m = m * (1.0f / 6.0f) * (1.0f - snap * 0.6f) + nz * snap * 0.6f;
+                m = m * (1.0f / 6.0f) * (1.0f - sn) + nz * sn;
                 lp = svf(m, g, kq, &v->s1a, &v->s1b, &bp);
-                y = (m - lp) * v->aenv * 2.4f;
+                y = (m - lp) * v->aenv * (drum == DR_CYMBAL ? 2.0f : 2.4f);
                 break;
             }
             case DR_CLAP: {                             /* three bursts 10 ms apart, then the tail */
@@ -426,6 +452,43 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 y = sine(v->ph[0]) * v->aenv * (1.0f - snap * 0.5f) * 0.8f + bp * v->nenv * snap * 1.6f;
                 break;
             }
+            case DR_RIM: {                              /* two short sines (a third apart, the low one quieter), a click */
+                v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                v->ph[1] += inc * 0.34f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+                svf(nz, g, 1.0f, &v->s1a, &v->s1b, &bp);
+                y = (sine(v->ph[0]) * (0.7f + tone * 0.3f) + sine(v->ph[1]) * 0.45f) * v->aenv + bp * v->penv * v->penv * snap * 1.2f;
+                break;
+            }
+            case DR_COWBELL: {                          /* two squares, band-passed; quick then slower */
+                float m;
+                v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                v->ph[1] += inc * 1.48f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+                m = (v->ph[0] < 0.5f ? 0.5f : -0.5f) + (v->ph[1] < 0.5f ? 0.5f : -0.5f);
+                svf(m, g, kq, &v->s1a, &v->s1b, &bp);
+                y = bp * (v->aenv * 0.7f + v->penv * 0.6f) * 1.5f;
+                break;
+            }
+            case DR_BLIP: {                             /* a sine moving another, its depth falling fast */
+                float m;
+                f = inc * (1.0f + punch * 2.0f * v->penv);
+                v->ph[1] += f * (1.0f + tone * 7.0f); if (v->ph[1] >= 1.0f) v->ph[1] -= (float)(uint32_t)v->ph[1];
+                m = sine(v->ph[1]) * (0.2f + snap * 3.0f) * v->nenv;
+                v->ph[0] += f; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                y = sine(v->ph[0] + m) * v->aenv * 0.7f;
+                break;
+            }
+            case DR_METAL: {                            /* sines at odd ratios, moving each other, with feedback */
+                float m1, m2;
+                v->ph[1] += inc * 2.76f; if (v->ph[1] >= 1.0f) v->ph[1] -= (float)(uint32_t)v->ph[1];
+                v->ph[2] += inc * 1.414f; if (v->ph[2] >= 1.0f) v->ph[2] -= (float)(uint32_t)v->ph[2];
+                m1 = sine(v->ph[1] + v->fb1 * tone * 0.8f);
+                v->fb1 = m1;
+                m2 = sine(v->ph[2] + m1 * (0.5f + tone * 2.0f));
+                v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                svf(nz, g, 1.2f, &v->s2a, &v->s2b, &bp);
+                y = (sine(v->ph[0] + m2 * (1.0f + punch * 2.0f * v->penv)) * v->aenv + bp * snap * v->nenv * 0.8f) * 0.6f;
+                break;
+            }
             default: {                                  /* kick, tom: a sine falling in pitch, a click */
                 f = inc * (1.0f + punch * 5.0f * v->penv);
                 v->ph[0] += f;
@@ -436,6 +499,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
             }
             }
             v->aenv -= v->aenv * (drum == DR_SNARE ? OSS_DECAY[dk / 2u] : cd);
+            if (v->choke) v->aenv -= v->aenv * 0.004f;  /* (cut: gone in ~10 ms) */
             v->nenv -= v->nenv * cn;
             v->penv -= v->penv * cp;
             bus[i] += y * level;
@@ -443,6 +507,8 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     }
     if (v->aenv < 0.0005f && (drum != DR_SNARE || v->nenv < 0.0005f) && (drum != DR_CLAP || v->clock >= 1323.0f)) v->astage = 0;
     if (!(v->s1a < 50.0f && v->s1a > -50.0f) || !(v->s1b < 50.0f && v->s1b > -50.0f)) v->s1a = v->s1b = 0.0f;
+    if (!(v->s2a < 50.0f && v->s2a > -50.0f) || !(v->s2b < 50.0f && v->s2b > -50.0f)) v->s2a = v->s2b = 0.0f;
+    if (!(v->fb1 < 2.0f && v->fb1 > -2.0f)) v->fb1 = 0.0f;
 }
 
 static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK])
@@ -451,7 +517,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK])
     uint8_t q[NS];
     uint32_t gate, i, engine;
     float target;
-    const uint8_t *src = Q[v->trk % NTRACK];
+    const uint8_t *src = Q[v->trk % NSEQ];
     begin(v, &gate, &target);
     if (vi != KEYV && v->gate_left > 0) v->gate_left -= (int32_t)n;
     if (!v->astage && !gate && !v->fresh) { v->pitch = target; return; }   /* silent: costs nothing */
@@ -466,9 +532,10 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK])
             else q[A_AD] = q[A_FD] = d;
         }
     }
-    if (engine == E_FM) run_fm(v, n, q, gate, target, bus[v->trk % NTRACK]);
-    else if (engine == E_DRUMS) run_drums(v, n, q, bus[v->trk % NTRACK]);
-    else run_analog(v, n, q, gate, target, bus[v->trk % NTRACK]);
+    if (vi >= LV0) engine = E_DRUMS;                    /* (a lane: always a drum) */
+    if (engine == E_FM) run_fm(v, n, q, gate, target, bus[v->trk % NSEQ]);
+    else if (engine == E_DRUMS) run_drums(v, n, q, bus[v->trk % NSEQ]);
+    else run_analog(v, n, q, gate, target, bus[v->trk % NSEQ]);
 }
 
 static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
@@ -477,8 +544,9 @@ static void job(uint32_t arg)                           /* (the second core) voi
 {
     uint32_t i, t;
     (void)arg;
-    for (t = 0; t < NTRACK; t++) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;
+    for (t = 0; t < NSEQ; t++) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;
     for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1);
+    for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1);
     for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
     if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fx_n);   /* (a block behind: 0.36 ms) */
 }
@@ -488,10 +556,12 @@ void voice_block(int32_t *out, uint32_t n)
     uint32_t i, t, on1 = 0;
     if (n > BLK) n = BLK;
     VO[KEYV].trk = key_trk;
-    for (t = 0; t < NTRACK; t++) q_ok[t] = 0;
-    for (i = 0; i <= NPOOL; i++) {                      /* the sounds of the tracks that sound */
+    for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
+        if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; voice_note(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
+    for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
+    for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound */
         voice_t *v = &VO[i];
-        t = v->trk % NTRACK;
+        t = v->trk % NSEQ;
         if ((v->astage || v->fresh || v->gate_left > 0 || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen))) && !q_ok[t]) {
             uint32_t k;
             for (k = 0; k < NS; k++) Q[t][k] = (uint8_t)voice_live(t, k);
@@ -502,11 +572,12 @@ void voice_block(int32_t *out, uint32_t n)
     fx_setup();                                         /* (the tempo, the knobs: read here, on this core) */
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
-    for (t = 0; t < NTRACK; t++) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
+    for (t = 0; t < NSEQ; t++) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
     for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0);
+    for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0);
     if (on1 && H->c1_wait() != 0) job(0);               /* (core 1 did not finish: done here, from the start) */
     for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = 0.0f;
-    for (t = 0; t < NTRACK; t++) {                      /* each track: its own drive, crush, lo-fi; pan; sends */
+    for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi; pan; sends */
         const uint8_t *q;
         float gl, gr, dr, sd, sr, sc, qn = 0.0f;
         uint32_t hold;
@@ -540,13 +611,13 @@ void voice_block(int32_t *out, uint32_t n)
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */
         out[2u * i + 1u] += (int32_t)(b + (b < 0.0f ? -0.5f : 0.5f));
     }
-    for (t = 0; t < NTRACK; t++) now_gate[t] = 0;
-    for (i = 0; i <= NPOOL; i++) {                      /* what plays now, for the screen */
+    for (t = 0; t < NSEQ; t++) now_gate[t] = 0;
+    for (i = 0; i < NVO; i++) {                         /* what plays now, for the screen */
         const voice_t *v = &VO[i];
         uint32_t gate = i == KEYV ? v->k_gate : v->gate_left > 0;
         if (gate || v->astage) {
-            now_note[v->trk % NTRACK] = i == KEYV ? v->k_note : v->note;
-            if (gate) now_gate[v->trk % NTRACK] = 1u;
+            now_note[v->trk % NSEQ] = i == KEYV ? v->k_note : v->note;
+            if (gate) now_gate[v->trk % NSEQ] = 1u;
         }
     }
 }
@@ -554,10 +625,11 @@ void voice_block(int32_t *out, uint32_t n)
 uint32_t voice_idle(void)
 {
     uint32_t i;
-    for (i = 0; i <= NPOOL; i++) {
+    for (i = 0; i < NVO; i++) {
         const voice_t *v = &VO[i];
         if (v->astage || v->gate_left > 0 || v->fresh || v->k_gate || v->k_trig != v->k_seen) return 0;
     }
+    for (i = 0; i < NLANE; i++) if (lane_req[i] != lane_seen[i]) return 0;
     return fx_idle();
 }
 
@@ -578,8 +650,23 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     voice_t *v;
     uint32_t i, u;
     const uint8_t *snd;
-    t %= NTRACK;
+    t %= NSEQ;
     if (pitch > 127u) return;
+    if (t >= NTRACK) {                                  /* a drum lane: its own voice, from the top */
+        uint32_t l = t - NTRACK, drum = lanes[l].snd[D_DRUM];
+        v = &VO[LV0 + l];
+        if (drum == DR_HAT)                             /* a closed hat cuts the kit's open ones */
+            for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
+        v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
+        v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
+        v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = 0;
+        v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
+        v->age = ++ages;
+        v->fresh = 1u;
+        played[t] = 1u;
+        voice_count[t] = voice_count[t] + 1u;
+        return;
+    }
     snd = tracks[t].snd;
     if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */
     i = main_of[t];
@@ -606,7 +693,17 @@ void voice_all_off(void)
 {
     uint32_t i;
     for (i = 0; i < NPOOL; i++) { VO[i].gate_left = 0; VO[i].fresh = 0; }
+    for (i = LV0; i < NVO; i++) { VO[i].gate_left = 0; VO[i].fresh = 0; }
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
+}
+
+void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel)
+{
+    if (lane >= NLANE) return;
+    lane_req_vel[lane] = (uint8_t)(vel < 1u ? 1u : vel > 127u ? 127u : vel);
+    lane_req_note[lane] = (uint8_t)(note > 127u ? 48u : note);
+    lane_req[lane] = (uint8_t)(lane_req[lane] + 1u);
+    played[NTRACK + lane] = 1u;
 }
 
 void voice_key(uint32_t t, uint32_t key, uint32_t vel)  /* main loop: a key down (vel > 0) or up, with track t's sound */
@@ -655,11 +752,13 @@ void voice_keys_off(void)
 void voice_init(void)
 {
     uint32_t i;
-    for (i = 0; i <= NPOOL; i++) {
+    for (i = 0; i < NVO; i++) {
         voice_t *v = &VO[i];
         v->k_note = v->note = 60u; v->pitch = 60.0f;
         v->noise = 0x12345678u + i * 0x9E3779B9u;
+        if (i >= LV0) v->trk = (uint8_t)(NTRACK + i - LV0);
     }
-    for (i = 0; i < NTRACK; i++) { main_of[i] = NPOOL; now_note[i] = 60u; }
+    for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
+    for (i = 0; i < NSEQ; i++) now_note[i] = 60u;
     fx_init();
 }

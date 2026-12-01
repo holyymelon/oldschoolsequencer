@@ -57,7 +57,7 @@ void mods_reset(void);                                  /* render, from the top:
 /* the engine's, for the modules (oss_seq.c) */
 #define NHEARD 256u
 extern uint32_t eng_tick;                               /* 16ths since PLAY */
-extern uint8_t last_pitch[NTRACK];                      /* each track's last note */
+extern uint8_t last_pitch[NSEQ];                        /* each track's (and lane's) last note */
 extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
 int mod_hears(uint32_t kind, uint32_t type);
 /* oss_fx.c: the shared delay, reverb and chorus (render); l, r: the mix, in and out; d, rv, ch: the sends */
@@ -82,5 +82,5 @@ uint16_t key_mask(void);                                /* the key's notes now: 
 uint32_t degree_move(uint32_t p, int32_t k);            /* k notes of the key up (or down) from p */
 void chords_tick(uint32_t tick);                        /* render: the chord at this 16th (oss_mods.c) */
 uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask);
-extern uint8_t fx_pass_on[NTRACK][NFX];
+extern uint8_t fx_pass_on[NSEQ][NFX];
 #endif

@@ -1680,6 +1680,246 @@ static void clear_test(void)                            /* removing steps, clear
     seq_preview();
 }
 
+/* ---- the drum machine: a kit on a track, its 8 lanes, their modules from the shared pool ---- */
+static uint32_t lane_hits(uint32_t l, uint32_t *steps)   /* a whole pass of lane l, as its voice was given it: hits; steps: bits */
+{
+    uint32_t st, n = 0;
+    listen(NTRACK + l);
+    *steps = 0;
+    for (st = 0; st < 32u; st++) if (hs[st].n) { n += hs[st].n; *steps |= 1u << st; }
+    return n;
+}
+static double lane_rms(uint32_t l, uint32_t model, uint32_t ms)   /* one hit of lane l as model, its level over ms */
+{
+    uint32_t n;
+    lanes[l].snd[D_DRUM] = (uint8_t)model;
+    run_ms(400, 0);
+    voice_lane_hit(l, 48, 110);
+    n = run_cap(ms);
+    return rms(cap_l, 0, n);
+}
+static void kit_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint32_t k, l, n, st, i, bits, before;
+    uint8_t mute[NTRACK];
+    double a, b;
+    char why[80] = "";
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    set.ntracks = 8;
+    for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 4u; }
+    clear_track(4);
+    tracks[4].dest = DEST_VOICE;
+    for (st = 0; st < 16; st++) tracks[4].note[st] = 60;   /* (its own steps: they must not play while it's the drum machine) */
+    slot_add(4, KIND_RH); slot_add(4, KIND_PI);
+
+    /* a kit, from ENV's PRESETS on track 5: past the sounds */
+    home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 4);
+    CHECK(ui_track() == 4, "ALGO: track 5");
+    btn(HB_BTN_ENV);
+    for (i = 0; i < 40u && kit_track() != 4u; i++) enc(HB_ENC_PRESETS, 1);
+    CHECK(kit_track() == 4 && lanes[0].snd[D_DRUM] == DR_KICK && lanes[3].snd[D_DRUM] == DR_HAT && lanes[4].snd[D_DRUM] == DR_OHAT,
+          "ENV, PRESETS past the sounds: a kit, the drum machine on track 5 (%u)", kit_track());
+    CHECK(kit_used() == NLANE && slot_of(NTRACK, KIND_RH, 0)->type == R_STEPS && lanes[0].note[0] == 48 && lanes[0].note[4] == 48
+          && lanes[0].note[1] == REST && lanes[1].note[4] == 48, "a first beat: each lane its STEPS (%u of the pool), kick, snare, hats", kit_used());
+    shot("kit-env");
+
+    /* it plays its lanes, on their own voices; not its own steps */
+    played[4] = 0;
+    n = lane_hits(0, &bits);
+    CHECK(n == 4 && bits == 0x1111u, "the kick: 4 hits, steps 1 5 9 13 (%u, %04X)", n, bits);
+    n = lane_hits(1, &bits);
+    CHECK(n == 2 && bits == 0x1010u, "the snare: steps 5 and 13 (%u, %04X)", n, bits);
+    n = lane_hits(3, &bits);
+    CHECK(n == 4 && bits == 0x4444u, "the closed hat: the offbeats (%u, %04X)", n, bits);
+    CHECK(!played[4], "the track's own steps: silent while it's the drum machine");
+    CHECK(screen_agrees(NTRACK + 3, why), "the hats: what the screen said is what the voice got: %s", why);
+    lanes[0].mute = 1;
+    n = lane_hits(0, &bits);
+    CHECK(n == 0, "a lane muted: silent (%u)", n);
+    lanes[0].mute = 0;
+    tracks[4].mute = 1;
+    n = lane_hits(3, &bits);
+    CHECK(n == 0, "the drum machine's track muted: every lane silent (%u)", n);
+    tracks[4].mute = 0;
+    btn(HB_BTN_PLAY);
+
+    /* modules on lanes: EUCLID on the clap, a RATCHET on the hats, a pitch module on a tom */
+    slot_type(NTRACK + 2, KIND_RH, 0, R_EUCLID);
+    slot_set(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0, 5);
+    n = lane_hits(2, &bits);
+    CHECK(n == 5, "the clap's EUCLID, 5 of 16: 5 hits (%u)", n);
+    k = (uint32_t)slot_add(NTRACK + 3, KIND_FX);
+    slot_type(NTRACK + 3, KIND_FX, k, F_RATCHET);
+    slot_set(slot_of(NTRACK + 3, KIND_FX, k), KIND_FX, 0, 3); slot_set(slot_of(NTRACK + 3, KIND_FX, k), KIND_FX, 1, 100);
+    n = lane_hits(3, &bits);
+    CHECK(n == 12, "the hats' RATCHET 3: 12 notes (%u)", n);
+    for (st = 0; st < 16; st += 4) lanes[5].note[st] = 48;
+    k = (uint32_t)slot_add(NTRACK + 5, KIND_PI);
+    slot_type(NTRACK + 5, KIND_PI, k, P_RANDOM);
+    slot_set(slot_of(NTRACK + 5, KIND_PI, k), KIND_PI, 0, 53); slot_set(slot_of(NTRACK + 5, KIND_PI, k), KIND_PI, 1, 53);
+    for (st = 0; st < MAXSTEP; st++) slot_of(NTRACK + 5, KIND_PI, k)->notes[st] = 53;
+    lane_hits(5, &bits);
+    CHECK(hs[0].n == 1 && hs[0].p[0] == 53, "a pitch module on the low tom: it tunes the hits (+5: %u)", hs[0].n ? hs[0].p[0] : 0u);
+    lanes[5].note[4] = 50; slot_type(NTRACK + 5, KIND_PI, k, 0);
+    lane_hits(5, &bits);
+    CHECK(hs[4].n == 1 && hs[4].p[0] == 50 && hs[0].p[0] == 48, "no pitch module: each step's own tune (%u %u)", hs[4].p[0], hs[0].p[0]);
+    lanes[1].len = 12;                                  /* polymeter */
+    listen(NTRACK + 1);
+    for (st = 0, n = 0; st < 16; st++) n += hs[st].n;
+    CHECK(track_len(NTRACK + 1) == 12 && n == 1 && hs[4].n == 1, "a lane of its own length: 12 (%u)", n);
+    lanes[1].len = 16;
+    btn(HB_BTN_PLAY);
+
+    /* the pool: 32 modules for the 8 lanes */
+    before = kit_used();
+    for (l = 0, n = 0; l < NLANE; l++)
+        for (k = 0; k < 3u; k++) { int r = slot_add(NTRACK + l, k); if (r >= 0) n++; }
+    CHECK(kit_used() == NKIT && before + n == NKIT, "the pool: full at %u (%u)", NKIT, kit_used());
+    CHECK(slot_type(NTRACK + 7, KIND_FX, 3, F_HUMAN) < 0 && !slot_of(NTRACK + 7, KIND_FX, 3)->type, "full: a lane takes no more");
+    for (l = 0; l < NLANE; l++) slot_type(NTRACK + l, KIND_FX, 3, 0);
+    for (l = 4; l < NLANE; l++) { slot_type(NTRACK + l, KIND_PI, 0, 0); slot_type(NTRACK + l, KIND_PI, 1, 0); }
+    CHECK(kit_used() < NKIT && slot_type(NTRACK + 7, KIND_FX, 3, F_HUMAN) == 0, "emptied: room again (%u)", kit_used());
+    {                                                   /* each pool slot: one owner, the one that points at it */
+        uint32_t own = 1;
+        for (i = 0; i < NKIT; i++)
+            if (kit_own[i] != 0xFFu) own &= lane_slot[kit_own[i] >> 4][kit_own[i] & 15u] == i + 1u;
+        for (l = 0; l < NLANE; l++) for (k = 0; k < NSLOT; k++) if (lane_slot[l][k]) own &= kit_own[lane_slot[l][k] - 1u] == (l << 4 | k);
+        CHECK(own, "the pool's owners and the lanes agree");
+    }
+    for (l = 0; l < NLANE; l++)
+        for (k = 0; k < NSLOT; k++)
+            if (!(k == 0u) && !(l == 2u && k == 0u)) slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX,
+                                                              k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
+    CHECK(kit_used() == NLANE, "back to the STEPS (and the clap's EUCLID): %u", kit_used());
+
+    /* moving and copying a lane's module; modulation to it; undo of a lane's clear */
+    k = (uint32_t)slot_add(NTRACK + 2, KIND_RH);       /* the clap: EUCLID, RANDOM */
+    slot_type(NTRACK + 2, KIND_RH, k, R_RANDOM);
+    CHECK(slot_move(NTRACK + 2, KIND_RH, 0, 1) == 1 && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_RANDOM && slot_of(NTRACK + 2, KIND_RH, 1)->type == R_EUCLID,
+          "a lane's module moves along its stack");
+    CHECK(slot_copy(NTRACK + 2, KIND_RH, 1, NTRACK + 6) >= 0 && slot_of(NTRACK + 6, KIND_RH, 1)->type == R_EUCLID, "and copies to another lane");
+    for (i = 0; i < NROUTE; i++) route_remove(i);
+    CHECK(route_turn(1, dest_slot(NTRACK + 2, 1, 0), 40) >= 0 && dest_range(dest_slot(NTRACK + 2, 1, 0), (int32_t *)&a, (int32_t *)&b), "a route to the clap's EUCLID PULSES");
+    {
+        char nm[48];
+        dest_name(dest_slot(NTRACK + 2, 1, 0), nm);
+        CHECK(!strcmp(nm, "LANE 3 EUCLID PULSES"), "named: %s", nm);
+    }
+    slot_move(NTRACK + 2, KIND_RH, 1, -1);
+    CHECK(routes[0].src && routes[0].dest == dest_slot(NTRACK + 2, 0, 0), "its route moves with it (%04X)", routes[0].dest);
+    seq_clear_track(NTRACK + 2);
+    CHECK(slot_of(NTRACK + 2, KIND_RH, 0)->type == R_STEPS && !slot_of(NTRACK + 2, KIND_RH, 1)->type && !routes[0].src && lanes[2].note[0] == REST,
+          "a lane cleared: STEPS, no steps, its route gone");
+    CHECK(seq_undo() == (int)(NTRACK + 2) && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_EUCLID && slot_of(NTRACK + 2, KIND_RH, 1)->type == R_RANDOM
+          && routes[0].src, "undone: its modules and route back");
+
+    /* saved and loaded: the machine, its lanes, its pool, its route */
+    lanes[6].snd[D_TONE] = 99; lanes[7].late[3] = 7;
+    CHECK(seq_save() == 0 && banks_n[1] > sizeof(track_t), "saved, each track's bank with a lane (%u bytes)", banks_n[1]);
+    n = kit_used();
+    kit_park(); lanes[6].snd[D_TONE] = 0; lanes[7].late[3] = 0;
+    for (l = 0; l < NLANE; l++) for (k = 0; k < NRH; k++) slot_type(NTRACK + l, KIND_RH, k, 0);
+    for (i = 0; i < NROUTE; i++) route_remove(i);
+    CHECK(seq_load() == 0 && kit_track() == 4 && kit_used() == n && lanes[6].snd[D_TONE] == 99 && lanes[7].late[3] == 7
+          && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_EUCLID && slot_of(NTRACK + 6, KIND_RH, 1)->type == R_EUCLID
+          && routes[0].src && routes[0].dest == dest_slot(NTRACK + 2, 0, 0), "loaded: the drum machine on track 5, %u modules, its route", kit_used());
+    for (i = 0; i < NROUTE; i++) route_remove(i);
+
+    /* scenes: the lanes' sounds and mutes, the pool's knobs */
+    scene_store(3);
+    lanes[0].snd[D_DECAY] = 5; lanes[3].mute = 1; slot_set(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0, 9);
+    scene_recall(3);
+    CHECK(lanes[0].snd[D_DECAY] != 5 && !lanes[3].mute && slot_get(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0) == 5, "a scene keeps the lanes and their modules' knobs");
+    scenes[3].used = 0;
+
+    /* the panel: SEQ shows the lanes; PRESETS picks one; its steps on the white keys; SEL + a black key mutes a lane */
+    btn(HB_BTN_SEQ);
+    CHECK(ui_edit() == NTRACK, "SEQ on the drum machine: lane 1 (%u)", ui_edit());
+    shot("kit-seq");
+    enc(HB_ENC_PRESETS, 2);
+    CHECK(ui_edit() == NTRACK + 2 && kit_pic == 2, "PRESETS: lane 3");
+    tap(WK[1]);
+    CHECK(lanes[2].note[1] == 48, "a white key: the lane's step 2 on");
+    tap(WK[1]);
+    CHECK(lanes[2].note[1] == REST, "tapped again: off");
+    down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);
+    CHECK(lanes[1].mute && tracks[1].mute, "SEL + black key 2: lane 2 muted (not track 2)");
+    down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);
+    CHECK(!lanes[1].mute, "again: on");
+    btn(HB_BTN_PLAY); run_ms(600, 0);
+    shot("kit-seq-playing");
+    btn(HB_BTN_PLAY);
+    enc(HB_ENC_KNOB1, 3);                               /* TUNE of the selected step (step 2: off; step 1) */
+    tap(WK[0]);
+    CHECK(lanes[2].note[0] <= 127u, "step 1 of lane 3 on");
+    enc(HB_ENC_KNOB1, 2);
+    CHECK(lanes[2].note[0] == 50, "TUNE: +2 (%u)", lanes[2].note[0]);
+    btn(HB_BTN_EDIT);
+    shot("kit-chain");
+    CHECK(ui_where() >> 8 == 7u, "EDIT: the lane's CHAIN");
+    btn(HB_BTN_ENV);
+    tap(WK[6]);                                         /* outside SEQ: a white key hits its lane, and picks it */
+    CHECK(ui_edit() == NTRACK + 6 && voice_count[NTRACK + 6] > 0, "a white key outside SEQ: lane 7 hit, and chosen");
+    k = lanes[6].snd[D_DRUM];
+    for (i = 0; i < 20u; i++) { enc(HB_ENC_KNOB1, 1); CHECK(lanes[6].snd[D_DRUM] != DR_KIT, "a lane's DRUM: never KIT"); }
+    CHECK(lanes[6].snd[D_DRUM] == DR_METAL, "turned up: the last drum, METAL (%u)", lanes[6].snd[D_DRUM]);
+    lanes[6].snd[D_DRUM] = (uint8_t)k;
+    shot("kit-env-lane");
+    n = voice_count[NTRACK + 1];
+    M.note(9, 38, 100); run_ms(30, 0);
+    CHECK(voice_count[NTRACK + 1] == n + 1u, "MIDI note 38 (General MIDI's snare): lane 2");
+    home(); shot("kit-home");
+
+    /* REC: keys record where they play */
+    lanes[7].note[0] = REST;
+    btn(HB_BTN_PLAY);
+    while (pos[NTRACK + 7] != 15u) run_ms(2, 0);
+    while (pos[NTRACK + 7] != 0u) run_ms(2, 0);
+    btn(HB_BTN_REC); tap(WK[7]); btn(HB_BTN_REC);
+    btn(HB_BTN_PLAY);
+    CHECK(lanes[7].note[0] == 48, "REC, playing: lane 8's key, recorded at its step (%u)", lanes[7].note[0]);
+
+    /* every drum sounds; an open hat a closed one cuts */
+    for (k = 0; k < DR_N; k++) {
+        double r;
+        if (k == DR_KIT) continue;
+        r = lane_rms(7, k, 300);
+        CHECK(r > 30.0 && r < 20000.0, "drum %u: it sounds (%.0f)", k, r);
+    }
+    lanes[7].snd[D_DRUM] = DR_RIM;
+    lanes[4].snd[D_DECAY] = 90;
+    run_ms(500, 0);
+    voice_lane_hit(4, 48, 110); n = run_cap(400); a = rms(cap_l, 8820, n);
+    run_ms(800, 0);
+    voice_lane_hit(4, 48, 110); run_ms(40, 0); voice_lane_hit(3, 48, 110); n = run_cap(360); b = rms(cap_l, 8820 - 1764, n);
+    CHECK(b < a * 0.3, "a closed hat cuts the open one (%.0f, %.0f)", b, a);
+
+    /* GENERATE: the drum machine's lanes in the style, from the pool */
+    gen.style = GS_IDM; gen.complexity = 90; gen.lock = 0;
+    gen_build_all();
+    CHECK(kit_track() == 4 && kit_used() <= NKIT && slot_of(NTRACK, KIND_RH, 0)->type == R_MAPS, "GENERATE (IDM): the lanes built, the kick by MAPS (%u modules)", kit_used());
+    for (l = 0, n = 0; l < NLANE; l++) n += stack_used(NTRACK + l, KIND_RH) > 0;
+    CHECK(n == NLANE, "every lane has its rhythm (%u)", n);
+    gen.style = GS_TECHNO; gen.complexity = 50;
+    gen_build_all();
+    CHECK(slot_of(NTRACK, KIND_RH, 0)->type == R_EUCLID && slot_get(slot_of(NTRACK, KIND_RH, 0), KIND_RH, 0) == 4, "GENERATE (TECHNO): four on the floor");
+
+    /* parked: past the last kit, the track plays its own again */
+    btn(HB_BTN_ENV);
+    for (i = 0; i < 10u && kit_track() == 4u; i++) enc(HB_ENC_PRESETS, 1);
+    CHECK(kit_track() == NTRACK && ui_edit() == 4, "ENV PRESETS past the last kit: no drum machine, track 5 as it was");
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    for (l = 0; l < NLANE; l++) for (k = 0; k < NSLOT; k++)
+        slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
+    memcpy(tracks, was, sizeof was);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
+    set = set0;
+    seq_preview();
+}
+
 static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
 {
     uint32_t i, k, uq, n = sound_npresets(), bad = 0;
@@ -2061,6 +2301,7 @@ int main(int argc, char **argv)
     pics_test();
     audit_test();
     clear_test();
+    kit_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -2433,10 +2674,30 @@ int main(int argc, char **argv)
     fxs[X_RSIZE] = 90; fxs[X_DTIME] = 9;
     CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
     CHECK(fxs[X_RSIZE] == 33 && fxs[X_DTIME] == 2, "with its effects (%u %u)", fxs[X_RSIZE], fxs[X_DTIME]);
-    for (k = 1; k <= NTRACK; k++) banks_n[k] = (uint32_t)(sizeof(track_t) - sizeof tracks[0].xtra);   /* (saved before the shared knobs) */
-    tracks[0].xtra[0][XR_VELO] = 9;
-    CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS && tracks[0].xtra[0][XR_VELO] == 0 && tracks[1].rh[0].type == R_EUCLID,
-          "a set saved before the shared knobs loads, its knobs as new");
+    {                                                   /* a set saved before the drum machine (OSQ7: a track's slots before its steps) */
+        typedef struct { uint8_t len, div, dest, mute, snd[NS]; slot_t rh[NRH], pi[NPI], fx[NFX]; uint8_t steps[8u * MAXSTEP]; uint8_t xtra[NSLOT][4]; } t7_t;
+        static t7_t o7;
+        uint32_t magic7 = 0x3751534Fu;
+        tracks[0].xtra[0][XR_VELO] = 5;
+        for (k = 0; k < NTRACK; k++) {
+            memset(&o7, 0, sizeof o7);
+            o7.len = tracks[k].len; o7.div = tracks[k].div; o7.dest = tracks[k].dest; o7.mute = tracks[k].mute;
+            memcpy(o7.snd, tracks[k].snd, NS);
+            memcpy(o7.rh, tracks[k].rh, sizeof o7.rh); memcpy(o7.pi, tracks[k].pi, sizeof o7.pi); memcpy(o7.fx, tracks[k].fx, sizeof o7.fx);
+            memcpy(o7.steps, tracks[k].note, sizeof o7.steps);
+            memcpy(o7.xtra, tracks[k].xtra, sizeof o7.xtra);
+            memcpy(banks[k + 1], &o7, sizeof o7); banks_n[k + 1] = (uint32_t)sizeof o7;
+        }
+        memcpy(bank, &magic7, 4);
+        kit_load(4, 0);
+        tracks[0].rh[0].type = 0; tracks[0].xtra[0][XR_VELO] = 0; tracks[1].note[3] = 99;
+        CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS && tracks[0].xtra[0][XR_VELO] == 5 && tracks[1].rh[0].type == R_EUCLID
+              && tracks[1].note[3] != 99 && kit_track() == NTRACK && kit_used() == 0, "a set saved before the drum machine (OSQ7) loads, its steps and knobs, no drum machine");
+        for (k = 1; k <= NTRACK; k++) banks_n[k] = (uint32_t)(sizeof o7 - sizeof o7.xtra);   /* (OSQ7 saved before the shared knobs) */
+        tracks[0].xtra[0][XR_VELO] = 9;
+        CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS && tracks[0].xtra[0][XR_VELO] == 0 && tracks[1].rh[0].type == R_EUCLID,
+              "a set saved before the shared knobs loads, its knobs as new");
+    }
     CHECK(route_count() == 5 && dest_routes(0x4000u | A_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
     tracks[0].mute = 1;
     down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
