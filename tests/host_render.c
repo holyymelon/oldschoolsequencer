@@ -1283,6 +1283,33 @@ static void pics_test(void)                             /* every module's pictur
         CHECK(ui_where() == (2u << 8 | 0u), "%s: its first page, with its picture", n);
         home();
     }
+    for (ty = 1; ty < F_NTYPES; ty++) {                 /* FX */
+        static const int8_t LINE[8] = {0, 3, 7, 10, 12, 7, 5, 3};
+        const char *n = slot_info(KIND_FX, ty)->name;
+        uint32_t i;
+        slot_t *f;
+        t8(R_STEPS, P_STEPS, ty);
+        tracks[7].dest = DEST_VOICE;
+        for (i = 0; i < 16; i++) tracks[7].note[i] = (uint8_t)(i % 4u == 3u ? REST : 48 + LINE[i % 8u] + (i >= 8u ? 2 : 0));
+        f = &tracks[7].fx[0];
+        if (ty == F_RATCHET || ty == F_GRACE) slot_set(f, KIND_FX, 1, 100);
+        if (ty == F_RATCHET) slot_set(f, KIND_FX, 0, 4);
+        if (ty == F_PATH) slot_set(f, KIND_FX, 0, 1);
+        if (ty == F_ROTATE) slot_set(f, KIND_FX, 0, 3);
+        if (ty == F_GHOSTS) slot_set(f, KIND_FX, 0, 80);
+        if (ty == F_CONNECT) slot_set(f, KIND_FX, 0, 90);
+        if (ty == F_MERGE || ty == F_KEYED || ty == F_TIDES) slot_set(f, KIND_FX, 0, 0);
+        if (ty == F_PHASE || ty == F_HUMAN || ty == F_WARP) { slot_set(f, KIND_FX, 0, 60); slot_set(f, KIND_FX, 1, 60); }
+        btn(HB_BTN_EDIT); tap(BK[3]); btn(HB_BTN_EDIT);
+        btn(HB_BTN_PLAY);
+        run_ms(3000, 0);
+        for (i = 0; n[i]; i++) nm[i] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] + 32 : n[i]);
+        nm[i] = 0;
+        { char fn[48]; snprintf(fn, sizeof fn, "pic-fx-%s", nm); shot(fn); }
+        btn(HB_BTN_PLAY);
+        CHECK(ui_where() == (3u << 8 | 0u), "%s: its first page, with its picture (%04X)", n, ui_where());
+        home();
+    }
     t8(R_EUCLID, P_RANDOM, F_SHIFT);
     tracks[7].dest = DEST_VOICE;
     slot_type(7, KIND_RH, 1, R_RANDOM);

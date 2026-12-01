@@ -280,7 +280,7 @@ int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2)
     return (int)j;
 }
 
-uint8_t own_hit[NTRACK][NRH][MAXSTEP / 8u], own_note[NTRACK][NPI][MAXSTEP];
+uint8_t own_hit[NTRACK][NRH][MAXSTEP / 8u], own_note[NTRACK][NPI][MAXSTEP], played_from[NTRACK][MAXSTEP];
 uint8_t fx_did[NTRACK][NFX][MAXSTEP], fx_from[NTRACK][NFX][MAXSTEP], fx_to[NTRACK][NFX][MAXSTEP];
 static void own(uint32_t t, uint32_t k, uint32_t st, uint32_t on)
 {
@@ -364,6 +364,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         if (tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type)) { c.st = st; st = fx_order(&c, &tr->fx[k], st) % c.len; }
     c.st = st;
     o->st = st;
+    played_from[t][posn % c.len] = (uint8_t)st;
     for (k = 0; k < NRH; k++) own(t, k, st, 0);         /* (what each module did here: none yet) */
     for (k = 0; k < NPI; k++) own_note[t][k][st] = REST;
     for (k = 0; k < NFX; k++) fx_did[t][k][st] = tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type) ? FD_SAME : FD_NONE;
@@ -577,6 +578,7 @@ static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
 static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tempo, 40, 240) / 4.0f; }
 float seq_sixteenth(void) { return base_len(); }
 uint32_t seq_pass(uint32_t t) { return pass_of[t % NTRACK]; }
+uint32_t seq_bar(void) { return eng_tick / 16u; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
 {

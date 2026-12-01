@@ -46,6 +46,13 @@ four. EDIT again opens that module's own pages; EDIT past the last brings the CH
 moves the module along its stack (its knobs, modulation and scenes go with it), PRESETS copies it into the next empty
 slot, ALGO copies it to the next track.
 
+**Every module is drawn as what it does**, live, on its first page: EUCLID's circle of pulses, TURING's register,
+LIFE's and ANT's grids, CELLS' coming generations, MAPS' X/Y map, TOMBOLA's balls; RANDOM's range and dice, CHORDS on
+a keyboard, TONNETZ's triad on its lattice, MARKOV's table, the CHAOS attractor; the FX as notes in and out, time
+(RATCHET, ECHO, STRUM), loudness (DYNAMIC, TIDES), or the order the steps play in (PATH, ROTATE, SHUFFLE, XY). Under
+the picture a strip shows what the module gave at each step and what the track played. A knob just turned lights its
+part of the picture. CHAIN shows a mini strip a row, and the chosen module's picture under the list.
+
 Every module also has a **shared page**, the same for its kind (zero is always "as it was"):
 
 | Kind | Page | Knobs |

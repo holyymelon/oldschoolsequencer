@@ -682,21 +682,261 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
     }
 }
 
-static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+/* ---- FX ---- */
+static void knobline(uint32_t kind, const slot_t *s, uint32_t from, uint32_t n, char *b)   /* "NAME VALUE, NAME VALUE" */
+{
+    const mod_info_t *mi = slot_info(kind, s->type);
+    uint32_t i;
+    char *p = b, v[16];
+    *p = 0;
+    for (i = from; i < from + n && i < mi->np; i++) {
+        if (p != b) p = cat(p, ", ");
+        fmt_slot(kind, s, i, v);
+        p = cat(cat(cat(p, mi->p[i].name), " "), v);
+    }
+}
+static void fx_roll(uint32_t t, uint32_t k, int32_t x, int32_t y, int32_t w, int32_t h)   /* the notes in (outline), out (dark) */
+{
+    uint32_t w0 = win_start(t, 16), len = track_len(t), i, lo = 127u, hi = 0u;
+    int32_t cw = w / 16;
+    for (i = 0; i < 16u && w0 + i < len; i++) {
+        uint32_t st = w0 + i;
+        if (fx_did[t][k][st] == FD_NONE) continue;
+        if (fx_from[t][k][st] <= 127u) { if (fx_from[t][k][st] < lo) lo = fx_from[t][k][st]; if (fx_from[t][k][st] > hi) hi = fx_from[t][k][st]; }
+        if (fx_to[t][k][st] <= 127u) { if (fx_to[t][k][st] < lo) lo = fx_to[t][k][st]; if (fx_to[t][k][st] > hi) hi = fx_to[t][k][st]; }
+    }
+    if (lo > hi) { label(x + 8, y + h / 2 - 3, "NOTHING THROUGH IT YET", C1); return; }
+    wide(&lo, &hi, 12u);
+    for (i = 0; i < 16u && w0 + i < len; i++) {
+        uint32_t st = w0 + i, d = fx_did[t][k][st], a = fx_from[t][k][st], b = fx_to[t][k][st];
+        int32_t bx = x + (int32_t)i * cw, ya = a <= 127u ? ny(a, lo, hi, y, h) : 0, yb = b <= 127u ? ny(b, lo, hi, y, h) : 0;
+        if (d == FD_NONE) continue;
+        if (a <= 127u && d != FD_ADDED) frame(bx + 1, ya - 2, cw - 2, 5, C1);
+        if (d == FD_DROPPED) { ln(bx + 1, ya - 4, bx + cw - 2, ya + 4, C0); ln(bx + 1, ya + 4, bx + cw - 2, ya - 4, C0); continue; }
+        if (b <= 127u) box(bx + 2, yb - 1, cw - 4, 3, d == FD_ADDED ? C1 : C0);
+        if (d == FD_ADDED && b <= 127u) { box(bx + cw / 2, yb - 5, 1, 3, C0); box(bx + cw / 2 - 1, yb - 4, 3, 1, C0); }
+        if (d == FD_MORE && b <= 127u) box(bx + 2, yb + 3, cw - 4, 1, C0);
+        if (d == FD_CHANGED && a <= 127u && b <= 127u && ya != yb) ln(bx + cw / 2, ya + (yb > ya ? 3 : -3), bx + cw / 2, yb + (yb > ya ? -2 : 2), C1);
+        if (now_at(t, st)) frame(bx - 1, (b <= 127u ? yb : ya) - 4, cw + 2, 9, C0);
+    }
+}
+static void fx_map(uint32_t t, int32_t x, int32_t y, int32_t w, int32_t h)   /* order FX: as it goes, what plays */
 {
     uint32_t w0 = win_start(t, 16), len = track_len(t), i;
-    int32_t cw = (w - 24) / 16, lx = x + 24, lh = h >= 60 ? 12 : 7, ya = y + 2, yb = y + h - lh - 2;
-    (void)s;
-    say(x, ya + lh / 2 - 3, "IN", C1);
-    say(x, yb + lh / 2 - 3, "OUT", C1);
+    int32_t cw = (w - 40) / 16, lx = x + 40;
+    say(x, y + 2, "GOES", C1); say(x, y + h - 8, "PLAYS", C1);
     for (i = 0; i < 16u && w0 + i < len; i++) {
-        uint32_t st = w0 + i, d = fx_did[t][k][st];
-        int32_t bx = lx + (int32_t)i * cw;
-        if (fx_from[t][k][st] <= 127u && d != FD_NONE && d != FD_ADDED) frame(bx + 1, ya, cw - 2, lh, C1);
-        if (d == FD_DROPPED) ln(bx + 2, yb, bx + cw - 3, yb + lh - 1, C1);
-        else if (d != FD_NONE && fx_to[t][k][st] <= 127u) box(bx + 1, yb, cw - 2, lh, d == FD_SAME ? C1 : C0);
-        if (d == FD_CHANGED || d == FD_ADDED || d == FD_MORE) ln(bx + cw / 2, ya + lh + 2, bx + cw / 2, yb - 3, C1);
-        if (now_at(t, st)) frame(bx, ya - 2, cw, yb + lh - ya + 4, C0);
+        uint32_t f = played_from[t][w0 + i] % (len ? len : 1u);
+        int32_t ax = lx + (int32_t)i * cw + cw / 2;
+        box(ax - 2, y + 2, 5, 5, now_at(t, w0 + i) ? C0 : C1);
+        if (f >= w0 && f < w0 + 16u) {
+            int32_t bx = lx + (int32_t)(f - w0) * cw + cw / 2;
+            ln(ax, y + 9, bx, y + h - 11, f == w0 + i ? C2 : C0);
+            box(bx - 2, y + h - 9, 5, 5, tracks[t].note[f] <= 127u ? C0 : C1);
+        }
+    }
+}
+static void timeline(int32_t x, int32_t y, int32_t w, int32_t steps)   /* a short stretch of time, step marks */
+{
+    int32_t i;
+    box(x, y, w, 1, C1);
+    for (i = 0; i <= steps; i++) box(x + i * (w - 1) / steps, y - 3, 1, 7, C1);
+}
+static void tick(int32_t x, int32_t y, int32_t hgt, uint16_t c) { box(x - 1, y - hgt, 3, hgt, c); }
+
+static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    char b[64];
+    int32_t ry = y + 11, rh = h - 11, i;
+    knobline(KIND_FX, s, 0, s->type == F_WEIGHTS ? 1u : 4u, b);
+    if (width(b) > w) b[w / 6] = 0;
+    say(x, y, b, C1);
+    switch (s->type) {
+    case F_SCALE: {                                     /* the notes it pulls to, on a keyboard; then in and out */
+        uint32_t pcs = fx_scale_pcs(s);
+        int32_t kw = w / 12;
+        for (i = 0; i < 12; i++) {
+            int blk = i == 1 || i == 3 || i == 6 || i == 8 || i == 10;
+            if ((pcs >> i) & 1u) box(x + i * kw + 1, ry, kw - 2, 10, ink(1, C0));
+            else frame(x + i * kw + 1, ry + (blk ? 0 : 0), kw - 2, 10, blk ? C1 : C2);
+        }
+        fx_roll(t, k, x, ry + 14, w, rh - 14);
+        break;
+    }
+    case F_WEIGHTS: {                                   /* each note's weight */
+        static const char *const PC[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+        int32_t bw = w / 12, hh = rh - 22;
+        for (i = 0; i < 12; i++) {
+            int32_t v = slot_get(s, KIND_FX, (uint32_t)(i + 1)), bh = v * hh / 100;
+            box(x + i * bw + 2, ry + hh - bh, bw - 4, bh + 1, ink((uint32_t)(i + 1), C0));
+            say(x + i * bw + bw / 2 - width(PC[i]) / 2, ry + hh + 4, PC[i], C1);
+        }
+        break;
+    }
+    case F_CHANCE: case F_ERODE: case F_MUTATE: case F_SHIFT: case F_RULES: case F_KEYED: case F_MERGE: case F_GHOSTS:
+    case F_CONNECT:
+        fx_roll(t, k, x, ry, w, rh);
+        break;
+    case F_HARMONY: {                                   /* each note, and what it adds (near enough: in the key) */
+        static const int8_t ADD[7][3] = {{4, 0, 0}, {7, 0, 0}, {9, 0, 0}, {12, 0, 0}, {4, 7, 0}, {4, 7, 11}, {4, 7, 0}};
+        uint32_t w0 = win_start(t, 16), len = track_len(t), j, lo = 127u, hi = 0u, a = (uint32_t)slot_get(s, KIND_FX, 0) % 7u;
+        int32_t dir = slot_get(s, KIND_FX, 1) ? -1 : 1, cw = w / 16, q;
+        for (j = 0; j < 16u && w0 + j < len; j++) { uint32_t p = fx_to[t][k][w0 + j]; if (fx_did[t][k][w0 + j] && p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; } }
+        if (lo > hi) { label(x + 8, ry + rh / 2 - 3, "NOTHING THROUGH IT YET", C1); break; }
+        lo = dir < 0 ? (lo > 14u ? lo - 14u : 0u) : lo; hi = dir > 0 ? hi + 14u : hi;
+        for (j = 0; j < 16u && w0 + j < len; j++) {
+            uint32_t p = fx_to[t][k][w0 + j];
+            int32_t bx = x + (int32_t)j * cw, py = ny(p, lo, hi, ry, rh);
+            if (!fx_did[t][k][w0 + j] || p > 127u) continue;
+            box(bx + 2, py - 1, cw - 4, 3, C0);
+            for (q = 0; q < 3 && ADD[a][q]; q++) {
+                int32_t ay = ny((uint32_t)((int32_t)p + dir * ADD[a][q]), lo, hi, ry, rh);
+                frame(bx + 2, ay - 2, cw - 4, 5, ink(0, C1));
+                box(bx + cw / 2, dir > 0 ? ay + 3 : py + 2, 1, dir > 0 ? py - ay - 4 : ay - py - 4, C2);
+            }
+            if (now_at(t, w0 + j)) frame(bx - 1, py - 4, cw + 2, 9, C0);
+        }
+        break;
+    }
+    case F_CLIMB: {                                     /* how far it has climbed, pass by pass */
+        int32_t iv = slot_get(s, KIND_FX, 0), lim = slot_get(s, KIND_FX, 1), mode = slot_get(s, KIND_FX, 2), ev = slot_get(s, KIND_FX, 3);
+        int32_t sw = (w / 2 - 8) / 12, base = ry + rh / 2, off = 0, dir = 1, p;
+        uint32_t pass = seq_pass(t);
+        if (ev < 1) ev = 1;
+        for (p = 0; p < 12; p++) {
+            int32_t yy = base - off * (rh / 2 - 4) / (lim ? lim : 1);
+            box(x + p * sw, yy, sw, 2, (uint32_t)p == (pass / (uint32_t)ev) % 12u ? C0 : ink(0, C1));
+            off += iv * dir;
+            if (off > lim || off < -lim) { if (mode == 0) off = 0; else if (mode == 1) { dir = -dir; off += 2 * iv * dir; } else off -= iv * dir; }
+        }
+        hline(x, base - (rh / 2 - 4), w / 2 - 8, ink(1, C2)); hline(x, base + (rh / 2 - 4), w / 2 - 8, ink(1, C2));
+        fx_roll(t, k, x + w / 2, ry, w / 2, rh);
+        break;
+    }
+    case F_MIRROR: {                                    /* the axis notes turn over */
+        fx_roll(t, k, x, ry, w, rh);
+        break;
+    }
+    case F_PATH: case F_ROTATE: case F_SHUFFLE: case F_XY:
+        fx_map(t, x, ry, w, rh);
+        break;
+    case F_RATCHET: case F_ECHO: case F_GRACE: case F_STRUM: case F_ARP: {   /* one note, drawn in time */
+        int32_t ly = ry + rh - 8, tw = w, st4 = s->type == F_ECHO ? 4 : 1;
+        int32_t sx = x + 2, sw2 = (tw - 4) / (s->type == F_ECHO ? 5 : 2);
+        timeline(x, ly, tw, s->type == F_ECHO ? 5 : 2);
+        if (s->type == F_RATCHET) {
+            int32_t cnt = slot_get(s, KIND_FX, 0), cv = slot_get(s, KIND_FX, 2), j;
+            for (j = 0; j < cnt; j++) {
+                float f = (float)j / (float)cnt;
+                if (cv == 1) f = 1.0f - (1.0f - f) * (1.0f - f); else if (cv == 2) f = f * f;
+                tick(sx + (int32_t)(f * (float)sw2), ly - 1, cv == 3 ? (rh - 16) * (cnt - j) / cnt : rh - 16, ink((uint32_t)(j == 0 ? 0 : 2), C0));
+            }
+            tick(sx + sw2, ly - 1, (rh - 16) / 2, C2);
+            cat(num(cat(b, "IN "), (uint32_t)slot_get(s, KIND_FX, 1), 0), "% OF ITS STEPS");
+            tag(x + w, ry, b, ink(1, C1));
+        } else if (s->type == F_ECHO) {
+            static const uint8_t TQ[6] = {1, 2, 4, 8, 12, 16};   /* in quarter steps */
+            int32_t tm = TQ[slot_get(s, KIND_FX, 0) % 6], rep = slot_get(s, KIND_FX, 1), fade = slot_get(s, KIND_FX, 2), pit = slot_get(s, KIND_FX, 3), j, lv = 100;
+            for (j = 0; j <= rep; j++) {
+                int32_t ex = sx + j * tm * sw2 / 4, hh = (rh - 20) * lv / 100;
+                (void)st4;
+                if (ex > x + w - 3) break;
+                tick(ex, ly - 1 - j * pit / 2, hh > 2 ? hh : 2, j == 0 ? C0 : ink(1, C1));
+                lv = lv * (100 - fade) / 100;
+            }
+        } else if (s->type == F_GRACE) {
+            int32_t kd = slot_get(s, KIND_FX, 0);
+            tick(sx + sw2 / 2, ly - 1, rh - 16, C0);
+            tick(sx + sw2 / 2 - 8, ly - 1 - (kd == 2 ? 8 : kd == 3 ? -6 : 0), (rh - 16) / 3, ink(0, C1));
+            if (kd == 1) tick(sx + sw2 / 2 - 14, ly - 1, (rh - 16) / 3, ink(0, C1));
+            cat(num(cat(b, "ON "), (uint32_t)slot_get(s, KIND_FX, 1), 0), "% OF NOTES");
+            tag(x + w, ry, b, ink(1, C1));
+        } else if (s->type == F_STRUM) {
+            int32_t sp = slot_get(s, KIND_FX, 0), dn = slot_get(s, KIND_FX, 1), j, gap = (sp < 1 ? 1 : sp) * sw2 / 12;
+            for (j = 0; j < 4; j++) {                   /* a chord's four notes, one after another */
+                int32_t jj = dn ? 3 - j : j, nx = sx + sw2 / 6 + j * gap, nyy = ly - 10 - jj * (rh - 24) / 4;
+                box(nx, nyy, sw2 - j * gap > 8 ? sw2 - j * gap : 8, 5, ink(0, C0));
+                box(nx, nyy, 2, ly - nyy, C2);
+            }
+        } else {                                        /* ARP: the chord's notes, over octaves, in its order */
+            int32_t md = slot_get(s, KIND_FX, 0), oc = slot_get(s, KIND_FX, 2), n = 3 * oc, j, step = (tw - 8) / (n > 1 ? n : 1);
+            for (j = 0; j < n; j++) {
+                int32_t up = md == 1 ? n - 1 - j : md == 2 ? (j < (n + 1) / 2 ? j * 2 : (n - 1 - j) * 2) : md == 3 ? (j * 7) % n : j;
+                if (up >= n) up = n - 1;
+                blob(x + 4 + j * step, ly - 6 - up * (rh - 24) / (n > 1 ? n - 1 : 1), 2, ink(0, C0));
+            }
+        }
+        break;
+    }
+    case F_HUMAN: {                                     /* each note pushed a little late or early, and its loudness */
+        int32_t cw = w / 16, tm = slot_get(s, KIND_FX, 0), vl = slot_get(s, KIND_FX, 1), j, hh = rh - 14;
+        for (j = 0; j < 16; j++) {
+            int32_t off = ((j * 73 + 11) % 41 - 20) * cw * tm / 100 / 40, vv = 100 - ((j * 37 + 5) % 29) * vl / 29 / 2;
+            int32_t gx = x + j * cw + cw / 2;
+            box(gx, ry + hh, 1, 3, C1);                 /* where it was */
+            box(gx + off - 1, ry + hh - vv * hh / 100, 3, vv * hh / 100, j % 4 == 0 ? ink(1, C0) : ink(0, C0));
+        }
+        say(x, ry + rh - 8, "LATER, EARLIER, LOUDER, SOFTER", C1);
+        break;
+    }
+    case F_PHASE: case F_WARP: {                        /* the timing, wandering */
+        int32_t mid = ry + rh / 2, j, py = mid, amp = rh / 2 - 4;
+        hline(x, mid, w, C2);
+        for (j = 0; j < w; j += 2) {
+            float f = (float)j / (float)w;
+            int32_t yy = mid;
+            if (s->type == F_PHASE) yy = mid - (int32_t)(bsin(f) * (float)(amp * slot_get(s, KIND_FX, 1) / 100));
+            else if (s->type == F_WARP) {
+                float wv = bsin(f * 1.5f) * (float)slot_get(s, KIND_FX, 0) / 100.0f + bsin(f * 23.0f) * (float)slot_get(s, KIND_FX, 1) / 300.0f;
+                yy = mid - (int32_t)(wv * (float)amp);
+                if (slot_get(s, KIND_FX, 2) && ((j / 2) * 37 % 100) < slot_get(s, KIND_FX, 2) / 4) { py = yy; continue; }   /* a dropout */
+            }
+            if (j) ln(x + j - 2, py, x + j, yy, ink(0, C0));
+            py = yy;
+        }
+        if (s->type == F_PHASE) { int32_t dr = slot_get(s, KIND_FX, 0); uint32_t ps = seq_pass(t); int32_t mx = x + (int32_t)((ps % (uint32_t)(dr > 0 ? dr : 1)) * (uint32_t)w / (uint32_t)(dr > 0 ? dr : 1)); box(mx, ry, 1, rh, C0); }
+        say(x, ry + rh - 8, s->type == F_PHASE ? "LATER, AND BACK, OVER THE PASSES" : "THE TAPE'S SPEED", C1);
+        break;
+    }
+    case F_DYNAMIC: case F_TIDES: {                     /* how loud, step by step */
+        uint32_t w0 = win_start(t, 16), len = track_len(t), j;
+        int32_t cw = w / 16, hh = rh - 4, depth = slot_get(s, KIND_FX, s->type == F_DYNAMIC ? 1u : 2u), shp = slot_get(s, KIND_FX, 0);
+        for (j = 0; j < 16u && w0 + j < len; j++) {
+            uint32_t st = w0 + j, g;
+            if (s->type == F_DYNAMIC) {
+                switch (shp) {
+                case 0: g = len > 1u ? st * 100u / (len - 1u) : 100u; break;
+                case 1: g = len > 1u ? 100u - st * 100u / (len - 1u) : 100u; break;
+                case 2: { int32_t xx = len > 1u ? (int32_t)(st * 200u / (len - 1u)) - 100 : 0; g = (uint32_t)(100 - (xx < 0 ? -xx : xx)); break; }
+                case 3: { uint32_t bb = st % 16u; g = bb < 8u ? bb * 100u / 8u : (16u - bb) * 100u / 8u; break; }
+                default: g = st % 4u == 0u ? 100u : st % 2u == 0u ? 60u : 25u; break;
+                }
+            } else {
+                uint32_t o = (uint32_t)slot_get(s, KIND_FX, 0) % NTRACK, busy = 0, q;
+                for (q = 0; q < 4u; q++) busy += (uint32_t)played_at(o, (st + track_len(o) * 4u - q) % (track_len(o) ? track_len(o) : 1u));
+                g = busy * 25u;
+            }
+            {
+                int32_t v = 100 - depth * (100 - (int32_t)g) / 100, bh = v * hh / 100;
+                box(x + (int32_t)j * cw + 2, ry + hh - bh, cw - 4, bh + 1, tracks[t].note[st] <= 127u || played_at(t, st) ? ink(0, C0) : C2);
+                if (now_at(t, st)) mark(x + (int32_t)j * cw + cw / 2, ry);
+            }
+        }
+        break;
+    }
+    case F_FORM: {                                      /* its sections, the one now lit */
+        static const char *const FM[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA"};
+        const char *f = FM[slot_get(s, KIND_FX, 0) % 6];
+        int32_t bars = slot_get(s, KIND_FX, 1), now = (int32_t)((seq_bar() / (uint32_t)(bars > 0 ? bars : 1)) % 4u), sw = (w - 6) / 4;
+        char l[2] = {0, 0};
+        for (i = 0; i < 4; i++) {
+            l[0] = f[i];
+            if (running && i == now) { box(x + i * sw + 2, ry + 4, sw - 4, rh - 8, C0); glyphs(x + i * sw + sw / 2 - 6, ry + rh / 2 - 7, l, C3, 2); }
+            else { frame(x + i * sw + 2, ry + 4, sw - 4, rh - 8, ink(0, C1)); glyphs(x + i * sw + sw / 2 - 6, ry + rh / 2 - 7, l, ink(0, C1), 2); }
+        }
+        break;
+    }
+    default: fx_roll(t, k, x, ry, w, rh); break;
     }
 }
 

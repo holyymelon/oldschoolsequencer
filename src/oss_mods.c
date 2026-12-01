@@ -595,6 +595,15 @@ int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || ty
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }
 static void put16(slot_t *s, uint32_t v) { s->bits[0] = (uint8_t)v; s->bits[1] = (uint8_t)(v >> 8); }
 
+uint32_t fx_scale_pcs(const slot_t *s)
+{
+    uint32_t root = (uint32_t)slot_get(s, KIND_FX, 0), sc = (uint32_t)slot_get(s, KIND_FX, 1), mask, pc, out = 0;
+    if (sc >= NSCALE + 1u) { mask = chord_mask ? chord_mask : 1u; root = 0; }
+    else { mask = sc >= NSCALE ? key_mask() : SCALE_MASK[sc]; if (root >= 12u) root = key_now; }
+    for (pc = 0; pc < 12u; pc++) if ((mask >> pc) & 1u) out |= 1u << ((pc + root) % 12u);
+    return out;
+}
+
 uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st)
 {
     uint32_t len = c->len;

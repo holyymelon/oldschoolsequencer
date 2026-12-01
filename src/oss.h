@@ -125,6 +125,9 @@ extern uint8_t own_note[NTRACK][NPI][MAXSTEP];         /* a pitch module's own n
 extern uint8_t fx_did[NTRACK][NFX][MAXSTEP];           /* an FX's FD_* */
 extern uint8_t fx_from[NTRACK][NFX][MAXSTEP], fx_to[NTRACK][NFX][MAXSTEP];   /* the note into it, out of it */
 uint32_t seq_pass(uint32_t t);                          /* the pass a track is on */
+uint32_t seq_bar(void);                                 /* bars since PLAY */
+extern uint8_t played_from[NTRACK][MAXSTEP];            /* at each playhead step, the step that played (PATH, ROTATE...) */
+uint32_t fx_scale_pcs(const slot_t *s);                 /* SCALE: the pitch classes it pulls to (bits) */
 uint32_t turing_value(uint32_t reg, uint32_t len);      /* a TURING register as 0..255 */
 uint32_t maps_level(const slot_t *s, uint32_t inst, uint32_t st);   /* MAPS: a drum's level at a step, 0..255 */
 uint32_t bytes_value(const slot_t *s, uint32_t t);      /* BYTES: the formula at time t, 0..255 */
