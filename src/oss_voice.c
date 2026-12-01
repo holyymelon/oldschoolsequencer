@@ -457,12 +457,16 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK])
     else run_analog(v, n, q, gate, target, bus[v->trk % NTRACK]);
 }
 
-static void job(uint32_t arg)                           /* (the second core) voices 0..SPLIT-1 */
+static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
+static uint32_t fx_n;
+static void job(uint32_t arg)                           /* (the second core) voices 0..SPLIT-1, and the effects */
 {
     uint32_t i, t;
     (void)arg;
     for (t = 0; t < NTRACK; t++) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;
     for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1);
+    for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
+    if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fx_n);   /* (a block behind: 0.36 ms) */
 }
 
 void voice_block(int32_t *out, uint32_t n)
@@ -481,6 +485,7 @@ void voice_block(int32_t *out, uint32_t n)
         }
     }
     job_n = n;
+    fx_setup();                                         /* (the tempo, the knobs: read here, on this core) */
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
     for (t = 0; t < NTRACK; t++) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
@@ -513,7 +518,9 @@ void voice_block(int32_t *out, uint32_t n)
             snd_d[i] += x * sd; snd_r[i] += x * sr; snd_c[i] += x * sc;
         }
     }
-    fx_block(mixl, mixr, snd_d, snd_r, snd_c, n);       /* the shared delay, reverb and chorus (oss_fx.c) */
+    for (i = 0; i < n && i < fx_n; i++) { mixl[i] += fxo_l[i]; mixr[i] += fxo_r[i]; }   /* the shared effects (oss_fx.c) */
+    for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; }
+    fx_n = n;
     for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
         out[2u * i] += (int32_t)(softclip(mixl[i]) * 32767.0f);
         out[2u * i + 1u] += (int32_t)(softclip(mixr[i]) * 32767.0f);

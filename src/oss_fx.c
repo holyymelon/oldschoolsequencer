@@ -221,13 +221,16 @@ static float pre_d, pre_r, acc_d, acc_r, hl[2], hr[2];
 static uint32_t ph, quiet;
 #define QUIET 44100u                                    /* a second of nothing in, nothing out: stop */
 
+void fx_setup(void)                                     /* render, before fx_block: the knobs and the tempo, read once */
+{
+    delay_setup(); reverb_setup(); chorus_setup();
+}
 void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, uint32_t n)
 {
     uint32_t i, in = 0, out = 0;
     float dl = (float)fxs[X_DLEVEL] * 0.01f, rl = (float)fxs[X_RLEVEL] * 0.012f, cl = (float)fxs[X_CLEVEL] * 0.01f,
           wash = (float)fxs[X_WASH] * 0.01f;
     for (i = 0; i < n; i++) if (d[i] != 0.0f || rv[i] != 0.0f || ch[i] != 0.0f) { in = 1u; break; }
-    delay_setup(); reverb_setup(); chorus_setup();
     if (quiet >= QUIET) { dcur = dtgt; rsz = rszt; }    /* (silent: no glide to a new time or size) */
     if (!in && quiet >= QUIET && !(rfrozen && rl > 0.0f)) return;
     for (i = 0; i < n; i++) {

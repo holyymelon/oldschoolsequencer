@@ -65,6 +65,7 @@ void fx_block(float *l, float *r, const float *d, const float *rv, const float *
 uint32_t fx_idle(void);                                 /* nothing rings on */
 void fx_init(void);
 void fx_clear(void);                                    /* every tail, gone */
+void fx_setup(void);                                    /* render: the knobs and the tempo, before fx_block */
 float seq_sixteenth(void);                              /* samples in a 16th at the tempo (no swing) */
 /* oss_more.c: LIFE, CELLS, ANT, MAPS, BYTES, TOMBOLA, EVOLVE, SHADOW, MARKOV, ENDLESS, GROW, CHAOS, XY */
 int rh_more(ctx_t *c, slot_t *s, rh_out_t *o);
