@@ -66,7 +66,11 @@ SHOTS = [
     ("ENV, FM ALGORITHM", RUN + ["800:e1:3"] + press(900, ENV) + press(1100, ENV)),
     ("GLO", RUN + press(900, GLO)),
     ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO)),
-    ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
+    ("GLO, EFFECTS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
+    ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO)),
+    ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)),
+    ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)
+     + press(1500, GLO) + press(1700, GLO) + press(1900, GLO) + press(2100, GLO)),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
     ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1000:e0:3", "1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),

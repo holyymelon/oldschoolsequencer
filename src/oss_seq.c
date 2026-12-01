@@ -436,6 +436,7 @@ static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
     return (uint32_t)(v < lo ? lo : v > hi ? hi : v);
 }
 static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tempo, 40, 240) / 4.0f; }
+float seq_sixteenth(void) { return base_len(); }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
 {
@@ -693,8 +694,10 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
 typedef struct {
     uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
     scene_t scenes[NSCENE]; song_t song[NSONG];
-    uint8_t spare[256];                                 /* (room to grow without another version) */
+    uint8_t fx[32];                                     /* the shared effects' settings; fx[31] FX_MARK: there */
+    uint8_t spare[224];                                 /* (room to grow without another version) */
 } head_t;
+#define FX_MARK 0xF1u
 typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NOLD]; } scene_old_t;
 typedef struct {                                        /* a track as OSQ4-6 kept it */
     uint8_t len, div, dest, mute, snd[NOLD];
@@ -733,6 +736,8 @@ int seq_save(void)
     copy(head.h.scenes, scenes, sizeof scenes);
     copy(head.h.song, song, sizeof song);
     for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
+    for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
+    head.h.fx[31] = FX_MARK;
     if (H->bank_save(&head.h, sizeof head.h) < 0) return -1;
     for (t = 0; t < NTRACK; t++) {
         copy(&tbuf, &tracks[t], sizeof tbuf);
@@ -812,6 +817,9 @@ int seq_load(void)
     for (i = 0; i < NMOD; i++) mods[i].type = 0;
     for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
     for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
+    fx_defaults();                                      /* the effects: as saved, else as new */
+    if (ver == 7 && head.h.fx[31] == FX_MARK)
+        for (i = 0; i < X_N; i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
     if (ver == 7) { copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song); }
     else if (ver == 6) {                                /* the scenes: their sounds as near as they go */
         for (i = 0; i < NSCENE; i++) {
@@ -851,6 +859,7 @@ static void set_clear(void)                             /* every track empty, th
         for (k = 0; k < NPI; k++) tr->pi[k].type = 0;
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
         tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
+        if (t == 0u) fx_defaults();
         sound_preset(tr->snd, sound_preset_of(FIRST_SOUND[t]));
         for (s = 0; s < MAXSTEP; s++) {
             tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u;

@@ -262,6 +262,20 @@ uint32_t voice_live(uint32_t t, uint32_t i);           /* track t's voice's knob
 /* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
 float seq_clock(void);
 
+/* the shared effects (oss_fx.c): their settings, GLO > EFFECTS; saved with the set */
+enum { X_DLEVEL, X_RLEVEL, X_CLEVEL, X_WASH,           /* EFFECTS: what comes back of each, the delay into the reverb */
+       X_DTIME, X_DFEED, X_DTONE, X_DWIDTH,             /* DELAY */
+       X_RSIZE, X_RDECAY, X_RTONE, X_RMOTION,           /* REVERB */
+       X_CRATE, X_CDEPTH, X_CTIME, X_CFEED,             /* CHORUS */
+       X_N };
+extern uint8_t fxs[X_N];
+void fx_defaults(void);
+const char *fx_name(uint32_t i);
+uint32_t fx_hi(uint32_t i);
+const char *fx_value(uint32_t i, uint32_t v, char *buf); /* in words: 3/16, 2.4S, FOREVER, 0.80HZ */
+float fx_decay_s(uint32_t v);                           /* REVERB's DECAY, in seconds */
+float fx_delay_time(void);                              /* the delay's time as it plays, in seconds (a long one folded) */
+
 /* ---- the screens ---- */
 void ui_init(void);
 void ui_event(uint32_t ev, int32_t arg);

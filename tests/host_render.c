@@ -863,6 +863,127 @@ static void write_test(void)                            /* writing a line: tap, 
     home();
 }
 
+static float cap_l[44100 * 6], cap_r[44100 * 6];
+static uint32_t run_cap(double ms)                      /* render, and keep both channels (up to 6 s) */
+{
+    uint32_t n = 0;
+    double end = sim_ms + ms;
+    while (sim_ms < end) {
+        int32_t buf[FRAMES * 2u];
+        uint32_t i;
+        memset(buf, 0, sizeof buf);
+        M.render(buf, FRAMES);
+        for (i = 0; i < FRAMES && n < 44100u * 6u; i++, n++) { cap_l[n] = (float)buf[2u * i]; cap_r[n] = (float)buf[2u * i + 1u]; }
+        sim_ms += FRAMES * 1000.0 / FS;
+        M.draw(0);
+    }
+    return n;
+}
+static double rms(const float *x, uint32_t from, uint32_t to)
+{
+    double e = 0.0;
+    uint32_t i;
+    for (i = from; i < to; i++) e += (double)x[i] * x[i];
+    return to > from ? sqrt(e / (to - from)) : 0.0;
+}
+static void hit(uint32_t t)                             /* one note on track t, now (a twentieth of a second) */
+{
+    voice_note(t, 60, 110, 2205, 0, 0, 0);
+}
+static void fx_test(void)                               /* the shared effects: the echo's time and side, the reverb's tail, the chorus */
+{
+    uint8_t keep[X_N], mute[NTRACK];
+    uint32_t i, k, n, first = 0;
+    double a, b, c;
+    if (running) btn(HB_BTN_PLAY);
+    voice_all_off(); run_ms(3000, 0);
+    memcpy(keep, fxs, sizeof keep);
+    for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = 1; }
+    sound_preset(tracks[7].snd, sound_preset_of("KICK 909"));
+    tracks[7].snd[S_PAN] = 0;                           /* (the hit: left only) */
+    tracks[7].snd[S_DELAY] = 127; tracks[7].snd[S_REVERB] = tracks[7].snd[S_CHORUS] = 0;
+    set.tempo = 120;
+    fx_defaults();
+    fxs[X_DLEVEL] = 100; fxs[X_DTIME] = 5; fxs[X_DFEED] = 50; fxs[X_DWIDTH] = 100; fxs[X_WASH] = 0;   /* 1/8: a quarter second */
+    fx_clear();
+    hit(7);
+    n = run_cap(1200);
+    for (i = 0; i + 441u <= n; i += 441u) if (rms(cap_r, i, i + 441u) > 300.0) { first = i; break; }
+    CHECK(first >= 21609u && first <= 23373u, "DELAY 1/8 at 120, WIDTH all the way: the echo's turn on the right at half a second (%.3f s)", first / 44100.0);
+    CHECK(rms(cap_r, 0, 21000) < 1.0, "and nothing on the right before it (%.1f)", rms(cap_r, 0, 21000));
+    a = rms(cap_l, 11025, 11025 + 2205);
+    fxs[X_DWIDTH] = 0; voice_all_off(); run_ms(4000, 0); fx_clear();
+    hit(7); n = run_cap(400);
+    b = rms(cap_r, 11025, 11025 + 2205);
+    CHECK(b > 300.0 && a > b * 1.5, "WIDTH 0: the first echo on both sides (%.0f %.0f)", a, b);
+    fxs[X_DTIME] = 11; set.tempo = 60;                  /* 1/2 at 60: two seconds, folded to half, half again */
+    voice_all_off(); run_ms(4000, 0);
+    CHECK(fx_delay_time() > 0.49f && fx_delay_time() < 0.74f, "a time too long for the line folds to half (%.2f s)", fx_delay_time());
+    set.tempo = 120;
+
+    /* the reverb: a longer DECAY, a longer tail; FOREVER holds */
+    tracks[7].snd[S_DELAY] = 0; tracks[7].snd[S_REVERB] = 127;
+    fxs[X_RLEVEL] = 100; fxs[X_DLEVEL] = 0;
+    fxs[X_RDECAY] = 20; voice_all_off(); run_ms(3000, 0); fx_clear();
+    hit(7); n = run_cap(1500);
+    a = rms(cap_r, 30870, 44100);
+    fxs[X_RDECAY] = 60; voice_all_off(); run_ms(5000, 0); fx_clear();
+    hit(7); n = run_cap(1500);
+    b = rms(cap_r, 30870, 44100);
+    CHECK(b > 30.0 && b > a * 4.0, "REVERB: DECAY 0.7 s, quiet a second on; 3.9 s, still there (%.1f %.1f)", a, b);
+    CHECK(rms(cap_r, 0, 4410) > 30.0, "the reverb: on the right too, the hit left only");
+    fxs[X_RDECAY] = 100;
+    n = run_cap(2000);
+    a = rms(cap_r, 0, 22050); c = rms(cap_r, 66150, 88200);
+    hit(7); n = run_cap(3000);
+    b = rms(cap_r, 0, 44100 * 3);
+    CHECK(c > a * 0.7 && c > 20.0, "FOREVER: it holds (%.1f, then %.1f)", a, c);
+    CHECK(b < c * 1.5, "and nothing new gets in (%.1f)", b);
+    CHECK(!fx_idle(), "FOREVER: never idle");
+    fxs[X_RDECAY] = 10; voice_all_off(); run_ms(4000, 0);
+    CHECK(fx_idle(), "a short decay again: it falls silent");
+
+    /* the chorus: two taps, so the right gets its own */
+    tracks[7].snd[S_REVERB] = 0; tracks[7].snd[S_CHORUS] = 127;
+    fxs[X_RLEVEL] = 0; fxs[X_CLEVEL] = 100;
+    sound_preset(tracks[7].snd, sound_preset_of("PAD"));
+    tracks[7].snd[S_PAN] = 0; tracks[7].snd[S_DELAY] = tracks[7].snd[S_REVERB] = 0; tracks[7].snd[S_CHORUS] = 127;
+    voice_note(7, 60, 110, 30000, 0, 0, 0); n = run_cap(600);
+    a = rms(cap_l, 8820, 26460); b = rms(cap_r, 8820, 26460);
+    CHECK(b > 100.0 && b < a, "CHORUS: the right hears its own tap (%.0f of %.0f)", b, a);
+
+    /* GLO > EFFECTS, DELAY, REVERB, CHORUS */
+    voice_all_off(); run_ms(3000, 0);
+    fx_defaults();
+    home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 2u), "GLO, again, again: EFFECTS (%04X)", ui_where());
+    tracks[0].snd[S_DELAY] = 90; tracks[1].snd[S_REVERB] = 127; tracks[2].snd[S_CHORUS] = 60;
+    shot("glo-effects");
+    enc(HB_ENC_KNOB4, 30);
+    CHECK(fxs[X_WASH] == 50, "KNOB 4: WASH (%u)", fxs[X_WASH]);
+    btn(HB_BTN_GLO); shot("glo-delay");
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(fxs[X_DTIME] == 8, "DELAY's TIME: 3/16 > 1/4 (%u)", fxs[X_DTIME]);
+    enc(HB_ENC_KNOB1, 20);
+    CHECK(fxs[X_DTIME] == 11, "to 1/2, no further");
+    btn(HB_BTN_GLO); shot("glo-reverb");
+    enc(HB_ENC_KNOB2, 100);
+    CHECK(fxs[X_RDECAY] == 100, "REVERB's DECAY: up to FOREVER");
+    shot("glo-reverb-forever");
+    btn(HB_BTN_GLO); shot("glo-chorus");
+    btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 6u), "then CONTROLS (%04X)", ui_where());
+    btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
+    home();
+    tracks[0].snd[S_DELAY] = 0; tracks[1].snd[S_REVERB] = 0; tracks[2].snd[S_CHORUS] = 0;
+    memcpy(fxs, keep, sizeof keep);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
+    clear_track(7);
+    sound_preset(tracks[7].snd, sound_preset_of("PAD"));
+    fx_clear();
+}
+
 static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
 {
     uint32_t i, k, uq, n = sound_npresets(), bad = 0;
@@ -1186,6 +1307,7 @@ int main(int argc, char **argv)
     }
     modules_test();
     sound_test();
+    fx_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -1319,6 +1441,7 @@ int main(int argc, char **argv)
     shot("env");
     btn(HB_BTN_GLO); shot("glo");
     btn(HB_BTN_GLO); shot("glo-key");
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     btn(HB_BTN_GLO); shot("glo-controls");
     down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
 
@@ -1540,6 +1663,7 @@ int main(int argc, char **argv)
     seq_demo();
     route_turn(5, 0x4000u | A_RES, 33);
     mods[4].val[3] = -77;
+    fxs[X_RSIZE] = 33; fxs[X_DTIME] = 2;
     bank_n = 0;
     btn(HB_BTN_SAVE);
     CHECK(bank_n == 0, "SAVE tapped: nothing saved (it says to hold it)");
@@ -1548,7 +1672,9 @@ int main(int argc, char **argv)
     tracks[0].rh[0].type = 0;
     for (k = 0; k < NROUTE; k++) route_remove(k);
     mods[4].val[3] = 0;
+    fxs[X_RSIZE] = 90; fxs[X_DTIME] = 9;
     CHECK(seq_load() == 0 && tracks[0].rh[0].type == R_STEPS, "the saved set loads");
+    CHECK(fxs[X_RSIZE] == 33 && fxs[X_DTIME] == 2, "with its effects (%u %u)", fxs[X_RSIZE], fxs[X_DTIME]);
     CHECK(route_count() == 5 && dest_routes(0x4000u | A_RES) == 2 && mods[4].val[3] == -77, "with its routes (%u) and modulators", route_count());
     tracks[0].mute = 1;
     down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);

@@ -28,6 +28,7 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO };
+enum { GP_SETTINGS, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF };   /* what a key held is doing */
@@ -378,7 +379,7 @@ static uint32_t npages(void)
     case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
     case S_ENV: { uint32_t n; sound_pages(tracks[sel].snd[S_ENGINE] < E_N ? tracks[sel].snd[S_ENGINE] : 0u, &n); return n; }
-    case S_GLO: return 3u;
+    case S_GLO: return GP_N;
     default: return HP_N;
     }
 }
@@ -446,7 +447,7 @@ static void knob_row(int32_t y, const char *const *names, const char *const *val
             box(lx - 1, y + 29, 3, 5, C0);              /* where it plays */
         } else say(x, y + 4, names[i], C1);
         if (n * 12 - 2 <= room) glyphs(x, y + 14, v, C0, 2);
-        else if (n * 11 - 1 <= room && !sp) glyphs_at(x, y + 14, v, C0, 2, 11);   /* (a pixel closer; words stay apart) */
+        else if (n * 11 - 1 <= room - 4 && !sp) glyphs_at(x, y + 14, v, C0, 2, 11);   /* (a pixel closer, if it stays clear of the next) */
         else {
             char cut[16];
             int32_t m = (room + 1) / 6;
@@ -1547,6 +1548,129 @@ static void paint_env(void)
     footer(F, 6);
 }
 
+/* ---- GLO > EFFECTS, DELAY, REVERB, CHORUS: the shared effects ---- */
+static float sin_ui(float ph)                           /* a sine from a parabola, ph in cycles */
+{
+    float x;
+    ph -= (float)(int32_t)ph;
+    x = ph * 2.0f - 1.0f;
+    return -4.0f * x * (1.0f - (x < 0.0f ? -x : x));
+}
+static uint32_t lcg(uint32_t *x) { *x = *x * 1664525u + 1013904223u; return *x >> 16; }
+static void pic_returns(void)                           /* what each track sends to each, and what comes back */
+{
+    static const char *const EN[3] = {"DELAY", "REVERB", "CHORUS"};
+    uint32_t t, e;
+    for (t = 0; t < NTRACK; t++) {
+        char b[3];
+        num(b, t + 1u, 0);
+        say(PX + 6 + (int32_t)t * 18, PY + 2, b, t < ntr() && !tracks[t].mute ? C0 : C1);
+    }
+    for (e = 0; e < 3u; e++) {
+        int32_t y = PY + 14 + (int32_t)e * 27, lv = (int32_t)fxs[X_DLEVEL + e] * 56 / 100;
+        for (t = 0; t < NTRACK; t++) {
+            int32_t x = PX + (int32_t)t * 18, h = (int32_t)tracks[t].snd[S_DELAY + e] * 20 / 127;
+            box(x + 2, y + 20, 14, 1, C2);
+            if (h) box(x + 4, y + 20 - h, 10, h, t < ntr() && !tracks[t].mute ? C0 : C1);
+        }
+        box(PX + 146, y + 10, 8, 1, C1);
+        frame(PX + 156, y + 2, 64, 19, C0);
+        say(PX + 159, y + 5, EN[e], C0);
+        box(PX + 158, y + 15, lv, 3, C0);               /* what comes back */
+    }
+    if (fxs[X_WASH]) {                                  /* WASH: the delay into the reverb */
+        box(PX + 222, PY + 25, 6, 1, C1); box(PX + 227, PY + 25, 1, 28, C1); box(PX + 220, PY + 52, 8, 1, C1);
+    }
+}
+static void pic_delay(void)                             /* the echoes over 2.5 s: left above, right below */
+{
+    float t = fx_delay_time(), w = (float)fxs[X_DWIDTH] * 0.01f, g = (float)fxs[X_DFEED] * 0.01f;
+    float l = 0.5f + 0.5f * w, r = 0.5f - 0.5f * w, c = (float)(PY + PH / 2);
+    uint32_t k;
+    char b[16];
+    box(PX, PY + PH / 2, PW, 1, C2);
+    box(PX, PY + 6, 3, PH - 12, C1);                    /* the hit */
+    for (k = 1u; k < 64u; k++) {
+        int32_t x = PX + (int32_t)((float)k * t * ((float)PW / 2.5f)), hl = (int32_t)(l * 40.0f), hr = (int32_t)(r * 40.0f);
+        float nl = g * (w * r + (1.0f - w) * l), nr = g * (w * l + (1.0f - w) * r);
+        if (x >= PX + PW - 2 || (l < 0.02f && r < 0.02f)) break;
+        if (hl) box(x, (int32_t)c - hl, 3, hl, C0);
+        if (hr) box(x, (int32_t)c + 1, 3, hr, C1);
+        l = nl; r = nr;
+    }
+    say(PX + 8, PY + 2, "LEFT", C1); say(PX + 8, PY + PH - 8, "RIGHT", C1);
+    {   /* the time as it plays, at this tempo */
+        uint32_t ms = (uint32_t)(t * 1000.0f + 0.5f);
+        char *p = cat(num(b, ms, 0), " MS");
+        (void)p;
+        say(PX + PW - width(b), PY + 2, b, C1);
+    }
+}
+static void pic_reverb(void)                            /* the tail: louder up, 8 seconds across */
+{
+    uint32_t x, seed = 12345u, v = fxs[X_RDECAY];
+    float t60 = fx_decay_s(v), sz = 0.35f + (float)fxs[X_RSIZE] * 0.0065f, bright = (float)fxs[X_RTONE] * 0.01f;
+    int32_t base = PY + PH - 4;
+    char b[12];
+    box(PX, base, PW, 1, C2);
+    for (x = 1; x < 9u; x++) box(PX + (int32_t)(x * PW / 8u), base + 1, 1, 3, C2);
+    for (x = 0; x < (uint32_t)PW; x += 2u) {
+        float s = (float)x * (8.0f / (float)PW), lvl = v >= 100u ? 1.0f : 1.0f - s / t60;   /* (in dB: a straight fall) */
+        int32_t h;
+        if (s < 0.06f * sz && x > 0u && x % 6u) continue;   /* the first reflections: sparse */
+        if (lvl <= 0.0f) break;
+        h = (int32_t)(lvl * (float)(PH - 14) * (0.55f + 0.45f * (float)(lcg(&seed) & 255u) / 255.0f * (0.4f + 0.6f * bright)));
+        box(PX + (int32_t)x, base - h, 1, h, (x / 2u) & 1u ? C1 : C0);
+    }
+    say(PX + PW - width("8 S"), base - 10, "8 S", C1);
+    if (v >= 100u) say(PX + 2, PY + 2, "FOREVER: NOTHING NEW GETS IN", C0);
+    else { fx_value(X_RDECAY, v, b); say(PX + 2, PY + 2, "60 DB DOWN AFTER", C1); say(PX + 2 + width("60 DB DOWN AFTER "), PY + 2, b, C0); }
+}
+static void pic_chorus(void)                            /* the two taps' delay, 4 seconds across: left dark, right light */
+{
+    int32_t yl[PW], yr[PW];
+    uint32_t x;
+    float ms = 0.5f + (float)fxs[X_CTIME] * 0.2f, dep = (float)fxs[X_CDEPTH] * 0.01f * (ms * 0.9f < 7.9f ? ms * 0.9f : 7.9f),
+          hz = 0.05f * exp2_ui((float)fxs[X_CRATE] * 0.07f);
+    for (x = 0; x < (uint32_t)PW; x++) {
+        float ph = (float)x * (4.0f / (float)PW) * hz, a = 0.5f + 0.5f * sin_ui(ph), b = 0.5f + 0.5f * sin_ui(ph + 0.25f);
+        yl[x] = PY + PH - 6 - (int32_t)((ms + dep * a) * (float)(PH - 20) / 30.0f);
+        yr[x] = PY + PH - 6 - (int32_t)((ms + dep * b) * (float)(PH - 20) / 30.0f);
+    }
+    box(PX, PY + PH - 6, PW, 1, C2);
+    polyline(PX, yr, PW, C1);
+    polyline(PX, yl, PW, C0);
+    say(PX + 2, PY + 2, ms < 4.0f && (fxs[X_CFEED] > 65u || fxs[X_CFEED] < 35u) ? "A FLANGER" : "A CHORUS", C1);
+    say(PX + PW - width("30 MS"), PY + 2, "30 MS", C1);
+}
+static void paint_effects(void)
+{
+    static const char *const H[4] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > CHORUS"};
+    static const char *const A[4] = {
+        "EVERY TRACK SENDS TO THREE SHARED EFFECTS (ENV > SENDS). THESE KNOBS: HOW MUCH COMES BACK. WASH: THE DELAY INTO THE REVERB",
+        "ECHOES AT THE TEMPO. FEEDBACK: HOW MANY. TONE: DARKER OR THINNER EACH TIME. WIDTH: LEFT AND RIGHT TAKE TURNS",
+        "A ROOM, A HALL, A CAVE. TONE: DARK OR BRIGHT. MOTION: IT DRIFTS, SO IT DOESN'T RING. DECAY ALL THE WAY: FOREVER",
+        "TWO MOVING COPIES, LEFT AND RIGHT: WIDE AND WOBBLY. A SHORT TIME AND FEEDBACK: A FLANGER",
+    };
+    static const char *const F[] = {"GLO", "NEXT PAGE"};
+    uint32_t g = page - GP_EFFECTS, k;
+    char vals[4][12];
+    const char *names[4], *values[4];
+    header(H[g]);
+    pagedots(14, GP_N, page);
+    say_wrap(4, 26, A[g], C1, 38);
+    switch (g) {
+    case 0: pic_returns(); break;
+    case 1: pic_delay(); break;
+    case 2: pic_reverb(); break;
+    default: pic_chorus(); break;
+    }
+    pic_frame();
+    for (k = 0; k < 4u; k++) { names[k] = fx_name(g * 4u + k); values[k] = fx_value(g * 4u + k, fxs[g * 4u + k], vals[k]); }
+    knob_row(KNOB_Y, names, values);
+    footer(F, 2);
+}
+
 /* ---- GLO: settings, and every control ---- */
 static void paint_glo(void)
 {
@@ -1556,14 +1680,14 @@ static void paint_glo(void)
         char vals[4][10];
         const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
         header("GLO > SETTINGS");
-        pagedots(14, 3, page);
+        pagedots(14, GP_N, page);
         num(vals[0], set.tempo, 0);
         vals[1][0] = 0; cat(vals[1], set.clock ? "USB" : "INTERNAL");
         num(vals[2], ntr(), 0);
         cat(num(vals[3], set.swing, 0), "%");
         say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK. CLOCK USB: FOLLOW MIDI CLOCK, START AND STOP FROM THE COMPUTER. "
                         "TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
-        say_wrap(4, 100, "GLO AGAIN: THE KEY. AND AGAIN: EVERY CONTROL, ON ONE PAGE.", C1, 38);
+        say_wrap(4, 100, "GLO AGAIN: THE KEY, THEN THE EFFECTS, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
             say(6, 130, glo_pick == 1u ? "START A PLAIN SET: TRACK 1 AS WRITTEN?" : "LOAD THE DEMO SET: 4 TRACKS?", C3);
@@ -1587,7 +1711,7 @@ static void paint_glo(void)
         char vals[4][20], b[40];
         const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
         header("GLO > THE KEY");
-        pagedots(14, 3, page);
+        pagedots(14, GP_N, page);
         vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
         cat(vals[0], ROOT_NAME[set.key_root % 12u]);
         cat(vals[1], SCALE_NAME[set.mood % 10u]);
@@ -1600,7 +1724,8 @@ static void paint_glo(void)
         { uint32_t n = 0; while (b[n]) n++; if (n <= 19u) glyphs(4, 120, b, C0, 2); else say(4, 124, b, C0); }
         knob_row(KNOB_Y, N, values);
         footer(F, 2);
-    } else {
+    } else if (page < GP_CONTROLS) paint_effects();
+    else {
         static const char *const F[] = {"GLO", "BACK TO SETTINGS"};
         static const char *const R[] = {
             "HOME", "ALL TRACKS", "SEQ", "STEPS, ON THE WHITE KEYS", "EDIT", "RHYTHM AND PITCH MODULES",
@@ -2136,6 +2261,9 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 2u) set.walk = (uint8_t)clampi((int32_t)set.walk + arg, 0, 4);
             else set.walk_dir = (uint8_t)clampi((int32_t)set.walk_dir + arg, 0, 4);
             seq_preview();
+        } else if (page < GP_CONTROLS) {
+            uint32_t i = (page - GP_EFFECTS) * 4u + (k & 3u);
+            fxs[i] = (uint8_t)clampi((int32_t)fxs[i] + arg, 0, (int32_t)fx_hi(i));
         }
         break;
     default: break;
