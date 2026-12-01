@@ -55,11 +55,6 @@ uint8_t lane_slot[NLANE][NSLOT];                        /* each lane's places: a
 volatile uint8_t kit_pic;                               /* the lane on show (its modules' pictures are kept) */
 static slot_t no_slot;                                  /* an empty place of a lane reads as this */
 
-track_t *TR(uint32_t t)
-{
-    if (t >= NTRACK && t < NSEQ) return (track_t *)(void *)&lanes[t - NTRACK];   /* (the parts both have, never slots) */
-    return &tracks[t % NTRACK];
-}
 uint32_t kit_track(void) { return set.spare[0] >= 1u && set.spare[0] <= NTRACK ? set.spare[0] - 1u : NTRACK; }
 uint32_t pic_row(uint32_t t) { return t < NTRACK ? t : t == NTRACK + kit_pic % NLANE ? NTRACK : NPIC; }
 uint32_t kit_used(void) { uint32_t p, n = 0; for (p = 0; p < NKIT; p++) n += kit_own[p] != 0xFFu; return n; }

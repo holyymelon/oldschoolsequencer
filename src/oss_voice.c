@@ -563,8 +563,7 @@ void voice_block(int32_t *out, uint32_t n)
         voice_t *v = &VO[i];
         t = v->trk % NSEQ;
         if ((v->astage || v->fresh || v->gate_left > 0 || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen))) && !q_ok[t]) {
-            uint32_t k;
-            for (k = 0; k < NS; k++) Q[t][k] = (uint8_t)voice_live(t, k);
+            voice_live_all(t, Q[t]);
             q_ok[t] = 1u;
         }
     }

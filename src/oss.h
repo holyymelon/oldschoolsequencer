@@ -171,7 +171,11 @@ extern track_t tracks[NTRACK];
 extern lane_t lanes[NLANE];
 extern disp_t disp[NSEQ][MAXSTEP];
 extern volatile uint8_t pos[NSEQ];                      /* the step each track (and lane) played last */
-track_t *TR(uint32_t t);                                /* track t, or (t >= NTRACK) drum lane t - NTRACK: its slots, never */
+static inline track_t *TR(uint32_t t)                  /* track t, or (t >= NTRACK) drum lane t - NTRACK: its slots, never */
+{
+    if (t >= NTRACK && t < NSEQ) return (track_t *)(void *)&lanes[t - NTRACK];   /* (the parts both have) */
+    return &tracks[t % NTRACK];
+}
 extern volatile uint8_t running, fill_on;
 extern struct oss_set {
     uint8_t tempo, clock, view, swing, ntracks;
@@ -331,6 +335,7 @@ int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i);
 uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint32_t hi);   /* link, amount, when... */
 int32_t live_off(uint32_t dest);                        /* the routes' sum, in the knob's own units */
 uint32_t voice_live(uint32_t t, uint32_t i);           /* track t's voice's knob i, as played */
+void voice_live_all(uint32_t t, uint8_t *q);            /* all NS of them (render: a block's sound) */
 
 /* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
 float seq_clock(void);

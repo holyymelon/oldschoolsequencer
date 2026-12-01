@@ -399,6 +399,14 @@ uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint
     return x < (int32_t)lo ? lo : x > (int32_t)hi ? hi : (uint32_t)x;
 }
 
+void voice_live_all(uint32_t t, uint8_t *q)
+{
+    const uint8_t *snd = TR(t % NSEQ)->snd;
+    const int16_t *o = off_voice[t % NSEQ];
+    uint32_t i;
+    for (i = 0; i < NS; i++) { int32_t v = (int32_t)snd[i] + o[i]; q[i] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
+}
+
 uint32_t voice_live(uint32_t t, uint32_t i)
 {
     int32_t v = (int32_t)TR(t % NSEQ)->snd[i % NS] + off_voice[t % NSEQ][i % NS];
