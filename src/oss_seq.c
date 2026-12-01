@@ -335,7 +335,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     track_t *tr = &tracks[t];
     ctx_t c;
     uint32_t k, ra, pa0, prev, p = REST, written = REST, st, rests = 0;
-    uint32_t drop_by = 0, add_by = 0, chg_by = 0, nudge;
+    uint32_t drop_by = 0, add_by = 0, chg_by = 0, nudge, rnote;
+    int skip = gen.free[t % NTRACK] == FREE_SKIP;       /* FREE SKIP: the STEPS modules sit out */
     rh_out_t a, b;
     int r, first, on[NFX];
     o->n.n = 0; o->hit = 0; o->st = posn % track_len(t);
@@ -358,17 +359,18 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     for (k = 0; k < NFX; k++) rests |= tr->fx[k].type && on[k] && fx_on_rests(tr->fx[k].type);
 
     /* rhythm */
-    for (ra = 0; ra < NRH && !tr->rh[ra].type; ra++) {}  /* the first rhythm module: A */
+    for (ra = 0; ra < NRH && (!tr->rh[ra].type || (skip && tr->rh[ra].type == R_STEPS)); ra++) {}   /* the first rhythm module: A */
     if (ra >= NRH) return;
     a = rh_run(&c, &tr->rh[ra]);
     rh_feel(&tr->rh[ra], &a, preview);
     nudge = tr->xtra[ra][XR_NUDGE];
+    rnote = a.note;
     first = a.hit;
     r = a.hit;
     for (k = ra + 1u, prev = ra; k < NRH; k++) {
         slot_t *s = &tr->rh[k];
         int was = r;
-        if (!s->type) continue;
+        if (!s->type || (skip && s->type == R_STEPS)) continue;
         b = rh_run(&c, s);
         rh_feel(s, &b, preview);
         switch (slot_u8_live(s, DP_LINK, s->link % L_RN, 0, L_RN - 1u)) {
@@ -381,7 +383,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
             if (!preview && s->cross && was && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(s, st);
             break;
         }
-        if (r && !was) { add_by = BY(KIND_RH, s->type); if (b.hit) { a.vel = b.vel; a.gate = b.gate; nudge = tr->xtra[k][XR_NUDGE]; } }
+        if (r && !was) { add_by = BY(KIND_RH, s->type); if (b.hit) { a.vel = b.vel; a.gate = b.gate; nudge = tr->xtra[k][XR_NUDGE]; rnote = b.note; } }
         if (!r && was) drop_by = BY(KIND_RH, s->type);
         prev = k;
     }
@@ -394,8 +396,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         uint32_t pst = st;
         for (k = 0; k < NFX; k++) if (tr->fx[k].type && on[k]) pst = fx_pstep(&c, &tr->fx[k], pst) % c.len;
         c.st = pst;
-        for (pa0 = 0; pa0 < NPI && !tr->pi[pa0].type; pa0++) {}
-        if (pa0 < NPI) {
+        for (pa0 = 0; pa0 < NPI && (!tr->pi[pa0].type || (skip && tr->pi[pa0].type == P_STEPS)); pa0++) {}
+        if (pa0 < NPI && rnote > 127u) {
             uint32_t pa = pi_run(&c, &tr->pi[pa0]);
             written = pa <= 127u ? pa : 48u;
             p = pi_reg(&c, &tr->pi[pa0], pa0, written);
@@ -403,7 +405,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
             for (k = pa0 + 1u, prev = pa0; k < NPI; k++) {
                 slot_t *s = &tr->pi[k];
                 uint32_t pb, before = p;
-                if (!s->type) continue;
+                if (!s->type || (skip && s->type == P_STEPS)) continue;
                 pb = pi_run(&c, s);
                 if (pb > 127u) { prev = k; continue; }
                 pb = pi_reg(&c, s, k, pb);
@@ -425,7 +427,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
                 prev = k;
             }
         } else {
-            written = p = 48u;
+            written = p = rnote <= 127u ? rnote : 48u;  /* (a drum's own note, MAPS ALL; else C3) */
         }
         c.st = st;
         if (c.nextra && c.extra_of <= 127u)             /* a chord: its other notes, moved as its own was */
@@ -813,9 +815,11 @@ typedef struct {
     uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
     scene_t scenes[NSCENE]; song_t song[NSONG];
     uint8_t fx[32];                                     /* the shared effects' settings; fx[31] FX_MARK: there */
-    uint8_t spare[224];                                 /* (room to grow without another version) */
+    uint8_t gen[32];                                    /* GENERATE and FREE; gen[31] FX_MARK: there */
+    uint8_t spare[192];                                 /* (room to grow without another version) */
 } head_t;
 #define FX_MARK 0xF1u
+typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
 typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NOLD]; } scene_old_t;
 typedef struct {                                        /* a track as OSQ4-6 kept it */
     uint8_t len, div, dest, mute, snd[NOLD];
@@ -858,6 +862,9 @@ int seq_save(void)
     for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
     for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
     head.h.fx[31] = FX_MARK;
+    copy(head.h.gen, &gen, sizeof gen);
+    for (i = sizeof gen; i < sizeof head.h.gen; i++) head.h.gen[i] = 0;
+    head.h.gen[31] = FX_MARK;
     if (H->bank_save(&head.h, sizeof head.h) < 0) return -1;
     for (t = 0; t < NTRACK; t++) {
         copy(&tbuf, &tracks[t], sizeof tbuf);
@@ -943,6 +950,12 @@ int seq_load(void)
     for (i = 0; i < NMOD; i++) mods[i].type = 0;
     for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
     for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
+    gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
+    if (ver == 7 && head.h.gen[31] == FX_MARK) {
+        copy(&gen, head.h.gen, sizeof gen);
+        if (gen.style >= GS_N) gen.style = 0;
+        for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] >= PART_N) gen.part[i] = 0; }
+    }
     fx_defaults();                                      /* the effects: as saved, else as new */
     if (ver == 7 && head.h.fx[31] == FX_MARK)
         for (i = 0; i < X_N; i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
@@ -985,7 +998,7 @@ static void set_clear(void)                             /* every track empty, th
         for (k = 0; k < NPI; k++) tr->pi[k].type = 0;
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
         tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
-        if (t == 0u) fx_defaults();
+        if (t == 0u) { fx_defaults(); gen_defaults(); }
         sound_preset(tr->snd, sound_preset_of(FIRST_SOUND[t]));
         for (s = 0; s < MAXSTEP; s++) {
             tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u;

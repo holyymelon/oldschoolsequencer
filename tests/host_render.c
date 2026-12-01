@@ -1075,6 +1075,14 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     n = pass_kinds(7, kinds, notes);
     for (k = 0, r = 0; k < 16; k++) r += notes[k] == 60;
     CHECK(r == 16, "AMOUNT 0%%: it leaves every note (%u)", r);
+    slot_type(7, KIND_RH, 0, R_RANDOM);                 /* RANDOM's BEATS: every beat, no 16th between */
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 50); slot_set(&tracks[7].rh[0], KIND_RH, 1, 0); slot_set(&tracks[7].rh[0], KIND_RH, 2, 100);
+    for (k = 0, r = 0; k < 3; k++) {
+        uint32_t st;
+        n = pass_kinds(7, kinds, notes);
+        for (st = 0; st < 16; st++) r += st % 4u == 0u ? !kinds[st] : st % 2u ? kinds[st] : 0u;
+    }
+    CHECK(r == 0, "RANDOM, BEATS 100%%: on every beat, never on the 16ths between (%u wrong)", r);
     btn(HB_BTN_PLAY);
     slot_type(7, KIND_FX, 0, 0);
     CHECK(!tracks[7].xtra[6][XF_SKIP], "an emptied slot: its shared knobs as new");
@@ -1085,6 +1093,124 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     home(); enc(HB_ENC_ALGORITHM, -7);
     set.ntracks = ntr0;
     voice_all_off(); run_ms(3000, 0);
+}
+
+static int fx_in(uint32_t t, uint32_t type) { uint32_t k; for (k = 0; k < NFX; k++) if (tracks[t].fx[k].type == type) return 1; return 0; }
+static void gen_test(void)                              /* HOME > GENERATE, ENDLESS, FREE; MAPS ALL */
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint8_t fx0[X_N];
+    uint8_t ntr0 = set.ntracks, kinds[16], notes[16], before[MAXSTEP], key0 = set.key_root;
+    uint32_t k, t, st, n, total, said, quiet = 0;
+    track_t keep;
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was); memcpy(fx0, fxs, sizeof fx0);
+    /* MAPS ALL: a kit from one module */
+    t8(R_MAPS, 0, 0);
+    tracks[7].dest = DEST_VOICE;
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 60); slot_set(&tracks[7].rh[0], KIND_RH, 1, 40);
+    slot_set(&tracks[7].rh[0], KIND_RH, 2, 3); slot_set(&tracks[7].rh[0], KIND_RH, 3, 80);
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, kinds, notes);
+    btn(HB_BTN_PLAY);
+    {
+        uint32_t kick = 0, snare = 0, hat = 0, other = 0;
+        for (st = 0; st < 16; st++) if (kinds[st]) { if (notes[st] == 48) kick++; else if (notes[st] == 50) snare++; else if (notes[st] == 54) hat++; else other++; }
+        CHECK(kick && snare && hat && !other, "MAPS, DRUM ALL: kick, snare and hat, each its kit note (%u %u %u %u)", kick, snare, hat, other);
+    }
+    clear_track(7);
+
+    /* GENERATE: TECHNO, track 2 kept */
+    set.ntracks = 4;
+    home(); for (k = 0; k < 5; k++) btn(HB_BTN_HOME);
+    CHECK(ui_where() == (0u << 8 | 5u), "HOME, five more: GENERATE (%04X)", ui_where());
+    enc(HB_ENC_KNOB1, -9); enc(HB_ENC_KNOB1, 3);
+    CHECK(gen.style == GS_TECHNO, "STYLE: TECHNO");
+    tap(BK[1]);
+    CHECK(gen.lock == 2u && LK(BK[1]) == 1 && LK(BK[0]) == 2, "black key 2: track 2 kept (lit)");
+    memcpy(&keep, &tracks[1], sizeof keep);
+    down(HB_BTN_SEL); up(HB_BTN_SEL);
+    CHECK(tracks[0].snd[S_ENGINE] == E_DRUMS && tracks[0].snd[D_DRUM] == DR_KICK && tracks[0].rh[0].type == R_EUCLID,
+          "SEL: built; TECHNO's track 1: a kick on EUCLID");
+    CHECK(tracks[2].snd[S_ENGINE] != E_DRUMS && stack_used(2, KIND_PI) && fx_in(2, F_SCALE), "track 3: a bass, notes, in the key");
+    CHECK(!memcmp(&keep, &tracks[1], sizeof keep), "track 2, kept: as it was");
+    CHECK(set.key_root == key0, "a track kept: the key stays");
+    shot("home-generate");
+    btn(HB_BTN_PLAY);
+    for (t = 0; t < 4; t++) voice_count[t] = 0;
+    run_ms(8000, 0);
+    CHECK(voice_count[0] > 8 && voice_count[2] > 2 && voice_count[3] > 1, "they play (%u %u %u)", voice_count[0], voice_count[2], voice_count[3]);
+    btn(HB_BTN_PLAY);
+    tap(BK[1]);
+
+    /* every style, eight tracks, three complexities: each plays */
+    set.ntracks = 8;
+    for (k = 0; k < GS_N * 3u; k++) {
+        gen.style = (uint8_t)(k % GS_N); gen.complexity = (uint8_t)(k / GS_N * 50u); gen.density = (uint8_t)(k / GS_N * 50u);
+        gen_build_all();
+        for (t = 0, total = 0; t < 8; t++) total += stack_used(t, KIND_RH) > 0;
+        btn(HB_BTN_PLAY);
+        for (t = 0; t < 8; t++) voice_count[t] = 0;
+        run_ms(4000, 0);
+        btn(HB_BTN_PLAY);
+        for (t = 0, n = 0; t < 8; t++) n += voice_count[t] > 0;
+        if (total < 8u || n < 6u) quiet++;
+        voice_all_off(); run_ms(200, 0);
+    }
+    CHECK(!quiet, "every style, simple to strange: eight tracks with rhythms, most of them heard (%u quiet)", quiet);
+
+    /* ENDLESS: every 4 bars, one track again */
+    gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; set.ntracks = 4;
+    gen_build_all();
+    enc(HB_ENC_KNOB4, 1);
+    CHECK(gen.endless == 1, "ENDLESS: every 4 bars");
+    said = gen_n;
+    btn(HB_BTN_PLAY);
+    run_ms(17000, 0);                                   /* (8 bars at 120) */
+    btn(HB_BTN_PLAY);
+    CHECK(gen_n >= said + 2u && gen.next >= 2u, "ENDLESS: tracks built again, in turn (%u, next %u)", gen_n - said, gen.next);
+    enc(HB_ENC_KNOB4, -1);
+
+    /* FREE: SKIP, WRITE */
+    btn(HB_BTN_HOME);
+    CHECK(ui_where() == (0u << 8 | 6u), "HOME again: FREE");
+    clear_track(3);
+    slot_type(3, KIND_RH, 0, R_STEPS); slot_type(3, KIND_PI, 0, P_STEPS);
+    tracks[3].dest = DEST_VOICE;
+    for (st = 0; st < 16; st++) tracks[3].note[st] = st % 4u ? REST : 60;
+    gen.part[3] = PART_BELL;
+    enc(HB_ENC_ALGORITHM, 3);
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(gen.free[3] == FREE_SKIP && stack_used(3, KIND_RH) >= 2 && stack_used(3, KIND_PI) >= 2, "FREE SKIP: its stacks filled in the style");
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(3, kinds, notes);
+    for (st = 0, k = 0; st < 16; st++) k += kinds[st] && notes[st] != 60;
+    CHECK(k > 0, "and its steps sit out: other notes play (%u)", k);
+    btn(HB_BTN_PLAY);
+    enc(HB_ENC_KNOB1, 1);
+    enc(HB_ENC_KNOB2, -9);
+    CHECK(gen.free[3] == FREE_WRITE && gen.every[3] == 0, "FREE WRITE, EVERY 1 BAR");
+    shot("home-free");
+    memcpy(before, tracks[3].note, sizeof before);
+    btn(HB_BTN_PLAY);
+    run_ms(4500, 0);
+    btn(HB_BTN_PLAY);
+    CHECK(memcmp(before, tracks[3].note, 16), "WRITE: new steps, bar by bar");
+    for (st = 0, k = 0; st < 16; st++) k += tracks[3].note[st] <= 127u && tracks[3].note[st] != quantize(tracks[3].note[st], set.key_root, set.mood);
+    CHECK(!k, "in the key (%u outside)", k);
+    enc(HB_ENC_KNOB1, -2);
+    CHECK(gen.free[3] == FREE_OFF, "FREE OFF");
+    enc(HB_ENC_ALGORITHM, -3);
+    home();
+    for (t = 0; t < NTRACK; t++) gen.free[t] = FREE_OFF;
+    gen.lock = 0;
+    (void)ntr0;
+    voice_all_off(); run_ms(3000, 0);
+    memcpy(tracks, was, sizeof was); memcpy(fxs, fx0, sizeof fx0);
+    set = set0;
+    gen_defaults();
+    seq_preview();
 }
 
 static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
@@ -1412,6 +1538,7 @@ int main(int argc, char **argv)
     sound_test();
     fx_test();
     chain_test();
+    gen_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");

@@ -209,14 +209,19 @@ int rh_more(ctx_t *c, slot_t *s, rh_out_t *o)           /* 0: not one of these *
         o->hit = (uint8_t)on;
         return 1;
     }
-    case R_MAPS: {
-        uint32_t X = (uint32_t)KN(c, s, KIND_RH, 0) * 2u, Y = (uint32_t)KN(c, s, KIND_RH, 1) * 2u, inst = (uint32_t)KN(c, s, KIND_RH, 2) % 3u;
-        uint32_t x0 = X / 100u > 1u ? 1u : X / 100u, y0 = Y / 100u > 1u ? 1u : Y / 100u, fx = X - x0 * 100u, fy = Y - y0 * 100u, lv;
-        lv = (map_level(y0 * 3u + x0, inst, st) * (100u - fx) + map_level(y0 * 3u + x0 + 1u, inst, st) * fx) * (100u - fy)
-           + (map_level((y0 + 1u) * 3u + x0, inst, st) * (100u - fx) + map_level((y0 + 1u) * 3u + x0 + 1u, inst, st) * fx) * fy;
-        lv /= 10000u;
-        o->hit = (uint8_t)(lv > 0u && lv * 100u >= (100u - (uint32_t)KN(c, s, KIND_RH, 3)) * 255u);
-        o->vel = (uint8_t)(50u + lv * 77u / 255u);
+    case R_MAPS: {                                      /* ALL: kick, else snare, else hat; each its kit note */
+        static const uint8_t KIT_NOTE[3] = {48, 50, 54};
+        uint32_t X = (uint32_t)KN(c, s, KIND_RH, 0) * 2u, Y = (uint32_t)KN(c, s, KIND_RH, 1) * 2u, sel = (uint32_t)KN(c, s, KIND_RH, 2) % 4u;
+        uint32_t x0 = X / 100u > 1u ? 1u : X / 100u, y0 = Y / 100u > 1u ? 1u : Y / 100u, fx = X - x0 * 100u, fy = Y - y0 * 100u, lv, inst;
+        for (inst = sel == 3u ? 0u : sel; inst < 3u; inst++) {
+            lv = (map_level(y0 * 3u + x0, inst, st) * (100u - fx) + map_level(y0 * 3u + x0 + 1u, inst, st) * fx) * (100u - fy)
+               + (map_level((y0 + 1u) * 3u + x0, inst, st) * (100u - fx) + map_level((y0 + 1u) * 3u + x0 + 1u, inst, st) * fx) * fy;
+            lv /= 10000u;
+            o->hit = (uint8_t)(lv > 0u && lv * 100u >= (100u - (uint32_t)KN(c, s, KIND_RH, 3)) * 255u);
+            o->vel = (uint8_t)(50u + lv * 77u / 255u);
+            if (sel != 3u) break;
+            if (o->hit) { o->note = KIT_NOTE[inst]; break; }
+        }
         return 1;
     }
     case R_BYTES: {

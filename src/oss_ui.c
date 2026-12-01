@@ -29,7 +29,7 @@
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
 enum { GP_SETTINGS, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
-enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_N };   /* HOME's pages */
+enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF };   /* what a key held is doing */
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
@@ -658,6 +658,66 @@ static void paint_song(void)
     footer(F, 4);
 }
 
+/* ---- HOME > GENERATE, HOME > FREE ---- */
+static void paint_generate(void)
+{
+    static const char *const F[] = {"SEL", "BUILD", "BLACK KEYS", "KEEP"};
+    static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "ENDLESS"};
+    char vals[4][12];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t t, n = ntr();
+    header("HOME > GENERATE");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 26, "TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
+                    "EVERY FEW BARS ONE TRACK AGAIN", C1, 38);
+    for (t = 0; t < n; t++) {
+        int32_t y = 68 + (int32_t)t * 15;
+        char b[64], *p = b;
+        int kept = gen.lock >> t & 1u;
+        p = num(p, t + 1u, 0);
+        say(4, y, b, t == sel ? C0 : C1);
+        if (kept) { box(14, y - 2, 30, 11, C0); say(16, y, "KEPT", C3); }
+        else say(48, y, PART_NAME[gen_part(t)], C0);
+        sentence(t, b, 25);
+        say(84, y, b, C1);
+    }
+    vals[0][0] = 0; cat(vals[0], STYLE_NAME[gen.style % GS_N]);
+    cat(num(vals[1], gen.complexity, 0), "%");
+    cat(num(vals[2], gen.density, 0), "%");
+    vals[3][0] = 0;
+    if (gen.endless % ENDLESS_N) cat(num(vals[3], ENDLESS_BARS[gen.endless % ENDLESS_N], 0), " BARS"); else cat(vals[3], "OFF");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+static void paint_free(void)
+{
+    static const char *const F[] = {"BLACK KEYS", "TRACK", "KNOBS", "ITS FREEDOM"};
+    static const char *const N[4] = {"FREE", "EVERY", 0, 0};
+    char vals[4][12];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t t, n = ntr();
+    header("HOME > FREE");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 26, "A TRACK FREE OF ITS STEPS. SKIP: IT PLAYS WITHOUT THEM, ITS EMPTY STACKS FILLED IN THE STYLE. WRITE: "
+                    "NEW STEPS IN THE KEY, EVERY FEW BARS", C1, 38);
+    for (t = 0; t < n; t++) {
+        int32_t y = 68 + (int32_t)t * 15;
+        char b[32], *p = b;
+        uint16_t c = t == sel ? C3 : C0;
+        if (t == sel) box(2, y - 2, 236, 12, C0);
+        p = cat(num(p, t + 1u, 0), " ");
+        cat(p, PART_NAME[gen_part(t)]);
+        say(4, y, b, c);
+        say(84, y, FREE_NAME[gen.free[t] % FREE_N], c);
+        if (gen.free[t] == FREE_WRITE) { p = cat(b, "EVERY "); p = num(p, EVERY_BARS[gen.every[t] % EVERY_N], 0); cat(p, EVERY_BARS[gen.every[t] % EVERY_N] > 1u ? " BARS" : " BAR"); say(132, y, b, t == sel ? C3 : C1); }
+    }
+    vals[0][0] = 0; cat(vals[0], FREE_NAME[gen.free[sel] % FREE_N]);
+    num(vals[1], EVERY_BARS[gen.every[sel] % EVERY_N], 0);
+    vals[2][0] = vals[3][0] = 0;
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
 static void paint_tracks(void)
 {
     static const char *const F[] = {"ALGO", "TRACK", "SEQ", "STEPS", "EDIT", "MODULES"};
@@ -703,6 +763,8 @@ static void paint_home(void)
     else if (page == HP_ORACLE) paint_oracle();
     else if (page == HP_SCENES) paint_scenes();
     else if (page == HP_SONG) paint_song();
+    else if (page == HP_GENERATE) paint_generate();
+    else if (page == HP_FREE) paint_free();
     else paint_tracks();
 }
 
@@ -1883,6 +1945,7 @@ static void paint_sel(void)
     uint32_t n = 0, i;
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
     if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
+    if (sec == S_HOME && page == HP_GENERATE) { r[n++] = "NOTHING"; r[n++] = "LET GO: BUILD THE TRACKS"; }
     if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
         r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
         r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT";
@@ -1976,7 +2039,8 @@ static void lights(void)
             if (sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE) && (b >= 0 || w >= 0)) {
                 if (b >= 0) on = b < 8 && (uint32_t)b < ntr() ? (tracks[b].mute ? 2u : 1u) : 0u;
                 else on = w < PF_N ? ((perf >> w) & 1u || (w == PF_FILL && fill_on) ? 1u : 2u) : 0u;
-            } else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
+            } else if (sec == S_HOME && page == HP_GENERATE && b >= 0) on = b < 8 && (uint32_t)b < ntr() ? (gen.lock >> b & 1u ? 1u : 2u) : 0u;
+            else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
             else if ((sec == S_HOME || sec == S_SEQ) && b >= 0 && b < 8) on = (uint32_t)b == sel ? 1u : (uint32_t)b < ntr() ? 2u : 0u;
             else if (sec == S_SEQ && w >= 0) {
                 uint32_t st = step_page * 16u + (uint32_t)w;
@@ -2014,8 +2078,9 @@ void ui_draw(uint32_t full)
         if (sec == S_LFO) dirty = 1u;
     }
     {
-        static uint32_t said;
+        static uint32_t said, gsaid;
         if (oracle_n != said) { said = oracle_n; toast(oracle_said); }   /* the ORACLE's card */
+        if (gen_n != gsaid) { gsaid = gen_n; if (gen_said[0]) toast(gen_said); gen_said[0] = 0; dirty = 1u; }   /* ENDLESS */
     }
     if (save_held && !save_done && now - save_ms >= 700u) { save_done = 1u; toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); }
     if (note_on <= 127u && now - note_ms > 300u) { voice_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
@@ -2171,6 +2236,13 @@ static void key_down(uint32_t k, uint32_t vel)
                 if ((uint32_t)b < ntr()) { tracks[b].mute = !tracks[b].mute; toast(tracks[b].mute ? "MUTED" : "UNMUTED"); }
             }
             role = KR_PERF;
+            break;
+        }
+        if (sec == S_HOME && page == HP_GENERATE) {     /* black keys: keep a track as it is */
+            if (b >= 0 && b < 8) {
+                if ((uint32_t)b < ntr()) { gen.lock = (uint8_t)(gen.lock ^ 1u << b); toast(gen.lock >> b & 1u ? "KEPT AS IT IS" : "BUILT WITH THE REST"); }
+                role = KR_PICK;
+            }
             break;
         }
         if (sec == S_HOME && page == HP_SCENES) {       /* black keys 1-4: the scenes */
@@ -2336,6 +2408,18 @@ static void knob(uint32_t k, int32_t arg)
                 if (!scenes[set.scene_a].used || !scenes[set.scene_b].used) toast("KEEP SCENES A AND B FIRST: SEL + A BLACK KEY");
                 scene_fade();
             }
+            break;
+        }
+        if (page == HP_GENERATE) {
+            if (k == 0u) gen.style = (uint8_t)clampi((int32_t)gen.style + arg, 0, GS_N - 1);
+            else if (k == 1u) gen.complexity = (uint8_t)clampi((int32_t)gen.complexity + arg, 0, 100);
+            else if (k == 2u) gen.density = (uint8_t)clampi((int32_t)gen.density + arg, 0, 100);
+            else gen.endless = (uint8_t)clampi((int32_t)gen.endless + arg, 0, ENDLESS_N - 1);
+            break;
+        }
+        if (page == HP_FREE) {
+            if (k == 0u) { int32_t m = clampi((int32_t)gen.free[sel] + arg, 0, FREE_N - 1); if ((uint32_t)m != gen.free[sel]) gen_free(sel, (uint32_t)m); }
+            else if (k == 1u) gen.every[sel] = (uint8_t)clampi((int32_t)gen.every[sel] + arg, 0, EVERY_N - 1);
             break;
         }
         if (page == HP_SONG) {
@@ -2554,6 +2638,12 @@ static void button(uint32_t id, int down)
     if (!down) {
         if (id == HB_BTN_SEL) {
             sel_held = 0; clip_has = 0;
+            if (sec == S_HOME && page == HP_GENERATE && !sel_used) {   /* GENERATE: SEL alone builds */
+                char b[32];
+                gen_build_all();
+                cat(cat(b, "BUILT: "), STYLE_NAME[gen.style % GS_N]);
+                toast(b);
+            }
             if (sec == S_GLO && page == 0u && glo_pick && !sel_used) {   /* a new set, as PRESETS chose */
                 seq_stop();
                 if (glo_pick == 1u) seq_plain(); else seq_demo();

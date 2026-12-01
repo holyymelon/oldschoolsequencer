@@ -59,7 +59,7 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from
 }
 
 static void ui(uint32_t ev, int32_t arg) { ui_event(ev, arg); }
-static void draw(uint32_t full) { scene_poll(); ui_draw(full); }
+static void draw(uint32_t full) { scene_poll(); gen_poll(); ui_draw(full); }
 
 static int init(const hb_host_t *h)
 {

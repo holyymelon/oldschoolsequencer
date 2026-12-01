@@ -274,6 +274,29 @@ uint32_t voice_live(uint32_t t, uint32_t i);           /* track t's voice's knob
 /* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
 float seq_clock(void);
 
+/* GENERATE and FREE (oss_gen.c, HOME): tracks built in a style; a track free of its steps. Saved with the set */
+enum { GS_RANDOM, GS_AMBIENT, GS_IDM, GS_TECHNO, GS_ACID, GS_N };
+enum { PART_KICK, PART_HAT, PART_SNARE, PART_PERC, PART_KIT, PART_BASS, PART_ACID, PART_LEAD, PART_PAD, PART_BELL, PART_STAB, PART_N };
+enum { FREE_OFF, FREE_SKIP, FREE_WRITE, FREE_N };
+#define ENDLESS_N 5u                                    /* ENDLESS: off, every 4, 8, 16, 32 bars */
+#define EVERY_N 6u                                      /* WRITE: every 1, 2, 4, 8, 16, 32 bars */
+typedef struct {
+    uint8_t style, complexity, density, endless, lock, next;   /* lock: tracks kept (bits); next: ENDLESS's turn */
+    uint8_t free[NTRACK], every[NTRACK], part[NTRACK];  /* FREE_*, an EVERY_BARS index, the part it was built as */
+} gen_t;
+extern gen_t gen;
+extern const char *const STYLE_NAME[GS_N], *const PART_NAME[PART_N], *const FREE_NAME[FREE_N];
+extern const uint8_t ENDLESS_BARS[ENDLESS_N], EVERY_BARS[EVERY_N];
+extern char gen_said[40];                               /* what ENDLESS did, for the screen */
+extern volatile uint32_t gen_n;
+void gen_defaults(void);
+uint32_t gen_part(uint32_t t);
+void gen_build_all(void);                               /* main loop: every track not kept */
+void gen_build(uint32_t t);
+void gen_free(uint32_t t, uint32_t mode);               /* FREE: OFF, SKIP (its stacks filled), WRITE (steps written now) */
+void gen_write(uint32_t t);
+void gen_poll(void);                                    /* main loop: every bar */
+
 /* the shared effects (oss_fx.c): their settings, GLO > EFFECTS; saved with the set */
 enum { X_DLEVEL, X_RLEVEL, X_CLEVEL, X_WASH,           /* EFFECTS: what comes back of each, the delay into the reverb */
        X_DTIME, X_DFEED, X_DTONE, X_DWIDTH,             /* DELAY */

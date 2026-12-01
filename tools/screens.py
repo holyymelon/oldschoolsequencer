@@ -80,6 +80,10 @@ SHOTS = [
     ("HOME, ORACLE", RUN + press(900, HOME) + press(1100, HOME)),
     ("HOME, SCENES", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME)),
     ("HOME, SONG", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME)),
+    ("HOME, GENERATE, BUILT", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME)
+     + press(1700, HOME) + press(1900, SEL)),
+    ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
+     + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
 ]
 

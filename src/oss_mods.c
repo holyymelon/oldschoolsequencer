@@ -54,7 +54,7 @@ static const char *const FORM_NAME[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB",
 static const char *const RENEW_NAME[4] = {"NEVER", "EACH TIME", "2ND TIME", "4TH TIME"};
 static const char *const LIFE_NAME[4] = {"LIFE", "HIGHLIFE", "SEEDS", "DAY NIGHT"};
 static const char *const SEED_NAME[2] = {"ONE CELL", "RANDOM"};
-static const char *const INST_NAME[3] = {"KICK", "SNARE", "HAT"};
+static const char *const INST_NAME[4] = {"KICK", "SNARE", "HAT", "ALL"};
 static const char *const BYTES_NAME[8] = {"FRACTAL", "STAIRS", "CROWD", "BUZZ", "WAVES", "MELODY", "SPIRAL", "TWIST"};
 static const char *const TARGET_R[5] = {"THE STEPS", "OFFBEAT", "STEADY", "SPARSE", "BUSY"};
 static const char *const TARGET_P[5] = {"THE NOTES", "RISING", "FALLING", "ARCH", "CALM"};
@@ -77,8 +77,8 @@ const mod_info_t RH_INFO[R_NTYPES] = {
     {"STEPS", "THE STEPS YOU WRITE (SEQ: THE WHITE KEYS)", 0, {K(0, 0, 0, 0, 0)}},
     {"EUCLID", "PULSES SPREAD EVENLY OVER ITS STEPS", 4,
      {KR("PULSES", 0, 32, 5, F_NUM, ROLE_DENSITY), K("STEPS", 1, 32, 16, F_NUM), K("ROTATE", 0, 31, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM)}},
-    {"RANDOM", "RANDOM HITS; LOCK KEEPS THEM", 2,
-     {KR("DENSITY", 0, 100, 25, F_PCT, ROLE_DENSITY), KR("LOCK", 0, 100, 75, F_PCT, ROLE_LOCK)}},
+    {"RANDOM", "RANDOM HITS; LOCK KEEPS THEM. BEATS: MORE ON THE BEAT, FEWER IN BETWEEN", 3,
+     {KR("DENSITY", 0, 100, 25, F_PCT, ROLE_DENSITY), KR("LOCK", 0, 100, 75, F_PCT, ROLE_LOCK), K("BEATS", 0, 100, 0, F_PCT)}},
     {"TURING", "A LOOP OF RANDOM BITS SHIFTING ROUND (MUSIC THING'S TURING MACHINE): LOCK 100% REPEATS IT, LESS LETS IT SLIP. "
                "ITS LENGTH IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK", 3,
      {K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY)}},
@@ -94,8 +94,9 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      {K("RULE", 0, 255, 90, F_NUM), KL("SEED", 1, 0, SEED_NAME)}},
     {"ANT", "LANGTON'S ANT ON 8 ROWS OF 16: IT PLAYS WHEN IT LIGHTS A CELL. RESET: A CLEAN GRID EVERY SO MANY PASSES", 2,
      {K("SPEED", 1, 4, 1, F_NUM), K("RESET", 0, 16, 8, F_NUM)}},
-    {"MAPS", "A DRUM MAP: 9 PATTERNS (SIMPLE TO BUSY, STRAIGHT TO BROKEN), X AND Y BETWEEN THEM. KICK, SNARE OR HAT", 4,
-     {K("X", 0, 100, 0, F_PCT), K("Y", 0, 100, 0, F_PCT), KL("DRUM", 2, 0, INST_NAME), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY)}},
+    {"MAPS", "A DRUM MAP: 9 PATTERNS (SIMPLE TO BUSY, STRAIGHT TO BROKEN), X AND Y BETWEEN THEM. KICK, SNARE, HAT, OR ALL "
+             "THREE: EACH ITS NOTE, FOR A KIT", 4,
+     {K("X", 0, 100, 0, F_PCT), K("Y", 0, 100, 0, F_PCT), KL("DRUM", 3, 0, INST_NAME), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY)}},
     {"BYTES", "BYTEBEAT: A FORMULA OF TIME, ITS BYTE LOW ENOUGH (DENSITY) PLAYS", 4,
      {KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), KR("DENSITY", 0, 100, 40, F_PCT, ROLE_DENSITY)}},
     {"TOMBOLA", "BALLS BOUNCING BETWEEN TWO WALLS, EACH AT ITS OWN SPEED: A BOUNCE PLAYS. SPIN: THE SPEEDS WANDER", 3,
@@ -430,7 +431,7 @@ static int euclid(uint32_t step, uint32_t len, uint32_t pulses, uint32_t rot)
 
 rh_out_t rh_run(ctx_t *c, slot_t *s)
 {
-    rh_out_t o = {0, 100u, 6u};
+    rh_out_t o = {0, 100u, 6u, REST};
     const track_t *tr = c->tr;
     uint32_t st = c->st;
     switch (s->type) {
@@ -447,7 +448,11 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
     }
     case R_RANDOM:                                      /* its bits are its dice: LOCK keeps them, pass after pass */
         if (!c->preview && !chance((uint32_t)KN(c, s, KIND_RH, 1))) {
-            int want = chance((uint32_t)KN(c, s, KIND_RH, 0));
+            int32_t d = KN(c, s, KIND_RH, 0), b = KN(c, s, KIND_RH, 2);
+            int want;
+            if (st % 4u == 0u) d += (100 - d) * b / 100;   /* BEATS: the beat likelier, the 16ths between rarer */
+            else if (st % 2u) d -= d * b / 100;
+            want = chance((uint32_t)(d < 0 ? 0 : d));
             if (want != bit(s, st)) flip(s, st);
         }
         o.hit = (uint8_t)bit(s, st);

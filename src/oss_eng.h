@@ -16,7 +16,7 @@
 
 typedef struct { uint8_t pitch, vel, gate, flags, lockc, lockd; uint16_t at; } note_t;   /* gate, at: 1/48 step */
 typedef struct { uint32_t n; note_t nt[MAXN]; } notes_t;
-typedef struct { uint8_t hit, vel, gate; } rh_out_t;   /* gate: 1/16 of a step */
+typedef struct { uint8_t hit, vel, gate, note; } rh_out_t;   /* gate: 1/16 of a step; note: a drum's (MAPS ALL), else REST */
 
 typedef struct {                                        /* what a module sees of the step being played */
     uint32_t t, pos, st, h, pass, len, preview;         /* pos: the playhead; st: the step it plays (PATH...) */
