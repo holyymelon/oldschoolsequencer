@@ -334,6 +334,24 @@ static void tonnetz_at(const ctx_t *c, const slot_t *s, chord_t *ch)   /* TONNET
     ch->r = base; ch->t = base + (minor ? 3 : 4); ch->f = base + 7; ch->s = base + (minor ? 10 : 11);
 }
 
+void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs)   /* (the screens) CHORDS or TONNETZ: the chord now */
+{
+    ctx_t c;
+    chord_t ch;
+    c.t = t % NTRACK; c.tr = &tracks[c.t]; c.len = track_len(c.t); c.preview = 0; c.h = 0; c.pass = 0; c.pos = c.st = 0;
+    c.dropped = REST; c.last = 60; c.nextra = 0; c.extra_of = REST;
+    if (s->type == P_TONNETZ) tonnetz_at(&c, s, &ch); else chords_at(&c, s, eng_tick, &ch);
+    rtfs[0] = ch.r; rtfs[1] = ch.t; rtfs[2] = ch.f; rtfs[3] = ch.s;
+}
+uint32_t chords_prog(const slot_t *s, uint8_t *deg, uint32_t *now)   /* CHORDS: its progression (degrees), where it is */
+{
+    const prog_t *pg = &PROG[(uint32_t)slot_get(s, KIND_PI, 0) % 8u];
+    uint32_t i, bars = (uint32_t)slot_get(s, KIND_PI, 1);
+    for (i = 0; i < pg->n; i++) deg[i] = pg->deg[i];
+    *now = (eng_tick / (16u * (bars ? bars : 1u))) % pg->n;
+    return pg->n;
+}
+
 static void tonnetz_move(slot_t *s, uint32_t mv)        /* 0 P, 1 L, 2 R */
 {
     uint32_t root = s->bits[0] % 12u, minor = s->bits[1] & 1u;

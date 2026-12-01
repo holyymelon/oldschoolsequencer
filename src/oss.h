@@ -128,6 +128,8 @@ uint32_t seq_pass(uint32_t t);                          /* the pass a track is o
 uint32_t turing_value(uint32_t reg, uint32_t len);      /* a TURING register as 0..255 */
 uint32_t maps_level(const slot_t *s, uint32_t inst, uint32_t st);   /* MAPS: a drum's level at a step, 0..255 */
 uint32_t bytes_value(const slot_t *s, uint32_t t);      /* BYTES: the formula at time t, 0..255 */
+void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs);   /* CHORDS, TONNETZ: root, third, fifth, seventh now */
+uint32_t chords_prog(const slot_t *s, uint8_t *deg, uint32_t *now);   /* CHORDS: its degrees (1-7), which plays now */
 #define ST_ACCENT 1u
 #define ST_SLIDE 2u
 

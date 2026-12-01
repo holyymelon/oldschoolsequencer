@@ -1262,6 +1262,27 @@ static void pics_test(void)                             /* every module's pictur
         CHECK(ui_where() == (2u << 8 | 0u), "%s: its first page, with its picture", n);
         home();
     }
+    for (ty = 1; ty < P_NTYPES; ty++) {                 /* pitch */
+        static const int8_t LINE[8] = {0, 3, 7, 10, 12, 7, 5, 3};
+        const char *n = slot_info(KIND_PI, ty)->name;
+        uint32_t i;
+        t8(R_STEPS, ty, 0);
+        tracks[7].dest = DEST_VOICE;
+        for (i = 0; i < 16; i++) tracks[7].note[i] = (uint8_t)(i % 4u == 3u ? REST : 48 + LINE[i % 8u] + (i >= 8u ? 2 : 0));
+        if (ty == P_FOLLOW || ty == P_CANON || ty == P_REPLY) { slot_set(&tracks[7].pi[0], KIND_PI, 0, 0); slot_set(&tracks[7].pi[0], KIND_PI, ty == P_FOLLOW ? 1 : 2, 7); }
+        if (ty == P_TONNETZ) slot_set(&tracks[7].pi[0], KIND_PI, 1, 1);
+        if (ty == P_CHAOS) slot_set(&tracks[7].pi[0], KIND_PI, 0, 60);
+        btn(HB_BTN_EDIT); tap(BK[5]); btn(HB_BTN_EDIT);
+        btn(HB_BTN_PLAY);
+        run_ms(ty == P_TONNETZ || ty == P_CHAOS ? 6000 : 2600, 0);
+        for (i = 0; n[i]; i++) nm[i] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] + 32 : n[i]);
+        nm[i] = 0;
+        { char f[48]; snprintf(f, sizeof f, "pic-pi-%s", nm); shot(f); }
+        if (ty == P_RANDOM) { enc(HB_ENC_KNOB4, -20); run_ms(60, 0); shot("pic-pi-random-hint"); }
+        btn(HB_BTN_PLAY);
+        CHECK(ui_where() == (2u << 8 | 0u), "%s: its first page, with its picture", n);
+        home();
+    }
     t8(R_EUCLID, P_RANDOM, F_SHIFT);
     tracks[7].dest = DEST_VOICE;
     slot_type(7, KIND_RH, 1, R_RANDOM);

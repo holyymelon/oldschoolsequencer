@@ -378,26 +378,310 @@ static void pic_rhythm(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32
     }
 }
 
-/* ---- pitch and FX, for now: the notes it gave; the notes in and out ---- */
-static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+/* ---- pitch ---- */
+static int32_t ny(uint32_t p, uint32_t lo, uint32_t hi, int32_t y, int32_t h)   /* a note's height in a roll */
 {
-    uint32_t w0 = win_start(t, 16), len = track_len(t), i, lo = 127u, hi = 0u;
-    int32_t cw = w / 16, px = -1, py = 0;
-    (void)s;
-    for (i = 0; i < 16u && w0 + i < len; i++) { uint32_t p = own_note[t][k][w0 + i]; if (p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; } }
-    if (lo > hi) { say(x, y + h / 2 - 3, "NO NOTES YET: A RHYTHM MODULE GIVES IT HITS", C1); return; }
-    if (hi - lo < 12u) { lo = lo > 6u ? lo - (12u - (hi - lo)) / 2u : 0u; hi = lo + 12u; }
-    for (i = 0; i < 16u && w0 + i < len; i++) {
-        uint32_t p = own_note[t][k][w0 + i];
-        int32_t bx = x + (int32_t)i * cw + cw / 2, by;
-        if (p > 127u) continue;
-        by = y + h - 4 - (int32_t)(p - lo) * (h - 8) / (int32_t)(hi - lo);
-        if (px >= 0) ln(px, py, bx, by, C1);
-        blob(bx, by, 2, C0);
-        if (now_at(t, w0 + i)) frame(bx - 4, by - 4, 9, 9, C0);
-        px = bx; py = by;
+    if (hi <= lo) hi = lo + 1u;
+    if (p < lo) p = lo;
+    if (p > hi) p = hi;
+    return y + h - 2 - (int32_t)(p - lo) * (h - 4) / (int32_t)(hi - lo);
+}
+static void keys_v(int32_t x, int32_t y, int32_t h, uint32_t lo, uint32_t hi)   /* a keyboard on its side */
+{
+    uint32_t p;
+    int32_t rh = h / (int32_t)(hi - lo + 1u);
+    if (rh < 1) rh = 1;
+    box(x + 6, y, 1, h, C2);
+    for (p = lo; p <= hi; p++) {
+        uint32_t pc = p % 12u;
+        int32_t yy = ny(p, lo, hi, y, h);
+        if (pc == 1u || pc == 3u || pc == 6u || pc == 8u || pc == 10u) box(x, yy - rh / 2, 5, rh > 1 ? rh - 1 : 1, C1);
+        else if (pc == 0u) { box(x, yy, 6, 1, C0); }
     }
 }
+static void wide(uint32_t *lo, uint32_t *hi, uint32_t span)   /* at least span semitones, round the middle */
+{
+    if (*lo > *hi) { *lo = 60u; *hi = 72u; }
+    if (*hi - *lo < span) { uint32_t m = (*lo + *hi) / 2u; *lo = m > span / 2u ? m - span / 2u : 0u; *hi = *lo + span; }
+    if (*hi > 127u) { *hi = 127u; }
+}
+static void notes16(uint32_t t, const uint8_t *src, uint8_t *n)   /* the 16 in view of a per-step array */
+{
+    uint32_t w0 = win_start(t, 16), len = track_len(t), i;
+    for (i = 0; i < 16u; i++) n[i] = w0 + i < len ? src[(w0 + i) % MAXSTEP] : REST;
+}
+static void spread(const uint8_t *n, uint32_t cnt, uint32_t *lo, uint32_t *hi)
+{
+    uint32_t i;
+    for (i = 0; i < cnt; i++) if (n[i] <= 127u) { if (n[i] < *lo) *lo = n[i]; if (n[i] > *hi) *hi = n[i]; }
+}
+static void roll(uint32_t t, const uint8_t *n, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t lo, uint32_t hi, uint16_t c, int join)
+{
+    uint32_t w0 = win_start(t, 16), i;
+    int32_t cw = w / 16, px = -1, py = 0;
+    for (i = 0; i < 16u; i++) {
+        int32_t bx = x + (int32_t)i * cw, by;
+        if (n[i] > 127u) { px = -1; continue; }
+        by = ny(n[i], lo, hi, y, h);
+        if (join && px >= 0) ln(px, py, bx + cw / 2, by, C1);
+        box(bx + 1, by - 1, cw - 2, 3, c);
+        if (c == C0 && now_at(t, w0 + i)) frame(bx - 1, by - 4, cw + 2, 9, C0);
+        px = bx + cw / 2; py = by;
+    }
+}
+static void hline(int32_t x, int32_t y, int32_t w, uint16_t c) { int32_t i; for (i = 0; i < w; i += 3) box(x + i, y, 2, 1, c); }
+static char *note_at(char *b, uint32_t p) { return (char *)note_name(p, b); }
+
+static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    uint8_t mine[16], other[16];
+    uint32_t lo = 127u, hi = 0u, i, w0 = win_start(t, 16);
+    int32_t rx = x + 10, rw = w - 10;
+    char b[40], b2[8];
+    notes16(t, own_note[t][k], mine);
+    switch (s->type) {
+    case P_RANDOM: case P_TURING: case P_DRUNK: case P_BYTES: case P_EVOLVE: case P_CHAOS: {
+        uint32_t a = s->type == P_RANDOM ? 0u : s->type == P_BYTES ? 3u : 2u;
+        int32_t l = slot_get(s, KIND_PI, a), r = slot_get(s, KIND_PI, a + 1u);
+        uint32_t L = (uint32_t)(l < r ? l : r), R = (uint32_t)(l < r ? r : l);
+        lo = L > 2u ? L - 2u : 0u; hi = R + 2u; wide(&lo, &hi, 12u);
+        if (s->type == P_CHAOS) {                       /* the Lorenz attractor: where it goes from here */
+            union { float f[3]; uint8_t c[12]; } v;
+            float px, pz;
+            int32_t ax = x + 2, aw = w / 2 - 4, j, axis = slot_get(s, KIND_PI, 1) % 3;
+            for (j = 0; j < 12; j++) v.c[j] = s->notes[j];
+            for (j = 0; j < 3; j++) if (!(v.f[j] == v.f[j]) || v.f[j] > 100.0f || v.f[j] < -100.0f) { v.f[0] = 0.1f; v.f[1] = 0.0f; v.f[2] = 0.0f; }
+            for (j = 0; j < 500; j++) {
+                if (v.f[0] > 60.0f || v.f[0] < -60.0f || v.f[2] > 80.0f || v.f[2] < -10.0f || v.f[1] > 80.0f || v.f[1] < -80.0f) break;
+                float dx = 10.0f * (v.f[1] - v.f[0]), dy = v.f[0] * 28.0f - v.f[0] * v.f[2] - v.f[1], dz = v.f[0] * v.f[1] - 2.6667f * v.f[2];
+                if (j == 0) { px = v.f[0]; pz = v.f[2]; blob(ax + aw / 2 + (int32_t)(px * (float)aw / 44.0f), y + h - 4 - (int32_t)(pz * (float)(h - 8) / 52.0f), 3, C0); }
+                v.f[0] += dx * 0.008f; v.f[1] += dy * 0.008f; v.f[2] += dz * 0.008f;
+                box(ax + aw / 2 + (int32_t)(v.f[0] * (float)aw / 44.0f), y + h - 4 - (int32_t)(v.f[2] * (float)(h - 8) / 52.0f), 1, 1, j < 120 ? C0 : C1);
+            }
+            say(ax, y, axis == 0 ? "PLAYS ITS X" : axis == 1 ? "PLAYS ITS Y" : "PLAYS ITS Z", ink(1, C1));
+            rx = x + w / 2 + 12; rw = w / 2 - 12;
+        }
+        keys_v(rx - 10, y, h, lo, hi);
+        hline(rx, ny(L, lo, hi, y, h) + 2, rw, ink(a, C1));
+        hline(rx, ny(R, lo, hi, y, h) - 2, rw, ink(a + 1u, C1));
+        if (s->type == P_RANDOM) {                      /* its middle (BIAS) and how far round it (SPREAD) */
+            int32_t bias = slot_get(s, KIND_PI, 3), sp = slot_get(s, KIND_PI, 4);
+            uint32_t ctr = L + (R - L) * (uint32_t)bias / 100u, half = (R - L) * (uint32_t)sp / 200u;
+            int32_t y0 = ny(ctr + half > R ? R : ctr + half, lo, hi, y, h), y1 = ny(ctr < L + half ? L : ctr - half, lo, hi, y, h);
+            frame(rx, y0, rw, y1 - y0 + 1, ink(4, C2));
+            ln(rx, ny(ctr, lo, hi, y, h), rx + rw - 1, ny(ctr, lo, hi, y, h), ink(3, C2));
+            notes16(t, s->notes, other);
+            roll(t, other, rx, y, rw, h, lo, hi, C1, 0);
+            cat(num(cat(b, "KEEPS "), (uint32_t)slot_get(s, KIND_PI, 2), 0), "%");
+            tag(x + w, y, b, ink(2, C1));
+        }
+        if (s->type == P_TURING) {                      /* its register */
+            int32_t len = slot_get(s, KIND_PI, 0), bw;
+            uint32_t reg = (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8;
+            if (len < 2) len = 2;
+            bw = (rw / 2) / len;
+            for (i = 0; i < (uint32_t)len; i++) {
+                if ((reg >> i) & 1u) box(rx + (int32_t)i * bw, y, bw - 1, 6, ink(0, C0)); else frame(rx + (int32_t)i * bw, y, bw - 1, 6, ink(0, C1));
+            }
+            cat(num(cat(b, "SLIPS "), (uint32_t)(100 - slot_get(s, KIND_PI, 1)), 0), "%");
+            tag(x + w, y, b, ink(1, C1));
+        }
+        if (s->type == P_DRUNK) {                       /* where it stands, and how far a step goes */
+            int32_t st = slot_get(s, KIND_PI, 0), yy = ny(s->bits[0], lo, hi, y, h), dy = st * (h - 4) / (int32_t)(hi - lo);
+            ln(x + w - 4, yy - dy, x + w - 4, yy + dy, ink(0, C0));
+            box(x + w - 7, yy - dy, 7, 1, ink(0, C0)); box(x + w - 7, yy + dy, 7, 1, ink(0, C0));
+            cat(num(cat(b, "STEPS "), (uint32_t)slot_get(s, KIND_PI, 1), 0), "% OF THE TIME");
+            say(rx, y, b, ink(1, C1));
+            rw -= 10;
+        }
+        if (s->type == P_BYTES) { fmt_slot(KIND_PI, s, 0, b); say(rx, y, b, ink(0, C1)); }
+        if (s->type == P_EVOLVE) {                      /* toward: the line it wants */
+            int32_t tg = slot_get(s, KIND_PI, 0), j;
+            for (j = 0; j < 16; j++) {
+                uint32_t want = tg == 1 ? L + (R - L) * (uint32_t)j / 15u : tg == 2 ? R - (R - L) * (uint32_t)j / 15u
+                              : tg == 3 ? L + (R - L) * (uint32_t)(j < 8 ? j : 15 - j) / 7u : tg == 4 ? (L + R) / 2u
+                              : tracks[t].note[(w0 + (uint32_t)j) % MAXSTEP];
+                if (want <= 127u) box(rx + j * (rw / 16) + rw / 32, ny(want, lo, hi, y, h), 2, 1, ink(0, C1));
+            }
+            fmt_slot(KIND_PI, s, 0, b2);
+            cat(cat(b, "TOWARD "), b2);
+            say(rx, y, b, ink(0, C1));
+            notes16(t, s->notes, other);
+            roll(t, other, rx, y, rw, h, lo, hi, C1, 0);
+        }
+        roll(t, mine, rx, y, rw, h, lo, hi, C0, s->type == P_DRUNK || s->type == P_CHAOS);
+        break;
+    }
+    case P_FOLLOW: case P_CANON: case P_REPLY: {        /* the other track's notes, and its own, moved */
+        static const uint8_t BACK[4] = {4, 8, 16, 32};
+        uint32_t o = (uint32_t)slot_get(s, KIND_PI, 0) % NTRACK, lo2 = track_len(o), back = 0;
+        int32_t semi = s->type == P_FOLLOW ? slot_get(s, KIND_PI, 1) : slot_get(s, KIND_PI, 2);
+        if (s->type == P_CANON) back = (uint32_t)slot_get(s, KIND_PI, 1);
+        if (s->type == P_REPLY) back = BACK[(uint32_t)slot_get(s, KIND_PI, 1) % 4u];
+        for (i = 0; i < 16u; i++) other[i] = disp[o][(w0 + i + lo2 * 8u - back) % (lo2 ? lo2 : 1u)].played;
+        spread(other, 16, &lo, &hi); spread(mine, 16, &lo, &hi);
+        wide(&lo, &hi, 12u);
+        keys_v(x, y + 10, h - 10, lo, hi);
+        roll(t, other, rx, y + 10, rw, h - 10, lo, hi, ink(0, C1), 0);
+        roll(t, mine, rx, y + 10, rw, h - 10, lo, hi, C0, 0);
+        { char *q = num(cat(b, "TRACK "), o + 1u, 0); q = cat(q, semi > 0 ? ", +" : semi < 0 ? ", -" : ", ");
+          q = num(q, (uint32_t)(semi < 0 ? -semi : semi), 0); cat(q, " SEMITONES"); }
+        if (back) { char *q = b; while (*q) q++; cat(num(cat(q, ", "), back, 0), " 16THS BACK"); }
+        say(x, y, b, ink(0, C1));
+        break;
+    }
+    case P_CHORDS: case P_TONNETZ: {
+        int32_t ch[4], j, sev = slot_get(s, KIND_PI, 2) == 5;
+        uint16_t lit = 0;
+        chord_now(t, s, ch);
+        for (j = 0; j < 4; j++) if (j < 3 || sev) lit = (uint16_t)(lit | 1u << (((ch[j] % 12) + 12) % 12));
+        if (s->type == P_TONNETZ) {                     /* the lattice: fifths across, thirds up; the triad on it */
+            static const char *const PC[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            int32_t dx = w / 8, dy = (h - 4) / 4, col, row, bi = 3, bj = 1, best = 999, minor = ((ch[1] - ch[0]) % 12 + 12) % 12 == 3;
+            uint32_t root = (uint32_t)(((ch[0] % 12) + 12) % 12);
+            for (row = minor ? 1 : 0; row < (minor ? 4 : 3); row++) for (col = 0; col < 6; col++) {   /* (room for its triangle) */
+                uint32_t pc = (uint32_t)((60 + 7 * col + 4 * row - 7 * 3 - 4 * 1) % 12);
+                int32_t d = (col - 3) * (col - 3) + (row - 1) * (row - 1);
+                if (pc == root && d < best) { best = d; bi = col; bj = row; }
+            }
+            {
+                int32_t x0 = x + dx / 2, y0 = y + h - dy / 2 - 2;
+                int32_t ax = x0 + bi * dx + bj * dx / 2, ay = y0 - bj * dy;
+                int32_t fx = ax + dx, fy = ay;
+                int32_t tx = minor ? x0 + (bi + 1) * dx + (bj - 1) * dx / 2 : x0 + bi * dx + (bj + 1) * dx / 2;   /* the third: */
+                int32_t ty = minor ? ay + dy : ay - dy;         /* up a row (major), down (minor) */
+                ln(ax, ay, fx, fy, ink(0, C0)); ln(fx, fy, tx, ty, ink(0, C0)); ln(tx, ty, ax, ay, ink(0, C0));
+                for (row = 0; row < 4; row++) for (col = 0; col < 8; col++) {
+                    uint32_t pc = (uint32_t)((60 + 7 * col + 4 * row - 7 * 3 - 4 * 1) % 12);
+                    int32_t nx = x0 + col * dx + row * dx / 2, nyy = y0 - row * dy;
+                    int on = (col == bi && row == bj) || (col == bi + 1 && row == bj) || (col == (minor ? bi + 1 : bi) && row == (minor ? bj - 1 : bj + 1));
+                    if (nx > x + w - 6) continue;
+                    if (on) { box(nx - 7, nyy - 5, 15, 11, C0); say(nx - width(PC[pc]) / 2, nyy - 3, PC[pc], C3); }
+                    else say(nx - width(PC[pc]) / 2, nyy - 3, PC[pc], (lit >> pc) & 1u ? C0 : C2);
+                }
+            }
+            fmt_slot(KIND_PI, s, 0, b2);
+            cat(cat(b, "MOVES "), b2);
+            say(x, y, b, ink(0, C1));
+        } else {                                        /* the progression, and the chord on a keyboard */
+            uint8_t deg[4];
+            static const char *const RN[8] = {"", "I", "II", "III", "IV", "V", "VI", "VII"};
+            uint32_t now, n = chords_prog(s, deg, &now), kw = 0;
+            int32_t kx = x, ky = y + 22, kh = h - 22, wk = w / 15, p0 = (ch[0] / 12) * 12, j2;
+            {   /* the chord's notes, by name */
+                char *q = b;
+                int32_t q2;
+                b[0] = 0;
+                for (q2 = 0; q2 < 4; q2++) if (q2 < 3 || sev) { note_at(b2, (uint32_t)ch[q2]); q = cat(cat(q, b2), " "); }
+                tag(x + w, y + 4, b, C0);
+            }
+            for (i = 0; i < n; i++) {
+                int32_t bx = x + (int32_t)i * 36;
+                if (i == now) { box(bx, y, 32, 14, C0); say(bx + 16 - width(RN[deg[i] % 8u]) / 2, y + 4, RN[deg[i] % 8u], C3); }
+                else { frame(bx, y, 32, 14, ink(0, C1)); say(bx + 16 - width(RN[deg[i] % 8u]) / 2, y + 4, RN[deg[i] % 8u], ink(0, C1)); }
+            }
+            for (j2 = 0; j2 < 15; j2++) {               /* two octaves of white keys from the chord's octave */
+                static const uint8_t WK[7] = {0, 2, 4, 5, 7, 9, 11};
+                int32_t p = p0 + 12 * (j2 / 7) + WK[j2 % 7], on = 0, q;
+                for (q = 0; q < 4; q++) if ((q < 3 || sev) && ch[q] == p) on = 1;
+                if (on) { box(kx + j2 * wk + 1, ky, wk - 2, kh, C0); box(kx + j2 * wk + wk / 2 - 1, ky + kh - 6, 3, 3, C3); }
+                else frame(kx + j2 * wk, ky, wk + 1, kh, C1);
+                kw++;
+            }
+            for (j2 = 0; j2 < 14; j2++) {               /* the black keys on top */
+                static const uint8_t BK_[7] = {1, 3, 0, 6, 8, 10, 0};
+                int32_t bk = BK_[j2 % 7], p = p0 + 12 * (j2 / 7) + bk, on = 0, q;
+                if (!bk) continue;
+                for (q = 0; q < 4; q++) if ((q < 3 || sev) && ch[q] == p) on = 1;
+                box(kx + j2 * wk + wk * 2 / 3, ky, wk * 2 / 3, kh * 3 / 5, on ? C0 : C2);
+                if (on) box(kx + j2 * wk + wk, ky + kh * 3 / 5 - 6, 2, 3, C3);
+            }
+            (void)kw;
+        }
+        break;
+    }
+    case P_MARKOV: {                                    /* what follows what in the notes you wrote */
+        uint8_t ds[8], cnt[8][8], seq[MAXSTEP];
+        uint32_t nd = 0, n = 0, len = track_len(t), a, c2, mx = 1;
+        int32_t cs;
+        for (i = 0; i < len; i++) if (tracks[t].note[i] <= 127u) seq[n++] = tracks[t].note[i];
+        for (i = 0; i < n; i++) { for (a = 0; a < nd && ds[a] != seq[i]; a++) {} if (a == nd && nd < 8u) ds[nd++] = seq[i]; }
+        for (a = 0; a < nd; a++) for (c2 = a + 1u; c2 < nd; c2++) if (ds[c2] < ds[a]) { uint8_t q = ds[a]; ds[a] = ds[c2]; ds[c2] = q; }
+        for (a = 0; a < 8u; a++) for (c2 = 0; c2 < 8u; c2++) cnt[a][c2] = 0;
+        for (i = 0; i < n; i++) {
+            uint32_t f = 9, to = 9;
+            for (a = 0; a < nd; a++) { if (ds[a] == seq[i]) f = a; if (ds[a] == seq[(i + 1u) % n]) to = a; }
+            if (f < 8u && to < 8u && ++cnt[f][to] > mx) mx = cnt[f][to];
+        }
+        if (!nd) { say(x, y + h / 2 - 3, "WRITE SOME NOTES IN SEQ: IT LEARNS FROM THEM", C1); break; }
+        cs = (h - 12) / (int32_t)nd; if (cs > 12) cs = 12;
+        say(x, y, "FROM", C1); say(x + 34 + (int32_t)nd * cs + 4, y + 12, "TO", C1);
+        for (a = 0; a < nd; a++) {
+            int32_t ry = y + 12 + (int32_t)a * cs, cur = s->bits[0] == ds[a];
+            note_at(b2, ds[a]);
+            if (cur) box(x, ry, 30, cs - 1, C0);
+            say(x + 2, ry + cs / 2 - 3, b2, cur ? C3 : C1);
+            for (c2 = 0; c2 < nd; c2++) {
+                uint32_t v = cnt[a][c2];
+                int32_t cx = x + 34 + (int32_t)c2 * cs;
+                if (!v) box(cx + cs / 2, ry + cs / 2, 1, 1, C2);
+                else box(cx + 1, ry + 1, cs - 2, cs - 2, v * 3u >= mx * 2u ? C0 : v * 3u >= mx ? C1 : C2);
+            }
+        }
+        {   /* and what it plays */
+            int32_t lx = x + 34 + (int32_t)nd * cs + 30;
+            lo = 127u; hi = 0u; spread(mine, 16, &lo, &hi); wide(&lo, &hi, 12u);
+            roll(t, mine, lx, y + 22, x + w - lx, h - 22, lo, hi, C0, 1);
+            cat(cat(b, slot_get(s, KIND_PI, 0) >= 2 ? "TWO BACK" : "ONE BACK"), "");
+            tag(x + w, y, b, ink(0, C1));
+        }
+        break;
+    }
+    case P_ENDLESS: {                                   /* Norgard's series: s(2n) = -s(n), s(2n+1) = s(n) + 1 */
+        int32_t seed = slot_get(s, KIND_PI, 0), base = slot_get(s, KIND_PI, 2), range = slot_get(s, KIND_PI, 3), cx2, j, bwid = w / 32;
+        int32_t mid = y + h / 2 + 4;
+        hline(x, mid, w, C2);
+        for (j = 0; j < 32; j++) {
+            uint32_t nn = (uint32_t)(seed * 16 + j), kk;
+            int32_t v = 0;
+            for (kk = 32u; kk-- > 0u;) if ((nn >> kk) || v) v = (nn >> kk) & 1u ? v + 1 : -v;
+            cx2 = x + j * bwid;
+            if (v > 0) box(cx2 + 1, mid - v * (h / 2 - 8) / 8, bwid - 2, v * (h / 2 - 8) / 8, j < 16 ? ink(0, C0) : C1);
+            else if (v < 0) box(cx2 + 1, mid + 1, bwid - 2, -v * (h / 2 - 8) / 8, j < 16 ? ink(0, C0) : C1);
+            else box(cx2 + 1, mid - 1, bwid - 2, 3, C1);
+        }
+        note_at(b2, (uint32_t)base);
+        num(cat(cat(cat(b, "AROUND "), b2), ", SEMITONES +-"), (uint32_t)range, 0);
+        say(x, y, b, ink(2, C1));
+        break;
+    }
+    case P_GROW: {                                      /* the melody the rules grew, all of it */
+        uint32_t n = s->bits[0] ? s->bits[0] : 1u;
+        int32_t px = -1, py = 0;
+        lo = 127u; hi = 0u; spread(s->notes, n > 128u ? 128u : n, &lo, &hi); wide(&lo, &hi, 12u);
+        for (i = 0; i < n && i < 128u; i++) {
+            int32_t bx = x + (int32_t)i * (w - 2) / (int32_t)n, by = ny(s->notes[i], lo, hi, y + 12, h - 12);
+            if (px >= 0) ln(px, py, bx, by, C1);
+            blob(bx, by, n <= 32u ? 2 : 1, C0);
+            px = bx; py = by;
+        }
+        { char *q = num(b, n, 0); q = cat(q, " NOTES, GROWN "); q = num(q, (uint32_t)slot_get(s, KIND_PI, 1), 0); cat(q, " TIMES"); }
+        say(x, y, b, ink(1, C1));
+        break;
+    }
+    default: {                                          /* STEPS, SHADOW: the notes it gives */
+        spread(mine, 16, &lo, &hi);
+        if (s->type == P_STEPS) { notes16(t, tracks[t].note, other); spread(other, 16, &lo, &hi); }
+        wide(&lo, &hi, 12u);
+        keys_v(x, y, h, lo, hi);
+        if (s->type == P_STEPS) roll(t, other, rx, y, rw, h, lo, hi, C2, 0);
+        roll(t, mine, rx, y, rw, h, lo, hi, C0, 1);
+        if (lo <= hi && mine[0] > 127u && s->type == P_SHADOW) label(rx + 8, y + h / 2 - 3, "PLAY THE KEYS: IT ECHOES THEM LATER", C1);
+        break;
+    }
+    }
+}
+
 static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     uint32_t w0 = win_start(t, 16), len = track_len(t), i;
