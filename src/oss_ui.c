@@ -1014,6 +1014,8 @@ static void slot_row(uint32_t kind, int32_t y, int chosen_idx)
     }
 }
 
+#include "oss_pics.inc"
+
 /* ---- EDIT > CHAIN: every slot of the track, in the order it plays ---- */
 static void paint_chain(void)
 {
@@ -1038,35 +1040,15 @@ static void paint_chain(void)
         if (!q->type) { say(84, y, "-", dim); continue; }
         if (k != KIND_FX && slot_before(sel, k, j) >= 0) say(58, y, link_name(k, q), dim);   /* how it joins the one before */
         say(84, y, slot_info(k, q->type)->name, fg);
-        if (k == KIND_RH) {                             /* its hits, as written */
-            uint8_t h[16];
-            uint32_t c;
-            rhythm_preview(sel, j, h, 16);
-            for (c = 0; c < 16u; c++) {
-                if (h[c]) box(134 + (int32_t)c * 6, y, 4, 7, fg);
-                else box(135 + (int32_t)c * 6, y + 3, 2, 1, dim);
-            }
-        } else if (k == KIND_FX) {
-            const uint8_t *x = tracks[sel].xtra[i];
-            char w[24];
-            cat(w, WHEN_NAME[q->when % W_N]);
-            if (q->when % W_N == W_EVERY) num(cat(w + 5, " "), q->every, 0);
-            if (x[XF_STEPS] % FS_N) cat(cat(w, ", "), FS_NAME[x[XF_STEPS] % FS_N]);
-            say(134, y, w, dim);
-        } else if (slot_info(k, q->type)->np) {        /* its first knob */
-            char v[24], *e = cat(v, slot_info(k, q->type)->p[0].name);
-            *e++ = ' ';
-            fmt_slot(k, q, 0, e);
-            if (width(v) > 102) v[17] = 0;
-            say(134, y, v, dim);
-        }
+        pic_mini(sel, k, j, 138, y, fg, dim);           /* what it gave, step by step */
     }
     chosen(&kind, &idx);
     s = slot_of(sel, kind, idx);
     mi = slot_info(kind, s->type);
     if (!s->type) say_wrap(4, 146, "EMPTY. PRESETS: PUT A MODULE HERE. SEL HELD: SELECT MOVES IT, PRESETS COPIES IT, ALGO COPIES IT TO ANOTHER TRACK", C1, 38);
     else {
-        say_wrap(4, 146, mi->np ? mi->about : "NO KNOBS: SEQ WRITES ITS STEPS", C1, 38);
+        box(4, 141, 232, 1, C2);
+        pic_slot(sel, kind, idx, 4, 145, 232, 44);      /* the chosen one's picture */
         for (i = 0; i < 4u && i < mi->np; i++) { names[i] = mi->p[i].name; fmt_slot(kind, s, i, vals[i]); }
         knob_row(KNOB_Y, names, values);
     }
@@ -1117,10 +1099,13 @@ static void paint_slots(void)
         say_wrap(4, y, b, C1, 38);
         break;
     }
-    case PG_KNOBS:
-        y = say_wrap(4, y, mi->np ? mi->about : "NO KNOBS: SEQ WRITES ITS STEPS", C1, 38) + 4;
-        box(4, y, 232, 1, C2);
-        bars(sel, 8, y + 6, 224, 176 - y - 6, win_start(sel, 16), 16, 1);
+    case PG_KNOBS: {                                    /* a line on it, its picture, what it gave */
+        char ab[44];
+        brief(mi->about, ab);
+        say(4, y, ab, C1);
+        pic_slot(sel, kind, idx, 4, y + 13, 232, 166 - (y + 13));
+        box(4, 168, 232, 1, C2);
+        pic_strip(sel, kind, idx, 4, 172, 232);
         for (i = 0; i < 4u; i++) {
             uint32_t pi = kp * 4u + i;
             if (pi >= mi->np) continue;
@@ -1128,6 +1113,7 @@ static void paint_slots(void)
             fmt_slot(kind, s, pi, vals[i]);
         }
         break;
+    }
     case PG_FEEL: {
         const uint8_t *x = tracks[sel].xtra[slot_index(kind, idx)];
         y = say_wrap(4, y, XABOUT[kind], C1, 38) + 4;
@@ -2075,7 +2061,7 @@ void ui_draw(uint32_t full)
         scope_ms = now;
         for (m = 0; m < NMOD; m++) scope[m][scope_n % 128u] = mod_out[m];
         scope_n++;
-        if (sec == S_LFO) dirty = 1u;
+        if (sec == S_LFO || sec == S_CHAIN || sec == S_EDIT || sec == S_FX) dirty = 1u;   /* (the pictures move) */
     }
     {
         static uint32_t said, gsaid;
@@ -2474,7 +2460,7 @@ static void knob(uint32_t k, int32_t arg)
         chosen(&kind, &idx);
         s = slot_of(sel, kind, idx);
         slot_pages(page, &what, &kp);
-        if (what == PG_KNOBS) { uint32_t i = kp * 4u + k; if (i < slot_info(kind, s->type)->np) slot_set(s, kind, i, slot_get(s, kind, i) + arg); }
+        if (what == PG_KNOBS) { uint32_t i = kp * 4u + k; if (i < slot_info(kind, s->type)->np) { slot_set(s, kind, i, slot_get(s, kind, i) + arg); hint_set(slot_index(kind, idx), i); } }
         else if (what == PG_FEEL) xtra_turn(kind, tr->xtra[slot_index(kind, idx)], k, arg);
         else if (what == PG_LINK) {
             if (k == 0u) s->link = (uint8_t)wrap((int32_t)s->link + arg, kind == KIND_RH ? L_RN : L_PN);
@@ -2493,7 +2479,7 @@ static void knob(uint32_t k, int32_t arg)
         slot_t *s;
         chosen(&kind, &idx);
         s = slot_of(sel, kind, idx);
-        if (k < slot_info(kind, s->type)->np) { slot_set(s, kind, k, slot_get(s, kind, k) + arg); seq_preview(); }
+        if (k < slot_info(kind, s->type)->np) { slot_set(s, kind, k, slot_get(s, kind, k) + arg); hint_set(slot_index(kind, idx), k); seq_preview(); }
         break;
     }
     case S_LFO: lfo_knob(k, arg); break;

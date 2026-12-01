@@ -54,6 +54,7 @@ SHOTS = [
      + press(1600, SEL) + press(1750, WHITE[7])),
     ("EDIT, THE CHAIN", TRACK2 + press(900, EDIT)),
     ("EDIT, A MODULE", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + press(1300, EDIT)),
+    ("EDIT, EUCLID", TRACK2 + press(900, EDIT) + press(1100, EDIT)),
     ("EDIT, FEEL", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + press(1300, EDIT) + ["1500:e0:1"]),
     ("EDIT, LINK", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + press(1300, EDIT) + ["1500:e0:2"]),
     ("EDIT, HOW", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + press(1300, EDIT) + ["1500:e0:5"]),

@@ -1233,6 +1233,46 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     seq_preview();
 }
 
+static void pics_test(void)                             /* every module's picture, live (screen-pic-*.png) */
+{
+    uint8_t ntr0 = set.ntracks, mute[NTRACK];
+    uint32_t k, ty;
+    char nm[40];
+    if (running) btn(HB_BTN_PLAY);
+    set.ntracks = 8;
+    for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 7u && k != 0u; }
+    home(); enc(HB_ENC_ALGORITHM, 7);
+    for (ty = 1; ty < R_NTYPES; ty++) {
+        const char *n = slot_info(KIND_RH, ty)->name;
+        uint32_t i;
+        t8(ty, P_RANDOM, 0);
+        tracks[7].dest = DEST_VOICE;
+        if (ty == R_FOLLOW || ty == R_CANON || ty == R_REPLY) slot_set(&tracks[7].rh[0], KIND_RH, 0, 0);
+        if (ty == R_CANON) slot_set(&tracks[7].rh[0], KIND_RH, 1, 2);
+        if (ty == R_MAPS) { slot_set(&tracks[7].rh[0], KIND_RH, 0, 70); slot_set(&tracks[7].rh[0], KIND_RH, 1, 35); slot_set(&tracks[7].rh[0], KIND_RH, 2, 3); }
+        if (ty == R_TOMBOLA) slot_set(&tracks[7].rh[0], KIND_RH, 0, 3);
+        btn(HB_BTN_EDIT); tap(BK[0]); btn(HB_BTN_EDIT);
+        btn(HB_BTN_PLAY);
+        run_ms(ty == R_CELLS || ty == R_LIFE ? 9000 : 2600, 0);
+        for (i = 0, nm[0] = 0; n[i]; i++) nm[i] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] + 32 : n[i]);
+        nm[i] = 0;
+        { char f[48]; snprintf(f, sizeof f, "pic-rh-%s", nm); shot(f); }
+        if (ty == R_EUCLID) { enc(HB_ENC_KNOB1, 2); run_ms(60, 0); shot("pic-rh-euclid-hint"); }
+        btn(HB_BTN_PLAY);
+        CHECK(ui_where() == (2u << 8 | 0u), "%s: its first page, with its picture", n);
+        home();
+    }
+    t8(R_EUCLID, P_RANDOM, F_SHIFT);
+    tracks[7].dest = DEST_VOICE;
+    slot_type(7, KIND_RH, 1, R_RANDOM);
+    btn(HB_BTN_PLAY); btn(HB_BTN_EDIT); tap(BK[0]); run_ms(2000, 0); shot("pic-chain"); btn(HB_BTN_PLAY);
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    clear_track(7);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
+    set.ntracks = ntr0;
+    voice_all_off(); run_ms(2000, 0);
+}
+
 static void sound_test(void)                            /* the engines: every factory sound plays, panned, crushed */
 {
     uint32_t i, k, uq, n = sound_npresets(), bad = 0;
@@ -1559,6 +1599,7 @@ int main(int argc, char **argv)
     fx_test();
     chain_test();
     gen_test();
+    pics_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");

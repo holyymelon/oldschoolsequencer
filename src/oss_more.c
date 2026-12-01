@@ -109,6 +109,19 @@ static uint32_t bytebeat(uint32_t f, uint32_t t, uint32_t a, uint32_t b)
     }
 }
 
+uint32_t maps_level(const slot_t *s, uint32_t inst, uint32_t st)   /* (as set: X, Y) */
+{
+    uint32_t X = (uint32_t)slot_get(s, KIND_RH, 0) * 2u, Y = (uint32_t)slot_get(s, KIND_RH, 1) * 2u;
+    uint32_t x0 = X / 100u > 1u ? 1u : X / 100u, y0 = Y / 100u > 1u ? 1u : Y / 100u, fx = X - x0 * 100u, fy = Y - y0 * 100u;
+    inst %= 3u;
+    return ((map_level(y0 * 3u + x0, inst, st) * (100u - fx) + map_level(y0 * 3u + x0 + 1u, inst, st) * fx) * (100u - fy)
+          + (map_level((y0 + 1u) * 3u + x0, inst, st) * (100u - fx) + map_level((y0 + 1u) * 3u + x0 + 1u, inst, st) * fx) * fy) / 10000u;
+}
+uint32_t bytes_value(const slot_t *s, uint32_t t)
+{
+    return bytebeat((uint32_t)slot_get(s, KIND_RH, 0), t, (uint32_t)slot_get(s, KIND_RH, 1), (uint32_t)slot_get(s, KIND_RH, 2)) & 255u;
+}
+
 /* ---- EVOLVE: how good a pattern (or a line) is, for its TARGET ---- */
 static int32_t fit_rhythm(const ctx_t *c, const uint8_t *bits, uint32_t target)
 {

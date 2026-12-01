@@ -118,6 +118,16 @@ uint8_t *slot_xtra(const slot_t *s);                    /* a slot's shared knobs
 int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir);   /* along its stack, with its knobs, routes, scenes; -1 */
 int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2);  /* into t2's first empty slot of the kind: where; -1 */
 int fs_takes(uint32_t which, uint32_t st, uint32_t len);   /* FX STEPS: does it take step st */
+/* what each module did at each step, as the steps last ran (or would run, stopped): for the modules' pictures */
+enum { FD_NONE, FD_SAME, FD_CHANGED, FD_ADDED, FD_DROPPED, FD_MORE };   /* an FX: off, on but no change, ... more notes */
+extern uint8_t own_hit[NTRACK][NRH][MAXSTEP / 8u];     /* a rhythm module's own hits (before its links) */
+extern uint8_t own_note[NTRACK][NPI][MAXSTEP];         /* a pitch module's own note (REST: none) */
+extern uint8_t fx_did[NTRACK][NFX][MAXSTEP];           /* an FX's FD_* */
+extern uint8_t fx_from[NTRACK][NFX][MAXSTEP], fx_to[NTRACK][NFX][MAXSTEP];   /* the note into it, out of it */
+uint32_t seq_pass(uint32_t t);                          /* the pass a track is on */
+uint32_t turing_value(uint32_t reg, uint32_t len);      /* a TURING register as 0..255 */
+uint32_t maps_level(const slot_t *s, uint32_t inst, uint32_t st);   /* MAPS: a drum's level at a step, 0..255 */
+uint32_t bytes_value(const slot_t *s, uint32_t t);      /* BYTES: the formula at time t, 0..255 */
 #define ST_ACCENT 1u
 #define ST_SLIDE 2u
 

@@ -409,6 +409,7 @@ static uint32_t turing_val(uint32_t reg, uint32_t len)  /* the register as 0..25
     reg &= (1u << len) - 1u;
     return len >= 8u ? reg >> (len - 8u) & 255u : reg << (8u - len) & 255u;
 }
+uint32_t turing_value(uint32_t reg, uint32_t len) { return turing_val(reg, len); }
 static uint32_t turing_step(uint32_t reg, uint32_t len, uint32_t lock)   /* shift round; the bit going round may flip */
 {
     uint32_t b = reg >> (len - 1u) & 1u;

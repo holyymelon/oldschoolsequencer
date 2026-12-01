@@ -280,6 +280,14 @@ int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2)
     return (int)j;
 }
 
+uint8_t own_hit[NTRACK][NRH][MAXSTEP / 8u], own_note[NTRACK][NPI][MAXSTEP];
+uint8_t fx_did[NTRACK][NFX][MAXSTEP], fx_from[NTRACK][NFX][MAXSTEP], fx_to[NTRACK][NFX][MAXSTEP];
+static void own(uint32_t t, uint32_t k, uint32_t st, uint32_t on)
+{
+    uint8_t *b = &own_hit[t % NTRACK][k % NRH][(st % MAXSTEP) >> 3];
+    *b = (uint8_t)(on ? *b | 1u << (st & 7u) : *b & ~(1u << (st & 7u)));
+}
+
 /* ---- the shared knobs every module of a kind has ---- */
 static const uint16_t LEN_PCT[LEN_N] = {100, 25, 50, 75, 150, 200, 300, 400};
 static uint8_t hold_note[NTRACK][NPI], hold_left[NTRACK][NPI];
@@ -356,6 +364,9 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         if (tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type)) { c.st = st; st = fx_order(&c, &tr->fx[k], st) % c.len; }
     c.st = st;
     o->st = st;
+    for (k = 0; k < NRH; k++) own(t, k, st, 0);         /* (what each module did here: none yet) */
+    for (k = 0; k < NPI; k++) own_note[t][k][st] = REST;
+    for (k = 0; k < NFX; k++) fx_did[t][k][st] = tr->fx[k].type && on[k] && fx_is_order(tr->fx[k].type) ? FD_SAME : FD_NONE;
     for (k = 0; k < NFX; k++) rests |= tr->fx[k].type && on[k] && fx_on_rests(tr->fx[k].type);
 
     /* rhythm */
@@ -363,6 +374,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     if (ra >= NRH) return;
     a = rh_run(&c, &tr->rh[ra]);
     rh_feel(&tr->rh[ra], &a, preview);
+    own(t, ra, st, a.hit);
     nudge = tr->xtra[ra][XR_NUDGE];
     rnote = a.note;
     first = a.hit;
@@ -373,6 +385,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         if (!s->type || (skip && s->type == R_STEPS)) continue;
         b = rh_run(&c, s);
         rh_feel(s, &b, preview);
+        own(t, k, st, b.hit);
         switch (slot_u8_live(s, DP_LINK, s->link % L_RN, 0, L_RN - 1u)) {
         case L_OR: r = r || b.hit; break;
         case L_AND: r = r && b.hit; break;
@@ -401,6 +414,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
             uint32_t pa = pi_run(&c, &tr->pi[pa0]);
             written = pa <= 127u ? pa : 48u;
             p = pi_reg(&c, &tr->pi[pa0], pa0, written);
+            own_note[t][pa0][st] = (uint8_t)p;
             if (p != written) chg_by = BY(KIND_PI, tr->pi[pa0].type);
             for (k = pa0 + 1u, prev = pa0; k < NPI; k++) {
                 slot_t *s = &tr->pi[k];
@@ -409,6 +423,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
                 pb = pi_run(&c, s);
                 if (pb > 127u) { prev = k; continue; }
                 pb = pi_reg(&c, s, k, pb);
+                own_note[t][k][st] = (uint8_t)pb;
                 switch (slot_u8_live(s, DP_LINK, s->link % L_PN, 0, L_PN - 1u)) {
                 case L_ADD: p = clamp_note((int32_t)p + (int32_t)pb - (int32_t)pi_base(s)); break;
                 case L_ALT: if (h % 2u) p = pb; break;
@@ -450,6 +465,10 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         uint32_t had = o->n.n, before = had ? o->n.nt[0].pitch : REST;
         if (!s->type || !on[k] || (!had && !fx_on_rests(s->type))) continue;
         fx_note(&c, s, k, &o->n);
+        fx_from[t][k][st] = (uint8_t)before;
+        fx_to[t][k][st] = (uint8_t)(o->n.n ? o->n.nt[0].pitch : REST);
+        fx_did[t][k][st] = (uint8_t)(had && !o->n.n ? FD_DROPPED : !had && o->n.n ? FD_ADDED : o->n.n > had ? FD_MORE
+                                    : had && o->n.nt[0].pitch != before ? FD_CHANGED : FD_SAME);
         if (had && !o->n.n) { drop_by = BY(KIND_FX, s->type); c.dropped = before; }
         else if (!had && o->n.n) add_by = BY(KIND_FX, s->type);
         else if (had && o->n.n && o->n.nt[0].pitch != before) chg_by = BY(KIND_FX, s->type);
@@ -557,6 +576,7 @@ static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
 }
 static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tempo, 40, 240) / 4.0f; }
 float seq_sixteenth(void) { return base_len(); }
+uint32_t seq_pass(uint32_t t) { return pass_of[t % NTRACK]; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
 {
