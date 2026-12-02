@@ -68,12 +68,14 @@ SHOTS = [
     ("ENV, FILTER", RUN + press(900, ENV) + press(1100, ENV) + press(1300, ENV) + press(1500, ENV) + press(1700, ENV)),
     ("ENV, FM ALGORITHM", RUN + ["800:e1:3"] + press(900, ENV) + press(1100, ENV)),
     ("GLO", RUN + press(900, GLO)),
-    ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO)),
-    ("GLO, EFFECTS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
-    ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO)),
-    ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)),
+    ("GLO, MIDI", RUN + ["800:e1:1"] + press(900, GLO) + press(1100, GLO) + ["1300:e3:1"]),
+    ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
+    ("GLO, EFFECTS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO)),
+    ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)),
+    ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)
+     + press(1900, GLO)),
     ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)
-     + press(1500, GLO) + press(1700, GLO) + press(1900, GLO) + press(2100, GLO)),
+     + press(1500, GLO) + press(1700, GLO) + press(1900, GLO) + press(2100, GLO) + press(2300, GLO)),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
     ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1000:e0:3", "1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
@@ -94,12 +96,14 @@ SHOTS = [
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
 # CHORDS (the whole chord) in its third pitch slot, track 4 the drum machine (a kit: 8 lanes on voices of their own);
-# then HOME > PERFORM, ENERGY full and BURST held
+# GLO > MIDI: track 4 and track 1 to BOTH (MIDI out from render, the clock too); then HOME > PERFORM, ENERGY full and
+# BURST held
 STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
                       + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
                       + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
                       + ["2560:e1:1"] + press(2600, ENV) + ["2650:e6:15"]
-                      + press(2700, HOME) + press(2900, HOME) + ["3100:e2:100"] + press(3300, PLAY) + hold(3500, WHITE[6]), 900)
+                      + press(2700, GLO) + press(2800, GLO) + ["2900:e3:2", "2950:e1:-3", "3000:e3:2"]
+                      + press(3100, HOME) + press(3300, HOME) + ["3500:e2:100"] + press(3700, PLAY) + hold(3900, WHITE[6]), 900)
 STRESS_MS = 12000
 # (the scripts after RUN were written for a PLAY at 0.6 s: they move on with it)
 SHOTS = [(n, RUN + later(k[len(RUN):], DEMO_MS) if k[:len(RUN)] == RUN else k, *ms) for (n, k, *ms) in SHOTS]

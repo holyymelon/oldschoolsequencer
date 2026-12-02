@@ -46,7 +46,19 @@ static uint8_t banks[10][HB_BANK_MAX];
 static uint32_t banks_n[10];
 static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { if (i >= 10 || !banks_n[i]) return -1; if (n > banks_n[i]) n = banks_n[i]; memcpy(p, banks[i], n); return (int)n; }
 static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { if (i >= 10 || n > HB_BANK_MAX) return -1; memcpy(banks[i], p, n); banks_n[i] = n; return 0; }
-static void h_midi_send(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
+typedef struct { uint8_t st, d1, d2, main; uint32_t at; } mrec_t;   /* MIDI out, as sent: main 1 from the main loop */
+#define NMREC 16384u
+static mrec_t mrec[NMREC];
+static uint32_t mrec_n;
+static void mrec_put(uint32_t st, uint32_t d1, uint32_t d2, uint8_t main_)
+{
+    if (mrec_n >= NMREC) return;
+    mrec[mrec_n].st = (uint8_t)st; mrec[mrec_n].d1 = (uint8_t)d1; mrec[mrec_n].d2 = (uint8_t)d2; mrec[mrec_n].main = main_;
+    mrec[mrec_n].at = seq_samples;
+    mrec_n++;
+}
+static void h_midi_send(uint32_t st, uint32_t d1, uint32_t d2) { mrec_put(st, d1, d2, 1); }
+static void h_midi_out(uint32_t st, uint32_t d1, uint32_t d2) { mrec_put(st, d1, d2, 0); }
 static uint32_t h_master(void) { return 4096u; }
 static uint16_t screen[240 * 240];
 static void h_blit(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *px)
@@ -955,8 +967,8 @@ static void fx_test(void)                               /* the shared effects: t
     /* GLO > EFFECTS, DELAY, REVERB, CHORUS */
     voice_all_off(); run_ms(3000, 0);
     fx_defaults();
-    home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 2u), "GLO, again, again: EFFECTS (%04X)", ui_where());
+    home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 3u), "GLO, again (MIDI), again (the key), again: EFFECTS (%04X)", ui_where());
     tracks[0].snd[S_DELAY] = 90; tracks[1].snd[S_REVERB] = 127; tracks[2].snd[S_CHORUS] = 60;
     shot("glo-effects");
     enc(HB_ENC_KNOB4, 30);
@@ -972,7 +984,7 @@ static void fx_test(void)                               /* the shared effects: t
     shot("glo-reverb-forever");
     btn(HB_BTN_GLO); shot("glo-chorus");
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 6u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 7u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     home();
@@ -2167,6 +2179,242 @@ static void noise_probe(void)
                                      tracks[t].snd[S_DELAY], tracks[t].snd[S_REVERB], tracks[t].snd[S_CHORUS]);
 }
 
+/* ---- MIDI out: OUTPUT, the channels, the drums, the clock ---- */
+static uint32_t mcount(uint32_t st, int d1, int main_)  /* sent: status st (d1: any if < 0; main_: either if < 0) */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < mrec_n; i++)
+        if (mrec[i].st == st && (d1 < 0 || mrec[i].d1 == (uint32_t)d1) && (main_ < 0 || mrec[i].main == (uint32_t)main_)) n++;
+    return n;
+}
+static int notes_closed(uint32_t ch, char *why)          /* each note on its off, after it, before that note's next on */
+{
+    uint32_t i, j;
+    for (i = 0; i < mrec_n; i++) {
+        if (mrec[i].st != (0x90u | ch)) continue;
+        for (j = i + 1u; j < mrec_n; j++) {
+            if (mrec[j].st == (0x80u | ch) && mrec[j].d1 == mrec[i].d1) break;
+            if (mrec[j].st == (0x90u | ch) && mrec[j].d1 == mrec[i].d1) { sprintf(why, "note %u on twice", mrec[i].d1); return 0; }
+        }
+        if (j >= mrec_n) { sprintf(why, "note %u never off", mrec[i].d1); return 0; }
+    }
+    return 1;
+}
+static void clock_check(double *dev, uint32_t *got, uint32_t *want)   /* the pulses from START: how many, how even */
+{
+    uint32_t i, a = 0, z = 0, prev = 0, n = 0, fa = mrec_n;
+    *dev = 0.0;
+    for (i = 0; i < mrec_n; i++) {
+        if (mrec[i].st == 0xFAu && fa == mrec_n) fa = i;
+        if (mrec[i].st == 0xFCu) z = mrec[i].at;
+        if (mrec[i].st != 0xF8u || i < fa) continue;
+        if (!n) a = mrec[i].at;
+        else { double d = fabs((double)(mrec[i].at - prev) - 2646000.0 / set.tempo / 24.0); if (d > *dev) *dev = d; }
+        prev = mrec[i].at;
+        n++;
+    }
+    *got = n;
+    *want = z > a ? (uint32_t)((double)(z - a) / (2646000.0 / set.tempo / 24.0)) + 1u : 0;
+}
+static uint32_t pass_out(uint32_t ms)                   /* PLAY, ms, stop: what went out (mrec), from START */
+{
+    if (running) btn(HB_BTN_PLAY);
+    run_ms(60, 0);
+    mrec_n = 0;
+    btn(HB_BTN_PLAY);
+    run_ms(ms, 0);
+    btn(HB_BTN_PLAY);
+    return mrec_n;
+}
+static void midi_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    struct oss_midi m0 = midi_cfg;
+    uint32_t i, k, l, n, v0, got, want, first, idx[8], q;
+    uint8_t mute[NTRACK], ln[NLANE][MAXSTEP];
+    double dev;
+    char why[80] = "";
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    for (l = 0; l < NLANE; l++) memcpy(ln[l], lanes[l].note, MAXSTEP);
+    set.ntracks = 8; set.tempo = 120; set.swing = 0; set.heartbeat = 0; set.clock = 0;
+    for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 1u; }
+    midi_defaults();
+    CHECK(midi_ch(0) == 0 && midi_ch(7) == 7 && midi_cfg.drums == 9 && midi_cfg.clock_out, "MIDI as new: track n on channel n, the drums on 10, CLOCK OUT on");
+    clear_track(1);
+    slot_add(1, KIND_RH); slot_add(1, KIND_PI);
+    for (i = 0; i < 16; i++) { tracks[1].vel[i] = 100; tracks[1].gate[i] = 8; tracks[1].flags[i] = 0; tracks[1].miss[i] = 0; tracks[1].late[i] = 0; }
+    tracks[1].note[0] = 60; tracks[1].note[4] = 62; tracks[1].note[8] = 64; tracks[1].note[12] = 65;
+    tracks[1].flags[8] = ST_ACCENT;
+    tracks[1].dest = DEST_MIDI; midi_cfg.ch[1] = 2;
+    seq_preview();
+
+    /* OUTPUT MIDI: its notes on its channel, from render, not its voice */
+    v0 = voice_count[1];
+    pass_out(1960);
+    for (i = 0, n = 0; i < mrec_n && n < 8u; i++) if (mrec[i].st == 0x92u) idx[n++] = i;
+    CHECK(n == 4 && mrec[idx[0]].d1 == 60 && mrec[idx[1]].d1 == 62 && mrec[idx[2]].d1 == 64 && mrec[idx[3]].d1 == 65,
+          "OUTPUT MIDI: track 2's notes, on channel 3 (%u: %u %u %u %u)", n, mrec[idx[0]].d1, mrec[idx[1]].d1, mrec[idx[2]].d1, mrec[idx[3]].d1);
+    CHECK(mrec[idx[0]].d2 == 100 && mrec[idx[2]].d2 == 127 && mrec[idx[3]].d2 == 100, "its velocity; an accent at 127 (%u %u %u)",
+          mrec[idx[0]].d2, mrec[idx[2]].d2, mrec[idx[3]].d2);
+    CHECK(voice_count[1] == v0, "and not its voice (%u notes)", voice_count[1] - v0);
+    CHECK(mcount(0x92u, -1, 1) == 0 && mcount(0xF8u, -1, 1) == 0, "all of it from render (midi_out)");
+    CHECK(notes_closed(2, why), "each note its note off: %s", why);
+    for (i = idx[0]; i < mrec_n && !(mrec[i].st == 0x82u && mrec[i].d1 == 60); i++) {}
+    CHECK(i < mrec_n && mrec[i].at - mrec[idx[0]].at > 2000u && mrec[i].at - mrec[idx[0]].at < 3200u,
+          "the note off: its gate later, half a 16th (%u samples)", i < mrec_n ? mrec[i].at - mrec[idx[0]].at : 0);
+    q = (uint32_t)(mrec[idx[1]].at - mrec[idx[0]].at);
+    CHECK(q > 4u * 5512u - 40u && q < 4u * 5512u + 40u, "on time: a beat apart (%u samples)", q);
+
+    /* the clock: START, 24 a quarter, even, STOP */
+    for (first = 0; first < mrec_n && mrec[first].st != 0xFAu; first++) {}
+    CHECK(first == 0 && mrec_n > 2 && mrec[1].st == 0xF8u && mrec[2].st == 0x92u, "PLAY: START, a pulse, then the first note (%02X %02X %02X)",
+          mrec[0].st, mrec[1].st, mrec[2].st);
+    clock_check(&dev, &got, &want);
+    CHECK(got >= 90 && (got == want || got + 1u == want || got == want + 1u) && dev < 24.0,
+          "CLOCK OUT: 24 a quarter (%u of %u), evenly (within %.0f samples)", got, want, dev);
+    CHECK(mcount(0xFCu, -1, 0) == 1 && mrec[mrec_n - 1u].st != 0x92u, "stop: STOP");
+    set.swing = 40;
+    pass_out(1960);
+    clock_check(&dev, &got, &want);
+    CHECK(got >= 90 && (got == want || got + 1u == want || got == want + 1u) && dev < 24.0,
+          "with SWING the clock stays straight (%u of %u, within %.0f samples)", got, want, dev);
+    set.swing = 0;
+    set.heartbeat = 100;
+    pass_out(6000);
+    for (i = 0, n = 0, got = 0, first = mrec_n; i < mrec_n; i++) {   /* the pulses from the first note to the last: 24 a beat */
+        if (mrec[i].st == 0x92u) { if (first == mrec_n) first = i; n++; want = got; }
+        if (mrec[i].st == 0xF8u && first < mrec_n) got++;
+    }
+    CHECK(n >= 11 && want == 24u * (n - 1u), "with HEARTBEAT the clock breathes with the steps (%u pulses over %u notes)", want, n);
+    set.heartbeat = 0;
+    midi_cfg.clock_out = 0;
+    pass_out(400);
+    CHECK(!mcount(0xF8u, -1, -1) && !mcount(0xFAu, -1, -1) && !mcount(0xFCu, -1, -1) && mcount(0x92u, -1, -1) == 1,
+          "CLOCK OUT off: no clock, START or STOP; the notes still (%u %u %u, %u)", mcount(0xF8u, -1, -1), mcount(0xFAu, -1, -1), mcount(0xFCu, -1, -1), mcount(0x92u, -1, -1));
+    midi_cfg.clock_out = 1;
+    set.clock = 1;
+    pass_out(400);
+    CHECK(!mcount(0xF8u, -1, -1) && !mcount(0xFAu, -1, -1) && !mcount(0xFCu, -1, -1), "following USB clock: no clock out");
+    set.clock = 0;
+
+    /* BOTH, VOICE */
+    tracks[1].dest = DEST_BOTH; v0 = voice_count[1];
+    pass_out(1960);
+    CHECK(mcount(0x92u, -1, -1) == 4 && voice_count[1] - v0 == 4, "BOTH: out, and its voice (%u, %u)", mcount(0x92u, -1, -1), voice_count[1] - v0);
+    tracks[1].dest = DEST_VOICE;
+    pass_out(1960);
+    CHECK(mcount(0x92u, -1, -1) == 0 && mcount(0x82u, -1, -1) == 0, "VOICE: nothing out (%u)", mcount(0x92u, -1, -1));
+
+    /* a slide: the next note on before this one's off */
+    tracks[1].dest = DEST_MIDI;
+    tracks[1].gate[0] = 16; tracks[1].xtra[0][XR_LENGTH] = 5;   /* (200%: two steps, still on at the next) */
+    tracks[1].note[1] = 61; tracks[1].flags[1] = ST_SLIDE;
+    pass_out(400);
+    for (i = 0; i < mrec_n && !(mrec[i].st == 0x92u && mrec[i].d1 == 61); i++) {}
+    CHECK(i + 1u < mrec_n && mrec[i + 1u].st == 0x82u && mrec[i + 1u].d1 == 60, "SLIDE: 61 on, then 60 off (%02X %u)",
+          i + 1u < mrec_n ? mrec[i + 1u].st : 0, i + 1u < mrec_n ? mrec[i + 1u].d1 : 0);
+    tracks[1].gate[0] = 8; tracks[1].xtra[0][XR_LENGTH] = 0; tracks[1].note[1] = REST; tracks[1].flags[1] = 0;
+
+    /* the keys: out as they're played (the main loop); MIDI in, not again */
+    home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 1);
+    mrec_n = 0;
+    key(WK[4], 1); run_ms(20, 0);
+    CHECK(mcount(0x92u, 60, 1) == 1, "a key on track 2 (MIDI): its note out on channel 3, from the main loop (%u)", mcount(0x92u, -1, 1));
+    key(WK[4], 0); run_ms(20, 0);
+    CHECK(mcount(0x82u, -1, 1) == 1, "let go: its note off");
+    M.note(0, 67, 100); run_ms(20, 0); M.note(0, 67, 0); run_ms(20, 0);
+    CHECK(mcount(0x92u, 67, -1) == 0 && mcount(0x82u, 67, -1) == 0, "a note in over MIDI: not out again");
+
+    /* the drum machine: each lane its General MIDI drum on channel 10, by the machine's OUTPUT and its own */
+    for (l = 0; l < NLANE; l++) { for (i = 0; i < MAXSTEP; i++) lanes[l].note[i] = REST; lanes[l].dest = DEST_BOTH; lanes[l].mute = 0; }
+    for (l = 0; l < NLANE; l++) for (k = 0; k < NSLOT; k++)
+        slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
+    CHECK(kit_load(4, 0) == 0 && kit_track() == 4, "a kit on track 5");
+    tracks[1].mute = 1; tracks[4].mute = 0; tracks[4].dest = DEST_VOICE;
+    pass_out(1960);
+    CHECK(mcount(0x99u, -1, -1) == 0, "the machine's OUTPUT VOICE: its lanes stay in (%u)", mcount(0x99u, -1, -1));
+    tracks[4].dest = DEST_MIDI; v0 = voice_count[NTRACK];
+    pass_out(1960);
+    CHECK(mcount(0x99u, 36, 0) == 4 && mcount(0x99u, 38, 0) == 2 && mcount(0x99u, 42, 0) == 4 && voice_count[NTRACK] == v0,
+          "OUTPUT MIDI: kick 36, snare 38, closed hat 42 on channel 10, no voices (%u %u %u, %u)",
+          mcount(0x99u, 36, 0), mcount(0x99u, 38, 0), mcount(0x99u, 42, 0), voice_count[NTRACK] - v0);
+    CHECK(notes_closed(9, why), "the drums' note offs: %s", why);
+    lanes[3].dest = DEST_VOICE; v0 = voice_count[NTRACK + 3];
+    tracks[4].dest = DEST_BOTH;
+    pass_out(1960);
+    CHECK(mcount(0x99u, 42, -1) == 0 && mcount(0x99u, 36, -1) == 4 && voice_count[NTRACK + 3] - v0 == 4,
+          "a lane's own OUTPUT VOICE: its hats stay in, the rest go out (%u, %u)", mcount(0x99u, 42, -1), voice_count[NTRACK + 3] - v0);
+    lanes[3].dest = DEST_BOTH;
+    midi_cfg.drums = 3;
+    pass_out(1960);
+    CHECK(mcount(0x93u, 36, -1) == 4 && mcount(0x99u, -1, -1) == 0, "the drums' channel: 4 (%u)", mcount(0x93u, 36, -1));
+    midi_cfg.drums = 9;
+    tracks[4].dest = DEST_MIDI;
+    home(); enc(HB_ENC_ALGORITHM, 3);
+    CHECK(ui_track() == 4, "track 5: the drum machine");
+    mrec_n = 0;
+    key(WK[1], 1); run_ms(20, 0); key(WK[1], 0); run_ms(20, 0);
+    CHECK(mcount(0x99u, 38, 1) == 1 && mcount(0x89u, 38, 1) == 1, "its second key: the snare out, on and off (%u %u)", mcount(0x99u, 38, 1), mcount(0x89u, 38, 1));
+
+    /* GLO > MIDI */
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 1u), "GLO, again: MIDI (%04X)", ui_where());
+    enc(HB_ENC_KNOB1, 2);
+    CHECK(midi_cfg.drums == 11 && midi_cfg.ch[4] == 4, "on the drum machine, CHANNEL is the drums' (%u)", midi_cfg.drums + 1u);
+    enc(HB_ENC_ALGORITHM, -3);
+    enc(HB_ENC_KNOB1, 3); enc(HB_ENC_KNOB2, -1);
+    CHECK(midi_cfg.ch[1] == 5 && tracks[1].dest == DEST_VOICE, "track 2: CHANNEL 6, OUTPUT VOICE (%u %u)", midi_cfg.ch[1] + 1u, tracks[1].dest);
+    enc(HB_ENC_KNOB2, 2);
+    tracks[0].mute = tracks[2].mute = tracks[3].mute = 0;
+    tracks[2].dest = DEST_BOTH;
+    shot("glo-midi-routed");
+    tracks[0].mute = tracks[2].mute = tracks[3].mute = 1;
+    enc(HB_ENC_KNOB3, -1);
+    CHECK(!midi_cfg.clock_out, "CLOCK OUT: off");
+
+    /* kept with the set */
+    i = midi_cfg.ch[1];
+    seq_save();
+    midi_defaults();
+    CHECK(seq_load() == 0 && midi_cfg.ch[1] == i && midi_cfg.drums == 11 && !midi_cfg.clock_out && tracks[1].dest == DEST_BOTH,
+          "saved and loaded: the channels, CLOCK OUT, OUTPUT");
+    lanes[2].dest = DEST_VOICE;
+    seq_save();
+    {   /* (a set saved before MIDI out: no MIDI there) */
+        uint8_t m[16] = {0};
+        memcpy(m, &midi_cfg, sizeof midi_cfg); m[15] = 0xF1u;
+        for (i = 0; i + 16u <= bank_n && memcmp(bank + i, m, 16); i++) {}
+        CHECK(i + 16u <= bank_n, "the set's MIDI, found");
+        memset(bank + i, 0, 16);
+    }
+    CHECK(seq_load() == 0 && midi_cfg.drums == 9 && midi_cfg.ch[1] == 1 && midi_cfg.clock_out && lanes[2].dest == DEST_BOTH,
+          "a set from before: MIDI as new, its lanes' VOICE as BOTH (%u)", lanes[2].dest);
+
+    /* a dock without midi_out: queued, out from the main loop */
+    host.size = (uint32_t)offsetof(hb_host_t, midi_out);
+    tracks[1].dest = DEST_MIDI; tracks[1].mute = 0; tracks[4].mute = 1; midi_cfg.ch[1] = 2;
+    pass_out(1960);
+    CHECK(mcount(0x92u, -1, 1) == 4 && mcount(0x92u, -1, 0) == 0 && mcount(0xF8u, -1, 1) > 90, "an older fm1-dock: the same, from the main loop (%u)",
+          mcount(0x92u, -1, 1));
+    CHECK(notes_closed(2, why), "its note offs too: %s", why);
+    host.size = sizeof host;
+
+    kit_park();
+    for (l = 0; l < NLANE; l++) {
+        for (k = 0; k < NSLOT; k++)
+            slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
+        memcpy(lanes[l].note, ln[l], MAXSTEP);
+    }
+    memcpy(tracks, was, sizeof was);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
+    set = set0;
+    midi_cfg = m0;
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    seq_preview();
+}
+
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -2177,7 +2425,7 @@ int main(int argc, char **argv)
     host.abi = HB_ABI; host.size = sizeof host;
     host.ms = h_ms; host.ticks = h_ticks; host.log = h_log; host.log_u32 = h_log_u32;
     host.fill = h_fill; host.text = h_text; host.led = h_led; host.rand = h_rand; host.load = h_load; host.save = h_save;
-    host.midi_send = h_midi_send; host.master = h_master; host.blit = h_blit;
+    host.midi_send = h_midi_send; host.midi_out = h_midi_out; host.master = h_master; host.blit = h_blit;
     host.bank_load = h_bank_load; host.bank_save = h_bank_save;
     host.bank_load_n = h_bank_load_n; host.bank_save_n = h_bank_save_n;
 
@@ -2302,6 +2550,7 @@ int main(int argc, char **argv)
     audit_test();
     clear_test();
     kit_test();
+    midi_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -2439,6 +2688,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV);  /* ENV, again, again: the filter */
     shot("env");
     btn(HB_BTN_GLO); shot("glo");
+    btn(HB_BTN_GLO); shot("glo-midi");
     btn(HB_BTN_GLO); shot("glo-key");
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     btn(HB_BTN_GLO); shot("glo-controls");

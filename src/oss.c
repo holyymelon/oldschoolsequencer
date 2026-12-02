@@ -4,6 +4,7 @@
  *   oss_voice.c   the voices, one per track: saw, pulse, sub, noise, 24 dB low-pass, one ADSR, an LFO
  *   oss_seq.c     the sequencer: tracks of stacked rhythm, pitch and FX modules, the clock, saving
  *   oss_mod.c     modulation: 8 modulators, 64 routes to any knob
+ *   oss_midi.c    MIDI out: the notes OUTPUT sends there, the drums as General MIDI, the clock
  *   oss_ui.c      the screens and the panel: all of the screen (HB_F_SCREEN) and all keys and buttons (HB_F_PANEL)
  *   oss.c         this: the module's calls, MIDI in
  *
@@ -59,7 +60,7 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from
 }
 
 static void ui(uint32_t ev, int32_t arg) { ui_event(ev, arg); }
-static void draw(uint32_t full) { scene_poll(); gen_poll(); ui_draw(full); }
+static void draw(uint32_t full) { midi_flush(); scene_poll(); gen_poll(); ui_draw(full); }
 
 static int init(const hb_host_t *h)
 {
@@ -77,6 +78,7 @@ static void release(void)
 {
     seq_stop();
     voice_keys_off();
+    midi_release();                                     /* (MIDI out: nothing left on) */
 }
 
 HB_DESC = {HB_ABI, "OLDSCHOOL", init, release, note, cc, render, ui, draw, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};

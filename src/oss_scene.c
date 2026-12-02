@@ -237,7 +237,7 @@ uint32_t capture(uint32_t from)
         dst->flags[s] = src->flags[s]; dst->miss[s] = 0; dst->late[s] = 0; dst->lockc[s] = src->lockc[s]; dst->lockd[s] = src->lockd[s];
     }
     for (s = 0; s < NS; s++) dst->snd[s] = src->snd[s];
-    dst->len = (uint8_t)len; dst->div = src->div; dst->dest = DEST_VOICE; dst->mute = 0;
+    dst->len = (uint8_t)len; dst->div = src->div; dst->dest = (uint8_t)(src->dest & 3u ? src->dest & 3u : DEST_VOICE); dst->mute = 0;
     for (s = 0; s < NPI; s++) slot_type(t, KIND_PI, s, 0);
     for (s = 0; s < NFX; s++) slot_type(t, KIND_FX, s, 0);
     slot_add(t, KIND_RH);

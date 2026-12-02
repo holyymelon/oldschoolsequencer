@@ -63,6 +63,19 @@ void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop:
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 
+/* ---- MIDI out (oss_midi.c): the tracks' notes on their channels, the lanes as General MIDI drums, the clock ---- */
+extern struct oss_midi { uint8_t ch[8], drums, clock_out; } midi_cfg;   /* channels 0-15 (shown 1-16); CLOCK OUT 0/1 */
+void midi_defaults(void);
+uint32_t midi_ch(uint32_t t);                           /* track t's channel (a lane, or the drum machine's track: the drums') */
+uint32_t out_of(uint32_t t);                            /* what track (or lane) t plays to: DEST_* bits (a lane: with its machine) */
+void midi_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags);   /* render: on now, off after gate */
+void midi_block(uint32_t n);                            /* render: the notes due off */
+void midi_all_off(void);                                /* render: every note still on, off */
+void midi_rt(uint32_t st);                              /* render: clock, START, STOP (0xF8, 0xFA, 0xFC) */
+void midi_flush(void);                                  /* main loop: what render queued (a dock without midi_out) */
+void midi_release(void);                                /* main loop, the module going: every note off */
+void midi_live(uint32_t t, uint32_t key, uint32_t vel); /* main loop: a key on track t (lane t: its drum), on or off */
+
 /* ---- the sequencer (design 2: tracks) ---- */
 #define NTRACK 8u
 #define NLANE 8u                                        /* the drum machine's lanes (one machine a set, on any track) */
@@ -90,7 +103,9 @@ enum { L_ADD, L_ALT, L_PICK, L_PFLIP, L_PN };           /* pitch */
 /* WHEN an FX acts */
 enum { W_ON, W_SOMETIMES, W_EVERY, W_FILL, W_ALT, W_N };
 enum { K_NONE, K_WRITTEN, K_CHANGED, K_DROPPED, K_ADDED };   /* what happened to a step's note */
-enum { DEST_OFF, DEST_VOICE, DEST_N };
+/* OUTPUT, as bits: 1 its voice, 2 MIDI out (on its channel). A lane plays what both it and the drum machine's track have */
+enum { DEST_OFF, DEST_VOICE, DEST_MIDI, DEST_BOTH, DEST_N };
+extern const char *const DEST_NAME[DEST_N];
 enum { VIEW_LIST, VIEW_GRID, VIEW_BARS, VIEW_ROLL, VIEW_N };
 
 typedef struct {

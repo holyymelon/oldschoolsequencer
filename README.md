@@ -5,6 +5,7 @@ up to 8 tracks of stacked rhythm, pitch and FX modules (62 of them) that mutate 
 tracks from them in a style (and keeps doing so), 8 modulators routed to any knob, a key that walks, scenes and a
 song, a performance page, a drum machine (8 synthesized drums, each lane with its own steps and modules), and a
 sound for every track: analog, FM or drums, with 24 factory sounds, 4 kits and a shared delay, reverb and chorus.
+Any track can play out over MIDI too (the drum machine as General MIDI drums), and send the clock.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -16,8 +17,8 @@ Render load and sound: [the branch builds](https://github.com/holyymelon/oldscho
 
 ## The sequencer
 
-1 to 8 **tracks** (GLO > TRACKS), each 1 to 128 steps long with its own clock divider, output (the voice, or
-off) and mute. A track is three small **stacks**, read left to right:
+1 to 8 **tracks** (GLO > TRACKS), each 1 to 128 steps long with its own clock divider, output (its voice, MIDI
+out, both, or off: [MIDI out](#midi-out)) and mute. A track is three small **stacks**, read left to right:
 
 ```
 RHYTHM  [EUCLID] XOR [RANDOM] +      which steps play
@@ -187,8 +188,31 @@ own steps, its own length (the hats over 12 against the kick over 16) and its ow
   next lane; modulation, scenes, the song, undo and SAVE take the lanes in too.
 - **GENERATE** builds the drum machine's lanes in the style, each by its drum (a kick by MAPS in IDM, four on the
   floor in TECHNO, TURING or BYTES hats, CELLS toms...), the kick, snares and hats first.
-- The drum machine's track's own MUTE and OUTPUT mute all its lanes; its own steps and modules wait while it's the
-  drum machine. **SEL + REC** on a lane: what it played becomes its steps.
+- The drum machine's track's own MUTE mutes all its lanes, and its OUTPUT (GLO > MIDI) is where they all go: a lane
+  plays to what both its own OUTPUT and the machine's have (the lanes start at BOTH, the machine at VOICE: the
+  machine's OUTPUT to MIDI sends every lane out; a lane's own to VOICE keeps it in). Its own steps and modules wait
+  while it's the drum machine. **SEL + REC** on a lane: what it played becomes its steps.
+
+## MIDI out
+
+A track's **OUTPUT** (SEQ's track page, or GLO > MIDI): **VOICE**, **MIDI** (its notes out, its voice silent),
+**BOTH**, or **OFF**. Out over fm1-dock's USB MIDI (and Bluetooth MIDI, when a central listens).
+
+- **The notes** go out on the track's channel as they play, on the block they fall in: velocity, an ACCENT at 127,
+  the note's length as its gate (LENGTH and all), a SLIDE tied over (the next note on before the last one off).
+  Chords, echoes, ratchets, all of it.
+- **The drum machine** sends each lane as its General MIDI drum, on its own channel (10): 36 kick, 38 snare, 39
+  clap, 42 closed hat, 46 open hat, 45 low tom, 50 high tom, 37 rim, by the lane (whatever drum it is) so a drum
+  machine on the other end keeps its pads.
+- **GLO > MIDI**: every track's channel and OUTPUT, the chosen track's on the knobs (CHANNEL, OUTPUT; on the drum
+  machine, CHANNEL is the drums'), and **CLOCK OUT**: on its own clock, 24 a quarter, START with PLAY, STOP with stop
+  (on by default; none while it follows USB clock). The clock stays straight under SWING (the other end swings by its
+  own) and breathes with HEARTBEAT; it never drifts from the steps.
+- **The keys** play out too, on a track set to MIDI or BOTH (and the drum machine's first 8 white keys, its drums). A
+  note that came in over MIDI isn't sent out again, but a computer echoing OLDSCHOOL's own notes back in will play
+  them: turn its MIDI through off for the FM-1.
+- Saved with the set. On an fm1-dock from before `midi_out`, it all goes out from the main loop instead (up to a
+  screen's drawing late).
 
 ## The key, scenes, the song
 
@@ -247,7 +271,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | FX | its FX chain |
 | LFO | modulation: the 8 modulators, live / again: their routes / again: where a route goes |
 | ENV | the chosen track's sound, a section a page with a picture / again: its next page |
-| GLO | settings (PRESETS: a plain set or the demo) / again: THE KEY / again: EFFECTS, DELAY, REVERB, CHORUS / again: every control |
+| GLO | settings (PRESETS: a plain set or the demo) / again: MIDI / again: THE KEY / again: EFFECTS, DELAY, REVERB, CHORUS / again: every control |
 | PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set |
 | SELECT | the page (the dots at the top right) |
@@ -322,7 +346,7 @@ python3 tools/gen_tables.py        # after changing a table's range: writes src/
 The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 62 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, an old save loading...), every link, FLIP evolving, WHEN, 128-step tracks, the drum machine (a kit from ENV, each lane's beat on its own voice, its modules and the shared pool, polymeter, mutes, the hats' choke, every drum sounding, MIDI's drum notes, REC, GENERATE, saving it), an audit of every module (the notes the voice is given match what
 the screen shows, step by step, and what the module says it does: SHIFT +7 is a fifth up, SCALE lands every note in
 its scale, PATH BACKWARD plays from the end, ECHO's repeats come later and quieter, CHORDS plays the chord's notes,
-MARKOV only moves as the written line does...), removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
+MARKOV only moves as the written line does...), removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, the drums' General MIDI notes and the machine's OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

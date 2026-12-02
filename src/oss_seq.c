@@ -770,18 +770,18 @@ void seq_preview(void)
 
 /* ---- the scheduler: notes at their time, to the voices (render) ---- */
 #define NEV 192u
-typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd, st; uint16_t pass; int32_t due, gate; } ev_t;
+typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd, st, out; uint16_t pass; int32_t due, gate; } ev_t;   /* out: DEST_* bits */
 static ev_t evq[NEV];
 static uint32_t nev;
 
 static uint32_t sched_pass;                             /* (the pass of the step being scheduled: the tests) */
-static void schedule(uint32_t t, const note_t *nt, float step_samples)
+static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out)
 {
     ev_t e;
     if (nev >= NEV) return;                             /* (full: this note is dropped) */
     last_vel[t % NSEQ] = nt->vel; last_gate[t % NSEQ] = nt->gate;
     e.st = pos[t % NSEQ]; e.pass = (uint16_t)sched_pass;   /* (the step and pass that made it: the tests) */
-    e.t = (uint8_t)t; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
+    e.t = (uint8_t)t; e.out = (uint8_t)out; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
     e.due = (int32_t)((float)nt->at * step_samples * (1.0f / (float)TICKS));
     e.gate = (int32_t)((float)(nt->gate ? nt->gate : 1u) * step_samples * (1.0f / (float)TICKS));
     if (e.gate < 64) e.gate = 64;
@@ -798,10 +798,13 @@ static void events(uint32_t n)
     seq_samples += n;
 #endif
     uint32_t i = 0;
+    midi_block(n);                                      /* (the notes out that end now, before any begins) */
     while (i < nev) {
         ev_t *e = &evq[i];
         e->due -= (int32_t)n;
         if (e->due > 0) { i++; continue; }
+        if (e->out & DEST_MIDI) midi_note(e->t, e->pitch, e->vel, e->gate, e->flags);
+        if (!(e->out & DEST_VOICE)) { evq[i] = evq[--nev]; continue; }
         voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
 #ifdef OSS_TEST
         {   /* what each voice was given, and when */
@@ -836,14 +839,35 @@ float seq_sixteenth(void) { return base_len(); }
 uint32_t seq_pass(uint32_t t) { return pass_of[t % NSEQ]; }
 uint32_t seq_bar(void) { return eng_tick / 16u; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
+static float breath(void)                               /* HEARTBEAT now: a sine (Bhaskara's), up to 8% either way */
+{
+    float x, y;
+    if (!set.heartbeat) return 1.0f;
+    x = beat_ph < 0.5f ? beat_ph * 2.0f : (beat_ph - 0.5f) * 2.0f; y = 16.0f * x * (1.0f - x) / (5.0f - 4.0f * x * (1.0f - x));
+    return 1.0f + (beat_ph < 0.5f ? y : -y) * (float)(set.heartbeat > 100u ? 100u : set.heartbeat) * 0.0008f;
+}
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
 {
-    float sw = (float)live_u(0x3001u, set.swing > 50u ? 50 : set.swing, 0, 50) * 0.006f, hb = 1.0f;
-    if (set.heartbeat) {                                /* a sine (Bhaskara's), up to 8% either way */
-        float x = beat_ph < 0.5f ? beat_ph * 2.0f : (beat_ph - 0.5f) * 2.0f, y = 16.0f * x * (1.0f - x) / (5.0f - 4.0f * x * (1.0f - x));
-        hb = 1.0f + (beat_ph < 0.5f ? y : -y) * (float)(set.heartbeat > 100u ? 100u : set.heartbeat) * 0.0008f;
-    }
-    return ((tick_n & 1u) ? base_len() * (1.0f - sw) : base_len() * (1.0f + sw)) * hb;
+    float sw = (float)live_u(0x3001u, set.swing > 50u ? 50 : set.swing, 0, 50) * 0.006f;
+    return ((tick_n & 1u) ? base_len() * (1.0f - sw) : base_len() * (1.0f + sw)) * breath();
+}
+
+/* MIDI clock out (its own clock, CLOCK OUT): 12 to each pair of 16ths, evenly (a swung pair's length is a straight
+ * one's: the clock stays straight, a receiver swings by its own), from where the pair began; what a pair has left
+ * when the next begins goes then, so it never drifts from the steps */
+static float clk_ph, clk_per;
+static uint32_t clk_left;
+static int clock_out(void) { return !set.clock && midi_cfg.clock_out; }
+static void clock_pair(float ph)                        /* an even 16th is about to play, ph samples ago */
+{
+    if (!clock_out()) { clk_left = 0; return; }
+    while (clk_left) { midi_rt(0xF8u); clk_left--; }
+    clk_left = 12u; clk_ph = ph; clk_per = base_len() * breath() * (1.0f / 6.0f);
+}
+static void clock_due(void)
+{
+    if (!clock_out()) { clk_left = 0; return; }
+    while (clk_left && clk_ph >= (float)(12u - clk_left) * clk_per) { midi_rt(0xF8u); clk_left--; }
 }
 static void take_len(uint32_t t)                        /* length and divider for the pass starting now */
 {
@@ -879,7 +903,7 @@ static int listens(uint32_t t)                          /* a module of it hears 
 static void track_tick(uint32_t t, float last)
 {
     track_t *tr = TR(t);
-    uint32_t div, st, pass, i, kit = kit_track();
+    uint32_t div, st, pass, i, out, kit = kit_track();
     static step_out_t o;
     if (t < NTRACK) heard[t][tick_n % NHEARD] = REST;
     if (tr->len != set_len[t]) {                        /* the steps knob turned: now, not at the next pass */
@@ -915,10 +939,10 @@ static void track_tick(uint32_t t, float last)
             heard_vel[t] = o.n.nt[0].vel;
         }
         mod_hit(t < NTRACK ? t : kit, o.n.nt[0].vel);   /* (a lane's hit: the drum machine's track played) */
-        if (tr->dest != DEST_VOICE || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) return;
-        if (t >= NTRACK && (kit >= NTRACK || tracks[kit].dest != DEST_VOICE || live_u(0x2002u | kit << 4, tracks[kit].mute != 0, 0, 1))) return;
+        if (!(out = out_of(t)) || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) return;   /* (a lane: its machine's OUTPUT too) */
+        if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) return;
         sched_pass = pass;
-        for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div);
+        for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div, out);
     }
 }
 
@@ -982,15 +1006,21 @@ void seq_advance(uint32_t n)
 {
     if (req_start != seen_start) {
         seen_start = req_start;
+        if (running) midi_all_off();
         restart();
         running = 1u;
-        if (!set.clock) tick();
+        clk_left = 0;
+        if (clock_out()) midi_rt(0xFAu);                /* START, then the first pulse with the first step */
+        if (!set.clock) { clock_pair(0.0f); tick(); }
     }
     if (req_stop != seen_stop) {
         seen_stop = req_stop;
+        if (running && clock_out()) midi_rt(0xFCu);
         running = 0u;
         nev = 0;
+        clk_left = 0;
         voice_all_off();
+        midi_all_off();
     }
     if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; }
     if (set.clock && usb_epoch != usb_epoch_seen) {     /* USB start: from the top, the next pulse is step 0 */
@@ -1003,12 +1033,15 @@ void seq_advance(uint32_t n)
         since += (float)n;
         if (!set.clock) {
             acc += (float)n;
+            clk_ph += (float)n;
             for (;;) {
                 float len = step_len();
                 if (acc < len) break;
                 acc -= len;
+                if (!(tick_n & 1u)) clock_pair(acc);
                 tick();
             }
+            clock_due();
         } else {
             while (usb_seen != usb_steps) { usb_seen++; tick(); }
         }
@@ -1101,10 +1134,12 @@ typedef struct {
     scene_t scenes[NSCENE]; song_t song[NSONG];
     uint8_t fx[32];                                     /* the shared effects' settings; fx[31] FX_MARK: there */
     uint8_t gen[32];                                    /* GENERATE and FREE; gen[31] FX_MARK: there */
-    uint8_t spare[192];                                 /* (room to grow without another version) */
+    uint8_t midi[16];                                   /* GLO > MIDI: the channels, the drums', CLOCK OUT; [15] FX_MARK: there */
+    uint8_t spare[176];                                 /* (room to grow without another version) */
 } head_t;
 #define FX_MARK 0xF1u
 typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
+typedef char midi_fits[sizeof(struct oss_midi) <= 15u ? 1 : -1];
 typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NOLD]; } scene_old_t;
 typedef struct {                                        /* a track as OSQ4-6 kept it */
     uint8_t len, div, dest, mute, snd[NOLD];
@@ -1160,6 +1195,9 @@ int seq_save(void)
     copy(head.h.scenes, scenes, sizeof scenes);
     copy(head.h.song, song, sizeof song);
     for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
+    for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
+    copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
+    head.h.midi[15] = FX_MARK;
     for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
     head.h.fx[31] = FX_MARK;
     copy(head.h.gen, &gen, sizeof gen);
@@ -1256,7 +1294,7 @@ static void kit_blank(void)                             /* no drum machine: ever
     for (l = 0; l < NLANE; l++) {
         track_t *tr = TR(NTRACK + l);
         uint32_t s;
-        tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;
+        tr->len = 16u; tr->div = 1u; tr->dest = DEST_BOTH; tr->mute = 0;   /* (what the drum machine's track sends) */
         kit_sound(0, l, tr->snd);
         for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
         for (i = 0; i < NSLOT; i++) tr->xtra[i][0] = tr->xtra[i][1] = tr->xtra[i][2] = tr->xtra[i][3] = 0;
@@ -1306,6 +1344,12 @@ int seq_load(void)
         if (gen.style >= GS_N) gen.style = 0;
         for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] >= PART_N) gen.part[i] = 0; }
     }
+    midi_defaults();                                    /* MIDI: as saved, else as new */
+    if (ver >= 7 && head.h.midi[15] == FX_MARK) {
+        copy(&midi_cfg, head.h.midi, sizeof midi_cfg);
+        for (i = 0; i < NTRACK; i++) midi_cfg.ch[i] &= 15u;
+        midi_cfg.drums &= 15u; midi_cfg.clock_out = midi_cfg.clock_out != 0;
+    }
     fx_defaults();                                      /* the effects: as saved, else as new */
     if (ver >= 7 && head.h.fx[31] == FX_MARK)
         for (i = 0; i < X_N; i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
@@ -1330,6 +1374,8 @@ int seq_load(void)
             const kitpart_t *kp = &tb.n.kp;
             copy(&lanes[t], &kp->lane, sizeof(lane_t));
             lanes[t].snd[S_ENGINE] = E_DRUMS;
+            lanes[t].dest &= 3u;
+            if (head.h.midi[15] != FX_MARK && lanes[t].dest == DEST_VOICE) lanes[t].dest = DEST_BOTH;   /* (before MIDI out: as new) */
             for (k = 0; k < KPER; k++) { copy(&kit_slot[t * KPER + k], &kp->slot[k], sizeof(slot_t)); kit_slot[t * KPER + k].type = 0; }
             for (k = 0; k < NSLOT; k++) lane_slot[t][k] = kp->map[k];
             for (sc = 0; sc < NSCENE; sc++) {
@@ -1380,7 +1426,7 @@ static void set_clear(void)                             /* every track empty, th
         for (k = 0; k < NPI; k++) tr->pi[k].type = 0;
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
         tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
-        if (t == 0u) { fx_defaults(); gen_defaults(); }
+        if (t == 0u) { fx_defaults(); gen_defaults(); midi_defaults(); }
         sound_preset(tr->snd, sound_preset_of(FIRST_SOUND[t]));
         for (s = 0; s < MAXSTEP; s++) {
             tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u;

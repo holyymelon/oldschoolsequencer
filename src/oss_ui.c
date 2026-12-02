@@ -28,7 +28,7 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
-enum { GP_SETTINGS, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
+enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
@@ -293,6 +293,7 @@ static void flush(uint32_t all)
             band_hash[b] = h;
             for (i = 0; i < 16u * 240u; i++) line[i] = PAL[(p[i >> 2] >> (2u * (i & 3u))) & 3u];
             H->blit(0, (int32_t)b * 16, 240, 16, line);
+            midi_flush();                               /* (a dock without midi_out: what render queued, between bands) */
         }
     }
 }
@@ -300,6 +301,7 @@ static void flush(uint32_t all)
 static uint32_t sel;
 static uint32_t lane;                                   /* the drum machine's lane chosen (SEQ: PRESETS; elsewhere: its key) */
 static int on_kit(void) { return sel == kit_track(); }
+static void play_key(uint32_t t, uint32_t key, uint32_t vel);
 static uint32_t ed(void) { return on_kit() ? NTRACK + lane % NLANE : sel; }   /* what SEQ, EDIT, FX, ENV show: the track, or the lane */
 uint32_t ui_edit(void) { return ed(); }
 static const char *drum_of(uint32_t l, char *b) { return sound_value(E_DRUMS, D_DRUM, lanes[l % NLANE].snd[D_DRUM], b); }
@@ -782,7 +784,7 @@ static void paint_tracks(void)
         if (t != kit_track() && !stack_used(t, KIND_RH)) { say(16, y + 1, "EMPTY: EDIT TO BUILD IT", C1); continue; }
         sentence(t, b, 30);
         say(16, y + 1, b, t == sel ? C0 : C1);
-        say_r(236, y + 1, tracks[t].mute ? "MUTE" : tracks[t].dest == DEST_VOICE ? "VOICE" : "OFF", C1);
+        say_r(236, y + 1, tracks[t].mute ? "MUTE" : DEST_NAME[tracks[t].dest & 3u], C1);
         if (bh < 4) bh = 4;
         if (t == kit_track()) { kit_mini(16, y + 10, 220, bh + (hrow >= 40 ? 10 : 0)); continue; }
         bars(t, 16, y + 10, 220, bh, win_start(t, 16), 16, 1);
@@ -1053,7 +1055,7 @@ static void paint_kit_seq(void)
         names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
         num(vals[0], len, 0);
         num(vals[1], tr->div < 1u ? 1u : tr->div, 0);
-        cat(vals[2], tr->dest == DEST_VOICE ? "VOICE" : "OFF");
+        cat(vals[2], DEST_NAME[tr->dest & 3u]);
         cat(vals[3], tr->mute ? "ON" : "OFF");
     }
     knob_row(KNOB_Y, names, values);
@@ -1124,7 +1126,7 @@ static void paint_seq(void)
             names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
             num(vals[0], len, 0);
             num(vals[1], tr->div < 1u ? 1u : tr->div, 0);
-            cat(vals[2], tr->dest == DEST_VOICE ? "VOICE" : "OFF");
+            cat(vals[2], DEST_NAME[tr->dest & 3u]);
             cat(vals[3], tr->mute ? "ON" : "OFF");
         } else {
             names[0] = "VIEW"; names[1] = "ZOOM";
@@ -1992,6 +1994,40 @@ static void paint_effects(void)
 }
 
 /* ---- GLO: settings, and every control ---- */
+/* GLO > MIDI: each track's channel and OUTPUT (the chosen one on the knobs), the clock out */
+static void paint_midi(void)
+{
+    static const char *const F[] = {"ALGO", "THE TRACK", "GLO", "NEXT PAGE"};
+    static const char *const N[4] = {"CHANNEL", "OUTPUT", "CLOCK OUT", ""};
+    char vals[4][10];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t t, n = ntr(), kit = kit_track();
+    header("GLO > MIDI");
+    pagedots(14, GP_N, page);
+    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. THE DRUM MACHINE SENDS GENERAL MIDI DRUMS.", C1, 38);
+    for (t = 0; t < n; t++) {
+        int32_t y = 64 + (int32_t)t * 11;
+        char b[32], c[8];
+        uint16_t ink = t == sel ? C0 : C1;
+        if (t == sel) box(0, y - 1, 3, 9, C0);
+        num(b, t + 1u, 0);
+        say(6, y, b, ink);
+        if (t == kit) { b[0] = 0; cat(b, "DRUM MACHINE"); } else if (stack_used(t, KIND_RH)) sentence(t, b, 21); else { b[0] = 0; cat(b, "EMPTY"); }
+        say(16, y, b, ink);
+        num(cat(c, "CH "), midi_ch(t) + 1u, 0);
+        say(152, y, c, tracks[t].dest & DEST_MIDI ? ink : C2);
+        say_r(236, y, DEST_NAME[tracks[t].dest & 3u], ink);
+    }
+    say_wrap(4, 64 + (int32_t)n * 11 + 6, set.clock ? "CLOCK OUT: NONE WHILE IT FOLLOWS USB CLOCK."
+             : midi_cfg.clock_out ? "CLOCK OUT: 24 A QUARTER, START WITH PLAY, STOP WITH STOP." : "CLOCK OUT: OFF.", C1, 38);
+    num(vals[0], midi_ch(sel) + 1u, 0);
+    vals[1][0] = 0; cat(vals[1], DEST_NAME[tracks[sel % NTRACK].dest & 3u]);
+    vals[2][0] = 0; cat(vals[2], midi_cfg.clock_out ? "ON" : "OFF");
+    vals[3][0] = 0;
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
 static void paint_glo(void)
 {
     if (page == 0u) {
@@ -2007,7 +2043,7 @@ static void paint_glo(void)
         cat(num(vals[3], set.swing, 0), "%");
         say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK. CLOCK USB: FOLLOW MIDI CLOCK, START AND STOP FROM THE COMPUTER. "
                         "TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
-        say_wrap(4, 100, "GLO AGAIN: THE KEY, THEN THE EFFECTS, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
+        say_wrap(4, 100, "GLO AGAIN: MIDI, THE KEY, THE EFFECTS, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
             say(6, 130, glo_pick == 1u ? "START A PLAIN SET: TRACK 1 AS WRITTEN?" : "LOAD THE DEMO SET: 4 TRACKS?", C3);
@@ -2023,7 +2059,8 @@ static void paint_glo(void)
         }
         knob_row(KNOB_Y, N, values);
         footer(F, 4);
-    } else if (page == 1u) {
+    } else if (page == GP_MIDI) paint_midi();
+    else if (page == GP_KEY) {
         static const char *const F[] = {"GLO", "NEXT PAGE"};
         static const char *const N[4] = {"ROOT", "MOOD", "WALK", "DIRECTION"};
         static const char *const WALK[5] = {"STILL", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"};
@@ -2238,7 +2275,7 @@ void ui_draw(uint32_t full)
         toast(on_kit() ? "LANE CLEARED: ITS STEPS, ITS SOUND KEPT" : "TRACK CLEARED: STEPS AND STEPS, ITS SOUND KEPT");
     }
     if (clr_held) dirty = 1u;
-    if (note_on <= 127u && now - note_ms > 300u) { voice_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
+    if (note_on <= 127u && now - note_ms > 300u) { play_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
     if (running && !rec_on && !held_steps && track_len(ed()) > 16u && now - page_ms > 4000u && step_page != pos[ed()] / 16u) {
         step_page = pos[ed()] / 16u;                     /* left alone, the step page follows the playhead */
         dirty = 1u;
@@ -2254,6 +2291,24 @@ void ui_draw(uint32_t full)
 /* ---- the panel ---- */
 uint32_t ui_track(void) { return sel; }
 
+/* a key plays on what OUTPUT says: the voice (OFF too: a key is always heard), MIDI out on the track's channel; a
+ * note that came in as MIDI is not sent out again */
+static uint8_t from_midi;
+static void play_key(uint32_t t, uint32_t key, uint32_t vel)
+{
+    uint32_t o = out_of(t);
+    if (!vel || !o || (o & DEST_VOICE)) voice_key(t, key, vel);
+    if (!vel) midi_live(0, key, 0);                     /* (its note off, if it went out: whatever track it went on) */
+    else if (!from_midi && (o & DEST_MIDI)) midi_live(t, key, vel);
+}
+static void play_lane(uint32_t l, uint32_t note, uint32_t vel)   /* a lane hit (vel 0: its key let go): its drum */
+{
+    uint32_t o = out_of(NTRACK + l % NLANE);
+    if (vel && (!o || (o & DEST_VOICE))) voice_lane_hit(l, note, vel);
+    if (!vel) midi_live(NTRACK + l % NLANE, 0, 0);
+    else if (!from_midi && (o & DEST_MIDI)) midi_live(NTRACK + l % NLANE, 0, vel);
+}
+
 static void key_down(uint32_t k, uint32_t vel);
 static void key_up(uint32_t k);
 
@@ -2262,18 +2317,18 @@ static void key_up(uint32_t k);
  * as that key, and the first time the screen says why. */
 void ui_note(uint32_t key, uint32_t vel)
 {
+    from_midi = 1u;
     if (sec == S_SEQ && !rec_on && key >= 53u && key <= 79u) {
         if (vel && !midi_said) { midi_said = 1u; toast("MIDI KEYS: IS FM1-DOCK'S LOCAL OFF?"); }
         if (vel) key_down(key - 53u, vel); else key_up(key - 53u);
-        return;
-    }
-    ui_key(key, vel);
+    } else ui_key(key, vel);
+    from_midi = 0;
 }
 
 static void hear(uint32_t note, uint32_t vel)          /* a step's note, heard (stopped): the voice, or the lane */
 {
-    if (on_kit()) { if (vel) voice_lane_hit(lane, note, vel); }
-    else voice_key(sel, note, vel);
+    if (on_kit()) play_lane(lane, note, vel);
+    else play_key(sel, note, vel);
 }
 static void ensure_steps(uint32_t t)                    /* written steps must play: STEPS in its rhythm stack (OR) */
 {
@@ -2288,7 +2343,7 @@ static void kit_hit(uint32_t l, uint32_t vel)           /* a lane's key, or its 
 {
     track_t *tr = TR(NTRACK + l);
     uint32_t s;
-    voice_lane_hit(l, 48u, vel);
+    play_lane(l, 48u, vel);
     if (sec != S_SEQ) choose_lane(l);
     if (!rec_on) return;
     s = sec == S_SEQ || !running ? cursor % MAXSTEP : pos[NTRACK + l] % MAXSTEP;   /* (step record: this step, in its lane) */
@@ -2308,9 +2363,10 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
         uint32_t l = lane_of_note(key);
         if (vel) shadow_add(key);
         if (l < NLANE && vel) kit_hit(l, vel);
+        else if (l < NLANE) play_lane(l, 0, 0);
         return;
     }
-    voice_key(sel, key, vel);
+    play_key(sel, key, vel);
     if (vel) shadow_add(key);                           /* (SHADOW hears every key) */
     if (!vel || !rec_on) return;
     if (sec == S_SEQ) {                                 /* step record: the selected step, then on to the next */
@@ -2504,6 +2560,7 @@ static void key_down(uint32_t k, uint32_t vel)
 static void key_up(uint32_t k)
 {
     if (key_role[k] == KR_PLAY) ui_key(key_note[k], 0);
+    else if (key_role[k] == KR_DRUM && WHITE_OF[k] >= 0) play_lane((uint32_t)WHITE_OF[k], 0, 0);
     else if (key_role[k] == KR_PERF && WHITE_OF[k] >= 0 && WHITE_OF[k] < PF_N) {
         if (WHITE_OF[k] == PF_FILL) fill_on = arp_fill;
         else perf &= ~(1u << WHITE_OF[k]);
@@ -2613,7 +2670,7 @@ static void kit_knob(uint32_t k, int32_t arg)          /* SEQ on the drum machin
         }
         held_turned |= held_steps;
         if (page == KP_STEP && k == 0u && !held_steps && !running && tr->note[cursor % MAXSTEP] <= 127u)   /* stopped: hear it */
-            voice_lane_hit(lane, tr->note[cursor % MAXSTEP], tr->vel[cursor % MAXSTEP]);
+            if (out_of(ed()) & DEST_VOICE || !out_of(ed())) voice_lane_hit(lane, tr->note[cursor % MAXSTEP], tr->vel[cursor % MAXSTEP]);
     }
     seq_preview();
 }
@@ -2706,7 +2763,7 @@ static void knob(uint32_t k, int32_t arg)
         else if (k == 1u) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
         if (page <= SP_LOCKS && !held_steps && !running) {   /* stopped: hear the selected step */
             uint32_t q = tr->note[cursor % MAXSTEP];
-            if (q <= 127u && k == 0u) { voice_key(sel, q, tr->vel[cursor % MAXSTEP]); note_ms = H->ms(); note_on = (uint8_t)q; }
+            if (q <= 127u && k == 0u) { play_key(sel, q, tr->vel[cursor % MAXSTEP]); note_ms = H->ms(); note_on = (uint8_t)q; }
         }
         seq_preview();
         break;
@@ -2763,7 +2820,13 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 1u) set.clock = arg > 0;
             else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
             else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
-        } else if (page == 1u) {
+        } else if (page == GP_MIDI) {
+            if (k == 0u) {                              /* (the drum machine's track: the drums' channel) */
+                uint8_t *c = sel == kit_track() ? &midi_cfg.drums : &midi_cfg.ch[sel % NTRACK];
+                *c = (uint8_t)clampi((int32_t)*c + arg, 0, 15);
+            } else if (k == 1u) tracks[sel % NTRACK].dest = (uint8_t)clampi((int32_t)(tracks[sel % NTRACK].dest & 3u) + arg, 0, DEST_N - 1);
+            else if (k == 2u) midi_cfg.clock_out = arg > 0;
+        } else if (page == GP_KEY) {
             if (k == 0u) set.key_root = (uint8_t)((set.key_root + 12u + (uint32_t)(arg % 12 + 12)) % 12u);
             else if (k == 1u) set.mood = (uint8_t)clampi((int32_t)set.mood + arg, 0, 9);
             else if (k == 2u) set.walk = (uint8_t)clampi((int32_t)set.walk + arg, 0, 4);

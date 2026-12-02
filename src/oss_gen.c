@@ -287,7 +287,8 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
     if (mask & B_PI) for (k = 0; k < NPI; k++) slot_type(T, KIND_PI, k, 0);
     if (mask & B_FX) for (k = 0; k < NFX; k++) slot_type(T, KIND_FX, k, 0);
     if (mask == (B_SOUND | B_RH | B_PI | B_FX)) {
-        tracks[T].dest = DEST_VOICE; tracks[T].mute = 0;
+        if (!(tracks[T].dest & 3u)) tracks[T].dest = DEST_VOICE;   /* (MIDI stays MIDI) */
+        tracks[T].mute = 0;
         if (tracks[T].len < 1u || tracks[T].len > 32u) tracks[T].len = 16u;
         gen.part[T] = (uint8_t)part;
     }
