@@ -239,7 +239,7 @@ static float sqrt_f(float x)                            /* (no libm on the chip)
     return 0.5f * (y + x / y);
 }
 
-static float filt(uint32_t type, float x, float g, float k, float *st)   /* the filter: low 12/24, high, band */
+__attribute__((always_inline)) static inline float filt(uint32_t type, float x, float g, float k, float *st)   /* the filter */
 {
     float bp, y;
     switch (type) {
@@ -808,13 +808,14 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 }
 
 static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
+static uint8_t side_on[NTRACK];                         /* (this block: its sound has a side) */
 static float tape_p[NTRACK];                            /* TAPE: each track's wow and flutter now (semitones) */
 static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[BLK])
 {
     voice_t *v = &VO[vi];
     uint8_t q[NS];
     uint32_t gate, i, engine, t = v->trk % NSEQ;
-    float target, before, *sd = t < NTRACK ? side[t] : 0;
+    float target, before, *sd = t < NTRACK && side_on[t] ? side[t] : 0;
     const uint8_t *src = Q[t];
     begin(v, &gate, &target);
     if (vi != KEYV && v->gate_left > 0) v->gate_left -= (int32_t)n;
@@ -872,7 +873,7 @@ static void job(uint32_t arg)                           /* (the second core) voi
     uint32_t i, t;
     (void)arg;
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;   /* (only the ones sounding: */
-    for (t = 0; t < NTRACK; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;  /*  no other is written or read) */
+    for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  no other is written or read) */
     for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1, side1);
     for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1, side1);
     for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
@@ -881,7 +882,7 @@ static void job(uint32_t arg)                           /* (the second core) voi
 
 void voice_block(int32_t *out, uint32_t n)
 {
-    uint32_t i, t, on1 = 0;
+    uint32_t i, t, on1 = 0, swarms = 0;
     if (n > BLK) n = BLK;
     if (hush_req != hush_seen) {                        /* ALL SOUND OFF: every voice, its tail too, now */
         hush_seen = hush_req;
@@ -904,12 +905,15 @@ void voice_block(int32_t *out, uint32_t n)
     }
     for (t = 0; t < NTRACK; t++) {                      /* TAPE: each track's wow (0.55 Hz) and flutter (6.3 Hz), as pitch */
         static float tw[NTRACK], tf[NTRACK];
-        float d = q_ok[t] ? (float)Q[t][S_TAPE] * (1.0f / 127.0f) : 0.0f;
+        uint32_t e = Q[t][S_ENGINE];
         tw[t] += 0.55f * (float)n * (1.0f / 44100.0f); if (tw[t] >= 1.0f) tw[t] -= 1.0f;
         tf[t] += 6.3f * (float)n * (1.0f / 44100.0f); if (tf[t] >= 1.0f) tf[t] -= 1.0f;
-        tape_p[t] = d * (0.11f * sine(tw[t]) + 0.035f * sine(tf[t]) * (0.7f + 0.3f * sine(tw[t] * 3.0f)));
+        tape_p[t] = q_ok[t] && Q[t][S_TAPE] ? (float)Q[t][S_TAPE] * (1.0f / 127.0f)
+                    * (0.11f * sine(tw[t]) + 0.035f * sine(tf[t]) * (0.7f + 0.3f * sine(tw[t] * 3.0f))) : 0.0f;
+        side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE));
+        if (side_on[t]) swarms |= e == E_SWARM;
     }
-    {                                                   /* SWARM: 28 oscillators in all, the quietest swarms thinned first */
+    if (swarms) {                                       /* SWARM: 28 oscillators in all, the quietest swarms thinned first */
         uint32_t nsw = 0, sum = 0, idx[NPOOL + 1u], j;
         for (i = 0; i <= NPOOL; i++) {
             voice_t *v = &VO[i];
@@ -928,7 +932,7 @@ void voice_block(int32_t *out, uint32_t n)
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
-    for (t = 0; t < NTRACK; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
+    for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
     for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0, side0);
     for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0, side0);
     if (on1 && H->c1_wait() != 0) job(0);               /* (core 1 did not finish: done here, from the start) */
@@ -936,11 +940,12 @@ void voice_block(int32_t *out, uint32_t n)
     for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi, tape; pan; sends */
         const uint8_t *q;
         float gl, gr, dr, sd, sr, sc, qn = 0.0f, tp = 0.0f, tpc = 1.0f;
-        uint32_t hold;
+        uint32_t hold, extra;
         static float tlp[NTRACK][2];
         if (!q_ok[t]) { ins_cnt[t] = 0; continue; }
         q = Q[t];
         if (t < NTRACK && q[S_TAPE]) { tp = (float)q[S_TAPE] * (1.0f / 127.0f); tpc = 1.0f - tp * 0.7f; }
+        extra = t < NTRACK && (side_on[t] || tp > 0.0f);
         dr = 1.0f + (float)q[S_DRIVE] * (6.0f / 127.0f);
         if (q[S_CRUSH]) qn = (float)(1u << (15u - (uint32_t)q[S_CRUSH] * 13u / 127u));   /* 16 bits .. 3 */
         hold = 1u + (uint32_t)q[S_LOFI] / 4u;
@@ -956,8 +961,8 @@ void voice_block(int32_t *out, uint32_t n)
                 ins_cnt[t]--;
                 x = ins_hold[t];
             }
-            if (t < NTRACK) {                           /* the side (SWARM, RESONATOR, TEXTURE wide); TAPE: warm and dull */
-                float s = side0[t][i] + side1[t][i];
+            if (extra) {                                /* the side (SWARM, RESONATOR, TEXTURE wide); TAPE: warm and dull */
+                float s = side_on[t] ? side0[t][i] + side1[t][i] : 0.0f;
                 if (tp > 0.0f) {
                     x = softclip(x * (1.0f + tp * 1.5f)) * (1.0f / (1.0f + tp * 0.4f));
                     tlp[t][0] += tpc * (x - tlp[t][0]); tlp[t][1] += tpc * (s - tlp[t][1]);
