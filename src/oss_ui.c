@@ -1929,7 +1929,7 @@ static void paint_slots_mine(void)                     /* ENV, SAVE held: your 4
     say_wrap(4, 26, "YOUR OWN SOUNDS: SAVE PUTS THE TRACK'S SOUND IN THE SLOT PICKED (ONE IN USE: REPLACED).", C1, 38);
     for (i = 0; i < 12u; i++) {
         uint32_t k = top + i;
-        int32_t x = 4 + (int32_t)(i / 6u) * 118, y = 52 + (int32_t)(i % 6u) * 21;
+        int32_t x = 4 + (int32_t)(i / 6u) * 118, y = 64 + (int32_t)(i % 6u) * 21;
         b[0] = 0;
         if (mine_used(k)) preset_label(64u + k, b); else num(cat(b, "EMPTY "), k + 1u, 0);
         if (k == pick_slot) { box(x - 2, y - 3, 114, 13, C0); say(x, y, b, C3); }
