@@ -5,15 +5,20 @@
  *   REVERB  eight delay lines feeding each other through a Householder matrix, damped (TONE), slowly moving
  *           (MOTION) so it doesn't ring like metal; four allpasses blur what comes in. 22 kHz, 16-bit lines.
  *           DECAY all the way: FOREVER, what's in it stays and nothing new gets in.
+ *   SHIMMER the reverb's tail, pitched up (an octave, a fifth, a twelfth; or down) and fed back into it, so each
+ *           pass climbs again: the glowing tail. Two crossfading read heads in a 16-bit line, 46 ms, at 22 kHz.
  *   CHORUS  two moving taps of one line, left and right; FEEDBACK makes it a flanger. Full rate.
  * WASH sends the delay into the reverb. Silent for a second (in and out): it stops costing anything. */
 #include "oss_eng.h"
 
 uint8_t fxs[X_N];
-static const uint8_t FX_DEF[X_N] = {70, 60, 80, 20,   7, 40, 50, 80,   70, 45, 60, 40,   30, 50, 40, 50};
-static const uint8_t FX_HI[X_N] = {100, 100, 100, 100,   11, 100, 100, 100,   100, 100, 100, 100,   100, 100, 100, 100};
+static const uint8_t FX_DEF[X_N] = {70, 60, 80, 20,   7, 40, 50, 80,   70, 45, 60, 40,   30, 50, 40, 50,   0, 0, 60};
+static const uint8_t FX_HI[X_N] = {100, 100, 100, 100,   11, 100, 100, 100,   100, 100, 100, 100,   100, 100, 100, 100,   100, 3, 100};
 static const char *const FX_NAME[X_N] = {"DELAY", "REVERB", "CHORUS", "WASH",   "TIME", "FEEDBACK", "TONE", "WIDTH",
-                                         "SIZE", "DECAY", "TONE", "MOTION",   "RATE", "DEPTH", "TIME", "FEEDBACK"};
+                                         "SIZE", "DECAY", "TONE", "MOTION",   "RATE", "DEPTH", "TIME", "FEEDBACK",
+                                         "AMOUNT", "INTERVAL", "TONE"};
+static const char *const SINT_NAME[4] = {"OCTAVE", "FIFTH", "TWELFTH", "OCTAVE DOWN"};
+static const float SINT_RATIO[4] = {2.0f, 1.5f, 3.0f, 0.5f};
 static const char *const TIME_NAME[12] = {"1/32", "1/24", "1/16", "1/12", "3/32", "1/8", "1/6", "3/16", "1/4", "1/3", "3/8", "1/2"};
 static const uint8_t TIME_32[12][2] = {{1, 1}, {4, 3}, {2, 1}, {8, 3}, {3, 1}, {4, 1}, {16, 3}, {6, 1}, {8, 1}, {32, 3}, {12, 1}, {16, 1}};   /* in 32nds: a/b */
 
@@ -66,6 +71,8 @@ const char *fx_value(uint32_t i, uint32_t v, char *b)
         break;
     }
     case X_CTIME: put(put1(p, chorus_ms(v)), "MS"); break;
+    case X_SINT: put(p, SINT_NAME[v & 3u]); break;
+    case X_STONE: if (v == 50u) put(p, "0"); else { *p++ = v > 50u ? '+' : '-'; putn(p, v > 50u ? v - 50u : 50u - v); } break;
     default: put(putn(p, v), "%"); break;
     }
     return b;
@@ -142,6 +149,12 @@ static float abuf[71 + 53 + 189 + 139];
 static uint16_t rbase[RN], rpos[RN], abase[4], apos[4];
 static float rlp[RN], rgain[RN], rsz = 0.7f, rszt = 0.7f, rdamp = 0.5f, rmot, rph, rinc;
 static uint8_t rfrozen;
+/* SHIMMER: the reverb's output, pitched by two read heads crossing a 1024-sample window, fed back in */
+#define SLEN 2048u
+#define SWIN 1024.0f
+static int16_t sbuf[SLEN];
+static uint32_t sw_;
+static float sd1 = SWIN * 0.5f, srate, samt, slp, slpc, sfb;
 
 static void reverb_setup(void)
 {
@@ -154,6 +167,35 @@ static void reverb_setup(void)
     rdamp = rfrozen ? 1.0f : 0.1f + 0.9f * t * t;
     rmot = (float)fxs[X_RMOTION] * 0.01f * 14.0f;       /* up to 14 samples (0.6 ms) */
     rinc = (0.15f + (float)fxs[X_RMOTION] * 0.008f) / HALF;
+    srate = SINT_RATIO[fxs[X_SINT] & 3u] - 1.0f;        /* how fast the heads slide through the window */
+    samt = rfrozen ? 0.0f : (float)fxs[X_SAMOUNT] * 0.0055f;   /* (up to 0.55: the tail climbs, the damping keeps it in) */
+    {
+        float t = (float)fxs[X_STONE] * 0.01f;
+        slpc = 0.08f + 0.9f * t * t;
+    }
+}
+static float sread(float d)
+{
+    float rp = (float)sw_ - d, fr;
+    uint32_t i0, i1;
+    if (rp < 0.0f) rp += (float)SLEN;
+    i0 = (uint32_t)rp & (SLEN - 1u); i1 = (i0 + 1u) & (SLEN - 1u); fr = rp - (float)(uint32_t)rp;
+    return ((float)sbuf[i0] + (float)(sbuf[i1] - sbuf[i0]) * fr) * (1.0f / 32768.0f);
+}
+static void shimmer_step(float m)                       /* the reverb's output in; what goes back in: sfb, next sample */
+{
+    float d2, g1, g2, y;
+    sbuf[sw_] = q16(sat(m));
+    sw_ = (sw_ + 1u) & (SLEN - 1u);
+    sd1 -= srate;                                       /* (up: the heads catch up with what's written; down: fall behind) */
+    if (sd1 < 1.0f) sd1 += SWIN;
+    if (sd1 > SWIN + 1.0f) sd1 -= SWIN;
+    d2 = sd1 + SWIN * 0.5f;
+    if (d2 > SWIN + 1.0f) d2 -= SWIN;
+    g1 = psin(sd1 * (0.5f / SWIN)); g2 = psin(d2 * (0.5f / SWIN));   /* (each head silent where it jumps) */
+    y = sread(sd1) * g1 + sread(d2) * g2;
+    slp += slpc * (y - slp);
+    sfb = slp * samt;
 }
 static float rread(uint32_t i, float d)
 {
@@ -172,7 +214,7 @@ static void reverb_step(float x, float *ol, float *or_)
     rsz += (rszt - rsz) * 0.0004f;
     rph += rinc; if (rph >= 1.0f) rph -= 1.0f;
     if (rfrozen) x = 0.0f;
-    x *= 0.35f;
+    x = x * 0.35f + sfb;
     for (i = 0; i < 4u; i++) {                          /* the allpasses: what comes in, blurred */
         float z = abuf[abase[i] + apos[i]], v = x + 0.62f * z;
         abuf[abase[i] + apos[i]] = v;
@@ -189,6 +231,7 @@ static void reverb_step(float x, float *ol, float *or_)
     }
     *ol = (a[0] - a[2] + a[4] - a[6]) * 0.6f;
     *or_ = (a[1] - a[3] + a[5] - a[7]) * 0.6f;
+    if (samt > 0.0f) shimmer_step((*ol + *or_) * 0.5f); else sfb = 0.0f;
     s *= 2.0f / (float)RN;                              /* Householder: each line, less twice the mean */
     for (i = 0; i < RN; i++) {
         rbuf[rbase[i] + rpos[i]] = q16(a[i] - s + ((i & 1u) ? -x : x));
@@ -296,6 +339,8 @@ void fx_clear(void)                                     /* every tail, gone */
     for (i = 0; i < sizeof rbuf / sizeof rbuf[0]; i++) rbuf[i] = 0;
     for (i = 0; i < sizeof abuf / sizeof abuf[0]; i++) abuf[i] = 0.0f;
     for (i = 0; i < CLEN; i++) cbuf[i] = 0;
+    for (i = 0; i < SLEN; i++) sbuf[i] = 0;
+    slp = sfb = 0.0f;
     for (i = 0; i < RN; i++) rlp[i] = 0.0f;
     dlp[0] = dlp[1] = dhp[0] = dhp[1] = 0.0f;
     for (i = 0; i < 64u; i++) hx[0][i] = hx[1][i] = hu[0][i] = hu[1][i] = 0.0f;

@@ -67,6 +67,10 @@ SHOTS = [
     ("ENV, SOUND", RUN + press(900, ENV)),
     ("ENV, FILTER", RUN + press(900, ENV) + press(1100, ENV) + press(1300, ENV) + press(1500, ENV) + press(1700, ENV)),
     ("ENV, FM ALGORITHM", RUN + ["800:e1:3"] + press(900, ENV) + press(1100, ENV)),
+    ("ENV, SWARM", RUN + press(900, ENV) + ["1100:e6:23", "1300:e0:2"]),
+    ("ENV, RESONATOR", RUN + press(900, ENV) + ["1100:e6:27", "1300:e0:1"]),
+    ("ENV, TEXTURE", RUN + press(900, ENV) + ["1100:e6:30", "1300:e0:2"]),
+    ("ENV, WAVETABLE", RUN + press(900, ENV) + ["1100:e6:33", "1300:e0:1"]),
     ("GLO", RUN + press(900, GLO)),
     ("GLO, MIDI", RUN + ["800:e1:1"] + press(900, GLO) + press(1100, GLO) + ["1300:e3:1"]),
     ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
@@ -74,9 +78,10 @@ SHOTS = [
     ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)),
     ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)
      + press(1900, GLO)),
-    ("GLO, SKIN", RUN + [x for t in range(900, 2400, 200) for x in press(t, GLO)] + ["2500:e2:9"]),
-    ("A SKIN: NEON, SEQ", RUN + [x for t in range(900, 2400, 200) for x in press(t, GLO)] + ["2500:e2:8"] + press(2700, SEQ)),
-    ("GLO, CONTROLS", RUN + [x for t in range(900, 2600, 200) for x in press(t, GLO)]),
+    ("GLO, SHIMMER", RUN + [x for t in range(900, 2200, 200) for x in press(t, GLO)] + ["2300:e2:60"]),
+    ("GLO, SKIN", RUN + [x for t in range(900, 2600, 200) for x in press(t, GLO)] + ["2700:e2:9"]),
+    ("A SKIN: NEON, SEQ", RUN + [x for t in range(900, 2600, 200) for x in press(t, GLO)] + ["2700:e2:8"] + press(2900, SEQ)),
+    ("GLO, CONTROLS", RUN + [x for t in range(900, 2800, 200) for x in press(t, GLO)]),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
     ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1000:e0:3", "1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
@@ -89,20 +94,21 @@ SHOTS = [
     ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
-    ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:15"] + press(1300, SEQ)),
-    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:15"] + press(1300, SEQ) + ["1500:e6:2"]
+    ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ)),
+    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ) + ["1500:e6:2"]
      + press(1700, EDIT)),
-    ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:15"] + press(1300, HOME)),
+    ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, HOME)),
 ]
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
-# CHORDS (the whole chord) in its third pitch slot, track 4 the drum machine (a kit: 8 lanes on voices of their own);
+# CHORDS (the whole chord) in its third pitch slot and HALO (a SWARM: thinned as the chord piles up), track 4 the drum
+# machine (a kit: 8 lanes on voices of their own);
 # GLO > MIDI: track 4 and track 1 to BOTH (MIDI out from render, the clock too); then HOME > PERFORM, ENERGY full and
 # BURST held
 STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
                       + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
                       + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
-                      + ["2560:e1:1"] + press(2600, ENV) + ["2650:e6:15"]
+                      + press(2550, ENV) + ["2600:e6:18"] + ["2620:e1:1", "2650:e6:33"]
                       + press(2700, GLO) + press(2800, GLO) + ["2900:e3:2", "2950:e1:-3", "3000:e3:2"]
                       + press(3100, HOME) + press(3300, HOME) + ["3500:e2:100"] + press(3700, PLAY) + hold(3900, WHITE[6]), 900)
 STRESS_MS = 12000

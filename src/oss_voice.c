@@ -7,6 +7,12 @@
  *            the shapes and the mix
  *   FM       four sine operators in one of 8 algorithms, OP 4 with feedback; each its ratio, level and decay
  *            (modulators blooming in with BLOOM); brightness from BRIGHT, the velocity (TOUCH) and the LFO (SWEEP)
+ *   SWARM    ANALOG with OSC 1 up to 7 times, detuned, the pairs spread left and right (each side its own filter);
+ *            28 oscillators in all, the quietest swarms thinned to 5 or 3 (faded) when many sound
+ *   WAVETABLE ANALOG with both oscillators reading a table of 4 frames (oss_tables.h), between them by POSITION
+ *   RESONATOR six two-pole modes of a body, struck, plucked, bowed or breathed into; ringing on, RELEASE damping
+ *   TEXTURE  noise through three resonant bands on the note (or a chord on it), wandering, in gusts
+ *   every    DRIFT (each note a little out, wandering) and TAPE (its track's wow and flutter) on the pitch
  *   DRUMS    kick and tom (a sine falling in pitch, a click), snare (a body and filtered noise), hat (six squares
  *            and noise, high-passed; open, it rings, and a closed one in the same kit cuts it), clap (bursts of
  *            filtered noise, then its tail), rim (two short sines, a click), cowbell (two squares, band-passed),
@@ -16,8 +22,10 @@
  *   a note   its velocity (VELOCITY: how much), ACCENT (louder, the filter's envelope deeper), SLIDE (glides to
  *            it on the voice still sounding), a step's own cutoff and decay
  *   the pool a track's notes are mono (each cuts the one before); a chord's or an echo's, and a KIT's, take voices
- *            of their own: a free one, else the one let go longest ago, else the oldest
- *   a track  its voices summed, then its own DRIVE, CRUSH, LO-FI and PAN, into the stereo mix and the sends
+ *            of their own: a free one, else the quietest let go, else the oldest (a sounding one's last sample fading
+ *            out over 5 ms: no click)
+ *   a track  its voices summed (and their sides: left minus right), then its own DRIVE, CRUSH, LO-FI, TAPE and PAN,
+ *            into the stereo mix and the sends
  *   two cores when fm1-dock offers its second core, it plays half the voices while this one plays the rest */
 #include "oss_eng.h"
 #include "oss_tables.h"
@@ -48,19 +56,33 @@ typedef struct {
     uint32_t age;                                       /* when it began (to steal the oldest) */
     float vel;                                          /* its velocity, 0..1 */
     float pitch;                                        /* the gliding pitch, in semitones */
-    float ph[6], sub;                                   /* oscillators', operators' or a hat's phases, 0..1 */
+    uint8_t eng, uni_n, dk_t;                           /* the engine it played last; SWARM: how many it may play (3 5 7);
+                                                         * the track a stolen note's tail goes to */
+    uint16_t dk_n, drn;                                 /* that tail's samples left; DRIFT: blocks until it heads elsewhere */
+    float ph[8], sub;                                   /* oscillators', operators' or a hat's phases, 0..1 */
     float aenv, fenv;                                   /* the amp's and the filter's envelopes */
     float lfo1, lfo2, lfo_r;                            /* LFO phases; LFO 1's random value */
-    float s1a, s1b, s2a, s2b;                           /* filter states */
+    float f[4];                                         /* filter states (SWARM wide: its left half's) */
     float op[4], fb1, fb2;                              /* FM: the operators' envelopes, OP 4's last two outputs */
     float penv, nenv, clock;                            /* DRUMS: the pitch's and the noise's envelopes, time since */
     uint8_t choke;                                      /* an open hat a closed one cut: going, fast */
     uint32_t noise;
     float dc_x, dc_y;                                   /* the DC blocker's last input and output */
+    float pofs;                                         /* DRIFT and TAPE: the pitch's offset this block (semitones) */
+    float dr, drt;                                      /* DRIFT: its offset now, and where it's heading */
+    float uni[3];                                       /* SWARM: its outer pairs' gains (thinned: fading out) */
+    float m1[6], m2[6];                                 /* RESONATOR: the modes' last two; TEXTURE: the bands' filters;
+                                                         * SWARM wide: its right half's filter */
+    float wd[3], wt[3];                                 /* TEXTURE: each band's wander, where it's heading; SWARM: MOTION */
+    float exc, pk[3], tl[2];                            /* RESONATOR: the strike's time, the exciter's filter; TEXTURE: the
+                                                         * gust, pink noise's states, TONE's (mid, side) */
+    float last_y, dk_y, loud;                           /* its last sample out; a stolen note's tail; how loud it is now */
 } voice_t;
 static voice_t VO[NVO];
 static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
 static uint8_t lane_seen[NLANE];
+static volatile uint32_t hush_req;                       /* (main loop counts: every voice silent at once) */
+static uint32_t hush_seen;
 static uint8_t main_of[NTRACK];                         /* the voice playing each track's mono notes (NPOOL: none) */
 static uint32_t ages;
 static volatile uint8_t key_trk;
@@ -206,14 +228,77 @@ static float level_of(const voice_t *v, const uint8_t *q)   /* LEVEL, the veloci
     return (float)q[S_LEVEL] * (1.0f / 127.0f) * (1.0f - sens + sens * vel) * (v->accent ? 1.3f : 1.0f);
 }
 
-/* ---- ANALOG ---- */
-static void run_analog(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus)
+static float sqrt_f(float x)                            /* (no libm on the chip) */
 {
-    uint32_t i, w1 = q[A_WAVE1] & 3u, w2 = q[A_WAVE2] & 3u, type = q[A_FTYPE] & 3u, sync = q[A_SYNC] & 1u;
-    float l1, l2, p, inc1, inc2, sub_dt, sh1, sh2, mix, cut, g, k, fdrive, level, trem;
+    union { float f; uint32_t u; } c;
+    float y;
+    if (x <= 0.0f) return 0.0f;
+    c.f = x; c.u = 0x1FBD1DF5u + (c.u >> 1);            /* a first guess, then Newton twice */
+    y = c.f;
+    y = 0.5f * (y + x / y);
+    return 0.5f * (y + x / y);
+}
+
+static float filt(uint32_t type, float x, float g, float k, float *st)   /* the filter: low 12/24, high, band */
+{
+    float bp, y;
+    switch (type) {
+    case 0: y = svf(x, g, k, &st[0], &st[1], &bp); break;
+    case 2: { float lp = svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp - lp; break; }
+    case 3: svf(x, g, k, &st[0], &st[1], &bp); y = bp * k; break;
+    default: y = svf(svf(x, g, 1.41421356f, &st[0], &st[1], &bp), g, k, &st[2], &st[3], &bp); break;
+    }
+    return y;
+}
+
+/* WAVETABLE: a table's position, between two of its frames; above ~600 Hz its 8-harmonic copy takes over */
+typedef struct { const int16_t *a, *b, *ha, *hb; float ff, mb; } wtsel_t;
+static void wt_pick(wtsel_t *w, uint32_t tab, float pos, float inc)
+{
+    float fp = (pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos) * 3.0f, hi = inc * 32.0f;
+    uint32_t f = (uint32_t)fp;
+    if (f > 2u) f = 2u;
+    tab %= NWT;
+    w->ff = fp - (float)f;
+    w->a = OSS_WT[tab][f]; w->b = OSS_WT[tab][f + 1u];
+    w->ha = OSS_WTH[tab][f]; w->hb = OSS_WTH[tab][f + 1u];
+    w->mb = hi < 0.32f ? 0.0f : hi > 0.45f ? 1.0f : (hi - 0.32f) * (1.0f / 0.13f);   /* (32 harmonics past 14-20 kHz) */
+}
+static float wt_osc(const wtsel_t *w, float ph)
+{
+    float x = ph * 256.0f, fr, y0, y1 = 0.0f;
+    uint32_t i = (uint32_t)x & 255u, j = (i + 1u) & 255u;
+    fr = x - (float)(uint32_t)x;
+    if (w->mb < 1.0f) {
+        float a = (float)w->a[i] + (float)(w->a[j] - w->a[i]) * fr, b = (float)w->b[i] + (float)(w->b[j] - w->b[i]) * fr;
+        y0 = a + (b - a) * w->ff;
+    } else y0 = 0.0f;
+    if (w->mb > 0.0f) {
+        float xh = ph * 64.0f, fh = xh - (float)(uint32_t)xh;
+        uint32_t ih = (uint32_t)xh & 63u, jh = (ih + 1u) & 63u;
+        float a = (float)w->ha[ih] + (float)(w->ha[jh] - w->ha[ih]) * fh, b = (float)w->hb[ih] + (float)(w->hb[jh] - w->hb[ih]) * fh;
+        y1 = a + (b - a) * w->ff;
+    }
+    return (y0 + (y1 - y0) * w->mb) * (1.0f / 32767.0f);
+}
+float wt_sample(uint32_t table, float pos, float ph)
+{
+    wtsel_t w;
+    wt_pick(&w, table, pos, 0.0f);
+    return wt_osc(&w, ph - (float)(int32_t)ph);
+}
+
+/* ---- ANALOG, and the two built on it: SWARM (OSC 1 many times, detuned, spread left and right: each side its own
+ * filter) and WAVETABLE (both oscillators from a table) ---- */
+static const float SW_OFF[3] = {0.22f, 0.55f, 1.0f};   /* the pairs' detune, of DETUNE's (the outer ones farthest) */
+static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side, uint32_t e)
+{
+    uint32_t i, k, w1 = q[A_WAVE1] & 3u, w2 = q[A_WAVE2] & 3u, type = q[A_FTYPE] & 3u, sync = q[A_SYNC] & 1u, wide = 0;
+    float l1, l2, p, inc1, inc2, sub_dt, sh1, sh2, mix, cut, g, k2, fdrive, level, trem, inc_s[7], ug[7], norm = 1.0f, width = 0.0f;
     float m_sub = (float)q[A_SUB] * (1.0f / 127.0f), m_noise = (float)q[A_NOISE] * (1.0f / 127.0f);
     float fa = OSS_ENV[q[A_FA]], fd = OSS_ENV[q[A_FD]], fs = (float)q[A_FS] * (1.0f / 127.0f), fr = OSS_ENV[q[A_FR]];
     float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
+    wtsel_t ws1, ws2;
     if (v->fresh) { if (!v->slide || v->fresh == 2u) { v->astage = v->fstage = 1u; } v->fresh = 0; }
     if (!v->astage && !gate) { v->pitch = target; return; }
     glide(v, q, target);
@@ -225,7 +310,7 @@ static void run_analog(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, 
     l2 = lfo_wave(0, v->lfo2, 0.0f);
     {
         float d = (float)q[A_L1PITCH] * (1.0f / 127.0f);
-        p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l1 * d * d * 12.0f;
+        p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l1 * d * d * 12.0f + v->pofs;
     }
     inc1 = inc_of(p);
     inc2 = inc_of(p + semis(q[A_TUNE2]) + cents(q[A_DETUNE2]));
@@ -236,42 +321,85 @@ static void run_analog(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, 
     sh2 = sh2 < 0.0f ? 0.0f : sh2 > 1.0f ? 1.0f : sh2;
     mix = (float)q[A_MIX] * (1.0f / 127.0f) + l2 * (float)q[A_L2MIX] * (0.5f / 127.0f);
     mix = mix < 0.0f ? 0.0f : mix > 1.0f ? 1.0f : mix;
+    if (e == E_SWARM) {                                 /* the swarm: the centre, then pairs either side of it */
+        uint32_t nv = q[W_VOICES] % 3u * 2u + 3u, cap = v->uni_n < nv ? v->uni_n : nv;
+        float d = (float)q[W_DETUNE] * (1.0f / 127.0f), m = (float)q[W_MOTION] * (1.0f / 127.0f), spread, breath, tot = 1.0f;
+        spread = d * d * 0.7f + l2 * (float)q[A_L2MIX] * (0.3f / 127.0f);
+        v->wd[0] += (0.07f + m * 0.45f) * (float)n * (1.0f / 44100.0f);
+        if (v->wd[0] >= 1.0f) v->wd[0] -= 1.0f;
+        breath = m * 0.35f * sine(v->wd[0]);            /* MOTION: the spread breathes, the pairs against each other */
+        inc_s[0] = inc1; ug[0] = 1.0f;
+        for (k = 0; k < 3u; k++) {
+            float o = spread * SW_OFF[k] * (1.0f + ((k & 1u) ? -breath : breath)), tg = 2u * k + 3u <= cap ? 1.0f : 0.0f;
+            v->uni[k] += tg > v->uni[k] ? 0.08f : tg < v->uni[k] ? -0.08f : 0.0f;   /* (thinned or back: faded, ~4 ms) */
+            v->uni[k] = v->uni[k] < 0.0f ? 0.0f : v->uni[k] > 1.0f ? 1.0f : v->uni[k];
+            inc_s[2u * k + 1u] = inc_of(p + o); inc_s[2u * k + 2u] = inc_of(p - o);
+            ug[2u * k + 1u] = ug[2u * k + 2u] = v->uni[k];
+            tot += 2.0f * v->uni[k];
+        }
+        norm = 1.6f / sqrt_f(tot);
+        width = (float)q[W_WIDTH] * (1.0f / 127.0f);
+        wide = width > 0.01f && side;
+        mix = 0.0f;
+    } else if (e == E_WAVE) {
+        float pos = (float)q[T_POS] * (1.0f / 127.0f) + l2 * (float)q[A_L2SHAPE] * (0.5f / 127.0f);
+        wt_pick(&ws1, q[T_TABLE], pos, inc1);
+        wt_pick(&ws2, q[T_TABLE], pos + (float)((int32_t)q[T_OFFSET] - 64) * (0.5f / 64.0f), inc2);
+    }
     /* the cutoff in semitones (0 = 8 Hz): the knob, its envelope (as it stood at the block's start), the key, LFO 1 */
     cut = (float)q[A_CUTOFF] * (135.0f / 127.0f)
         + v->fenv * ((float)((int32_t)q[A_FENV] - 64) + (v->accent ? 20.0f : 0.0f)) * (84.0f / 64.0f)
         + (v->pitch - 60.0f) * (float)q[A_KEY] * (1.0f / 127.0f)
-        + l1 * (float)q[A_L1CUT] * (48.0f / 127.0f);
+        + l1 * (float)q[A_L1CUT] * (48.0f / 127.0f) + v->dr * 8.0f;
     g = lerp_tab(OSS_G, 143u, cut);
-    k = 2.0f - (float)q[A_RES] * (1.94f / 127.0f);
+    k2 = 2.0f - (float)q[A_RES] * (1.94f / 127.0f);
     fdrive = 1.0f + (float)q[A_FDRIVE] * (4.0f / 127.0f);
     level = level_of(v, q) * 0.45f;
     trem = 1.0f - (float)q[A_L2AMP] * (1.0f / 127.0f) * (0.5f + 0.5f * l2);
     for (i = 0; i < n; i++) {
-        float t1 = v->ph[0], t2 = v->ph[1], o1, o2, sb, x, bp, y;
-        o1 = wave(w1, t1, inc1, sh1);
-        o2 = wave(w2, t2, inc2, sh2);
+        float t1 = v->ph[0], t2 = v->ph[1], o1, o2 = 0.0f, sb, x, y, xs = 0.0f, ys = 0.0f;
+        if (e == E_SWARM) {
+            float tot = 0.0f, dif = 0.0f;
+            for (k = 0; k < 7u; k++) {
+                float t = v->ph[k], o;
+                if (ug[k] <= 0.0f) continue;
+                o = wave(w1, t, inc_s[k], sh1) * ug[k];
+                t += inc_s[k];
+                if (t >= 1.0f) t -= 1.0f;
+                v->ph[k] = t;
+                tot += o;
+                if (k) dif += (k & 1u) ? o : -o;        /* (the higher of each pair on the left) */
+            }
+            o1 = tot * norm; xs = dif * norm;
+        } else if (e == E_WAVE) {
+            o1 = wt_osc(&ws1, t1); o2 = wt_osc(&ws2, t2);
+            v->ph[0] = t1 + inc1; v->ph[1] = t2 + inc2;
+            if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+            if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+        } else {
+            o1 = wave(w1, t1, inc1, sh1);
+            o2 = wave(w2, t2, inc2, sh2);
+            v->ph[0] = t1 + inc1;
+            v->ph[1] = t2 + inc2;
+            if (v->ph[0] >= 1.0f) {
+                v->ph[0] -= 1.0f;
+                if (sync) v->ph[1] = v->ph[0] * inc2 / inc1;   /* OSC 2 starts again with OSC 1 */
+            }
+            if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+        }
         {
             float u = v->sub, u2 = u - 0.5f;
             if (u2 < 0.0f) u2 += 1.0f;
             sb = (u < 0.5f ? 1.0f : -1.0f) + polyblep(u, sub_dt) - polyblep(u2, sub_dt);
         }
-        v->ph[0] = t1 + inc1;
-        v->ph[1] = t2 + inc2;
-        if (v->ph[0] >= 1.0f) {
-            v->ph[0] -= 1.0f;
-            if (sync) v->ph[1] = v->ph[0] * inc2 / inc1;   /* OSC 2 starts again with OSC 1 */
-        }
-        if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
         v->sub += sub_dt;
         if (v->sub >= 1.0f) v->sub -= 1.0f;
         x = (o1 * (1.0f - mix) + o2 * mix + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
         if (fdrive > 1.01f) x = softclip(x * fdrive);
-        switch (type) {
-        case 0: y = svf(x, g, k, &v->s1a, &v->s1b, &bp); break;
-        case 2: { float lp = svf(x, g, k, &v->s1a, &v->s1b, &bp); y = x - k * bp - lp; break; }
-        case 3: svf(x, g, k, &v->s1a, &v->s1b, &bp); y = bp * k; break;
-        default: y = svf(svf(x, g, 1.41421356f, &v->s1a, &v->s1b, &bp), g, k, &v->s2a, &v->s2b, &bp); break;
-        }
+        if (wide) {                                     /* two halves, each filtered: left and right */
+            float xa = (x + xs * 0.6f) * 0.5f, xb = (x - xs * 0.6f) * 0.5f, ya = filt(type, xa, g, k2, v->f), yb = filt(type, xb, g, k2, v->m1);
+            y = ya + yb; ys = (ya - yb) * width;
+        } else y = filt(type, x, g, k2, v->f);
         y = softclip(y * 1.5f);
         adsr(&v->fenv, &v->fstage, gate, fa, fd, fs, fr);
         adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
@@ -283,10 +411,178 @@ static void run_analog(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, 
             y = d;
         }
         bus[i] += y;
+        if (wide) side[i] += ys * v->aenv * level * trem;
     }
-    if (!(v->s1a < 50.0f && v->s1a > -50.0f) || !(v->s2a < 50.0f && v->s2a > -50.0f) ||   /* never run away */
-        !(v->s1b < 50.0f && v->s1b > -50.0f) || !(v->s2b < 50.0f && v->s2b > -50.0f))
-        v->s1a = v->s1b = v->s2a = v->s2b = 0.0f;
+    for (k = 0; k < 4u; k++)                            /* never run away */
+        if (!(v->f[k] < 50.0f && v->f[k] > -50.0f) || !(v->m1[k] < 50.0f && v->m1[k] > -50.0f)) {
+            for (i = 0; i < 4u; i++) v->f[i] = v->m1[i] = 0.0f;
+            break;
+        }
+}
+
+/* ---- RESONATOR: six modes of a body (two-pole resonators), struck, plucked, bowed or breathed into ---- */
+static const float MODE_ST[RM_N][6] = {                 /* each mode, in semitones above the note */
+    {0.0f, 12.0f, 19.02f, 24.0f, 27.86f, 31.02f},       /* STRING: the harmonics */
+    {0.0f, 17.55f, 29.21f, 37.91f, 44.85f, 50.64f},     /* BAR: free at both ends (1, 2.76, 5.40, 8.93 ...) */
+    {-12.0f, 0.0f, 3.01f, 7.02f, 12.0f, 16.94f},        /* BELL: the hum, the prime, the tierce, the quint, the nominal */
+    {0.0f, 17.27f, 28.39f, 36.38f, 42.89f, 48.34f},     /* BOWL: a singing bowl (1, 2.71, 5.15, 8.17 ...) */
+    {0.0f, 14.57f, 25.05f, 32.74f, 38.75f, 43.73f},     /* GLASS: a wine glass (1, 2.32, 4.25, 6.63 ...) */
+    {0.0f, 8.07f, 13.14f, 14.39f, 16.89f, 18.54f},      /* MEMBRANE: a drum's head (1, 1.59, 2.14, 2.30 ...) */
+    {0.0f, 19.02f, 27.86f, 33.69f, 38.04f, 41.51f},     /* TUBE: closed at one end, the odd harmonics */
+    {0.0f, 4.0f, 7.02f, 12.0f, 16.0f, 19.02f},          /* CHORD: a major chord, an octave up again */
+};
+float reson_mode(const uint8_t *q, uint32_t k, float *st)   /* (the drawing) mode k: semitones above the note, its level */
+{
+    float bright = (float)q[R_BRIGHT] * (1.0f / 127.0f), pos = 0.02f + (float)q[R_POS] * (0.48f / 127.0f), r, a, sp;
+    *st = MODE_ST[q[R_MODEL] % RM_N][k % 6u] * (1.0f + (float)((int32_t)q[R_STRETCH] - 64) * (0.15f / 64.0f));
+    r = inc_of(60.0f + *st) / inc_of(60.0f);
+    a = (1.0f - bright) / (r > 0.5f ? r : 0.5f) + bright * 0.8f;
+    sp = sine((float)(k % 6u + 1u) * pos * 0.5f);
+    return a * (0.25f + 0.75f * (sp < 0.0f ? -sp : sp));
+}
+static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side)
+{
+    uint32_t i, k, nm = 0, ex = q[R_EXCITER] % RX_N, model = q[R_MODEL] % RM_N, imp = ex == RX_MALLET || ex == RX_PLUCK;
+    float c1[6], c2[6], gi[6], sg[6], p, base, T, rel, l1, level, bright = (float)q[R_BRIGHT] * (1.0f / 127.0f);
+    float damp = (float)q[R_DAMP] * (1.0f / 127.0f), hard = (float)q[R_HARD] * (1.0f / 127.0f);
+    float pos = 0.02f + (float)q[R_POS] * (0.48f / 127.0f), stretch = (float)((int32_t)q[R_STRETCH] - 64) * (0.15f / 64.0f);
+    float nmix = (float)q[R_NOISE] * (1.0f / 127.0f), width = (float)q[R_WIDTH] * (1.0f / 127.0f), W, cpl, lpc, mal, plk, peak = 0.0f;
+    float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
+    float vel = v == &VO[KEYV] ? 0.8f : v->vel;
+    if (v->fresh) { v->astage = v->fstage = 1u; v->exc = 0.0f; v->penv = 1.0f; v->fresh = 0; }   /* (the modes ring on: struck again) */
+    if (!v->astage && !gate) { v->pitch = target; return; }
+    glide(v, q, target);
+    v->lfo1 += OSS_LFO[q[A_L1RATE]] * (float)n;
+    if (v->lfo1 >= 1.0f) { v->lfo1 -= 1.0f; v->lfo_r = rnd_f(v); }
+    l1 = lfo_wave(q[A_L1WAVE] & 3u, v->lfo1, v->lfo_r);
+    {
+        float d = (float)q[A_L1PITCH] * (1.0f / 127.0f);
+        p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l1 * d * d * 2.0f + v->pofs;
+    }
+    bright += l1 * (float)q[A_L1CUT] * (0.5f / 127.0f);
+    bright = bright < 0.0f ? 0.0f : bright > 1.0f ? 1.0f : bright;
+    base = inc_of(p);
+    T = OSS_ENVT[40u + (uint32_t)q[R_DECAY] * 87u / 127u];   /* 17 ms .. 30 s */
+    rel = gate || !imp ? 1000.0f : OSS_ENVT[q[A_AR]];     /* let go: a struck body is damped to RELEASE */
+    for (k = 0; k < 6u; k++) {
+        float st = MODE_ST[model][k] * (1.0f + stretch), pm = p + st, inc, r, ti, R, a, s, c;
+        if (pm > 127.0f || (inc = inc_of(pm)) > 0.42f) { gi[k] = 0.0f; c1[k] = c2[k] = 0.0f; sg[k] = 0.0f; continue; }
+        nm = k + 1u;
+        r = inc / base;
+        ti = T / (1.0f + damp * 0.6f * (r - 1.0f));
+        if (ti > rel) ti = rel;
+        R = 1.0f - 6.9078f / (ti * 44100.0f);
+        R = R < 0.0f ? 0.0f : R;
+        c = sine(inc + 0.25f); s = sine(inc);
+        c1[k] = 2.0f * R * c; c2[k] = R * R;
+        a = (1.0f - bright) / (r > 0.5f ? r : 0.5f) + bright * 0.8f;   /* BRIGHT: the higher modes as loud as the first */
+        a *= 0.25f + 0.75f * (sine((float)(k + 1u) * pos * 0.5f) < 0.0f ? -sine((float)(k + 1u) * pos * 0.5f) : sine((float)(k + 1u) * pos * 0.5f));
+        gi[k] = a * s * (imp ? 1.0f : 1.4f * sqrt_f(1.0f - R) * 8.0f);
+        sg[k] = (k & 1u) ? -width : width;
+    }
+    W = (0.4f + (1.0f - hard) * 6.0f) * 44.1f;          /* the mallet: its contact, 0.4 .. 6.4 ms */
+    cpl = OSS_DECAY[(uint32_t)((1.0f - hard) * 40.0f)];   /* the pluck's burst */
+    lpc = 0.05f + hard * hard * 0.9f;                  /* the exciter's brightness */
+    mal = 2.0f / W;                                     /* (a softer mallet is longer, not louder) */
+    plk = 1.2f / sqrt_f(1.0f / (cpl > 0.00001f ? cpl : 0.00001f)) / sqrt_f(lpc);   /* (and a longer pluck) */
+    level = level_of(v, q) * 0.35f;
+    for (i = 0; i < n; i++) {
+        float x, y = 0.0f, ys = 0.0f, nz = rnd_f(v);
+        switch (ex) {
+        case RX_MALLET:
+            x = v->exc < W ? (0.5f - 0.5f * sine(v->exc / W + 0.25f)) * (1.0f + nz * hard * hard * 0.6f) * mal : 0.0f;
+            break;
+        case RX_PLUCK:
+            v->pk[0] += lpc * (nz - v->pk[0]);
+            x = v->pk[0] * v->penv * plk;
+            v->penv -= v->penv * cpl;
+            break;
+        default:                                        /* BOW: dark noise; BREATH: brighter; both by the envelope */
+            adsr(&v->fenv, &v->fstage, gate, aa, ad, as, ar);
+            v->pk[0] += (ex == RX_BOW ? lpc * 0.3f : lpc) * (nz - v->pk[0]);
+            x = v->pk[0] * v->fenv;
+            break;
+        }
+        v->exc += 1.0f;
+        x *= vel;
+        for (k = 0; k < nm; k++) {
+            float m = c1[k] * v->m1[k] - c2[k] * v->m2[k] + x * gi[k];
+            v->m2[k] = v->m1[k]; v->m1[k] = m;
+            y += m; ys += m * sg[k];
+        }
+        y += x * nmix * 0.5f;
+        y *= level;
+        bus[i] += y;
+        if (side && width > 0.0f) side[i] += ys * level;
+        peak = peak > (y < 0.0f ? -y : y) ? peak : (y < 0.0f ? -y : y);
+    }
+    if (v->exc > 4.0e6f) v->exc = 4.0e6f;
+    v->loud = peak;
+    for (k = 0; k < 6u; k++) if (!(v->m1[k] < 50.0f && v->m1[k] > -50.0f)) { for (i = 0; i < 6u; i++) v->m1[i] = v->m2[i] = 0.0f; break; }
+    if (!gate && peak < 0.00002f && (imp ? v->exc > W : !v->fstage)) { v->astage = 0; for (k = 0; k < 6u; k++) v->m1[k] = v->m2[k] = 0.0f; }
+    v->aenv = peak > 1.0f ? 1.0f : peak * 4.0f;         /* (for the screen and the voice taking: how loud it rings) */
+}
+
+/* ---- TEXTURE: noise through three resonant bands at the note (or a chord on it), wandering; wind, sea, rain ---- */
+static const int8_t TX_ST[TB_N][3] = {{0, 0, 0}, {0, 12, 24}, {0, 7, 19}, {0, 4, 7}, {0, 3, 7}, {0, 5, 7}, {0, 1, 2}, {0, 7, 16}};
+static void run_texture(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side)
+{
+    uint32_t i, b, nb = q[TX_CHORD] % TB_N == TB_ONE ? 1u : 3u, col = q[TX_COLOR] % TC_N;
+    float p, l1, g[3], k, kn, tone, air, width, gust, level, dens = (float)q[TX_DENSITY] * (1.0f / 127.0f);
+    float mo = (float)q[TX_MOTION] * (1.0f / 127.0f), wa = (float)q[TX_WANDER] * (1.0f / 127.0f), dprob, flick;
+    float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
+    if (v->fresh) { v->astage = 1u; v->fresh = 0; }
+    if (!v->astage && !gate) { v->pitch = target; return; }
+    glide(v, q, target);
+    v->lfo1 += OSS_LFO[q[A_L1RATE]] * (float)n;
+    if (v->lfo1 >= 1.0f) { v->lfo1 -= 1.0f; v->lfo_r = rnd_f(v); }
+    l1 = lfo_wave(q[A_L1WAVE] & 3u, v->lfo1, v->lfo_r);
+    p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l1 * (float)q[A_L1PITCH] * (12.0f / 127.0f) + v->pofs;
+    for (b = 0; b < 3u; b++) {                          /* WANDER: each band heads somewhere new, as fast as MOTION */
+        if (v->clock <= 0.0f) { v->wt[b] = rnd_f(v) * wa * 7.0f; if (b == 2u) v->clock = (2.2f - mo * 2.0f) * 2756.0f; }
+        v->wd[b] += (v->wt[b] - v->wd[b]) * (0.0004f + mo * 0.006f);
+        g[b] = lerp_tab(OSS_G, 143u, p + (float)TX_ST[q[TX_CHORD] % TB_N][b] + v->wd[b]);
+    }
+    v->clock -= 1.0f;
+    if (v->penv <= 0.0f || rnd_f(v) > 0.995f) v->penv = 0.5f + 0.5f * rnd_f(v);   /* GUSTS: the wind rising and falling */
+    v->exc += (v->penv - v->exc) * 0.002f;
+    gust = 1.0f - (float)q[TX_GUSTS] * (0.85f / 127.0f) * (0.5f + 0.5f * v->exc);
+    k = 2.0f - (float)q[TX_RES] * (1.97f / 127.0f);
+    kn = sqrt_f(k) * 1.6f;
+    tone = (float)q[TX_TONE] * (1.0f / 127.0f) + l1 * (float)q[A_L1CUT] * (0.5f / 127.0f);
+    tone = tone < 0.0f ? 0.0f : tone > 1.0f ? 1.0f : tone;
+    tone = 0.02f + 0.98f * tone * tone;
+    air = (float)q[TX_AIR] * (1.0f / 127.0f);
+    width = (float)q[TX_WIDTH] * (1.0f / 127.0f);
+    dprob = 0.00005f + dens * dens * 0.02f;
+    flick = col == TC_DUST ? 0.0f : dens;
+    level = level_of(v, q) * 2.5f;
+    if (v->nenv <= 0.0f || v->nenv > 1.0f || flick <= 0.0f) v->nenv = 1.0f;
+    else if (rnd_f(v) > 0.92f) v->nenv = 1.0f - flick * (0.5f + 0.5f * rnd_f(v));   /* DENSITY on steady noise: grains */
+    for (i = 0; i < n; i++) {
+        float w = rnd_f(v), nz, y = 0.0f, ys = 0.0f, bp, o[3];
+        switch (col) {
+        case TC_PINK:                                   /* (Paul Kellet's three poles) */
+            v->pk[0] = 0.99765f * v->pk[0] + w * 0.0990460f; v->pk[1] = 0.96300f * v->pk[1] + w * 0.2965164f;
+            v->pk[2] = 0.57000f * v->pk[2] + w * 1.0526913f;
+            nz = (v->pk[0] + v->pk[1] + v->pk[2] + w * 0.1848f) * 0.3f;
+            break;
+        case TC_RUMBLE: v->pk[0] = 0.985f * v->pk[0] + w * 0.12f; nz = v->pk[0] * 2.5f; break;
+        case TC_DUST: nz = (rnd_f(v) * 0.5f + 0.5f) < dprob ? (w < 0.0f ? -1.3f : 1.3f) : 0.0f; break;
+        default: nz = w; break;
+        }
+        nz *= v->nenv;
+        for (b = 0; b < nb; b++) { svf(nz, g[b], k, &v->m1[b], &v->m2[b], &bp); o[b] = bp * kn; y += o[b]; }
+        if (nb == 3u) ys = (o[1] - o[2]) * width * 0.8f;
+        else y *= 1.5f;
+        y = y * 0.6f + nz * air * 0.35f;
+        v->tl[0] += tone * (y - v->tl[0]); v->tl[1] += tone * (ys - v->tl[1]);
+        adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
+        y = v->tl[0] * v->aenv * level * gust;
+        bus[i] += y;
+        if (side && nb == 3u) side[i] += v->tl[1] * v->aenv * level * gust;
+    }
+    for (b = 0; b < 3u; b++) if (!(v->m1[b] < 50.0f && v->m1[b] > -50.0f) || !(v->m2[b] < 50.0f && v->m2[b] > -50.0f)) { v->m1[b] = v->m2[b] = 0.0f; }
 }
 
 /* ---- FM: which operators each one hears (bit j: OP j + 1), and the ones heard ---- */
@@ -320,7 +616,7 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
     l = lfo_wave(0, v->lfo1, 0.0f);
     {
         float d = (float)q[F_VIB] * (1.0f / 127.0f);
-        p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l * d * d * 2.0f;
+        p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l * d * d * 2.0f + v->pofs;
     }
     {
         float ib = inc_of(p);
@@ -379,7 +675,7 @@ static int tuned_by_note(uint32_t drum)                /* on a track: the note t
 static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
     uint32_t i, k, drum = q[D_DRUM] < DR_N ? q[D_DRUM] : DR_KICK, dk = q[D_DECAY];
-    float up = semis(q[S_TUNE]) + semis(q[D_TUNE]), tone = (float)q[D_TONE] * (1.0f / 127.0f);
+    float up = semis(q[S_TUNE]) + semis(q[D_TUNE]) + v->pofs, tone = (float)q[D_TONE] * (1.0f / 127.0f);
     float snap = (float)q[D_SNAP] * (1.0f / 127.0f), punch = (float)q[D_PUNCH] * (1.0f / 127.0f);
     float level, base, cd, cn, cp, g, kq;
     if (drum == DR_KIT) {
@@ -393,7 +689,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         v->fresh = 0;
         v->astage = 1u; v->aenv = 1.0f; v->penv = 1.0f; v->nenv = 1.0f; v->clock = 0.0f; v->choke = 0;
         for (k = 0; k < 6u; k++) v->ph[k] = 0.0f;
-        v->s1a = v->s1b = v->s2a = v->s2b = 0.0f;
+        v->f[0] = v->f[1] = v->f[2] = v->f[3] = 0.0f;
         v->fb1 = v->fb2 = 0.0f;
     }
     if (!v->astage) return;
@@ -430,13 +726,13 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                     m += v->ph[k] < 0.5f ? 1.0f : -1.0f;
                 }
                 m = m * (1.0f / 6.0f) * (1.0f - sn) + nz * sn;
-                lp = svf(m, g, kq, &v->s1a, &v->s1b, &bp);
+                lp = svf(m, g, kq, &v->f[0], &v->f[1], &bp);
                 y = (m - lp) * v->aenv * (drum == DR_CYMBAL ? 2.0f : 2.4f);
                 break;
             }
             case DR_CLAP: {                             /* three bursts 10 ms apart, then the tail */
                 float e;
-                svf(nz, g, kq, &v->s1a, &v->s1b, &bp);
+                svf(nz, g, kq, &v->f[0], &v->f[1], &bp);
                 if (v->clock < 1323.0f) e = 1.0f - (float)((uint32_t)v->clock % 441u) * (1.0f / 441.0f);
                 else e = v->aenv;
                 y = bp * e * 1.6f;
@@ -445,7 +741,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 break;
             }
             case DR_SNARE: {                            /* a body and the noise */
-                svf(nz, g, kq, &v->s1a, &v->s1b, &bp);
+                svf(nz, g, kq, &v->f[0], &v->f[1], &bp);
                 f = inc * (1.0f + 0.3f * punch * v->penv);
                 v->ph[0] += f;
                 if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
@@ -455,7 +751,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
             case DR_RIM: {                              /* two short sines (a third apart, the low one quieter), a click */
                 v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
                 v->ph[1] += inc * 0.34f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
-                svf(nz, g, 1.0f, &v->s1a, &v->s1b, &bp);
+                svf(nz, g, 1.0f, &v->f[0], &v->f[1], &bp);
                 y = (sine(v->ph[0]) * (0.7f + tone * 0.3f) + sine(v->ph[1]) * 0.45f) * v->aenv + bp * v->penv * v->penv * snap * 1.2f;
                 break;
             }
@@ -464,7 +760,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
                 v->ph[1] += inc * 1.48f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
                 m = (v->ph[0] < 0.5f ? 0.5f : -0.5f) + (v->ph[1] < 0.5f ? 0.5f : -0.5f);
-                svf(m, g, kq, &v->s1a, &v->s1b, &bp);
+                svf(m, g, kq, &v->f[0], &v->f[1], &bp);
                 y = bp * (v->aenv * 0.7f + v->penv * 0.6f) * 1.5f;
                 break;
             }
@@ -485,7 +781,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 v->fb1 = m1;
                 m2 = sine(v->ph[2] + m1 * (0.5f + tone * 2.0f));
                 v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
-                svf(nz, g, 1.2f, &v->s2a, &v->s2b, &bp);
+                svf(nz, g, 1.2f, &v->f[2], &v->f[3], &bp);
                 y = (sine(v->ph[0] + m2 * (1.0f + punch * 2.0f * v->penv)) * v->aenv + bp * snap * v->nenv * 0.8f) * 0.6f;
                 break;
             }
@@ -506,36 +802,67 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         }
     }
     if (v->aenv < 0.0005f && (drum != DR_SNARE || v->nenv < 0.0005f) && (drum != DR_CLAP || v->clock >= 1323.0f)) v->astage = 0;
-    if (!(v->s1a < 50.0f && v->s1a > -50.0f) || !(v->s1b < 50.0f && v->s1b > -50.0f)) v->s1a = v->s1b = 0.0f;
-    if (!(v->s2a < 50.0f && v->s2a > -50.0f) || !(v->s2b < 50.0f && v->s2b > -50.0f)) v->s2a = v->s2b = 0.0f;
+    if (!(v->f[0] < 50.0f && v->f[0] > -50.0f) || !(v->f[1] < 50.0f && v->f[1] > -50.0f)) v->f[0] = v->f[1] = 0.0f;
+    if (!(v->f[2] < 50.0f && v->f[2] > -50.0f) || !(v->f[3] < 50.0f && v->f[3] > -50.0f)) v->f[2] = v->f[3] = 0.0f;
     if (!(v->fb1 < 2.0f && v->fb1 > -2.0f)) v->fb1 = 0.0f;
 }
 
-static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK])
+static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
+static float tape_p[NTRACK];                            /* TAPE: each track's wow and flutter now (semitones) */
+static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[BLK])
 {
     voice_t *v = &VO[vi];
     uint8_t q[NS];
-    uint32_t gate, i, engine;
-    float target;
-    const uint8_t *src = Q[v->trk % NSEQ];
+    uint32_t gate, i, engine, t = v->trk % NSEQ;
+    float target, before, *sd = t < NTRACK ? side[t] : 0;
+    const uint8_t *src = Q[t];
     begin(v, &gate, &target);
     if (vi != KEYV && v->gate_left > 0) v->gate_left -= (int32_t)n;
+    if (v->dk_n) {                                      /* a note it played before this one: its last sample, fading out */
+        uint32_t m = v->dk_n < n ? v->dk_n : n;
+        float *db = bus[v->dk_t % NSEQ];
+        for (i = 0; i < m; i++) db[i] += v->dk_y * (float)(v->dk_n - i) * (1.0f / 220.0f);
+        v->dk_n = (uint16_t)(v->dk_n - m);
+    }
     if (!v->astage && !gate && !v->fresh) { v->pitch = target; return; }   /* silent: costs nothing */
     for (i = 0; i < NS; i++) q[i] = src[i];
     engine = q[S_ENGINE] < E_N ? q[S_ENGINE] : E_ANALOG;
+    if (vi >= LV0) engine = E_DRUMS;                    /* (a lane: always a drum) */
+    if (v->fresh && v->eng != engine) {                 /* another engine than it played last: its states from nothing */
+        for (i = 0; i < 6u; i++) v->m1[i] = v->m2[i] = 0.0f;
+        for (i = 0; i < 4u; i++) v->f[i] = 0.0f;
+        for (i = 0; i < 3u; i++) { v->wd[i] = v->wt[i] = v->pk[i] = 0.0f; v->uni[i] = 1.0f; }
+        v->tl[0] = v->tl[1] = v->exc = v->penv = v->nenv = v->clock = v->fenv = v->aenv = 0.0f;
+        v->eng = (uint8_t)engine;
+    }
     if (vi != KEYV && (v->lockc || v->lockd)) {          /* a step's locks, for this note */
         uint8_t c = (uint8_t)(v->lockc - 1u > 127u ? 127u : v->lockc - 1u), d = (uint8_t)(v->lockd - 1u > 127u ? 127u : v->lockd - 1u);
-        if (v->lockc) q[engine == E_FM ? F_BRIGHT : engine == E_DRUMS ? D_TONE : A_CUTOFF] = c;
+        if (v->lockc) q[engine == E_FM ? F_BRIGHT : engine == E_DRUMS ? D_TONE : engine == E_RESON ? R_BRIGHT : engine == E_TEXTURE ? TX_TONE : A_CUTOFF] = c;
         if (v->lockd) {
             if (engine == E_FM) q[F_AD] = d;
             else if (engine == E_DRUMS) q[D_DECAY] = d;
+            else if (engine == E_RESON) q[R_DECAY] = d;
             else q[A_AD] = q[A_FD] = d;
         }
     }
-    if (vi >= LV0) engine = E_DRUMS;                    /* (a lane: always a drum) */
-    if (engine == E_FM) run_fm(v, n, q, gate, target, bus[v->trk % NSEQ]);
-    else if (engine == E_DRUMS) run_drums(v, n, q, bus[v->trk % NSEQ]);
-    else run_analog(v, n, q, gate, target, bus[v->trk % NSEQ]);
+    if (q[S_DRIFT] && engine != E_DRUMS) {             /* DRIFT: each note a little out, wandering slowly */
+        float d = (float)q[S_DRIFT] * (1.0f / 127.0f), depth = d * d * 0.35f;
+        if (v->fresh) { v->dr = v->drt = rnd_f(v) * depth; v->drn = 0; }
+        if (v->drn == 0u) { v->drt = rnd_f(v) * depth; v->drn = (uint16_t)(800u + (v->noise >> 20)); }
+        v->drn--;
+        v->dr += (v->drt - v->dr) * 0.002f;
+    } else v->dr = 0.0f;
+    v->pofs = v->dr + (t < NTRACK ? tape_p[t] : 0.0f);
+    before = bus[t][n - 1u];
+    switch (engine) {
+    case E_FM: run_fm(v, n, q, gate, target, bus[t]); break;
+    case E_DRUMS: run_drums(v, n, q, bus[t]); break;
+    case E_RESON: run_reson(v, n, q, gate, target, bus[t], sd); break;
+    case E_TEXTURE: run_texture(v, n, q, gate, target, bus[t], sd); break;
+    default: run_sub(v, n, q, gate, target, bus[t], sd, engine); break;
+    }
+    v->last_y = bus[t][n - 1u] - before;
+    if (engine != E_RESON) v->loud = v->aenv;
 }
 
 static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
@@ -545,8 +872,9 @@ static void job(uint32_t arg)                           /* (the second core) voi
     uint32_t i, t;
     (void)arg;
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;   /* (only the ones sounding: */
-    for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1);                                   /*  no other is written or read) */
-    for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1);
+    for (t = 0; t < NTRACK; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;  /*  no other is written or read) */
+    for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1, side1);
+    for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1, side1);
     for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
     if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fx_n);   /* (a block behind: 0.36 ms) */
 }
@@ -555,6 +883,12 @@ void voice_block(int32_t *out, uint32_t n)
 {
     uint32_t i, t, on1 = 0;
     if (n > BLK) n = BLK;
+    if (hush_req != hush_seen) {                        /* ALL SOUND OFF: every voice, its tail too, now */
+        hush_seen = hush_req;
+        for (i = 0; i < NVO; i++) { VO[i].astage = VO[i].fstage = 0; VO[i].aenv = VO[i].fenv = 0.0f; VO[i].gate_left = 0; VO[i].fresh = 0; VO[i].dk_n = 0;
+                                    for (t = 0; t < 6u; t++) VO[i].m1[t] = VO[i].m2[t] = 0.0f; }
+        for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
+    }
     VO[KEYV].trk = key_trk;
     for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
         if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; voice_note(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
@@ -566,22 +900,47 @@ void voice_block(int32_t *out, uint32_t n)
             voice_live_all(t, Q[t]);
             q_ok[t] = 1u;
         }
+        if (v->dk_n && !q_ok[v->dk_t % NSEQ]) { voice_live_all(v->dk_t % NSEQ, Q[v->dk_t % NSEQ]); q_ok[v->dk_t % NSEQ] = 1u; }
+    }
+    for (t = 0; t < NTRACK; t++) {                      /* TAPE: each track's wow (0.55 Hz) and flutter (6.3 Hz), as pitch */
+        static float tw[NTRACK], tf[NTRACK];
+        float d = q_ok[t] ? (float)Q[t][S_TAPE] * (1.0f / 127.0f) : 0.0f;
+        tw[t] += 0.55f * (float)n * (1.0f / 44100.0f); if (tw[t] >= 1.0f) tw[t] -= 1.0f;
+        tf[t] += 6.3f * (float)n * (1.0f / 44100.0f); if (tf[t] >= 1.0f) tf[t] -= 1.0f;
+        tape_p[t] = d * (0.11f * sine(tw[t]) + 0.035f * sine(tf[t]) * (0.7f + 0.3f * sine(tw[t] * 3.0f)));
+    }
+    {                                                   /* SWARM: 28 oscillators in all, the quietest swarms thinned first */
+        uint32_t nsw = 0, sum = 0, idx[NPOOL + 1u], j;
+        for (i = 0; i <= NPOOL; i++) {
+            voice_t *v = &VO[i];
+            if ((v->astage || v->fresh || (i == KEYV && v->k_gate)) && Q[v->trk % NSEQ][S_ENGINE] == E_SWARM) { v->uni_n = 7u; idx[nsw++] = i; sum += 7u; }
+        }
+        while (sum > 28u) {
+            uint32_t best = NVO;
+            float lo = 1e9f;
+            for (j = 0; j < nsw; j++) { voice_t *v = &VO[idx[j]]; if (v->uni_n > 3u && v->loud + (float)v->uni_n * 0.0001f < lo) { lo = v->loud + (float)v->uni_n * 0.0001f; best = idx[j]; } }
+            if (best == NVO) break;
+            VO[best].uni_n = (uint8_t)(VO[best].uni_n - 2u); sum -= 2u;
+        }
     }
     job_n = n;
     fx_setup();                                         /* (the tempo, the knobs: read here, on this core) */
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
-    for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0);
-    for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0);
+    for (t = 0; t < NTRACK; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
+    for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0, side0);
+    for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0, side0);
     if (on1 && H->c1_wait() != 0) job(0);               /* (core 1 did not finish: done here, from the start) */
     for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = 0.0f;
-    for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi; pan; sends */
+    for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi, tape; pan; sends */
         const uint8_t *q;
-        float gl, gr, dr, sd, sr, sc, qn = 0.0f;
+        float gl, gr, dr, sd, sr, sc, qn = 0.0f, tp = 0.0f, tpc = 1.0f;
         uint32_t hold;
+        static float tlp[NTRACK][2];
         if (!q_ok[t]) { ins_cnt[t] = 0; continue; }
         q = Q[t];
+        if (t < NTRACK && q[S_TAPE]) { tp = (float)q[S_TAPE] * (1.0f / 127.0f); tpc = 1.0f - tp * 0.7f; }
         dr = 1.0f + (float)q[S_DRIVE] * (6.0f / 127.0f);
         if (q[S_CRUSH]) qn = (float)(1u << (15u - (uint32_t)q[S_CRUSH] * 13u / 127u));   /* 16 bits .. 3 */
         hold = 1u + (uint32_t)q[S_LOFI] / 4u;
@@ -596,6 +955,15 @@ void voice_block(int32_t *out, uint32_t n)
                 if (ins_cnt[t] == 0u) { ins_hold[t] = x; ins_cnt[t] = hold; }
                 ins_cnt[t]--;
                 x = ins_hold[t];
+            }
+            if (t < NTRACK) {                           /* the side (SWARM, RESONATOR, TEXTURE wide); TAPE: warm and dull */
+                float s = side0[t][i] + side1[t][i];
+                if (tp > 0.0f) {
+                    x = softclip(x * (1.0f + tp * 1.5f)) * (1.0f / (1.0f + tp * 0.4f));
+                    tlp[t][0] += tpc * (x - tlp[t][0]); tlp[t][1] += tpc * (s - tlp[t][1]);
+                    x = tlp[t][0]; s = tlp[t][1];
+                }
+                mixl[i] += s; mixr[i] -= s;
             }
             mixl[i] += x * gl;
             mixr[i] += x * gr;
@@ -632,16 +1000,21 @@ uint32_t voice_idle(void)
     return fx_idle();
 }
 
-static uint32_t take_voice(void)                         /* a free voice; else the one let go longest ago; else the oldest */
+static uint32_t take_voice(void)                         /* a free voice; else the quietest let go; else the oldest */
 {
-    uint32_t i, best = NPOOL, oldest = 0, bage = 0xFFFFFFFFu, oage = 0xFFFFFFFFu;
+    uint32_t i, best = NPOOL, oldest = 0, oage = 0xFFFFFFFFu;
+    float lo = 1e9f;
     for (i = 0; i < NPOOL; i++) {
         const voice_t *v = &VO[i];
         if (!v->astage && v->gate_left <= 0 && !v->fresh) return i;
-        if (v->gate_left <= 0 && v->age < bage) { bage = v->age; best = i; }
+        if (v->gate_left <= 0 && !v->fresh && v->loud < lo) { lo = v->loud; best = i; }
         if (v->age < oage) { oage = v->age; oldest = i; }
     }
     return best < NPOOL ? best : oldest;
+}
+static void steal(voice_t *v)                           /* a voice still sounding, taken: its last sample fades in 5 ms */
+{
+    if (v->astage && (v->last_y > 0.0001f || v->last_y < -0.0001f)) { v->dk_y = v->last_y; v->dk_t = v->trk; v->dk_n = 220u; }
 }
 
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd)
@@ -677,6 +1050,7 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     for (u = 0; u < NTRACK; u++) if (main_of[u] == i && u != t) main_of[u] = NPOOL;   /* (taken from another track) */
     if (!(flags & N_POLY)) main_of[t] = (uint8_t)i;
     v = &VO[i];
+    if (v->trk != t || (v->eng != snd[S_ENGINE] && snd[S_ENGINE] < E_N)) steal(v);   /* (the same sound: it carries on) */
     if (!v->astage || v->trk != t) v->pitch = (float)pitch;   /* from silence (or another track): no glide */
     v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
     v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
@@ -742,19 +1116,34 @@ void voice_key(uint32_t t, uint32_t key, uint32_t vel)  /* main loop: a key down
     }
 }
 
+void voice_hush(void) { hush_req = hush_req + 1u; voice_keys_off(); }
+
 void voice_keys_off(void)
 {
     n_held = 0;
     VO[KEYV].k_gate = 0u;
 }
 
+float env_time(uint32_t v) { return OSS_ENVT[v & 127u]; }
+uint32_t env_old(uint32_t v)                            /* before: 1 ms * 8000 ^ (v / 127); the same up to 100 */
+{
+    float t = OSS_ENVT[100];
+    uint32_t j;
+    if (v <= 100u) return v;
+    for (j = 100u; j < v; j++) t *= 1.073337f;          /* (8000 ^ (1 / 127)) */
+    for (j = 100u; j < 127u && OSS_ENVT[j + 1u] - t < t - OSS_ENVT[j]; j++) {}
+    return j;
+}
+
 void voice_init(void)
 {
-    uint32_t i;
+    uint32_t i, k;
     for (i = 0; i < NVO; i++) {
         voice_t *v = &VO[i];
         v->k_note = v->note = 60u; v->pitch = 60.0f;
         v->noise = 0x12345678u + i * 0x9E3779B9u;
+        for (k = 0; k < 8u; k++) v->ph[k] = (float)((v->noise >> (k * 3u)) & 255u) * (1.0f / 256.0f);   /* (a swarm: not in phase) */
+        v->uni[0] = v->uni[1] = v->uni[2] = 1.0f; v->uni_n = 7u;
         if (i >= LV0) v->trk = (uint8_t)(NTRACK + i - LV0);
     }
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;

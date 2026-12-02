@@ -26,8 +26,15 @@ def g(p):
     return math.tan(math.pi * fc / FS)
 table("OSS_G", [g(p) for p in range(145)])
 
-# envelope: one-pole coefficient per sample, time 1 ms .. 8 s over param 0..127
-table("OSS_ENV", [1 - math.exp(-1 / (0.001 * 8000 ** (p / 127) * FS)) for p in range(128)])
+# envelope: a time per param, 1 ms .. 30 s: up to 100 as it always was (1 ms * 8000 ^ (p / 127): 1.2 s at 100), then
+# on to 30 s at 127 (an ambient swell, a long tail); its one-pole coefficient per sample, and the time itself
+def env_s(p):
+    if p <= 100:
+        return 0.001 * 8000 ** (p / 127)
+    t100 = 0.001 * 8000 ** (100 / 127)
+    return t100 * (30.0 / t100) ** ((p - 100) / 27)
+table("OSS_ENV", [1 - math.exp(-1 / (env_s(p) * FS)) for p in range(128)])
+table("OSS_ENVT", [env_s(p) for p in range(128)])
 
 # glide: one-pole coefficient per 16-frame block, time 0 .. ~2 s (param 0 = off)
 table("OSS_GLIDE", [1.0] + [1 - math.exp(-16 / (0.002 * 1000 ** (p / 127) * FS)) for p in range(1, 128)])
@@ -40,6 +47,74 @@ table("OSS_SIN", [math.sin(2 * math.pi * i / 2048) for i in range(2048)])
 
 # a drum's or an FM operator's decay: one-pole coefficient per sample, 5 ms .. 4 s over param 0..127
 table("OSS_DECAY", [1 - math.exp(-1 / (0.005 * 800 ** (p / 127) * FS)) for p in range(128)])
+
+# WAVETABLE: 8 tables of 4 frames, each one cycle in 256 (up to 32 harmonics) and in 64 (up to 8: higher notes), int16
+import numpy as np
+NH = 32
+def from_harm(amps, phases=None):
+    amps = np.asarray(amps, float)
+    k = np.arange(1, len(amps) + 1)
+    def render(n, top):
+        t = np.arange(n) / n
+        y = np.zeros(n)
+        for i in range(min(top, len(amps))):
+            ph = 0.0 if phases is None else phases[i]
+            y += amps[i] * np.sin(2 * np.pi * k[i] * t + ph)
+        return y
+    return render
+def from_wave(f):                                       # a wave drawn as a function of t: its first 32 harmonics
+    t = np.arange(4096) / 4096
+    c = np.fft.rfft(f(t)) / 2048
+    amps = np.abs(c[1:NH + 1]); ph = np.angle(c[1:NH + 1]) + np.pi / 2
+    return from_harm(amps, ph)
+def formant(f0, fs_bw):
+    k = np.arange(1, NH + 1)
+    a = np.zeros(NH)
+    for f, bw, g in fs_bw:
+        a += g * np.exp(-0.5 * ((k * f0 - f) / bw) ** 2)
+    return from_harm(a / np.maximum(1, k ** 0.3))
+def pulse(d):
+    k = np.arange(1, NH + 1)
+    a = 2 / (k * np.pi) * np.sin(k * np.pi * d)
+    return from_harm(np.abs(a), np.where(a < 0, np.pi, 0) + np.pi / 2)
+def sync(r):
+    return from_wave(lambda t: 2 * ((t * r) % 1.0) - 1)
+def fold(g):
+    def f(t):
+        x = np.sin(2 * np.pi * t) * g
+        for _ in range(6): x = np.where(x > 1, 2 - x, np.where(x < -1, -2 - x, x))
+        return x
+    return from_wave(f)
+k = np.arange(1, NH + 1).astype(float)
+WT = [
+    ("CLASSIC", [from_harm([1]), from_harm(np.where(k % 2 == 1, (-1.0) ** ((k - 1) // 2), 0) / k ** 2),
+                 from_harm(1 / k), from_harm(np.where(k % 2 == 1, 1 / k, 0))]),
+    ("GLASS", [from_harm([1] + [0] * 31)] + [from_harm(np.where(np.isin(k, [1, 3, 5, 8, 13, 21]), 1.0 / k ** (1.2 - 0.35 * j), 0.02 / k) ) for j in (1, 2, 3)]),
+    ("VOICE", [formant(130, [(300, 80, 1), (870, 90, 0.4), (2240, 120, 0.1)]), formant(130, [(500, 80, 1), (1000, 90, 0.5), (2600, 120, 0.15)]),
+               formant(130, [(800, 90, 1), (1150, 90, 0.6), (2900, 130, 0.2)]), formant(130, [(400, 80, 1), (2000, 110, 0.5), (2550, 120, 0.3)])]),
+    ("ORGAN", [from_harm(np.where(np.isin(k, [1]), 1, 0)), from_harm(np.where(np.isin(k, [1, 2, 4]), [1, 0.7, 0, 0.5] + [0] * 28, 0)),
+               from_harm(np.where(np.isin(k, [1, 2, 3, 4, 6]), 1 / np.sqrt(k), 0)), from_harm(np.where(np.isin(k, [1, 2, 3, 4, 5, 6, 8, 10, 12, 16]), 1 / k ** 0.4, 0))]),
+    ("PULSE", [pulse(0.5), pulse(0.34), pulse(0.2), pulse(0.08)]),
+    ("DIGITAL", [sync(1.0), sync(1.7), sync(2.6), sync(3.8)]),
+    ("SPECTRAL", [from_harm((0.5 + 0.5 * np.cos(2 * np.pi * k / 6 + j * np.pi / 2)) / k ** 0.6) for j in range(4)]),
+    ("FOLD", [fold(1.0), fold(2.0), fold(3.4), fold(5.0)]),
+]
+out.append("#define WT_N %d" % len(WT))
+out.append("/* " + ", ".join(n for n, _ in WT) + " (their names: oss_sound.c) */")
+for name, size, top in (("OSS_WT", 256, 32), ("OSS_WTH", 64, 8)):
+    out.append(f"static const int16_t {name}[WT_N][4][{size}] = {{")
+    for _, frames in WT:
+        out.append("    {")
+        for fr in frames:
+            full = fr(256, 32)
+            y = fr(size, top)
+            y = y / max(1e-9, np.max(np.abs(full))) * 0.95   # (each frame as loud as its full self)
+            y = np.clip(y, -1, 1)
+            vals = [int(round(v * 32767)) for v in y]
+            out.append("        {" + ", ".join(str(v) for v in vals) + "},")
+        out.append("    },")
+    out.append("};")
+    out.append("")
 
 out.append("#endif")
 Path(__file__).resolve().parent.parent.joinpath("src", "oss_tables.h").write_text("\n".join(out) + "\n")

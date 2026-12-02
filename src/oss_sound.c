@@ -1,13 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* OLDSCHOOL's sounds: what each of a track's 64 sound knobs is, the pages ENV shows them on, and the factory sounds.
  *   0-15   every engine's: ENGINE, LEVEL, PAN, VELOCITY, PITCH, FINE, GLIDE, the track's DRIVE, CRUSH and LO-FI,
- *          its DELAY, REVERB and CHORUS sends
+ *          its DELAY, REVERB and CHORUS sends, the factory sound it came from, DRIFT, TAPE
  *   16-63  the engine's own: ANALOG (two oscillators, a filter, two envelopes, two LFOs), FM (four operators),
- *          DRUMS (kick, snare, hats, clap, tom, rim, cowbell, cymbal, FM blip, metal, or a kit the note plays)
+ *          DRUMS (kick, snare, hats, clap, tom, rim, cowbell, cymbal, FM blip, metal, or a kit the note plays),
+ *          SWARM and WAVETABLE (ANALOG's, other oscillators), RESONATOR (a body's modes), TEXTURE (noise in bands)
  * and the drum machine's kits: each of its 8 lanes a DRUMS sound, with its own mix */
 #include "oss_eng.h"
 
-static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS"};
+static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS", "SWARM", "RESONATOR", "TEXTURE", "WAVETABLE"};
+static const char *const VOICES_NAME[3] = {"3", "5", "7"};
+static const char *const MODEL_NAME[RM_N] = {"STRING", "BAR", "BELL", "BOWL", "GLASS", "MEMBRANE", "TUBE", "CHORD"};
+static const char *const EXCITER_NAME[RX_N] = {"MALLET", "PLUCK", "BOW", "BREATH"};
+static const char *const COLOR_NAME[TC_N] = {"WHITE", "PINK", "RUMBLE", "DUST"};
+static const char *const CHORD_NAME[TB_N] = {"ONE", "OCTAVES", "FIFTHS", "MAJOR", "MINOR", "SUS", "CLUSTER", "OPEN"};
+static const char *const TABLE_NAME[NWT] = {"CLASSIC", "GLASS", "VOICE", "ORGAN", "PULSE", "DIGITAL", "SPECTRAL", "FOLD"};
 static const char *const WAVE_NAME[4] = {"SAW", "SQUARE", "TRIANGLE", "SINE"};
 static const char *const FTYPE_NAME[4] = {"LOW 12", "LOW 24", "HIGH", "BAND"};
 static const char *const LFOW_NAME[4] = {"TRIANGLE", "SQUARE", "SAW", "RANDOM"};
@@ -25,17 +32,56 @@ static const sp_t SP_COMMON[16] = {
     L("ENGINE", ENGINE_NAME, E_N), P("LEVEL", SF_NUM), P("PAN", SF_PAN), P("VELOCITY", SF_PCT),
     P("PITCH", SF_SEMI), P("FINE", SF_CENTS), P("GLIDE", SF_NUM), P("DRIVE", SF_PCT),
     P("CRUSH", SF_PCT), P("LO-FI", SF_PCT), P("DELAY", SF_PCT), P("REVERB", SF_PCT),
-    P("CHORUS", SF_PCT), {"PRESET", SF_NUM, 127, 0}, P("", SF_NUM), P("", SF_NUM),
+    P("CHORUS", SF_PCT), {"PRESET", SF_NUM, 127, 0}, P("DRIFT", SF_PCT), P("TAPE", SF_PCT),
 };
+#define T(n) {n, SF_TIME, 127, 0}
 static const sp_t SP_ANALOG[48] = {
     L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
     L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("TUNE", SF_SEMI), P("DETUNE", SF_CENTS),
     P("MIX", SF_PCT), {"SYNC", SF_ONOFF, 1, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
     P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
-    P("ATTACK", SF_NUM), P("DECAY", SF_NUM), P("SUSTAIN", SF_NUM), P("RELEASE", SF_NUM),
-    P("ATTACK", SF_NUM), P("DECAY", SF_NUM), P("SUSTAIN", SF_NUM), P("RELEASE", SF_NUM),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("CUTOFF", SF_PCT),
     P("RATE", SF_NUM), P("AMP", SF_PCT), P("SHAPE", SF_PCT), P("MIX", SF_PCT),
+};
+static const sp_t SP_SWARM[48] = {
+    L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
+    L("VOICES", VOICES_NAME, 3), P("DETUNE", SF_PCT), P("WIDTH", SF_PCT), P("MOTION", SF_PCT),
+    {0, 0, 0, 0}, {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
+    P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("CUTOFF", SF_PCT),
+    P("RATE", SF_NUM), P("AMP", SF_PCT), P("SHAPE", SF_PCT), P("SPREAD", SF_PCT),
+};
+static const sp_t SP_WAVE[48] = {
+    L("TABLE", TABLE_NAME, NWT), P("POSITION", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
+    {0, 0, 0, 0}, P("OFFSET", SF_BI), P("TUNE", SF_SEMI), P("DETUNE", SF_CENTS),
+    P("MIX", SF_PCT), {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
+    P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("CUTOFF", SF_PCT),
+    P("RATE", SF_NUM), P("AMP", SF_PCT), P("SCAN", SF_PCT), P("MIX", SF_PCT),
+};
+static const sp_t SP_RESON[48] = {
+    L("MODEL", MODEL_NAME, RM_N), L("EXCITER", EXCITER_NAME, RX_N), P("DECAY", SF_NUM), P("BRIGHT", SF_PCT),
+    P("DAMPING", SF_PCT), P("HARDNESS", SF_PCT), P("POSITION", SF_PCT), P("NOISE", SF_PCT),
+    P("STRETCH", SF_BI), P("WIDTH", SF_PCT), {0, 0, 0, 0}, {0, 0, 0, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("VIBRATO", SF_PCT), P("BRIGHT", SF_PCT),
+};
+static const sp_t SP_TEXTURE[48] = {
+    L("COLOR", COLOR_NAME, TC_N), P("DENSITY", SF_PCT), P("TONE", SF_PCT), P("AIR", SF_PCT),
+    L("CHORD", CHORD_NAME, TB_N), P("RESONANCE", SF_PCT), P("WIDTH", SF_PCT), P("MOTION", SF_PCT),
+    P("WANDER", SF_PCT), P("GUSTS", SF_PCT), {0, 0, 0, 0}, {0, 0, 0, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("TONE", SF_PCT),
 };
 static const sp_t SP_FM[48] = {
     L("ALGORITHM", ALGO_NAME, 8), P("FEEDBACK", SF_PCT), P("BRIGHT", SF_PCT), P("TOUCH", SF_PCT),
@@ -43,8 +89,8 @@ static const sp_t SP_FM[48] = {
     L("RATIO", RATIO_NAME, 18), P("FINE", SF_CENTS), P("LEVEL", SF_NUM), P("DECAY", SF_NUM),
     L("RATIO", RATIO_NAME, 18), P("FINE", SF_CENTS), P("LEVEL", SF_NUM), P("DECAY", SF_NUM),
     L("RATIO", RATIO_NAME, 18), P("FINE", SF_CENTS), P("LEVEL", SF_NUM), P("DECAY", SF_NUM),
-    P("ATTACK", SF_NUM), P("DECAY", SF_NUM), P("SUSTAIN", SF_NUM), P("RELEASE", SF_NUM),
-    P("RATE", SF_NUM), P("VIBRATO", SF_PCT), P("SWEEP", SF_PCT), P("BLOOM", SF_NUM),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), P("VIBRATO", SF_PCT), P("SWEEP", SF_PCT), T("BLOOM"),
 };
 static const sp_t SP_DRUMS[48] = {
     L("DRUM", DRUM_NAME, DR_N), P("TUNE", SF_SEMI), P("DECAY", SF_NUM), P("TONE", SF_PCT),
@@ -57,7 +103,15 @@ const sp_t *sound_param(uint32_t engine, uint32_t i)
     const sp_t *p;
     if (i < 16u) return &SP_COMMON[i];
     if (i >= NS) return &NONE;
-    p = engine == E_FM ? &SP_FM[i - 16u] : engine == E_DRUMS ? &SP_DRUMS[i - 16u] : &SP_ANALOG[i - 16u];
+    switch (engine) {
+    case E_FM: p = &SP_FM[i - 16u]; break;
+    case E_DRUMS: p = &SP_DRUMS[i - 16u]; break;
+    case E_SWARM: p = &SP_SWARM[i - 16u]; break;
+    case E_RESON: p = &SP_RESON[i - 16u]; break;
+    case E_TEXTURE: p = &SP_TEXTURE[i - 16u]; break;
+    case E_WAVE: p = &SP_WAVE[i - 16u]; break;
+    default: p = &SP_ANALOG[i - 16u]; break;
+    }
     return p->name ? p : &NONE;
 }
 
@@ -76,8 +130,9 @@ static const spage_t PG_ANALOG[] = {
     {"AMP ENV", "THE LOUDNESS'S ENVELOPE", {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
     {"LFO 1", "TO THE PITCH (VIBRATO) AND THE CUTOFF", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
     {"LFO 2", "A TRIANGLE TO THE LOUDNESS, THE SHAPES AND THE MIX", {A_L2RATE, A_L2AMP, A_L2SHAPE, A_L2MIX}, PIC_LFO2},
-    {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER", {A_KEY, A_FDRIVE, S_FINE, N_}, PIC_PLAY},
-    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE)", {S_DRIVE, S_CRUSH, S_LOFI, N_}, PIC_FX},
+    {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER. DRIFT: EACH NOTE A LITTLE OUT, WANDERING",
+     {A_KEY, A_FDRIVE, S_FINE, S_DRIFT}, PIC_PLAY},
+    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
 };
@@ -97,8 +152,8 @@ static const spage_t PG_FM[] = {
     {"AMP ENV", "THE LOUDNESS'S ENVELOPE", {F_AA, F_AD, F_AS, F_AR}, PIC_AENV},
     {"LFO", "VIBRATO, AND SWEEP: THE BRIGHTNESS MOVING. BLOOM: THE BRIGHTNESS COMES IN SLOWLY",
      {F_LRATE, F_VIB, F_SWEEP, F_BLOOM}, PIC_LFO1},
-    {"PLAY", "THE VOICE'S PITCH AND GLIDE", {S_TUNE, S_FINE, S_GLIDE, N_}, PIC_PLAY},
-    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE)", {S_DRIVE, S_CRUSH, S_LOFI, N_}, PIC_FX},
+    {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
 };
@@ -107,7 +162,76 @@ static const spage_t PG_DRUMS[] = {
               "D# CLAP, F# HAT, A# OPEN HAT, F G A TOMS)", {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
     {"DRUM", "TONE: DARKER OR BRIGHTER. DECAY: HOW LONG IT RINGS", {D_DRUM, D_TUNE, D_DECAY, D_TONE}, PIC_DRUM},
     {"HIT", "SNAP: THE CLICK OR THE NOISE. PUNCH: THE PITCH DROPPING AT THE START", {D_SNAP, D_PUNCH, S_TUNE, N_}, PIC_HIT},
-    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE)", {S_DRIVE, S_CRUSH, S_LOFI, N_}, PIC_FX},
+    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+};
+
+static const spage_t PG_SWARM[] = {
+    {"SOUND", "ONE OSCILLATOR MANY TIMES, DETUNED, SPREAD LEFT AND RIGHT: THE WIDE PAD. PRESETS: A FACTORY SOUND",
+     {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"OSC", "SHAPE: A SQUARE'S WIDTH, THE OTHERS FOLDED. SUB: A SQUARE AN OCTAVE DOWN", {A_WAVE1, A_SHAPE1, A_SUB, A_NOISE}, PIC_WAVE1},
+    {"SWARM", "VOICES: HOW MANY. DETUNE: HOW FAR APART. WIDTH: LEFT AND RIGHT. MOTION: THE SPREAD BREATHING",
+     {W_VOICES, W_DETUNE, W_WIDTH, W_MOTION}, PIC_SWARM},
+    {"FILTER", "LOW 12 OR 24 DB, HIGH, BAND. AMOUNT: HOW FAR ITS ENVELOPE MOVES IT", {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
+    {"FILTER ENV", "THE FILTER'S OWN ENVELOPE", {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
+    {"AMP ENV", "THE LOUDNESS'S ENVELOPE (UP TO 30 SECONDS)", {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
+    {"LFO 1", "TO THE PITCH (VIBRATO) AND THE CUTOFF", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
+    {"LFO 2", "A TRIANGLE TO THE LOUDNESS, THE SHAPE AND THE SPREAD", {A_L2RATE, A_L2AMP, A_L2SHAPE, A_L2MIX}, PIC_LFO2},
+    {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+    {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER", {A_KEY, A_FDRIVE, N_, N_}, PIC_PLAY},
+{"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+};
+static const spage_t PG_WAVE[] = {
+    {"SOUND", "TWO OSCILLATORS READING A TABLE OF WAVES, MOVING THROUGH IT: GLASS, VOICES, ORGANS. PRESETS: A FACTORY SOUND",
+     {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"TABLE", "POSITION: WHERE IN THE TABLE (LFO 2'S SCAN MOVES IT). SUB: A SQUARE AN OCTAVE DOWN", {T_TABLE, T_POS, A_SUB, A_NOISE},
+     PIC_TABLE},
+    {"OSC 2", "THE SECOND: ITS PLACE IN THE TABLE AGAINST THE FIRST'S, ITS TUNE, AND HOW MUCH OF IT", {T_OFFSET, A_TUNE2, A_DETUNE2, A_MIX},
+     PIC_TABLE},
+    {"FILTER", "LOW 12 OR 24 DB, HIGH, BAND. AMOUNT: HOW FAR ITS ENVELOPE MOVES IT", {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
+    {"FILTER ENV", "THE FILTER'S OWN ENVELOPE", {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
+    {"AMP ENV", "THE LOUDNESS'S ENVELOPE (UP TO 30 SECONDS)", {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
+    {"LFO 1", "TO THE PITCH (VIBRATO) AND THE CUTOFF", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
+    {"LFO 2", "A TRIANGLE TO THE LOUDNESS, THE POSITION (SCAN) AND THE MIX", {A_L2RATE, A_L2AMP, A_L2SHAPE, A_L2MIX}, PIC_LFO2},
+    {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+    {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER", {A_KEY, A_FDRIVE, N_, N_}, PIC_PLAY},
+{"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+};
+static const spage_t PG_RESON[] = {
+    {"SOUND", "A BODY THAT RINGS: A STRING, A BAR, A BELL, A BOWL, GLASS. STRUCK, PLUCKED, BOWED OR BREATHED INTO. "
+              "PRESETS: A FACTORY SOUND", {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"BODY", "MODEL: WHAT RINGS. DECAY: HOW LONG (TO 30 S). BRIGHT: THE HIGHER MODES. DAMPING: THEY FADE FIRST",
+     {R_MODEL, R_DECAY, R_BRIGHT, R_DAMP}, PIC_MODES},
+    {"STRIKE", "EXCITER: HOW IT'S PLAYED. HARDNESS: SOFT OR HARD. POSITION: WHERE. NOISE: THE STRIKE ITSELF, HEARD",
+     {R_EXCITER, R_HARD, R_POS, R_NOISE}, PIC_MODES},
+    {"SHAPE", "STRETCH: THE MODES FURTHER APART OR CLOSER. WIDTH: THEY SPREAD LEFT AND RIGHT", {R_STRETCH, R_WIDTH, S_TUNE, S_GLIDE},
+     PIC_MODES},
+    {"ENVELOPE", "BOWED AND BREATHED: THE PLAYING'S ENVELOPE. STRUCK: RELEASE DAMPS THE BODY WHEN LET GO", {A_AA, A_AD, A_AS, A_AR},
+     PIC_AENV},
+    {"LFO", "VIBRATO, AND THE BRIGHTNESS MOVING", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
+    {"PLAY", "THE VOICE'S PITCH. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+{"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+};
+static const spage_t PG_TEXTURE[] = {
+    {"SOUND", "NOISE THROUGH THREE BANDS TUNED TO THE NOTE, OR A CHORD ON IT, WANDERING: WIND, SEA, RAIN, BREATH. "
+              "PRESETS: A FACTORY SOUND", {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"NOISE", "COLOR: WHAT NOISE. DENSITY: DUST'S DROPS, OR A STEADY NOISE IN GRAINS. TONE: DARK OR BRIGHT. AIR: THE NOISE ITSELF",
+     {TX_COLOR, TX_DENSITY, TX_TONE, TX_AIR}, PIC_BANDS},
+    {"BANDS", "CHORD: WHERE THE BANDS SIT. RESONANCE: HOW NARROW (HIGH: THEY WHISTLE). WIDTH: LEFT AND RIGHT",
+     {TX_CHORD, TX_RES, TX_WIDTH, S_TUNE}, PIC_BANDS},
+    {"MOTION", "WANDER: HOW FAR EACH BAND STRAYS. MOTION: HOW FAST. GUSTS: THE WHOLE RISING AND FALLING",
+     {TX_MOTION, TX_WANDER, TX_GUSTS, N_}, PIC_BANDS},
+    {"AMP ENV", "THE LOUDNESS'S ENVELOPE (UP TO 30 SECONDS)", {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
+    {"LFO", "TO THE BANDS' PITCH AND THE TONE", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
+    {"PLAY", "THE VOICE'S PITCH. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+{"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
 };
@@ -128,6 +252,10 @@ const spage_t *sound_pages(uint32_t engine, uint32_t *n)
 {
     if (engine == E_FM) { *n = sizeof PG_FM / sizeof PG_FM[0]; return PG_FM; }
     if (engine == E_DRUMS) { *n = sizeof PG_DRUMS / sizeof PG_DRUMS[0]; return PG_DRUMS; }
+    if (engine == E_SWARM) { *n = sizeof PG_SWARM / sizeof PG_SWARM[0]; return PG_SWARM; }
+    if (engine == E_WAVE) { *n = sizeof PG_WAVE / sizeof PG_WAVE[0]; return PG_WAVE; }
+    if (engine == E_RESON) { *n = sizeof PG_RESON / sizeof PG_RESON[0]; return PG_RESON; }
+    if (engine == E_TEXTURE) { *n = sizeof PG_TEXTURE / sizeof PG_TEXTURE[0]; return PG_TEXTURE; }
     *n = sizeof PG_ANALOG / sizeof PG_ANALOG[0];
     return PG_ANALOG;
 }
@@ -159,6 +287,13 @@ const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *b)
     case SF_LIST: put(b, p->list[v]); break;
     case SF_ONOFF: put(b, v ? "ON" : "OFF"); break;
     case SF_PAN: if (s == 0) put(b, "CENTRE"); else putn(put(b, s < 0 ? "L" : "R"), s < 0 ? -s * 100 / 64 : s * 100 / 63); break;
+    case SF_TIME: {                                     /* 1 MS .. 999 MS, 1.0 S .. 9.9 S, 10 S .. 30 S */
+        float t = env_time(v);
+        if (t < 0.9995f) put(putn(b, (int32_t)(t * 1000.0f + 0.5f)), "MS");
+        else if (t < 9.95f) { uint32_t d = (uint32_t)(t * 10.0f + 0.5f); char *q = putn(b, (int32_t)(d / 10u)); *q++ = '.'; put(putn(q, (int32_t)(d % 10u)), "S"); }
+        else put(putn(b, (int32_t)(t + 0.5f)), "S");
+        break;
+    }
     default: putn(b, (int32_t)v); break;
     }
     return b;
@@ -176,63 +311,140 @@ static const uint8_t DEF_FM[48] = {
     0, 80, 60, 50,   50, 0, 0, 0,
 };
 static const uint8_t DEF_DRUMS[48] = {DR_KICK, 64, 60, 40, 40, 70};
+static const uint8_t DEF_SWARM[48] = {
+    0, 0, 0, 0,   2, 60, 90, 40,   0, 0, 1, 0,   80, 20, 70, 64,
+    0, 60, 80, 60,   60, 80, 110, 90,   40, 0, 0, 0,   30, 0, 0, 0,
+};
+static const uint8_t DEF_WAVE[48] = {
+    0, 40, 0, 0,   0, 80, 64, 72,   50, 0, 1, 0,   90, 20, 70, 64,
+    0, 60, 60, 50,   10, 70, 100, 60,   40, 0, 0, 0,   25, 0, 40, 0,
+};
+static const uint8_t DEF_RESON[48] = {
+    RM_STRING, RX_MALLET, 80, 50,   50, 60, 40, 20,   64, 50, 0, 0,   0, 0, 0, 0,
+    0, 0, 0, 0,   40, 80, 100, 90,   40, 0, 0, 0,
+};
+static const uint8_t DEF_TEXTURE[48] = {
+    TC_PINK, 0, 70, 20,   TB_FIFTHS, 90, 80, 40,   40, 40, 0, 0,   0, 0, 0, 0,
+    0, 0, 0, 0,   80, 80, 110, 95,   20, 0, 0, 0,
+};
 
 void sound_engine(uint8_t *snd, uint32_t engine)
 {
-    const uint8_t *d = engine == E_FM ? DEF_FM : engine == E_DRUMS ? DEF_DRUMS : DEF_ANALOG;
+    const uint8_t *d = engine == E_FM ? DEF_FM : engine == E_DRUMS ? DEF_DRUMS : engine == E_SWARM ? DEF_SWARM : engine == E_WAVE ? DEF_WAVE
+                     : engine == E_RESON ? DEF_RESON : engine == E_TEXTURE ? DEF_TEXTURE : DEF_ANALOG;
     uint32_t i;
     for (i = 0; i < 16u; i++) if (i == S_ENGINE || i == S_PRESET || i == S_TUNE || i == S_FINE || i == S_GLIDE) snd[i] = DEF_COMMON[i];
     snd[S_ENGINE] = (uint8_t)(engine < E_N ? engine : 0u);
     for (i = 16; i < NS; i++) snd[i] = d[i - 16u];
 }
 
-/* ---- factory sounds: an engine, and how they differ from its first sound ---- */
-typedef struct { const char *name; uint8_t engine; uint8_t set[40]; } preset_t;   /* set: index, value pairs, 0 ends */
+/* ---- factory sounds: an engine, its kind (PRESETS goes through them kind by kind), and how they differ from the
+ * engine's first sound. New ones only ever go at the end: a sound keeps the number of the one it came from ---- */
+const char *const KIND_NAME[PK_N] = {"BASS", "LEAD", "KEYS", "PAD", "AMBIENT", "DRUMS"};
+typedef struct { const char *name; uint8_t engine, kind; uint8_t set[48]; } preset_t;   /* set: index, value pairs, 0 ends */
 #define END 0
 static const preset_t PRESETS[] = {
-    {"BASS", E_ANALOG, {A_TUNE2, 52, A_MIX, 50, A_SUB, 60, A_CUTOFF, 50, A_RES, 40, A_FENV, 100, A_FD, 45, A_FS, 20,
+    {"BASS", E_ANALOG, PK_BASS, {A_TUNE2, 52, A_MIX, 50, A_SUB, 60, A_CUTOFF, 50, A_RES, 40, A_FENV, 100, A_FD, 45, A_FS, 20,
                         A_AD, 70, A_AS, 90, A_AR, 20, END}},
-    {"ACID", E_ANALOG, {A_MIX, 0, A_CUTOFF, 35, A_RES, 105, A_FENV, 115, A_FD, 35, A_FS, 0, A_FR, 20, A_AD, 80, A_AS, 110,
+    {"ACID", E_ANALOG, PK_BASS, {A_MIX, 0, A_CUTOFF, 35, A_RES, 105, A_FENV, 115, A_FD, 35, A_FS, 0, A_FR, 20, A_AD, 80, A_AS, 110,
                         A_AR, 10, S_GLIDE, 30, A_FDRIVE, 40, S_DRIVE, 30, END}},
-    {"PAD", E_ANALOG, {A_WAVE2, 0, A_DETUNE2, 76, A_MIX, 64, A_CUTOFF, 60, A_RES, 20, A_FENV, 76, A_FA, 80, A_FD, 90,
+    {"PAD", E_ANALOG, PK_PAD, {A_WAVE2, 0, A_DETUNE2, 76, A_MIX, 64, A_CUTOFF, 60, A_RES, 20, A_FENV, 76, A_FA, 80, A_FD, 90,
                        A_FS, 80, A_FR, 90, A_AA, 85, A_AD, 90, A_AS, 110, A_AR, 95, A_L1RATE, 30, A_L1CUT, 20,
                        S_CHORUS, 70, S_REVERB, 70, END}},
-    {"LEAD", E_ANALOG, {A_WAVE1, 1, A_SHAPE1, 30, A_WAVE2, 0, A_TUNE2, 76, A_MIX, 30, A_CUTOFF, 80, A_RES, 50, A_AD, 70,
+    {"LEAD", E_ANALOG, PK_LEAD, {A_WAVE1, 1, A_SHAPE1, 30, A_WAVE2, 0, A_TUNE2, 76, A_MIX, 30, A_CUTOFF, 80, A_RES, 50, A_AD, 70,
                         A_L1RATE, 70, A_L1PITCH, 8, S_GLIDE, 20, S_DELAY, 40, END}},
-    {"PLUCK", E_ANALOG, {A_WAVE2, 2, A_MIX, 40, A_CUTOFF, 40, A_RES, 50, A_FENV, 110, A_FD, 40, A_FS, 0, A_AD, 50,
+    {"PLUCK", E_ANALOG, PK_KEYS, {A_WAVE2, 2, A_MIX, 40, A_CUTOFF, 40, A_RES, 50, A_FENV, 110, A_FD, 40, A_FS, 0, A_AD, 50,
                          A_AS, 0, A_AR, 40, S_REVERB, 40, S_DELAY, 30, END}},
-    {"BRASS", E_ANALOG, {A_WAVE2, 0, A_DETUNE2, 70, A_MIX, 50, A_CUTOFF, 50, A_FENV, 100, A_FA, 40, A_FD, 70, A_FS, 60,
+    {"BRASS", E_ANALOG, PK_LEAD, {A_WAVE2, 0, A_DETUNE2, 70, A_MIX, 50, A_CUTOFF, 50, A_FENV, 100, A_FA, 40, A_FD, 70, A_FS, 60,
                          A_AA, 30, A_AD, 80, A_AS, 100, END}},
-    {"SUB", E_ANALOG, {A_WAVE1, 3, A_MIX, 0, A_SUB, 40, A_CUTOFF, 90, A_FENV, 64, A_AD, 60, A_AS, 110, END}},
-    {"WOBBLE", E_ANALOG, {A_TUNE2, 52, A_CUTOFF, 40, A_RES, 70, A_L1RATE, 70, A_L1CUT, 90, A_FDRIVE, 50, END}},
-    {"E.PIANO", E_FM, {F_ALGO, 3, F_TOUCH, 90, F_OP + 2, 110, F_OP + 3, 80, F_OP + 6, 60, F_OP + 7, 50, F_OP + 10, 100,
+    {"SUB", E_ANALOG, PK_BASS, {A_WAVE1, 3, A_MIX, 0, A_SUB, 40, A_CUTOFF, 90, A_FENV, 64, A_AD, 60, A_AS, 110, END}},
+    {"WOBBLE", E_ANALOG, PK_BASS, {A_TUNE2, 52, A_CUTOFF, 40, A_RES, 70, A_L1RATE, 70, A_L1CUT, 90, A_FDRIVE, 50, END}},
+    {"E.PIANO", E_FM, PK_KEYS, {F_ALGO, 3, F_TOUCH, 90, F_OP + 2, 110, F_OP + 3, 80, F_OP + 6, 60, F_OP + 7, 50, F_OP + 10, 100,
                        F_OP + 11, 70, F_OP + 12, 16, F_OP + 14, 30, F_OP + 15, 20, F_AD, 90, F_AS, 40, F_AR, 60,
                        S_CHORUS, 50, END}},
-    {"BELL", E_FM, {F_ALGO, 3, F_OP + 2, 120, F_OP + 3, 110, F_OP + 4, 6, F_OP + 6, 70, F_OP + 7, 80, F_OP + 8, 3,
+    {"BELL", E_FM, PK_KEYS, {F_ALGO, 3, F_OP + 2, 120, F_OP + 3, 110, F_OP + 4, 6, F_OP + 6, 70, F_OP + 7, 80, F_OP + 8, 3,
                     F_OP + 10, 90, F_OP + 11, 100, F_OP + 12, 4, F_OP + 14, 60, F_OP + 15, 70, F_AD, 100, F_AS, 0,
                     F_AR, 100, S_REVERB, 60, END}},
-    {"FM BASS", E_FM, {F_ALGO, 0, F_FEEDBACK, 30, F_OP + 2, 120, F_OP + 3, 127, F_OP + 6, 80, F_OP + 7, 50,
+    {"FM BASS", E_FM, PK_BASS, {F_ALGO, 0, F_FEEDBACK, 30, F_OP + 2, 120, F_OP + 3, 127, F_OP + 6, 80, F_OP + 7, 50,
                        F_OP + 8, 3, F_OP + 10, 40, F_OP + 11, 40, F_OP + 14, 0, F_AD, 60, F_AS, 100, F_AR, 20, END}},
-    {"MARIMBA", E_FM, {F_ALGO, 0, F_OP + 2, 110, F_OP + 3, 60, F_OP + 4, 7, F_OP + 6, 60, F_OP + 7, 30, F_OP + 10, 0,
+    {"MARIMBA", E_FM, PK_KEYS, {F_ALGO, 0, F_OP + 2, 110, F_OP + 3, 60, F_OP + 4, 7, F_OP + 6, 60, F_OP + 7, 30, F_OP + 10, 0,
                        F_OP + 14, 0, F_AD, 60, F_AS, 0, F_AR, 50, S_REVERB, 40, END}},
-    {"ORGAN", E_FM, {F_ALGO, 7, F_OP + 0, 0, F_OP + 2, 90, F_OP + 3, 127, F_OP + 4, 1, F_OP + 6, 110, F_OP + 7, 127,
+    {"ORGAN", E_FM, PK_KEYS, {F_ALGO, 7, F_OP + 0, 0, F_OP + 2, 90, F_OP + 3, 127, F_OP + 4, 1, F_OP + 6, 110, F_OP + 7, 127,
                      F_OP + 8, 3, F_OP + 10, 80, F_OP + 11, 127, F_OP + 12, 5, F_OP + 14, 60, F_OP + 15, 127, F_AA, 5,
                      F_AS, 120, F_AR, 20, F_VIB, 10, S_CHORUS, 60, END}},
-    {"METAL", E_FM, {F_ALGO, 1, F_FEEDBACK, 80, F_OP + 4, 2, F_OP + 6, 100, F_OP + 8, 4, F_OP + 10, 90, F_OP + 12, 6,
+    {"METAL", E_FM, PK_KEYS, {F_ALGO, 1, F_FEEDBACK, 80, F_OP + 4, 2, F_OP + 6, 100, F_OP + 8, 4, F_OP + 10, 90, F_OP + 12, 6,
                      F_OP + 14, 80, F_AD, 70, F_AS, 20, END}},
-    {"GLASS", E_FM, {F_ALGO, 4, F_OP + 2, 100, F_OP + 4, 3, F_OP + 6, 80, F_OP + 7, 100, F_OP + 8, 5, F_OP + 10, 60,
+    {"GLASS", E_FM, PK_KEYS, {F_ALGO, 4, F_OP + 2, 100, F_OP + 4, 3, F_OP + 6, 80, F_OP + 7, 100, F_OP + 8, 5, F_OP + 10, 60,
                      F_OP + 12, 10, F_OP + 14, 50, F_AD, 100, F_AS, 30, F_AR, 90, S_REVERB, 70, S_DELAY, 30, END}},
-    {"CLAV", E_FM, {F_ALGO, 0, F_FEEDBACK, 40, F_OP + 6, 90, F_OP + 7, 40, F_OP + 4, 5, F_AD, 40, F_AS, 0, F_AR, 20, END}},
-    {"KICK 808", E_DRUMS, {D_DRUM, DR_KICK, D_DECAY, 90, D_TONE, 20, D_SNAP, 20, D_PUNCH, 60, END}},
-    {"KICK 909", E_DRUMS, {D_DRUM, DR_KICK, D_DECAY, 55, D_TONE, 70, D_SNAP, 80, D_PUNCH, 90, S_DRIVE, 40, END}},
-    {"SNARE", E_DRUMS, {D_DRUM, DR_SNARE, D_DECAY, 50, D_TONE, 70, D_SNAP, 90, END}},
-    {"CLAP", E_DRUMS, {D_DRUM, DR_CLAP, D_DECAY, 50, D_TONE, 50, S_REVERB, 30, END}},
-    {"CLOSED HAT", E_DRUMS, {D_DRUM, DR_HAT, D_DECAY, 20, D_TONE, 80, END}},
-    {"OPEN HAT", E_DRUMS, {D_DRUM, DR_HAT, D_DECAY, 75, D_TONE, 80, END}},
-    {"TOM", E_DRUMS, {D_DRUM, DR_TOM, D_DECAY, 60, D_PUNCH, 60, S_REVERB, 30, END}},
-    {"KIT", E_DRUMS, {D_DRUM, DR_KIT, END}},
+    {"CLAV", E_FM, PK_KEYS, {F_ALGO, 0, F_FEEDBACK, 40, F_OP + 6, 90, F_OP + 7, 40, F_OP + 4, 5, F_AD, 40, F_AS, 0, F_AR, 20, END}},
+    {"KICK 808", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KICK, D_DECAY, 90, D_TONE, 20, D_SNAP, 20, D_PUNCH, 60, END}},
+    {"KICK 909", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KICK, D_DECAY, 55, D_TONE, 70, D_SNAP, 80, D_PUNCH, 90, S_DRIVE, 40, END}},
+    {"SNARE", E_DRUMS, PK_DRUMS, {D_DRUM, DR_SNARE, D_DECAY, 50, D_TONE, 70, D_SNAP, 90, END}},
+    {"CLAP", E_DRUMS, PK_DRUMS, {D_DRUM, DR_CLAP, D_DECAY, 50, D_TONE, 50, S_REVERB, 30, END}},
+    {"CLOSED HAT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_HAT, D_DECAY, 20, D_TONE, 80, END}},
+    {"OPEN HAT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_HAT, D_DECAY, 75, D_TONE, 80, END}},
+    {"TOM", E_DRUMS, PK_DRUMS, {D_DRUM, DR_TOM, D_DECAY, 60, D_PUNCH, 60, S_REVERB, 30, END}},
+    {"KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, END}},
+    /* ambient, and the rest of the new engines */
+    {"SUPERSAW", E_SWARM, PK_PAD, {W_DETUNE, 72, W_WIDTH, 110, W_MOTION, 30, A_CUTOFF, 96, A_RES, 15, A_FENV, 64, A_AA, 5, A_AD, 80,
+                                   A_AS, 110, A_AR, 55, S_CHORUS, 30, S_REVERB, 50, END}},
+    {"STRINGS", E_SWARM, PK_PAD, {W_VOICES, 1, W_DETUNE, 42, W_WIDTH, 90, A_CUTOFF, 72, A_FENV, 72, A_FA, 70, A_FD, 90, A_FS, 70,
+                                  A_AA, 76, A_AR, 88, A_L1RATE, 52, A_L1PITCH, 9, S_CHORUS, 50, S_REVERB, 60, END}},
+    {"HALO", E_SWARM, PK_AMBIENT, {A_WAVE1, 2, W_DETUNE, 46, W_WIDTH, 127, W_MOTION, 75, A_FTYPE, 0, A_CUTOFF, 70, A_FENV, 64,
+                                   A_AA, 110, A_AD, 100, A_AS, 120, A_AR, 118, A_L1RATE, 15, A_L1CUT, 20, S_DRIFT, 60,
+                                   S_DELAY, 40, S_REVERB, 100, END}},
+    {"HOVER", E_SWARM, PK_AMBIENT, {A_WAVE1, 3, A_SUB, 30, W_VOICES, 1, W_DETUNE, 36, W_WIDTH, 100, W_MOTION, 95, A_CUTOFF, 64,
+                                    A_RES, 30, A_FENV, 80, A_FA, 100, A_FD, 115, A_FS, 40, A_AA, 105, A_AS, 127, A_AR, 115,
+                                    S_TAPE, 50, S_REVERB, 90, END}},
+    {"BOWL", E_RESON, PK_AMBIENT, {R_MODEL, RM_BOWL, R_DECAY, 118, R_BRIGHT, 50, R_DAMP, 40, R_HARD, 35, R_POS, 50, R_NOISE, 5,
+                                   R_WIDTH, 80, A_AR, 124, A_L1RATE, 20, A_L1PITCH, 6, S_REVERB, 80, END}},
+    {"KALIMBA", E_RESON, PK_KEYS, {R_MODEL, RM_BAR, R_DECAY, 62, R_BRIGHT, 40, R_DAMP, 70, R_HARD, 82, R_POS, 25, R_NOISE, 30,
+                                   A_AR, 70, S_DELAY, 30, S_REVERB, 40, END}},
+    {"VIBES", E_RESON, PK_KEYS, {R_MODEL, RM_BAR, R_DECAY, 96, R_BRIGHT, 30, R_DAMP, 50, R_HARD, 30, R_WIDTH, 60, A_AR, 90,
+                                 A_L1RATE, 72, A_L1CUT, 40, S_CHORUS, 30, S_REVERB, 50, END}},
+    {"BOWED", E_RESON, PK_AMBIENT, {R_EXCITER, RX_BOW, R_DECAY, 90, R_BRIGHT, 56, R_DAMP, 60, R_HARD, 40, R_POS, 30, R_NOISE, 10,
+                                    R_WIDTH, 60, A_AA, 95, A_AD, 100, A_AS, 110, A_AR, 100, A_L1RATE, 60, A_L1PITCH, 15,
+                                    S_REVERB, 80, END}},
+    {"CHIMES", E_RESON, PK_AMBIENT, {R_MODEL, RM_BELL, R_DECAY, 116, R_BRIGHT, 80, R_DAMP, 30, R_HARD, 90, R_POS, 40, R_STRETCH, 70,
+                                     R_WIDTH, 100, A_AR, 120, S_LEVEL, 55, S_DELAY, 50, S_REVERB, 90, END}},
+    {"WIND", E_TEXTURE, PK_AMBIENT, {TX_TONE, 60, TX_AIR, 30, TX_RES, 100, TX_WIDTH, 110, TX_MOTION, 30, TX_WANDER, 80, TX_GUSTS, 95,
+                                     A_AA, 110, A_AR, 115, S_REVERB, 60, END}},
+    {"OCEAN", E_TEXTURE, PK_AMBIENT, {TX_CHORD, TB_OCTAVES, TX_RES, 20, TX_TONE, 80, TX_AIR, 70, TX_WIDTH, 127, TX_MOTION, 10,
+                                      TX_WANDER, 30, TX_GUSTS, 127, A_AA, 100, A_AR, 120, A_L1RATE, 5, A_L1CUT, 60, S_REVERB, 50, END}},
+    {"RAIN", E_TEXTURE, PK_AMBIENT, {TX_COLOR, TC_DUST, TX_DENSITY, 100, TX_TONE, 100, TX_AIR, 0, TX_CHORD, TB_OPEN, TX_RES, 70,
+                                     TX_WIDTH, 127, TX_MOTION, 90, TX_WANDER, 100, TX_GUSTS, 30, S_TUNE, 88, A_AA, 60, A_AR, 100,
+                                     S_REVERB, 70, END}},
+    {"BREATH", E_TEXTURE, PK_AMBIENT, {TX_COLOR, TC_WHITE, TX_TONE, 50, TX_AIR, 40, TX_CHORD, TB_ONE, TX_RES, 70, TX_MOTION, 20,
+                                       TX_WANDER, 10, TX_GUSTS, 20, A_AA, 70, A_AD, 90, A_AS, 100, A_AR, 70, A_L1RATE, 40,
+                                       A_L1CUT, 20, END}},
+    {"GLASS PAD", E_WAVE, PK_PAD, {T_TABLE, 1, T_POS, 30, T_OFFSET, 96, A_DETUNE2, 74, A_MIX, 50, A_CUTOFF, 86, A_FENV, 70,
+                                   A_AA, 90, A_AR, 100, A_L2RATE, 15, A_L2SHAPE, 60, S_CHORUS, 40, S_REVERB, 80, END}},
+    {"VOX", E_WAVE, PK_AMBIENT, {T_TABLE, 2, T_POS, 30, T_OFFSET, 84, A_DETUNE2, 70, A_MIX, 50, A_CUTOFF, 100, A_AA, 85, A_AS, 115,
+                                 A_AR, 100, A_L2RATE, 10, A_L2SHAPE, 80, A_L1RATE, 55, A_L1PITCH, 8, S_DRIFT, 40, S_REVERB, 70, END}},
+    {"DRONE", E_WAVE, PK_AMBIENT, {T_TABLE, 6, T_POS, 64, A_SUB, 40, T_OFFSET, 34, A_TUNE2, 76, A_DETUNE2, 70, A_MIX, 40,
+                                   A_CUTOFF, 70, A_RES, 50, A_AA, 100, A_AS, 127, A_AR, 120, A_L1RATE, 5, A_L1CUT, 50, A_L2RATE, 8,
+                                   A_L2SHAPE, 100, S_TAPE, 40, S_REVERB, 90, END}},
+    {"TAPE PAD", E_ANALOG, PK_PAD, {A_WAVE2, 0, A_DETUNE2, 76, A_MIX, 64, A_CUTOFF, 60, A_RES, 20, A_FENV, 76, A_FA, 80, A_FD, 90,
+                                    A_FS, 80, A_FR, 90, A_AA, 100, A_AD, 90, A_AS, 110, A_AR, 110, A_L1RATE, 30, A_L1CUT, 20,
+                                    S_DRIFT, 70, S_TAPE, 90, S_CHORUS, 50, S_REVERB, 80, END}},
+    {"DRIFT KEYS", E_FM, PK_KEYS, {F_ALGO, 3, F_TOUCH, 90, F_OP + 2, 110, F_OP + 3, 80, F_OP + 6, 60, F_OP + 7, 50, F_OP + 10, 100,
+                                   F_OP + 11, 70, F_OP + 12, 16, F_OP + 14, 30, F_OP + 15, 20, F_AD, 90, F_AS, 40, F_AR, 80,
+                                   S_DRIFT, 50, S_TAPE, 70, S_CHORUS, 60, END}},
 };
 #define NPRESET (sizeof PRESETS / sizeof PRESETS[0])
+uint32_t sound_kind(uint32_t i) { return PRESETS[i % NPRESET].kind; }
+uint32_t sound_order(uint32_t pos)                      /* PRESETS' order: kind by kind, each in the table's order */
+{
+    uint32_t k, i, n = 0;
+    for (k = 0; k < PK_N; k++) for (i = 0; i < NPRESET; i++) if (PRESETS[i].kind == k && n++ == pos) return i;
+    return 0;
+}
+uint32_t sound_pos(uint32_t idx)
+{
+    uint32_t pos;
+    for (pos = 0; pos < NPRESET; pos++) if (sound_order(pos) == idx) return pos;
+    return 0;
+}
 
 uint32_t sound_npresets(void) { return NPRESET; }
 const char *sound_preset_name(uint32_t i) { return PRESETS[i % NPRESET].name; }

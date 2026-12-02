@@ -36,13 +36,15 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
     case 71u: i = 2u; break;
     case 73u: i = 3u; break;
     case 72u: i = 4u; break;
-    case 120u:
+    case 120u: voice_hush(); return;                     /* ALL SOUND OFF: the tails too */
     case 123u: voice_keys_off(); return;
     default: return;
     }
     {
         static const uint8_t TO[E_N][5] = {{0, A_CUTOFF, A_RES, A_AA, A_AR}, {0, F_BRIGHT, F_FEEDBACK, F_AA, F_AR},
-                                           {0, D_TONE, D_SNAP, D_PUNCH, D_DECAY}};
+                                           {0, D_TONE, D_SNAP, D_PUNCH, D_DECAY}, {0, A_CUTOFF, A_RES, A_AA, A_AR},
+                                           {0, R_BRIGHT, R_DAMP, A_AA, A_AR}, {0, TX_TONE, TX_RES, A_AA, A_AR},
+                                           {0, A_CUTOFF, A_RES, A_AA, A_AR}};
         uint8_t *snd = TR(ui_edit())->snd;               /* (the drum machine: the lane chosen) */
         snd[TO[snd[S_ENGINE] < E_N ? snd[S_ENGINE] : 0u][i]] = (uint8_t)(val > 127u ? 127u : val);
     }

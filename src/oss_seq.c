@@ -1135,7 +1135,8 @@ typedef struct {
     uint8_t fx[32];                                     /* the shared effects' settings; fx[31] FX_MARK: there */
     uint8_t gen[32];                                    /* GENERATE and FREE; gen[31] FX_MARK: there */
     uint8_t midi[16];                                   /* GLO > MIDI: the channels, the drums', CLOCK OUT; [15] FX_MARK: there */
-    uint8_t spare[176];                                 /* (room to grow without another version) */
+    uint8_t sver[16];                                   /* the sounds' format: [15] FX_MARK, envelopes to 30 s (else: to 8) */
+    uint8_t spare[160];                                 /* (room to grow without another version) */
 } head_t;
 #define FX_MARK 0xF1u
 typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
@@ -1160,6 +1161,11 @@ typedef struct {                                        /* lane t, its places, p
     uint8_t smute[NSCENE], ssnd[NSCENE][KSND], sp[NSCENE][KPER][8];
 } kitpart_t;
 typedef struct { track_t tr; kitpart_t kp; } bank8_t;
+/* your own sounds: 48 slots, 6 kept after each track (with the set, but not part of it: a set's save keeps them) */
+#define MPER (NMINE / NTRACK)
+#define MINE_USED 0xA5u
+typedef struct { uint8_t used[MPER], from[MPER], snd[MPER][NS]; } mine_t;   /* from: the factory sound's number + 1, 0 none */
+typedef struct { track_t tr; kitpart_t kp; mine_t mine; } bank9_t;
 static union {
     head_t h;
     struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; scene_old_t scenes[NSCENE];
@@ -1167,7 +1173,7 @@ static union {
     struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o5;
     struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
 } head;
-static union { bank8_t n; track7_t n7; track_old_t o; } tb;
+static union { bank8_t n; bank9_t m9; track7_t n7; track_old_t o; } tb;
 static track_t tbuf;
 static modl_t lmods[NMOD];
 static route_t lroutes[NROUTE];
@@ -1175,7 +1181,7 @@ static struct oss_set lset;
 #define OLD_STEPS ((uint32_t)offsetof(track_old_t, flags))   /* OSQ4-5: before each step had its own data */
 typedef char track_sizes_differ[sizeof(track7_t) - sizeof(((track7_t *)0)->xtra) != sizeof(track_old_t)
                                 && sizeof(track7_t) - sizeof(((track7_t *)0)->xtra) != OLD_STEPS
-                                && sizeof(track7_t) == sizeof(track_t) && sizeof(bank8_t) <= HB_BANK_MAX ? 1 : -1];
+                                && sizeof(track7_t) == sizeof(track_t) && sizeof(bank9_t) <= HB_BANK_MAX ? 1 : -1];
 
 static void copy(void *d, const void *s, uint32_t n)
 {
@@ -1198,6 +1204,8 @@ int seq_save(void)
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
     head.h.midi[15] = FX_MARK;
+    for (i = 0; i < sizeof head.h.sver; i++) head.h.sver[i] = 0;
+    head.h.sver[0] = 1u; head.h.sver[15] = FX_MARK;
     for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
     head.h.fx[31] = FX_MARK;
     copy(head.h.gen, &gen, sizeof gen);
@@ -1206,6 +1214,8 @@ int seq_save(void)
     if (H->bank_save(&head.h, sizeof head.h) < 0) return -1;
     for (t = 0; t < NTRACK; t++) {
         kitpart_t *kp = &tb.n.kp;
+        if (H->bank_load_n(t + 1u, &tb, sizeof tb) != (int)sizeof(bank9_t))   /* (your own sounds there: kept) */
+            for (i = 0; i < MPER; i++) tb.m9.mine.used[i] = 0;
         copy(&tb.n.tr, &tracks[t], sizeof(track_t));
         copy(&kp->lane, &lanes[t], sizeof(lane_t));
         copy(kp->map, lane_slot[t], NSLOT);
@@ -1218,7 +1228,7 @@ int seq_save(void)
             copy(kp->ssnd[sc], kscenes[sc].snd[t], KSND);
             for (k = 0; k < KPER; k++) copy(kp->sp[sc][k], kscenes[sc].p[t * KPER + k], 8);
         }
-        if (H->bank_save_n(t + 1u, &tb.n, sizeof tb.n) < 0) return -1;
+        if (H->bank_save_n(t + 1u, &tb.m9, sizeof tb.m9) < 0) return -1;
     }
     return 0;
 }
@@ -1249,7 +1259,7 @@ static int load_track(uint32_t t, uint32_t ver)         /* into tbuf, whole (an 
     uint32_t i;
     uint8_t *x = &tbuf.xtra[0][0];
     if (ver >= 8) {
-        if (n != (int)sizeof(bank8_t) || !kit_ok(&tb.n.kp)) return 0;
+        if ((n != (int)sizeof(bank8_t) && n != (int)sizeof(bank9_t)) || !kit_ok(&tb.n.kp)) return 0;
         copy(&tbuf, &tb.n.tr, sizeof tbuf);
         return track_ok(&tbuf);
     }
@@ -1302,9 +1312,17 @@ static void kit_blank(void)                             /* no drum machine: ever
     }
 }
 
+static void env_convert(uint8_t *snd)                   /* a sound's envelopes, from 1 ms .. 8 s to 1 ms .. 30 s: the same times */
+{
+    static const uint8_t AK[6] = {A_FA, A_FD, A_FR, A_AA, A_AD, A_AR}, FK[4] = {F_AA, F_AD, F_AR, F_BLOOM};
+    uint32_t i;
+    if (snd[S_ENGINE] == E_ANALOG) for (i = 0; i < 6u; i++) snd[AK[i]] = (uint8_t)env_old(snd[AK[i]]);
+    if (snd[S_ENGINE] == E_FM) for (i = 0; i < 4u; i++) snd[FK[i]] = (uint8_t)env_old(snd[FK[i]]);
+}
+
 int seq_load(void)
 {
-    uint32_t t, i, ver;
+    uint32_t t, i, ver, conv;
     if (!HB_HOST_HAS(H, bank_load_n)) return -1;
     if (H->bank_load(&head.h, sizeof head.h) == 0 && (head.h.magic == SET_MAGIC || head.h.magic == OSQ7)) ver = head.h.magic == SET_MAGIC ? 8 : 7;
     else if (H->bank_load(&head.o6, sizeof head.o6) == 0 && head.o6.magic == OSQ6) ver = 6;
@@ -1365,10 +1383,13 @@ int seq_load(void)
         copy(song, head.o6.song, sizeof song);
     } else scene_init();
     if (ver < 8) kscene_init();
+    conv = ver < 7 || head.h.sver[15] != FX_MARK;       /* a set from before 30 s envelopes: each as long as it was */
+    if (conv) for (i = 0; i < NSCENE; i++) for (t = 0; t < NTRACK; t++) env_convert(scenes[i].snd[t]);
     for (t = 0; t < NTRACK; t++) {
         uint32_t k, sc;
         load_track(t, ver);
         copy(&tracks[t], &tbuf, sizeof tbuf);
+        if (conv) env_convert(tracks[t].snd);
         if (ver < 8) continue;
         {
             const kitpart_t *kp = &tb.n.kp;
@@ -1400,6 +1421,74 @@ int seq_load(void)
     seq_preview();
     return 0;
 }
+
+/* ---- your own sounds (main loop): their slots read from the banks once, each one read or written when it's used ---- */
+static uint8_t mine_on[NMINE], mine_of[NMINE];          /* used; the factory sound it came from + 1 (0: none) */
+static int sound_ok(const uint8_t *snd)
+{
+    uint32_t i;
+    for (i = 0; i < NS; i++) if (snd[i] > 127u) return 0;
+    return snd[S_ENGINE] < E_N;
+}
+void mine_scan(void)
+{
+    uint32_t b, k;
+    for (b = 0; b < NMINE; b++) mine_on[b] = mine_of[b] = 0;
+    if (!HB_HOST_HAS(H, bank_load_n)) return;
+    for (b = 0; b < NTRACK; b++) {
+        if (H->bank_load_n(b + 1u, &tb, sizeof tb) != (int)sizeof(bank9_t)) continue;
+        for (k = 0; k < MPER; k++) {
+            mine_on[b * MPER + k] = tb.m9.mine.used[k] == MINE_USED && sound_ok(tb.m9.mine.snd[k]);
+            mine_of[b * MPER + k] = tb.m9.mine.from[k] <= NPRESET_MAX ? tb.m9.mine.from[k] : 0u;
+        }
+    }
+}
+uint32_t mine_used(uint32_t s) { return s < NMINE ? mine_on[s] : 0u; }
+uint32_t mine_from(uint32_t s) { return s < NMINE ? mine_of[s] : 0u; }
+int mine_load(uint32_t s, uint8_t *snd)
+{
+    uint32_t i;
+    if (s >= NMINE || !mine_on[s] || H->bank_load_n(s / MPER + 1u, &tb, sizeof tb) != (int)sizeof(bank9_t)) return -1;
+    if (tb.m9.mine.used[s % MPER] != MINE_USED || !sound_ok(tb.m9.mine.snd[s % MPER])) return -1;
+    for (i = 0; i < NS; i++) snd[i] = tb.m9.mine.snd[s % MPER][i];
+    snd[S_PRESET] = (uint8_t)(64u + s);
+    return 0;
+}
+static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from)   /* snd 0: the slot emptied (the sound stalls ~100 ms) */
+{
+    uint32_t b = s / MPER, i, k;
+    int n;
+    if (s >= NMINE || !HB_HOST_HAS(H, bank_save_n)) return -1;
+    n = H->bank_load_n(b + 1u, &tb, sizeof tb);
+    if (n != (int)sizeof(bank9_t)) {                    /* (none yet, or from before: the slots empty; no set yet: this track's
+                                                         *  own goes with them, as a save would put it) */
+        for (k = 0; k < MPER; k++) tb.m9.mine.used[k] = 0;
+        if (n != (int)sizeof(bank8_t)) {
+            copy(&tb.n.tr, &tracks[b], sizeof(track_t));
+            copy(&tb.n.kp.lane, &lanes[b], sizeof(lane_t));
+            copy(tb.n.kp.map, lane_slot[b], NSLOT);
+            for (k = 0; k < KPER; k++) { copy(&tb.n.kp.slot[k], &kit_slot[b * KPER + k], sizeof(slot_t)); if (kit_own[b * KPER + k] == 0xFFu) tb.n.kp.slot[k].type = 0; }
+            for (k = 0; k < NSCENE; k++) {
+                tb.n.kp.smute[k] = kscenes[k].mute[b];
+                copy(tb.n.kp.ssnd[k], kscenes[k].snd[b], KSND);
+                for (i = 0; i < KPER; i++) copy(tb.n.kp.sp[k][i], kscenes[k].p[b * KPER + i], 8);
+            }
+        }
+    }
+    k = s % MPER;
+    if (snd) { for (i = 0; i < NS; i++) tb.m9.mine.snd[k][i] = snd[i] > 127u ? 127u : snd[i]; tb.m9.mine.used[k] = MINE_USED; }
+    else tb.m9.mine.used[k] = 0;
+    tb.m9.mine.from[k] = (uint8_t)from;
+    if (H->bank_save_n(b + 1u, &tb.m9, sizeof tb.m9) < 0) return -1;
+    mine_on[s] = snd != 0; mine_of[s] = (uint8_t)from;
+    return 0;
+}
+int mine_save(uint32_t s, const uint8_t *snd)
+{
+    uint32_t p = snd[S_PRESET], from = p >= 1u && p <= NPRESET_MAX ? p : p >= 64u && p < 64u + NMINE ? mine_of[p - 64u] : 0u;
+    return sound_ok(snd) ? mine_put(s, snd, from) : -1;
+}
+int mine_clear(uint32_t s) { return mine_put(s, 0, 0); }
 
 /* ---- the first set: something playing from the start ---- */
 static void write_notes(uint32_t t, const uint8_t *notes, uint32_t n)
@@ -1486,6 +1575,7 @@ void seq_init(void)
     uint32_t t;
     mod_init();
     set_clear();
+    mine_scan();
     if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
     seq_plain();
 }

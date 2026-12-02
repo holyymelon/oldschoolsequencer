@@ -28,7 +28,7 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
-enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
+enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
@@ -43,6 +43,7 @@ static int32_t octave;
 static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
 static uint32_t sel_held, sel_used, lfo_held, lfo_used, save_held, save_ms, save_done, arp_fill;
+static uint32_t picking, pick_slot;                     /* ENV, SAVE held: your own sounds' slots, one picked */
 static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
 static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NSEQ];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
@@ -347,6 +348,15 @@ static void choose_lane(uint32_t l)
     dirty = 1u;
 }
 
+static char *preset_label(uint32_t pv, char *b)         /* a sound's PRESET: "HALO", or one of yours, "BOWL 7" */
+{
+    if (pv >= 64u && pv < 64u + NMINE) {
+        uint32_t f = mine_from(pv - 64u);
+        return num(cat(cat(b, f ? sound_preset_name(f - 1u) : "MINE"), " "), pv - 64u + 1u, 0);
+    }
+    if (pv >= 1u && pv <= NPRESET_MAX) return cat(b, sound_preset_name(pv - 1u));
+    return cat(b, "");
+}
 static uint32_t env_engine(void) { uint32_t e = TR(ed())->snd[S_ENGINE]; return on_kit() ? E_DRUMS : e < E_N ? e : E_ANALOG; }
 static const spage_t *env_page(uint32_t *n)
 {
@@ -830,7 +840,7 @@ static void paint_tracks(void)
     footer(F, 6);
 }
 
-uint32_t ui_where(void) { return sec << 8 | page; }
+uint32_t ui_where(void) { return sec << 8 | page | (picking ? 0x10000u : 0u); }   /* (picking: ENV's slots) */
 
 static void paint_home(void)
 {
@@ -1506,7 +1516,7 @@ static uint16_t where_default(void)
         if (slot_info(kind, slot_of(ed(), kind, idx)->type)->np) return dest_slot(ed(), slot_index(kind, idx), 0);
     {
         uint32_t e = env_engine();
-        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : A_CUTOFF));
+        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : e == E_RESON ? R_BRIGHT : e == E_TEXTURE ? TX_TONE : A_CUTOFF));
     }
 }
 
@@ -1811,6 +1821,123 @@ static void pic_sends(const uint8_t *snd)
     }
 }
 
+/* SWARM: its oscillators across the detune, the outer ones thinned (VOICES), spread left and right (WIDTH) */
+static void pic_swarm(const uint8_t *snd)
+{
+    static const float OFF[3] = {0.22f, 0.55f, 1.0f};
+    uint32_t nv = snd[W_VOICES] % 3u * 2u + 3u, k;
+    float d = (float)snd[W_DETUNE] / 127.0f, cents = d * d * 70.0f, w = (float)snd[W_WIDTH] / 127.0f;
+    int32_t cx = PX + PW / 2, span = PW / 2 - 16, top = PY + 8, h = PH - 34;
+    char b[16];
+    box(PX, top + h, PW, 1, C2);
+    box(cx - 1, top, 3, h, C0);
+    for (k = 0; k < 3u; k++) {
+        int32_t dx = (int32_t)(OFF[k] * d * d * (float)span), hh = h - 6 - (int32_t)k * 8, lean = (int32_t)(w * 10.0f);
+        uint16_t c = 2u * k + 3u <= nv ? C0 : C2;
+        box(cx + dx + 2, top + h - hh, 2, hh, c);       /* (the higher of a pair: on the left, so its tick leans that way) */
+        box(cx - dx - 3, top + h - hh, 2, hh, c);
+        if (lean && c == C0) { box(cx + dx + 2 - lean, top + h - hh, lean, 1, C1); box(cx - dx - 1, top + h - hh, lean, 1, C1); }
+    }
+    num(b, (uint32_t)(cents + 0.5f), 0); cat(b, " CENTS");
+    say_r(PX + PW, PY + PH - 14, b, C1);
+    say(PX, PY + PH - 14, nv == 7u ? "7 VOICES" : nv == 5u ? "5 VOICES" : "3 VOICES", C1);
+    say(PX, PY - 2, "LEFT", w > 0.01f ? C1 : C2);
+    say_r(PX + PW, PY - 2, "RIGHT", w > 0.01f ? C1 : C2);
+}
+
+/* RESONATOR: the body's six modes, where they ring (log pitch) and how loud */
+static void pic_modes(const uint8_t *snd)
+{
+    uint32_t k;
+    int32_t base = PY + PH - 16, x0 = PX + 6;
+    char b[24];
+    float span = 56.0f, t = env_time(40u + (uint32_t)snd[R_DECAY] * 87u / 127u);
+    box(PX, base + 1, PW, 1, C2);
+    for (k = 0; k < 6u; k++) {
+        float st, a = reson_mode(snd, k, &st);
+        int32_t x = x0 + (int32_t)((st + 12.0f) * (float)(PW - 16) / (span + 12.0f)), hh = (int32_t)(a * (float)(PH - 30));
+        if (x < PX || x > PX + PW - 3) continue;
+        if (hh < 2) hh = 2;
+        box(x, base - hh, 3, hh, C0);
+    }
+    cat(cat(b, sound_value(E_RESON, R_MODEL, snd[R_MODEL], b + 16)), "");
+    say(PX, PY - 2, sound_value(E_RESON, R_MODEL, snd[R_MODEL], b), C0);
+    say_r(PX + PW, PY - 2, sound_value(E_RESON, R_EXCITER, snd[R_EXCITER], b), C1);
+    {
+        char *p2 = cat(b, "RINGS ");
+        uint32_t ds = (uint32_t)(t * 10.0f + 0.5f);
+        p2 = num(p2, ds / 10u, 0);
+        if (ds < 100u) { *p2++ = '.'; p2 = num(p2, ds % 10u, 0); }
+        cat(p2, " S");
+        say(PX, base + 4, b, C1);
+    }
+}
+
+/* TEXTURE: the noise, and its bands as peaks at their pitches (a C3 note), how far each wanders */
+static void pic_bands(const uint8_t *snd)
+{
+    static const int8_t ST[TB_N][3] = {{0, 0, 0}, {0, 12, 24}, {0, 7, 19}, {0, 4, 7}, {0, 3, 7}, {0, 5, 7}, {0, 1, 2}, {0, 7, 16}};
+    int32_t ys[PW];
+    uint32_t i, b, nb = snd[TX_CHORD] % TB_N == TB_ONE ? 1u : 3u;
+    float note = 48.0f + (float)((int32_t)snd[S_TUNE] - 64), wid = 0.5f + (2.0f - (float)snd[TX_RES] * (1.97f / 127.0f)) * 6.0f;
+    float air = (float)snd[TX_AIR] / 127.0f, wa = (float)snd[TX_WANDER] / 127.0f * 7.0f;
+    for (i = 0; i < PW; i++) {
+        float x = (float)i * (120.0f / (float)PW), y = air * 0.25f;
+        for (b = 0; b < nb; b++) {
+            float c = note + (float)ST[snd[TX_CHORD] % TB_N][b], u = (x - c) / wid, pk = 1.0f / (1.0f + u * u);
+            y = pk > y ? pk : y;
+        }
+        ys[i] = PY + PH - 8 - (int32_t)(y * (float)(PH - 20));
+    }
+    for (b = 0; b < nb && wa > 0.2f; b++) {             /* WANDER: how far each strays */
+        float c = note + (float)ST[snd[TX_CHORD] % TB_N][b];
+        int32_t a = PX + (int32_t)((c - wa) * (float)PW / 120.0f), z = PX + (int32_t)((c + wa) * (float)PW / 120.0f);
+        box(a, PY + PH - 4, z - a + 1, 2, C2);
+    }
+    box(PX, PY + PH - 7, PW, 1, C2);
+    polyline(PX, ys, PW, C0);
+    say(PX, PY - 2, sound_value(E_TEXTURE, TX_COLOR, snd[TX_COLOR], (char[16]){0}), C0);
+    say_r(PX + PW, PY - 2, sound_value(E_TEXTURE, TX_CHORD, snd[TX_CHORD], (char[16]){0}), C1);
+}
+
+/* WAVETABLE: the table's four frames, small, where the oscillators are; the wave they play now, big */
+static void pic_table(const uint8_t *snd)
+{
+    int32_t ys[PW], f, i;
+    float pos = (float)snd[T_POS] / 127.0f, p2 = pos + (float)((int32_t)snd[T_OFFSET] - 64) * (0.5f / 64.0f);
+    p2 = p2 < 0.0f ? 0.0f : p2 > 1.0f ? 1.0f : p2;
+    for (f = 0; f < 4; f++) {                           /* the frames */
+        int32_t x0 = PX + f * 58, yy[52];
+        for (i = 0; i < 52; i++) yy[i] = PY + 12 - (int32_t)(wt_sample(snd[T_TABLE], (float)f / 3.0f, (float)i / 52.0f) * 10.0f);
+        polyline(x0 + 2, yy, 52u, C1);
+    }
+    box(PX + 2 + (int32_t)(pos * 226.0f), PY + 24, 3, 4, C0);   /* the oscillators' places */
+    box(PX + 2 + (int32_t)(p2 * 226.0f), PY + 26, 3, 2, C1);
+    box(PX, PY + 28, PW, 1, C2);
+    for (i = 0; i < PW; i++) ys[i] = PY + 62 - (int32_t)(wt_sample(snd[T_TABLE], pos, (float)i / (float)PW * 2.0f) * 30.0f);
+    polyline(PX, ys, PW, C0);
+}
+
+static void paint_slots_mine(void)                     /* ENV, SAVE held: your 48 slots, 12 at a time, the picked one framed */
+{
+    static const char *const F[] = {"PRESETS", "A SLOT", "SAVE", "INTO IT", "SEL+SAVE", "EMPTY IT"};
+    uint32_t i, top = pick_slot / 12u * 12u;
+    char t[40], b[32];
+    preset_label(tracks[sel].snd[S_PRESET], cat(t, "ENV > SAVE "));
+    header(t);
+    pagedots(14, NMINE / 12u, pick_slot / 12u);
+    say_wrap(4, 26, "YOUR OWN SOUNDS: SAVE PUTS THE TRACK'S SOUND IN THE SLOT PICKED (ONE IN USE: REPLACED).", C1, 38);
+    for (i = 0; i < 12u; i++) {
+        uint32_t k = top + i;
+        int32_t x = 4 + (int32_t)(i / 6u) * 118, y = 52 + (int32_t)(i % 6u) * 21;
+        b[0] = 0;
+        if (mine_used(k)) preset_label(64u + k, b); else num(cat(b, "EMPTY "), k + 1u, 0);
+        if (k == pick_slot) { box(x - 2, y - 3, 114, 13, C0); say(x, y, b, C3); }
+        else say(x, y, b, mine_used(k) ? C0 : C1);
+    }
+    footer(F, 6);
+}
+
 static void paint_env(void)
 {
     static const char *const F[] = {"ENV", "NEXT PAGE", "PRESETS", "A SOUND", "ALGO", "TRACK"};
@@ -1818,6 +1945,7 @@ static void paint_env(void)
     uint32_t r, n, e = env_engine();
     const spage_t *pg = env_page(&n);
     char t[48], vals[4][12], n1[5], *p;
+    if (picking) { paint_slots_mine(); return; }
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
     p = who(cat(t, "ENV > "));
@@ -1828,22 +1956,25 @@ static void paint_env(void)
     (void)y;
     switch (pg->pic) {
     case PIC_SOUND: {
-        static const char *const EN[E_N] = {"ANALOG", "FM", "DRUMS"};
-        glyphs(PX, PY + 4, EN[e], C0, 2);
-        if (snd[S_PRESET]) { p = cat(t, "FROM "); cat(p, sound_preset_name(snd[S_PRESET] - 1u)); say(PX, PY + 28, t, C1); }
+        static const char *const CHAIN[E_N][5] = {{"OSC 1 + 2", "FILTER", "AMP", "FX", "SENDS"}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0},
+                                                  {"SWARM", "FILTER", "AMP", "FX", "SENDS"}, {"STRIKE", "BODY", "FX", "SENDS", 0},
+                                                  {"NOISE", "BANDS", "AMP", "FX", "SENDS"}, {"TABLE", "FILTER", "AMP", "FX", "SENDS"}};
+        char en[12];
+        glyphs(PX, PY + 4, sound_value(e, S_ENGINE, e, en), C0, 2);
+        if (snd[S_PRESET]) { p = cat(t, "FROM "); preset_label(snd[S_PRESET], p); say(PX, PY + 28, t, C1); }
         say(PX, PY + 40, "NOTE", C1);
         say(PX + 30, PY + 40, played[ed()] ? note_name(now_note[ed()], n1) : "--", now_gate[ed()] ? C0 : C1);
         if (e == E_FM) pic_algo(snd[F_ALGO], -1, PX + 116, 30);   /* (smaller, beside the name) */
         else if (e == E_DRUMS) { char b[12]; glyphs(PX, PY + 62, sound_value(e, D_DRUM, snd[D_DRUM], b), C0, 2); }
         else {
-            static const char *const CH[5] = {"OSC 1 + 2", "FILTER", "AMP", "FX", "SENDS"};
+            const char *const *CH = CHAIN[e < E_N ? e : 0u];
             int32_t x = PX;
             uint32_t k;
-            for (k = 0; k < 5u; k++) {
+            for (k = 0; k < 5u && CH[k]; k++) {
                 int32_t w = width(CH[k]) + 6;
                 frame(x, PY + 66, w, 14, C0);
                 say(x + 3, PY + 69, CH[k], C0);
-                if (k < 4u) box(x + w, PY + 73, 6, 1, C0);
+                if (k < 4u && CH[k + 1u]) box(x + w, PY + 73, 6, 1, C0);
                 x += w + 6;
             }
         }
@@ -1877,6 +2008,10 @@ static void paint_env(void)
     case PIC_DRUM: case PIC_HIT: pic_decay(snd[D_DECAY], snd[D_DRUM] == DR_KICK || snd[D_DRUM] == DR_TOM || snd[D_DRUM] == DR_KIT, snd[D_PUNCH]); break;
     case PIC_FX: pic_fx(snd[S_DRIVE], snd[S_CRUSH]); break;
     case PIC_SENDS: pic_sends(snd); break;
+    case PIC_SWARM: pic_swarm(snd); break;
+    case PIC_MODES: pic_modes(snd); break;
+    case PIC_BANDS: pic_bands(snd); break;
+    case PIC_TABLE: pic_table(snd); break;
     default: {
         char b[16];
         say(PX, PY + 10, "NOTE", C1);
@@ -1975,6 +2110,24 @@ static void pic_reverb(void)                            /* the tail: louder up, 
     if (v >= 100u) say(PX + 2, PY + 2, "FOREVER: NOTHING NEW GETS IN", C0);
     else { fx_value(X_RDECAY, v, b); say(PX + 2, PY + 2, "60 DB DOWN AFTER", C1); say(PX + 2 + width("60 DB DOWN AFTER "), PY + 2, b, C0); }
 }
+static void pic_shimmer(void)                           /* the tail climbing: each pass up again, quieter, darker */
+{
+    static const int32_t STEP[4] = {12, 7, 19, -12};
+    uint32_t k, iv = fxs[X_SINT] & 3u;
+    float amt = (float)fxs[X_SAMOUNT] * 0.01f, tone = (float)fxs[X_STONE] * 0.01f, lvl = 1.0f;
+    int32_t base = PY + PH - 6, y = base - 10, st = STEP[iv], x = PX + 4;
+    box(PX, base, PW, 1, C2);
+    for (k = 0; k < 6u && lvl > 0.04f; k++) {
+        int32_t w = (int32_t)(lvl * 60.0f) + 6, yy = y - st * (int32_t)k * (PH - 30) / 60;
+        if (yy < PY + 12) yy = PY + 12;
+        if (yy > base - 4) yy = base - 4;
+        box(x, yy, w, 3, k ? C1 : C0);
+        x += 34;
+        lvl *= k ? amt * (0.55f + 0.45f * tone) * 1.6f : 1.0f;
+        if (amt <= 0.0f) break;
+    }
+    say(PX + 2, PY + 2, amt > 0.0f ? "THE TAIL, PITCHED AND FED BACK:" : "OFF: TURN AMOUNT UP", C1);
+}
 static void pic_chorus(void)                            /* the two taps' delay, 4 seconds across: left dark, right light */
 {
     int32_t yl[PW], yr[PW];
@@ -1992,17 +2145,23 @@ static void pic_chorus(void)                            /* the two taps' delay, 
     say(PX + 2, PY + 2, ms < 4.0f && (fxs[X_CFEED] > 65u || fxs[X_CFEED] < 35u) ? "A FLANGER" : "A CHORUS", C1);
     say(PX + PW - width("30 MS"), PY + 2, "30 MS", C1);
 }
+static uint32_t fx_page_base(uint32_t pg)              /* a GLO effects page's first knob in fxs */
+{
+    static const uint8_t B[5] = {X_DLEVEL, X_DTIME, X_RSIZE, X_SAMOUNT, X_CRATE};
+    return B[pg >= GP_EFFECTS && pg <= GP_CHORUS ? pg - GP_EFFECTS : 0u];
+}
 static void paint_effects(void)
 {
-    static const char *const H[4] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > CHORUS"};
-    static const char *const A[4] = {
+    static const char *const H[5] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > SHIMMER", "GLO > CHORUS"};
+    static const char *const A[5] = {
         "EVERY TRACK SENDS TO THREE SHARED EFFECTS (ENV > SENDS). THESE KNOBS: HOW MUCH COMES BACK. WASH: THE DELAY INTO THE REVERB",
         "ECHOES AT THE TEMPO. FEEDBACK: HOW MANY. TONE: DARKER OR THINNER EACH TIME. WIDTH: LEFT AND RIGHT TAKE TURNS",
         "A ROOM, A HALL, A CAVE. TONE: DARK OR BRIGHT. MOTION: IT DRIFTS, SO IT DOESN'T RING. DECAY ALL THE WAY: FOREVER",
+        "THE REVERB'S TAIL PITCHED UP AND FED BACK IN, EACH PASS HIGHER: THE GLOWING TAIL. TONE: DARK OR BRIGHT",
         "TWO MOVING COPIES, LEFT AND RIGHT: WIDE AND WOBBLY. A SHORT TIME AND FEEDBACK: A FLANGER",
     };
     static const char *const F[] = {"GLO", "NEXT PAGE"};
-    uint32_t g = page - GP_EFFECTS, k;
+    uint32_t g = page - GP_EFFECTS, k, base = fx_page_base(page), nk = page == GP_SHIMMER ? 3u : 4u;
     char vals[4][12];
     const char *names[4], *values[4];
     header(H[g]);
@@ -2012,10 +2171,14 @@ static void paint_effects(void)
     case 0: pic_returns(); break;
     case 1: pic_delay(); break;
     case 2: pic_reverb(); break;
+    case 3: pic_shimmer(); break;
     default: pic_chorus(); break;
     }
     pic_frame();
-    for (k = 0; k < 4u; k++) { names[k] = fx_name(g * 4u + k); values[k] = fx_value(g * 4u + k, fxs[g * 4u + k], vals[k]); }
+    for (k = 0; k < 4u; k++) {
+        if (k < nk) { names[k] = fx_name(base + k); values[k] = fx_value(base + k, fxs[base + k], vals[k]); }
+        else { names[k] = ""; values[k] = ""; }
+    }
     knob_row(KNOB_Y, names, values);
     footer(F, 2);
 }
@@ -2345,7 +2508,15 @@ void ui_draw(uint32_t full)
         if (oracle_n != said) { said = oracle_n; toast(oracle_said); }   /* the ORACLE's card */
         if (gen_n != gsaid) { gsaid = gen_n; if (gen_said[0]) toast(gen_said); gen_said[0] = 0; dirty = 1u; }   /* ENDLESS */
     }
-    if (save_held && !save_done && now - save_ms >= 700u) { save_done = 1u; toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE"); }
+    if (save_held && !save_done && now - save_ms >= 700u) {
+        save_done = 1u;
+        if (sec == S_ENV && !on_kit() && !picking) {    /* on ENV: the track's sound, into one of your slots */
+            uint32_t k;
+            picking = 1u; pick_slot = 0;
+            for (k = 0; k < NMINE; k++) if (!mine_used(k)) { pick_slot = k; break; }
+            toast("PRESETS: A SLOT. SAVE: INTO IT");
+        } else if (!picking) toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE");
+    }
     if (clr_held && !sel_held) clr_held = 0;
     if (clr_held && clr_stage == 0u && now - clr_ms >= 1000u) {   /* SEL + OCT- held a second: the steps */
         seq_clear_steps(ed()); clr_stage = 1u; cursor = 0; step_page = 0; held_steps = 0;
@@ -2480,6 +2651,7 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
 
 static void go(uint32_t s)                              /* a section's button: in, or its next page */
 {
+    if (picking) { picking = 0; dirty = 1u; if (sec == s) return; }   /* (the slots: away, as they were) */
     if (sec == s) page = (page + 1u) % npages();
     else { if (sec == S_SEQ && rec_on) rec_on = 0; sec = s; page = 0; }   /* (leaving SEQ: step record done) */
     glo_pick = 0;
@@ -2922,8 +3094,8 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 2u) set.walk = (uint8_t)clampi((int32_t)set.walk + arg, 0, 4);
             else set.walk_dir = (uint8_t)clampi((int32_t)set.walk_dir + arg, 0, 4);
             seq_preview();
-        } else if (page < GP_CONTROLS) {
-            uint32_t i = (page - GP_EFFECTS) * 4u + (k & 3u);
+        } else if (page >= GP_EFFECTS && page <= GP_CHORUS && (page != GP_SHIMMER || k < 3u)) {
+            uint32_t i = fx_page_base(page) + (k & 3u);
             fxs[i] = (uint8_t)clampi((int32_t)fxs[i] + arg, 0, (int32_t)fx_hi(i));
         }
         break;
@@ -2955,17 +3127,36 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk);
             if ((uint32_t)nx >= nk) { kit_park(); cat(num(cat(b, "NO DRUM MACHINE: TRACK "), sel + 1u, 0), " AS IT WAS"); }
             else { kit_load(sel, (uint32_t)nx); cat(cat(b, "KIT: "), kit_name((uint32_t)nx)); }
-        } else {
+        } else if (picking) {                           /* SAVE held: the slots, PRESETS picks one */
+            pick_slot = wrap((int32_t)pick_slot + arg, NMINE);
+            dirty = 1u;
+            break;
+        } else {                                        /* the factory sounds kind by kind, then yours, then the kits */
             uint8_t *snd = tracks[sel].snd;
-            uint32_t cur = snd[S_PRESET] ? snd[S_PRESET] - 1u : np - 1u, nx;
-            nx = (uint32_t)wrap((int32_t)cur + (snd[S_PRESET] || arg < 0 ? arg : arg - 1), (int32_t)(np + nk));
-            if (nx >= np) {                             /* past the sounds: the kits (the drum machine comes to this track) */
-                uint32_t was = kit_track();
-                kit_load(sel, nx - np);
+            uint32_t nm = 0, mi[NMINE], pv = snd[S_PRESET], cur, nx, k, all;
+            for (k = 0; k < NMINE; k++) if (mine_used(k)) mi[nm++] = k;
+            all = np + nm + nk;
+            if (pv >= 1u && pv <= np) cur = sound_pos(pv - 1u);
+            else if (pv >= 64u && pv < 64u + NMINE) { for (cur = np, k = 0; k < nm && mi[k] < pv - 64u; k++) cur++; }
+            else cur = all - 1u;                        /* (none yet: the first, or the last) */
+            nx = (uint32_t)wrap((int32_t)cur + ((pv >= 1u && pv <= np) || (pv >= 64u && pv < 64u + NMINE) || arg < 0 ? arg : arg - 1), all);
+            if (nx >= np + nm) {                        /* past the sounds: the kits (the drum machine comes to this track) */
+                uint32_t was = kit_track(), kk = nx - np - nm;
+                kit_load(sel, kk);
                 choose_lane(lane);
-                if (was < NTRACK && was != sel) cat(num(cat(cat(cat(b, "KIT: "), kit_name(nx - np)), ", MOVED FROM TRACK "), was + 1u, 0), "");
-                else cat(cat(b, "KIT: "), kit_name(nx - np));
-            } else { sound_preset(snd, nx); cat(cat(b, "SOUND: "), sound_preset_name(nx)); }
+                if (was < NTRACK && was != sel) cat(num(cat(cat(cat(b, "KIT: "), kit_name(kk)), ", MOVED FROM TRACK "), was + 1u, 0), "");
+                else cat(cat(b, "KIT: "), kit_name(kk));
+            } else if (nx >= np) {                      /* one of yours */
+                if (mine_load(mi[nx - np], snd) == 0) preset_label(snd[S_PRESET], cat(b, "YOURS: "));
+                else cat(b, "COULD NOT READ IT");
+            } else {
+                uint32_t i = sound_order(nx), n0 = 0, of = 0;
+                for (k = 0; k < np; k++) if (sound_kind(sound_order(k)) == sound_kind(i)) { if (k == nx) of = n0; n0++; }
+                char *q;
+                sound_preset(snd, i);
+                q = cat(cat(cat(b, KIND_NAME[sound_kind(i)]), ": "), sound_preset_name(i));
+                cat(num(cat(num(cat(q, " ("), of + 1u, 0), " OF "), n0, 0), ")");
+            }
         }
         env_page(&n);
         if (page >= n) page = 0;
@@ -3155,7 +3346,18 @@ static void button(uint32_t id, int down)
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */
     case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; break;   /* (let go untouched in step record: a rest) */
     case HB_BTN_SAVE:
-        if (sel_held) toast(seq_load() == 0 ? "BACK TO THE SAVED SET" : "NOTHING SAVED YET");
+        if (picking) {                                  /* the slots: SAVE stores the sound there, SEL + SAVE empties it */
+            char b[40];
+            sel_used = sel_held;
+            if (sel_held) { toast(mine_used(pick_slot) ? (mine_clear(pick_slot) == 0 ? "SLOT EMPTIED" : "COULD NOT EMPTY IT") : "THAT SLOT IS EMPTY"); break; }
+            if (mine_save(pick_slot, tracks[sel].snd) == 0) {
+                tracks[sel].snd[S_PRESET] = (uint8_t)(64u + pick_slot);
+                preset_label(tracks[sel].snd[S_PRESET], cat(b, "SAVED AS "));
+                toast(b);
+                picking = 0;
+            } else toast("COULD NOT SAVE IT");
+            save_held = 1u; save_ms = H->ms(); save_done = 1u;   /* (let go: nothing more) */
+        } else if (sel_held) toast(seq_load() == 0 ? "BACK TO THE SAVED SET" : "NOTHING SAVED YET");
         else { save_held = 1u; save_ms = H->ms(); save_done = 0; }
         break;
     case HB_BTN_ARP:

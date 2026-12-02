@@ -13,9 +13,19 @@ extern const hb_host_t *H;
 #define NS 64u
 enum {
     S_ENGINE, S_LEVEL, S_PAN, S_VELO, S_TUNE, S_FINE, S_GLIDE, S_DRIVE,
-    S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_SPARE1, S_SPARE2,
+    S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_DRIFT, S_TAPE,   /* (PRESET: 1.. a factory sound, 64.. one of yours) */
 };
-enum { E_ANALOG, E_FM, E_DRUMS, E_N };
+enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_N };
+/* SWARM and WAVETABLE are ANALOG with other oscillators: the same filter, envelopes and LFOs, in the same places */
+enum { W_VOICES = 20, W_DETUNE, W_WIDTH, W_MOTION };    /* SWARM: OSC 1's knobs (16-19), then the swarm's */
+enum { T_TABLE = 16, T_POS, T_OFFSET = 21 };            /* WAVETABLE: A_SUB, A_NOISE, A_TUNE2, A_DETUNE2, A_MIX as ANALOG's */
+enum { R_MODEL = 16, R_EXCITER, R_DECAY, R_BRIGHT, R_DAMP, R_HARD, R_POS, R_NOISE, R_STRETCH, R_WIDTH };   /* RESONATOR */
+enum { TX_COLOR = 16, TX_DENSITY, TX_TONE, TX_AIR, TX_CHORD, TX_RES, TX_WIDTH, TX_MOTION, TX_WANDER, TX_GUSTS };      /* TEXTURE */
+/* (RESONATOR and TEXTURE: the amp's envelope at A_AA-A_AR, LFO 1 at A_L1RATE-A_L1CUT, as ANALOG's) */
+enum { RM_STRING, RM_BAR, RM_BELL, RM_BOWL, RM_GLASS, RM_MEMBRANE, RM_TUBE, RM_CHORD, RM_N };
+enum { RX_MALLET, RX_PLUCK, RX_BOW, RX_BREATH, RX_N };
+enum { TC_WHITE, TC_PINK, TC_RUMBLE, TC_DUST, TC_N };
+enum { TB_ONE, TB_OCTAVES, TB_FIFTHS, TB_MAJOR, TB_MINOR, TB_SUS, TB_CLUSTER, TB_OPEN, TB_N };
 enum {                                                  /* ANALOG */
     A_WAVE1 = 16, A_SHAPE1, A_SUB, A_NOISE, A_WAVE2, A_SHAPE2, A_TUNE2, A_DETUNE2,
     A_MIX, A_SYNC, A_FTYPE, A_FDRIVE, A_CUTOFF, A_RES, A_FENV, A_KEY,
@@ -29,11 +39,11 @@ enum {                                                  /* FM: 4 operators, OP k
 enum { FO_RATIO, FO_FINE, FO_LEVEL, FO_DECAY };
 enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH };   /* DRUMS */
 enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL, DR_N };   /* (HAT: closed) */
-enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN };
+enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_TIME };   /* TIME: an envelope's, 1 MS .. 30 S */
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
 enum { PIC_SOUND, PIC_WAVE1, PIC_WAVE2, PIC_MIX, PIC_FILTER, PIC_FENV, PIC_AENV, PIC_LFO1, PIC_LFO2, PIC_PLAY,
-       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS };
+       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE };
 const sp_t *sound_param(uint32_t engine, uint32_t i);
 const spage_t *sound_pages(uint32_t engine, uint32_t *n);
 const spage_t *lane_pages(uint32_t *n);                 /* a drum lane's sound, on ENV */
@@ -42,6 +52,19 @@ void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first so
 uint32_t sound_npresets(void);
 const char *sound_preset_name(uint32_t i);
 void sound_preset(uint8_t *snd, uint32_t i);            /* a factory sound */
+enum { PK_BASS, PK_LEAD, PK_KEYS, PK_PAD, PK_AMBIENT, PK_DRUMS, PK_N };   /* the factory sounds' kinds, in PRESETS' order */
+extern const char *const KIND_NAME[PK_N];
+uint32_t sound_kind(uint32_t i);
+uint32_t sound_order(uint32_t pos);                     /* the factory sound at PRESETS' place pos (kind by kind) */
+uint32_t sound_pos(uint32_t i);                         /* and its place */
+#define NPRESET_MAX 63u                                 /* (a sound's PRESET: 1..63 a factory sound, 64.. one of yours) */
+#define NMINE 48u
+void mine_scan(void);                                   /* main loop: your own sounds' slots, from the banks */
+uint32_t mine_used(uint32_t s);
+uint32_t mine_from(uint32_t s);                         /* the factory sound it came from + 1 (0: none) */
+int mine_load(uint32_t s, uint8_t *snd);                /* 0: snd is slot s's (its PRESET: 64 + s) */
+int mine_save(uint32_t s, const uint8_t *snd);          /* the sound stalls ~100 ms */
+int mine_clear(uint32_t s);
 uint32_t sound_preset_of(const char *name);            /* (its number; the demo's sounds) */
 void sound_from_old(const uint8_t *old, uint8_t *snd);  /* a sound saved before (20 knobs, one subtractive voice) */
 uint32_t sound_old_param(uint32_t p);                   /* an old knob's place now (modulation routes) */
@@ -62,6 +85,12 @@ void voice_all_off(void);                               /* render only */
 void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop: a drum lane hit now (a key; C3: as set) */
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
+void voice_hush(void);                                  /* main loop: every voice silent at once, tails too (ALL SOUND OFF) */
+float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
+uint32_t env_old(uint32_t v);                           /* an envelope knob saved before 30 s: its place now */
+float wt_sample(uint32_t table, float pos, float ph);   /* WAVETABLE: table at position 0..1, phase 0..1 (the drawings) */
+float reson_mode(const uint8_t *snd, uint32_t k, float *st);   /* RESONATOR's mode k: semitones up, its level (drawings) */
+#define NWT 8u
 
 /* ---- skins (oss_skin.c): the screen's four shades (text, quiet text, rules, the ground); GLO > SKIN ---- */
 typedef struct { const char *name; uint8_t c[4][3], bot[2][3], flash[3], grad; } skin_t;   /* bot: rules, ground at the bottom */
@@ -394,6 +423,7 @@ enum { X_DLEVEL, X_RLEVEL, X_CLEVEL, X_WASH,           /* EFFECTS: what comes ba
        X_DTIME, X_DFEED, X_DTONE, X_DWIDTH,             /* DELAY */
        X_RSIZE, X_RDECAY, X_RTONE, X_RMOTION,           /* REVERB */
        X_CRATE, X_CDEPTH, X_CTIME, X_CFEED,             /* CHORUS */
+       X_SAMOUNT, X_SINT, X_STONE,                      /* SHIMMER: the reverb's tail pitched up, fed back into it */
        X_N };
 extern uint8_t fxs[X_N];
 void fx_defaults(void);

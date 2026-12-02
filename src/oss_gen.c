@@ -174,7 +174,7 @@ static void build_part(uint32_t part, uint32_t style)
         if (cx(60)) put(KIND_FX, F_DYNAMIC);
         break;
     case PART_LEAD:
-        sound("LEAD", "BRASS", style == GS_AMBIENT ? "GLASS" : 0);
+        if (style == GS_AMBIENT) sound("VOX", "BOWED", "GLASS"); else sound("LEAD", "BRASS", 0);
         sends(55, 50, 20);
         euclid(dens(rr(3, 6)), 16, rr(0, 7));
         if (cx(55)) set_link(random_rh(20, 60, 0), L_XOR);
@@ -184,7 +184,7 @@ static void build_part(uint32_t part, uint32_t style)
         if (cx(30)) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 1, rr(2, 4)); }
         break;
     case PART_PAD:
-        sound("PAD", style == GS_AMBIENT || style == GS_IDM ? "GLASS" : 0, 0);
+        if (style == GS_AMBIENT) sound("HALO", "GLASS PAD", "HOVER"); else sound("PAD", style == GS_IDM ? "GLASS" : 0, 0);
         sends(30, 100, 60);
         s = euclid(rr(1, 2), 16, 0); feel(s, XR_LENGTH, 7);
         s = put(KIND_PI, P_CHORDS);
@@ -192,7 +192,7 @@ static void build_part(uint32_t part, uint32_t style)
         if (cx(60)) { s = put(KIND_FX, F_STRUM); }
         break;
     case PART_BELL:
-        sound(style == GS_AMBIENT ? "BELL" : "E.PIANO", style == GS_IDM ? "MARIMBA" : "BELL", "GLASS");
+        if (style == GS_AMBIENT) sound("BOWL", "CHIMES", "BELL"); else sound("E.PIANO", style == GS_IDM ? "MARIMBA" : "BELL", "GLASS");
         sends(60, 70, 20);
         if (cx(40)) { s = put(KIND_RH, R_TURING); kn(s, KIND_RH, 2, dens(35)); }
         else euclid(dens(rr(3, 7)), 16, rr(0, 5));

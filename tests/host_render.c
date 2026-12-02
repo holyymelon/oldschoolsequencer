@@ -122,7 +122,8 @@ static void run_lr(double ms, double *el, double *er, uint32_t *uniq)   /* rende
     }
 }
 static void btn(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); M.ui(HB_EV_BTN_UP | id, 0); run_ms(20, 0); }
-static void home(void) { btn(HB_BTN_SEQ); btn(HB_BTN_HOME); }   /* HOME's first page (HOME again: its next) */
+static void home(void) { btn(HB_BTN_SEQ); btn(HB_BTN_HOME); }
+static void hush(void) { voice_hush(); fx_clear(); run_ms(30, 0); }   /* (long tails from before: gone) */   /* HOME's first page (HOME again: its next) */
 static void enc(uint32_t id, int32_t clicks) { M.ui(HB_EV_ENC | id, clicks); run_ms(20, 0); }
 static void key(uint32_t k, int down) { M.ui((down ? HB_EV_KEY_DOWN : HB_EV_KEY_UP) | k, down ? 100 : 0); }
 
@@ -907,6 +908,7 @@ static void fx_test(void)                               /* the shared effects: t
     uint8_t keep[X_N], mute[NTRACK];
     uint32_t i, k, n, first = 0;
     double a, b, c;
+    hush();
     if (running) btn(HB_BTN_PLAY);
     voice_all_off(); run_ms(3000, 0);
     memcpy(keep, fxs, sizeof keep);
@@ -982,11 +984,13 @@ static void fx_test(void)                               /* the shared effects: t
     enc(HB_ENC_KNOB2, 100);
     CHECK(fxs[X_RDECAY] == 100, "REVERB's DECAY: up to FOREVER");
     shot("glo-reverb-forever");
+    btn(HB_BTN_GLO); shot("glo-shimmer");
+    CHECK(ui_where() == (6u << 8 | 6u), "then SHIMMER (%04X)", ui_where());
     btn(HB_BTN_GLO); shot("glo-chorus");
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 7u), "then SKIN (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 8u), "then SKIN (%04X)", ui_where());
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 8u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 9u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     home();
@@ -1707,6 +1711,7 @@ static double lane_rms(uint32_t l, uint32_t model, uint32_t ms)   /* one hit of 
 {
     uint32_t n;
     lanes[l].snd[D_DRUM] = (uint8_t)model;
+    hush();
     run_ms(400, 0);
     voice_lane_hit(l, 48, 110);
     n = run_cap(ms);
@@ -1720,6 +1725,7 @@ static void kit_test(void)
     uint8_t mute[NTRACK];
     double a, b;
     char why[80] = "";
+    hush();
     if (running) btn(HB_BTN_PLAY);
     memcpy(was, tracks, sizeof was);
     set.ntracks = 8;
@@ -1940,6 +1946,7 @@ static void sound_test(void)                            /* the engines: every fa
     double el, er, worst = 1e30;
     uint8_t mute[NTRACK], ntr = set.ntracks;
     char why[64] = "";
+    hush();
     if (running) btn(HB_BTN_PLAY);
     for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 7u; }
     set.ntracks = 8;
@@ -1953,7 +1960,8 @@ static void sound_test(void)                            /* the engines: every fa
         btn(HB_BTN_PLAY);
         run_lr(1000, &el, &er, &uq);
         btn(HB_BTN_PLAY);
-        run_ms(3000, 0);
+        voice_hush();                                   /* (the long tails: gone, so the next is heard alone) */
+        run_ms(1000, 0);
         el = sqrt(el / (44100.0 * 1.0));
         if (el < worst) worst = el;
         if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(i), el);
@@ -2462,8 +2470,8 @@ static void skin_test(void)
     CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "GREEN: the ground as ever (%04X)", row_ground(120));
 
     /* GLO > SKIN */
-    for (k = 0; k < 8u; k++) btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 7u), "GLO, seven times again: SKIN (%04X)", ui_where());
+    for (k = 0; k < 9u; k++) btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 8u), "GLO, eight times again: SKIN (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 9);
     CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
     CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
@@ -2517,6 +2525,258 @@ static void skin_test(void)
     ui_skin_set(0, 0);
     home(); run_ms(50, 0);
     CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "and back to GREEN");
+}
+
+/* ---- the ambient engines and extras: SWARM, RESONATOR, TEXTURE, WAVETABLE; 30 s envelopes, DRIFT, TAPE, SHIMMER;
+ * your own sounds; PRESETS kind by kind ---- */
+static uint32_t note_cap(uint32_t pitch, double gate_ms, double ms)   /* track 8 plays pitch, gate_ms long: ms of it, kept */
+{
+    voice_note(7, pitch, 100, (int32_t)(gate_ms * 44.1), 4u, 0, 0);
+    return run_cap(ms);
+}
+static double freq_est(const float *x, uint32_t a, uint32_t b)   /* from the upward zero crossings, interpolated */
+{
+    uint32_t i, n = 0;
+    double first = -1.0, last = 0.0;
+    for (i = a + 1u; i < b; i++)
+        if (x[i - 1u] < 0.0f && x[i] >= 0.0f) {
+            double t = (double)(i - 1u) + (double)(-x[i - 1u]) / (double)(x[i] - x[i - 1u]);
+            if (first < 0.0) first = t; else n++;
+            last = t;
+        }
+    return n ? 44100.0 * (double)n / (last - first) : 0.0;
+}
+static double side_ratio(uint32_t a, uint32_t b)       /* how much differs left and right, against both */
+{
+    double s = 0.0, m = 0.0;
+    uint32_t i;
+    for (i = a; i < b; i++) { double d = cap_l[i] - cap_r[i], u = cap_l[i] + cap_r[i]; s += d * d; m += u * u; }
+    return m > 0.0 ? sqrt(s / m) : 0.0;
+}
+static double goertzel(const float *x, uint32_t a, uint32_t b, double hz)
+{
+    double w = 2.0 * 3.14159265358979 * hz / 44100.0, c = 2.0 * cos(w), s1 = 0.0, s2 = 0.0;
+    uint32_t i;
+    for (i = a; i < b; i++) { double s0 = x[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+    return s1 * s1 + s2 * s2 - c * s1 * s2;
+}
+static double peak_hz(uint32_t a, uint32_t b)          /* the loudest pitch, 100 .. 900 Hz, to 2 Hz */
+{
+    double best = 0.0, hz = 0.0, f;
+    for (f = 100.0; f <= 900.0; f += 2.0) { double e = goertzel(cap_l, a, b, f); if (e > best) { best = e; hz = f; } }
+    return hz;
+}
+static void plain_sine(uint8_t *q)                      /* ANALOG: one sine, the filter open */
+{
+    sound_preset(q, sound_preset_of("SUB"));
+    q[A_WAVE1] = 3; q[A_SHAPE1] = 0; q[A_SUB] = 0; q[A_NOISE] = 0; q[A_MIX] = 0; q[A_CUTOFF] = 127; q[A_FENV] = 64; q[A_RES] = 0;
+    q[A_AA] = 0; q[A_AS] = 127; q[A_AR] = 10; q[A_L1PITCH] = 0; q[A_L1CUT] = 0; q[A_L2AMP] = 0; q[S_GLIDE] = 0; q[A_KEY] = 0;
+    q[S_DELAY] = q[S_REVERB] = q[S_CHORUS] = 0;
+}
+static void ambient_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint8_t keepfx[X_N], *q = tracks[7].snd;
+    uint32_t n, i, k, s0;
+    double a, b, c, d;
+    char vb[16];
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    memcpy(keepfx, fxs, sizeof keepfx);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = 1;
+    set.ntracks = 8;
+
+    /* SWARM: wide, and mono with no WIDTH; ten at once (thinned) still whole */
+    sound_preset(q, sound_preset_of("SUPERSAW")); q[S_REVERB] = q[S_CHORUS] = q[S_DELAY] = 0;
+    n = note_cap(48, 1000, 800);
+    a = side_ratio(4410, n); c = rms(cap_l, 4410, n);
+    CHECK(a > 0.15 && c > 300.0, "SWARM: wide, left and right apart (%.2f, %.0f)", a, c);
+    hush(); q[W_WIDTH] = 0;
+    n = note_cap(48, 1000, 800);
+    CHECK(side_ratio(4410, n) < 0.001, "WIDTH 0: the same both sides (%.4f)", side_ratio(4410, n));
+    hush(); q[W_WIDTH] = 110;
+    for (i = 0; i < 10u; i++) voice_note(7, 40 + i * 2, 100, 44100, 4u, 0, 0);
+    n = run_cap(600);
+    for (i = 0, a = 0.0; i < n; i++) { if (cap_l[i] != cap_l[i]) a = 1e9; if (fabs(cap_l[i]) > a) a = fabs(cap_l[i]); }
+    CHECK(a > 1000.0 && a < 32767.0, "ten SWARM notes at once: whole, not clipped (peak %.0f)", a);
+    hush();
+
+    /* RESONATOR: a struck bowl rings on; a short RELEASE damps it; a bow sustains */
+    sound_preset(q, sound_preset_of("BOWL")); q[S_REVERB] = 0; q[A_L1PITCH] = 0;
+    n = note_cap(60, 100, 2500);
+    a = rms(cap_l, 0, 17640); b = rms(cap_l, 88200, n);
+    CHECK(a > 100.0 && b > a * 0.05, "a bowl, struck: still ringing after 2 s (%.0f of %.0f)", b, a);
+    hush(); q[A_AR] = 30;
+    n = note_cap(60, 100, 2500);
+    b = rms(cap_l, 88200, n);
+    CHECK(b < a * 0.002, "RELEASE short: let go, it's damped (%.1f)", b);
+    hush();
+    sound_preset(q, sound_preset_of("BOWED")); q[S_REVERB] = 0;
+    n = note_cap(55, 3000, 2600);
+    a = rms(cap_l, 44100, 66150); b = rms(cap_l, 88200, 110250);
+    CHECK(a > 100.0 && b > a * 0.5, "BOW: held, it sustains (%.0f, %.0f)", a, b);
+    hush();
+    {
+        float st, lv;
+        q[R_MODEL] = RM_BELL; lv = reson_mode(q, 0, &st);
+        CHECK(st < -11.9f && st > -12.1f && lv > 0.0f, "BELL: its hum an octave under the note (%.2f)", st);
+    }
+
+    /* TEXTURE: bands at the note (an octave up: twice as many crossings); wide */
+    sound_preset(q, sound_preset_of("BREATH"));
+    q[TX_RES] = 127; q[TX_AIR] = 0; q[TX_TONE] = 127; q[TX_GUSTS] = 0; q[TX_WANDER] = 0; q[A_L1PITCH] = 0; q[A_L1CUT] = 0; q[S_REVERB] = 0;
+    q[A_AA] = 0; q[A_AS] = 127;
+    n = note_cap(57, 1500, 1200); a = peak_hz(8820, n);
+    hush();
+    n = note_cap(69, 1500, 1200); b = peak_hz(8820, n);
+    CHECK(fabs(a - 220.0) < 8.0 && fabs(b - 440.0) < 16.0, "TEXTURE: narrow bands sing the note (A3 %.0f Hz, A4 %.0f Hz)", a, b);
+    hush();
+    sound_preset(q, sound_preset_of("WIND")); q[S_REVERB] = 0; q[A_AA] = 0;
+    n = note_cap(48, 1500, 1200);
+    CHECK(rms(cap_l, 8820, n) > 100.0 && side_ratio(8820, n) > 0.1, "WIND: wide (%.2f)", side_ratio(8820, n));
+    hush();
+
+    /* WAVETABLE: CLASSIC from a sine to a square, brighter as POSITION goes */
+    sound_preset(q, sound_preset_of("GLASS PAD"));
+    q[T_TABLE] = 0; q[A_MIX] = 0; q[A_CUTOFF] = 127; q[A_FENV] = 64; q[A_RES] = 0; q[A_L2SHAPE] = 0; q[A_AA] = 0; q[A_AS] = 127; q[S_REVERB] = q[S_CHORUS] = 0;
+    q[T_POS] = 0;
+    n = note_cap(45, 1000, 800);
+    for (i = 8821, a = 0.0; i < n; i++) a += (cap_l[i] - cap_l[i - 1u]) * (cap_l[i] - cap_l[i - 1u]);
+    a = sqrt(a / (double)(n - 8821u)) / rms(cap_l, 8820, n);
+    hush(); q[T_POS] = 127;
+    n = note_cap(45, 1000, 800);
+    for (i = 8821, b = 0.0; i < n; i++) b += (cap_l[i] - cap_l[i - 1u]) * (cap_l[i] - cap_l[i - 1u]);
+    b = sqrt(b / (double)(n - 8821u)) / rms(cap_l, 8820, n);
+    CHECK(b > a * 3.0, "WAVETABLE: POSITION from the sine to the square: brighter (%.3f > %.3f)", b, a);
+    CHECK(fabsf(wt_sample(0, 0.0f, 0.25f) - 0.95f) < 0.02f && wt_sample(4, 0.0f, 0.0f) > 0.5f && wt_sample(4, 0.0f, 0.5f) < -0.5f,
+          "the tables: CLASSIC starts as a sine, PULSE a pulse");
+    hush();
+
+    /* envelopes to 30 s, the old ones where they were */
+    CHECK(fabsf(env_time(127) - 30.0f) < 0.1f && fabsf(env_time(100) - 1.185f) < 0.01f && env_time(0) < 0.0011f,
+          "envelopes: 1 ms .. 30 s, 1.2 s at 100 as ever (%.2f %.3f)", env_time(127), env_time(100));
+    CHECK(env_old(100) == 100 && env_old(127) == 116 && env_old(64) == 64, "an old 8 s: 116 now (%u)", env_old(127));
+    CHECK(!strcmp(sound_value(E_ANALOG, A_AR, 127, vb), "30S") && !strcmp(sound_value(E_ANALOG, A_AR, 100, vb), "1.2S")
+          && !strcmp(sound_value(E_ANALOG, A_AA, 40, vb), "17MS"), "shown as times (%s)", sound_value(E_ANALOG, A_AA, 40, vb));
+    plain_sine(q); q[A_AA] = 127;
+    n = note_cap(57, 6000, 6000);
+    a = rms(cap_l, 66150, 88200); b = rms(cap_l, 242550, 264600);
+    CHECK(b > a * 1.8, "ATTACK 30 S: still rising at 6 s (%.0f > %.0f)", b, a);
+    hush();
+
+    /* DRIFT: two notes apart; without it, the same */
+    plain_sine(q); q[S_DRIFT] = 127;
+    n = note_cap(69, 1200, 1100); a = freq_est(cap_l, 4410, n);
+    hush(); voice_hush(); run_ms(30, 0);
+    n = note_cap(69, 1200, 1100); b = freq_est(cap_l, 4410, n);
+    hush(); q[S_DRIFT] = 0;
+    n = note_cap(69, 1200, 1100); c = freq_est(cap_l, 4410, n);
+    hush();
+    n = note_cap(69, 1200, 1100); d = freq_est(cap_l, 4410, n);
+    CHECK(fabs(a - b) > 0.3 && fabs(a - 440.0) < 10.0 && fabs(c - d) < 0.05 && fabs(c - 440.0) < 0.2,
+          "DRIFT: each note a little out (%.2f, %.2f Hz); none: 440 both (%.2f, %.2f)", a, b, c, d);
+    hush();
+
+    /* TAPE: the pitch wobbles (wow, flutter); none: steady */
+    plain_sine(q); q[S_TAPE] = 127;
+    n = note_cap(69, 5000, 3000);
+    for (i = 0, a = 1e9, b = 0.0; i < 25u; i++) { c = freq_est(cap_l, 4410u + i * 4410u, 8820u + i * 4410u); if (c < a) a = c; if (c > b) b = c; }
+    hush(); q[S_TAPE] = 0;
+    n = note_cap(69, 5000, 3000);
+    for (i = 0, c = 1e9, d = 0.0; i < 25u; i++) { double f = freq_est(cap_l, 4410u + i * 4410u, 8820u + i * 4410u); if (f < c) c = f; if (f > d) d = f; }
+    CHECK(b - a > 1.5 && d - c < 0.3, "TAPE: wow and flutter (%.1f .. %.1f Hz); none: steady (%.2f)", a, b, d - c);
+    hush();
+
+    /* SHIMMER: the tail an octave up; at its most, with the longest decay, it still falls */
+    plain_sine(q); q[S_REVERB] = 127;
+    fxs[X_RLEVEL] = 100; fxs[X_DLEVEL] = 0; fxs[X_CLEVEL] = 0; fxs[X_RDECAY] = 80; fxs[X_SAMOUNT] = 0;
+    n = note_cap(57, 300, 2000);
+    a = goertzel(cap_l, 44100, 88200, 440.0) / (goertzel(cap_l, 44100, 88200, 220.0) + 1.0);
+    hush();
+    fxs[X_SAMOUNT] = 90; fxs[X_SINT] = 0; fxs[X_STONE] = 80;
+    n = note_cap(57, 300, 2000);
+    b = goertzel(cap_l, 44100, 88200, 440.0) / (goertzel(cap_l, 44100, 88200, 220.0) + 1.0);
+    CHECK(b > a * 5.0 + 0.01, "SHIMMER: an octave up in the tail (%.3f against %.4f)", b, a);
+    hush();
+    fxs[X_SAMOUNT] = 100; fxs[X_RDECAY] = 99; q[S_REVERB] = 127;
+    n = note_cap(57, 500, 6000);
+    a = rms(cap_l, 30870, 52920); b = rms(cap_l, 242550, 264600);
+    for (i = 0, c = 0.0; i < n; i++) if (fabs(cap_l[i]) > c) c = fabs(cap_l[i]);
+    CHECK(b < a && c < 32767.0, "SHIMMER all the way, the longest decay: the tail still falls (%.0f, then %.0f; peak %.0f)", a, b, c);
+    memcpy(fxs, keepfx, sizeof keepfx);
+    hush();
+
+    /* ALL SOUND OFF (CC 120): every tail, at once */
+    sound_preset(q, sound_preset_of("BOWL")); q[S_REVERB] = 0;
+    note_cap(60, 100, 300);
+    M.cc(0, 120, 0);
+    n = run_cap(200);
+    CHECK(rms(cap_l, 441, n) < 1.0, "CC 120: silent at once (%.2f)", rms(cap_l, 441, n));
+
+    /* PRESETS on ENV: kind by kind, the screen saying which */
+    home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 7);
+    btn(HB_BTN_ENV);
+    sound_preset(q, sound_order(0));
+    for (i = 0, k = 1; i < 30u; i++) {
+        uint32_t was_k = sound_kind(q[S_PRESET] - 1u);
+        enc(HB_ENC_PRESETS, 1);
+        if (q[S_PRESET] < 1u || q[S_PRESET] > NPRESET_MAX || sound_kind(q[S_PRESET] - 1u) < was_k) k = 0;
+    }
+    CHECK(k && sound_kind(sound_order(0)) == PK_BASS && sound_kind(sound_order(sound_npresets() - 1u)) == PK_DRUMS,
+          "PRESETS: BASS first, then each kind in turn, DRUMS last");
+    sound_preset(q, sound_preset_of("HALO"));
+    enc(HB_ENC_PRESETS, 1);
+    CHECK(sound_kind(q[S_PRESET] - 1u) == PK_AMBIENT, "the next after HALO: ambient still (%s)", sound_preset_name(q[S_PRESET] - 1u));
+    sound_preset(q, sound_preset_of("SUPERSAW")); q[S_ENGINE] = E_SWARM;
+    enc(HB_ENC_SELECT, 2); shot("env-swarm");
+    sound_preset(q, sound_preset_of("BOWL")); enc(HB_ENC_SELECT, -2); enc(HB_ENC_SELECT, 1); shot("env-reson-body");
+    sound_preset(q, sound_preset_of("WIND")); enc(HB_ENC_SELECT, 1); shot("env-texture-bands");
+    sound_preset(q, sound_preset_of("DRONE")); enc(HB_ENC_SELECT, -2); enc(HB_ENC_SELECT, 1); shot("env-wave-table");
+    enc(HB_ENC_SELECT, -1); shot("env-wave-sound");
+
+    /* your own: SAVE held on ENV, a slot, SAVE; back by PRESETS; kept by a set's save; SEL + SAVE empties it */
+    sound_preset(q, sound_preset_of("BOWL")); q[R_DECAY] = 77; q[S_LEVEL] = 99;
+    memcpy(was[7].snd, q, NS);
+    down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+    CHECK(ui_where() & 0x10000u, "SAVE held on ENV: your slots (%05X)", ui_where());
+    s0 = 0; while (s0 < NMINE && mine_used(s0)) s0++;
+    enc(HB_ENC_PRESETS, 2);
+    shot("env-save-slots");
+    btn(HB_BTN_SAVE);
+    CHECK(!(ui_where() & 0x10000u) && mine_used(s0 + 2u) && q[S_PRESET] == 64u + s0 + 2u && mine_from(s0 + 2u) == sound_preset_of("BOWL") + 1u,
+          "PRESETS twice, SAVE: in slot %u, named after BOWL", s0 + 3u);
+    sound_preset(q, sound_preset_of("BASS"));
+    for (i = 0; i < 80u && q[S_PRESET] != 64u + s0 + 2u; i++) enc(HB_ENC_PRESETS, 1);
+    CHECK(q[S_PRESET] == 64u + s0 + 2u && q[R_DECAY] == 77 && q[S_LEVEL] == 99 && q[S_ENGINE] == E_RESON,
+          "PRESETS: past the factory sounds, yours, as saved");
+    seq_save(); mine_scan();
+    CHECK(mine_used(s0 + 2u), "a set's save keeps your sounds; read back at the start");
+    down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+    enc(HB_ENC_PRESETS, 2);
+    down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
+    btn(HB_BTN_HOME);
+    CHECK(!mine_used(s0 + 2u) && !(ui_where() & 0x10000u), "SEL + SAVE on it: emptied; HOME: out of the slots");
+
+    /* a set from before 30 s envelopes: each the time it was */
+    tracks[7].snd[0] = E_ANALOG; sound_preset(tracks[7].snd, sound_preset_of("PAD")); tracks[7].snd[A_AR] = 127;
+    seq_save();
+    {
+        uint8_t m[16] = {1};
+        m[15] = 0xF1u;
+        for (i = 0; i + 16u <= bank_n && memcmp(bank + i, m, 16); i++) {}
+        CHECK(i + 16u <= bank_n, "the set's sound format, found");
+        memset(bank + i, 0, 16);
+    }
+    CHECK(seq_load() == 0 && tracks[7].snd[A_AR] == 116, "an old set's 8 s release: 116 now (%u)", tracks[7].snd[A_AR]);
+
+    memcpy(tracks, was, sizeof was);
+    set = set0;
+    memcpy(fxs, keepfx, sizeof keepfx);
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    seq_preview();
+    hush();
 }
 
 int main(int argc, char **argv)
@@ -2656,6 +2916,7 @@ int main(int argc, char **argv)
     kit_test();
     midi_test();
     skin_test();
+    ambient_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -2795,7 +3056,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_GLO); shot("glo");
     btn(HB_BTN_GLO); shot("glo-midi");
     btn(HB_BTN_GLO); shot("glo-key");
-    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     btn(HB_BTN_GLO); shot("glo-skin");
     btn(HB_BTN_GLO); shot("glo-controls");
     down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
