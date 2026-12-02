@@ -30,7 +30,7 @@ const skin_t SKINS[NSKIN] = {
     FLAT("LAVENDER",   0x3A2C58, 0x6A5A92, 0xC4B6E6, 0xE8E0F8,                         0xC8ACFF),
     FLAT("MINT",       0x1C4638, 0x4A8670, 0xA6DCC6, 0xDCF6EA,                         0x9CF4CC),
     FLAT("PEACH",      0x5A2A1E, 0xA0604A, 0xF0BCA4, 0xFFE8DC,                         0xFFC0A0),
-    FADE("OCEAN",      0xA8ECFF, 0x52A8CC, 0x145470, 0x06304A, 0x0A3044, 0x01121C,     0x0E5478),   /* deeper further down */
+    FADE("OCEAN",      0xA8ECFF, 0x52A8CC, 0x145470, 0x06304A, 0x0A3044, 0x02131E,     0x0E5478),   /* deeper further down */
 };
 
 /* a role's colour at row y of h, with the ground flashed by f (0..256), as the panel takes it */
