@@ -71,6 +71,7 @@ SHOTS = [
     ("ENV, RESONATOR", RUN + press(900, ENV) + ["1100:e6:27", "1300:e0:1"]),
     ("ENV, TEXTURE", RUN + press(900, ENV) + ["1100:e6:30", "1300:e0:2"]),
     ("ENV, WAVETABLE", RUN + press(900, ENV) + ["1100:e6:33", "1300:e0:1"]),
+    ("ENV, MORPH", RUN + press(900, ENV) + ["1100:e0:30", "1300:e6:3", "1500:e2:80"]),
     ("GLO", RUN + press(900, GLO)),
     ("GLO, MIDI", RUN + ["800:e1:1"] + press(900, GLO) + press(1100, GLO) + ["1300:e3:1"]),
     ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),

@@ -69,6 +69,7 @@ static int init(const hb_host_t *h)
     if (h->abi < 2u) return 1;
     H = h;
     voice_init();
+    sound_init();
     voice_keys_off();
     seq_init();                                         /* the saved set (its sounds too), or the first one */
     ui_init();

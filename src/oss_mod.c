@@ -401,10 +401,22 @@ uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint
 
 void voice_live_all(uint32_t t, uint8_t *q)
 {
-    const uint8_t *snd = TR(t % NSEQ)->snd;
+    const uint8_t *snd = TR(t % NSEQ)->snd, *b = 0;
     const int16_t *o = off_voice[t % NSEQ];
-    uint32_t i;
-    for (i = 0; i < NS; i++) { int32_t v = (int32_t)snd[i] + o[i]; q[i] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
+    uint32_t i, e = snd[S_ENGINE];
+    int32_t m = 0;
+    if (t < NTRACK && other_how[t] && other_snd[t][S_ENGINE] == e && e < E_N) {   /* MORPH: toward the OTHER (its LFO too) */
+        m = (int32_t)snd[S_MORPH] + o[S_MORPH];
+        m = m < 0 ? 0 : m > 127 ? 127 : m;
+        if (m) b = other_snd[t];
+    }
+    for (i = 0; i < NS; i++) {
+        int32_t v = (int32_t)snd[i];
+        if (b && i != S_ENGINE && i != S_PRESET && i != S_MORPH)   /* a list switches halfway; the rest in between */
+            v = sound_is_list(e, i) ? (m >= 64 ? (int32_t)b[i] : v) : v + ((int32_t)b[i] - v) * m / 127;
+        v += o[i];
+        q[i] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+    }
 }
 
 uint32_t voice_live(uint32_t t, uint32_t i)

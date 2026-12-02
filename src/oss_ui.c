@@ -330,6 +330,7 @@ static uint32_t sel;
 static uint32_t lane;                                   /* the drum machine's lane chosen (SEQ: PRESETS; elsewhere: its key) */
 static int on_kit(void) { return sel == kit_track(); }
 static void play_key(uint32_t t, uint32_t key, uint32_t vel);
+static int env_is_morph(void);
 static uint32_t ed(void) { return on_kit() ? NTRACK + lane % NLANE : sel; }   /* what SEQ, EDIT, FX, ENV show: the track, or the lane */
 uint32_t ui_edit(void) { return ed(); }
 static const char *drum_of(uint32_t l, char *b) { return sound_value(E_DRUMS, D_DRUM, lanes[l % NLANE].snd[D_DRUM], b); }
@@ -1938,10 +1939,73 @@ static void paint_slots_mine(void)                     /* ENV, SAVE held: your 4
     footer(F, 6);
 }
 
+static const uint8_t *heard(uint32_t t, const uint8_t *own, uint8_t *b)   /* the sound as MORPH makes it (the pictures) */
+{
+    uint32_t i, e = own[S_ENGINE], m = own[S_MORPH];
+    if (t >= NTRACK || !other_how[t] || other_snd[t][S_ENGINE] != e || !m) return own;
+    for (i = 0; i < NS; i++)
+        b[i] = (uint8_t)(i == S_ENGINE || i == S_PRESET || i == S_MORPH ? own[i]
+                         : sound_is_list(e, i) ? (m >= 64u ? other_snd[t][i] : own[i])
+                         : (uint8_t)((int32_t)own[i] + ((int32_t)other_snd[t][i] - (int32_t)own[i]) * (int32_t)m / 127));
+    return b;
+}
+static char *other_label(uint32_t t, char *b)           /* what the OTHER is: a sound's name, taken, rolled */
+{
+    switch (t < NTRACK ? other_how[t] : 0u) {
+    case OH_PICKED: return preset_label(other_snd[t][S_PRESET], b);
+    case OH_TAKEN: return cat(b, "TAKEN");
+    case OH_ROLLED: return cat(b, "ROLLED");
+    default: return cat(b, "NONE");
+    }
+}
+/* MORPH: this sound and the OTHER, how far between them, and where they differ most */
+static void pic_morph(uint32_t t, const uint8_t *own)
+{
+    uint32_t e = own[S_ENGINE], i, k, shown = 0, used[4] = {NS, NS, NS, NS};
+    int32_t x = PX + 4 + (int32_t)((uint32_t)own[S_MORPH] * (PW - 12u) / 127u);
+    char b[40], c[16];
+    int ok = t < NTRACK && other_how[t] && other_snd[t][S_ENGINE] == e;
+    b[0] = 0;
+    preset_label(own[S_PRESET], cat(b, "THIS: "));
+    say(PX, PY - 2, own[S_PRESET] ? b : "THIS: AS EDITED", C0);
+    b[0] = 0;
+    other_label(t, cat(b, "OTHER: "));
+    if (t < NTRACK && other_how[t] && !ok) cat(b, " (ANOTHER ENGINE)");
+    say(PX, PY + 10, b, ok ? C0 : C1);
+    box(PX + 4, PY + 30, PW - 8, 1, C2);
+    box(x, PY + 25, 3, 11, ok ? C0 : C2);
+    if (!ok) { say_wrap(PX, PY + 44, "PRESETS: AN OTHER OF THE SAME ENGINE. SEL + PRESETS: ONE ROLLED. SEL + ENV: THIS ONE", C1, 38); return; }
+    for (k = 0; k < 4u; k++) {                          /* the knobs furthest apart */
+        uint32_t best = NS, bd = 0;
+        for (i = 3u; i < NS; i++) {
+            uint32_t d = own[i] > other_snd[t][i] ? own[i] - other_snd[t][i] : other_snd[t][i] - own[i], j, seen = 0;
+            for (j = 0; j < k; j++) seen |= used[j] == i;
+            if (i == S_PRESET || i == S_MORPH || i == S_TUNE || i == S_FINE || seen || !sound_param(e, i)->name[0]) continue;
+            if (d > bd) { bd = d; best = i; }
+        }
+        if (best == NS || !bd) break;
+        used[k] = best;
+        {
+            uint32_t np2, pi, r2;
+            const spage_t *pgs = sound_pages(e, &np2);
+            char *q = b;
+            for (pi = 0; pi < np2 && q == b; pi++)          /* (named with its page: FILTER ENV ATTACK, AMP ENV ATTACK) */
+                for (r2 = 0; r2 < 4u; r2++) if (pgs[pi].p[r2] == best && pi) { q = cat(cat(b, pgs[pi].name), " "); break; }
+            q = cat(cat(cat(q, sound_param(e, best)->name), " "), sound_value(e, best, own[best], c));
+            cat(cat(q, " > "), sound_value(e, best, other_snd[t][best], c));
+        }
+        say(PX, PY + 42 + (int32_t)shown * 10, b, C1);
+        shown++;
+    }
+    if (!shown) say(PX, PY + 42, "THE SAME SOUND", C1);
+}
+
 static void paint_env(void)
 {
     static const char *const F[] = {"ENV", "NEXT PAGE", "PRESETS", "A SOUND", "ALGO", "TRACK"};
-    uint8_t *snd = TR(ed())->snd;
+    static const char *const FM_[] = {"PRESETS", "THE OTHER", "SEL+ENV", "TAKE THIS"};
+    uint8_t *own = TR(ed())->snd, mix[NS];
+    const uint8_t *snd = heard(ed(), own, mix);
     uint32_t r, n, e = env_engine();
     const spage_t *pg = env_page(&n);
     char t[48], vals[4][12], n1[5], *p;
@@ -1961,7 +2025,7 @@ static void paint_env(void)
                                                   {"NOISE", "BANDS", "AMP", "FX", "SENDS"}, {"TABLE", "FILTER", "AMP", "FX", "SENDS"}};
         char en[12];
         glyphs(PX, PY + 4, sound_value(e, S_ENGINE, e, en), C0, 2);
-        if (snd[S_PRESET]) { p = cat(t, "FROM "); preset_label(snd[S_PRESET], p); say(PX, PY + 28, t, C1); }
+        if (own[S_PRESET]) { p = cat(t, "FROM "); preset_label(own[S_PRESET], p); say(PX, PY + 28, t, C1); }
         say(PX, PY + 40, "NOTE", C1);
         say(PX + 30, PY + 40, played[ed()] ? note_name(now_note[ed()], n1) : "--", now_gate[ed()] ? C0 : C1);
         if (e == E_FM) pic_algo(snd[F_ALGO], -1, PX + 116, 30);   /* (smaller, beside the name) */
@@ -2012,6 +2076,7 @@ static void paint_env(void)
     case PIC_MODES: pic_modes(snd); break;
     case PIC_BANDS: pic_bands(snd); break;
     case PIC_TABLE: pic_table(snd); break;
+    case PIC_MORPH: pic_morph(ed(), own); break;
     default: {
         char b[16];
         say(PX, PY + 10, "NOTE", C1);
@@ -2026,10 +2091,10 @@ static void paint_env(void)
     for (r = 0; r < 4u; r++) {
         uint32_t i = pg->p[r];
         names[r] = i < NS ? sound_param(e, i)->name : "";
-        if (i < NS) sound_value(e, i, snd[i], vals[r]); else vals[r][0] = 0;
+        if (i < NS) sound_value(e, i, own[i], vals[r]); else vals[r][0] = 0;
     }
     knob_row(KNOB_Y, names, values);
-    footer(F, 6);
+    if (pg->pic == PIC_MORPH) footer(FM_, 4); else footer(F, 6);
 }
 
 /* ---- GLO > EFFECTS, DELAY, REVERB, CHORUS: the shared effects ---- */
@@ -2331,6 +2396,10 @@ static void paint_sel(void)
     if (sec == S_SEQ && on_kit()) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE LANE 1-8"; }
     else if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
     if (sec == S_HOME && page == HP_GENERATE) { r[n++] = "NOTHING"; r[n++] = "LET GO: BUILD THE TRACKS"; }
+    if (sec == S_ENV && !on_kit() && sel < NTRACK) {
+        r[n++] = "PRESETS"; r[n++] = env_is_morph() ? "DICE AN OTHER, LEFT: BACK" : "DICE THIS PAGE, LEFT: BACK";
+        if (env_is_morph()) { r[n++] = "ENV"; r[n++] = "THE OTHER: THIS SOUND"; }
+    }
     r[n++] = "OCT- HELD"; r[n++] = "CLEAR: 1 S STEPS, 2 S ALL";
     r[n++] = "OCT+"; r[n++] = "UNDO THE LAST CLEAR";
     if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
@@ -3104,6 +3173,93 @@ static void knob(uint32_t k, int32_t arg)
     dirty = 1u;
 }
 
+/* ---- DICE and MORPH (ENV) ---- */
+static int env_is_morph(void)
+{
+    uint32_t n;
+    const spage_t *pg = env_page(&n);
+    return !on_kit() && sel < NTRACK && pg->pic == PIC_MORPH;
+}
+static void pick_other(int32_t arg)                     /* PRESETS on MORPH: the factory sounds of this engine, then yours */
+{
+    uint8_t *snd = tracks[sel].snd, *o = other_snd[sel % NTRACK];
+    uint32_t e = snd[S_ENGINE], np = sound_npresets(), list[64 + NMINE], nl = 0, k, cur = 0, pv;
+    char b[48];
+    for (k = 0; k < np && nl < 64u; k++) if (sound_engine_of(sound_order(k)) == e) list[nl++] = sound_order(k) + 1u;
+    for (k = 0; k < NMINE; k++) if (mine_used(k) && mine_engine(k) == e) list[nl++] = 64u + k;
+    if (!nl) { toast("NO OTHER SOUND OF THIS ENGINE"); return; }
+    pv = other_how[sel] == OH_PICKED && o[S_ENGINE] == e ? o[S_PRESET] : 0u;
+    for (k = 0; k < nl; k++) if (list[k] == pv) cur = k + 1u;
+    cur = cur ? (uint32_t)wrap((int32_t)cur - 1 + arg, (int32_t)nl) : arg > 0 ? 0u : nl - 1u;
+    if (list[cur] >= 64u) { if (mine_load(list[cur] - 64u, o) != 0) { toast("COULD NOT READ IT"); return; } }
+    else sound_preset(o, list[cur] - 1u);
+    o[S_ENGINE] = (uint8_t)e;
+    other_how[sel] = OH_PICKED;
+    b[0] = 0;
+    toast(other_label(sel, cat(b, "OTHER: ")));
+    dirty = 1u;
+}
+static void take_other(void)                            /* SEL + ENV on MORPH: the OTHER is this sound, as it is now */
+{
+    uint32_t i;
+    for (i = 0; i < NS; i++) other_snd[sel % NTRACK][i] = tracks[sel].snd[i];
+    other_snd[sel % NTRACK][S_MORPH] = 0;
+    other_how[sel % NTRACK] = OH_TAKEN;
+    toast("OTHER: THIS SOUND, TAKEN");
+    dirty = 1u;
+}
+/* DICE: each roll kept, 8 back (and where it started); SEL + PRESETS right: a new one, left: back. A new place (a
+ * track, a page, the OTHER) starts again */
+static void copy_u8(uint8_t *d, const uint8_t *s_, uint32_t n) { while (n--) *d++ = *s_++; }
+static int memcmp_u8(const uint8_t *a, const uint8_t *b, uint32_t n) { while (n--) if (*a++ != *b++) return 1; return 0; }
+static uint8_t dh[9][NS];
+static uint32_t dh_n, dh_at, dh_where = 0xFFFFFFFFu;
+static uint32_t rnd_ui(void) { return H->rand(); }
+static void dice(int32_t arg)
+{
+    uint32_t n, where, i, other = env_is_morph();
+    const spage_t *pg = env_page(&n);
+    uint8_t *tgt = other ? other_snd[sel % NTRACK] : tracks[sel].snd, knobs[NS];
+    char b[40];
+    if (on_kit() || sel >= NTRACK) return;
+    if (other && (!other_how[sel] || other_snd[sel][S_ENGINE] != tracks[sel].snd[S_ENGINE])) {   /* (none yet: from this one) */
+        for (i = 0; i < NS; i++) other_snd[sel][i] = tracks[sel].snd[i];
+        other_snd[sel][S_MORPH] = 0;
+        other_how[sel] = OH_ROLLED;
+    }
+    where = sel << 8 | page | other << 7;
+    if (where != dh_where || memcmp_u8(dh[dh_at], tgt, NS)) {   /* a new place, or edited since: here is where it starts */
+        if (where != dh_where) dh_n = 0;
+        else dh_n = dh_at + 1u;
+        if (dh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8(dh[i], dh[i + 1u], NS); dh_n = 8u; }
+        copy_u8(dh[dh_n], tgt, NS);
+        dh_at = dh_n++;
+        dh_where = where;
+    }
+    if (arg < 0) {                                      /* back */
+        if (!dh_at) { toast("DICE: AS IT WAS"); return; }
+        dh_at--;
+        copy_u8(tgt, dh[dh_at], NS);
+        if (dh_at) { b[0] = 0; num(cat(b, "DICE: BACK TO "), dh_at, 0); toast(b); } else toast("DICE: AS IT WAS");
+        dirty = 1u;
+        return;
+    }
+    if (other) { for (i = 16u; i < NS; i++) knobs[i - 16u] = (uint8_t)i; n = NS - 16u; }   /* the OTHER: a relative, half rolled */
+    else if (pg->pic == PIC_SOUND) { for (i = 16u; i < NS; i++) knobs[i - 16u] = (uint8_t)i; n = NS - 16u; }
+    else { for (i = n = 0; i < 4u; i++) if (pg->p[i] < NS) knobs[n++] = pg->p[i]; }
+    if (!sound_dice(tgt, knobs, n, other ? 50u : 0u, rnd_ui)) { toast("DICE: NOTHING HERE TO ROLL"); return; }
+    if (other) other_how[sel] = OH_ROLLED;
+    if (!other && pg->pic == PIC_SOUND) tgt[S_PRESET] = 0;   /* (a new sound, from no factory one) */
+    dh_n = dh_at + 1u;                                  /* (rolled from here: what was ahead goes) */
+    if (dh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8(dh[i], dh[i + 1u], NS); dh_n = 8u; }
+    copy_u8(dh[dh_n], tgt, NS);
+    dh_at = dh_n++;
+    b[0] = 0;
+    cat(num(cat(cat(cat(b, "DICE: "), other ? "THE OTHER" : pg->name), " "), dh_at, 0), "");
+    toast(b);
+    dirty = 1u;
+}
+
 static void browse(int32_t arg)                         /* PRESETS: what goes in the chosen place */
 {
     switch (sec) {
@@ -3131,6 +3287,13 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             pick_slot = wrap((int32_t)pick_slot + arg, NMINE);
             dirty = 1u;
             break;
+        } else if (sel_held) {                          /* SEL: DICE, this page's knobs (SOUND: all; MORPH: the OTHER) */
+            dice(arg);
+            sel_used = 1u;
+            break;
+        } else if (env_is_morph()) {                    /* MORPH: PRESETS picks the OTHER, of this engine */
+            pick_other(arg);
+            break;
         } else {                                        /* the factory sounds kind by kind, then yours, then the kits */
             uint8_t *snd = tracks[sel].snd;
             uint32_t nm = 0, mi[NMINE], pv = snd[S_PRESET], cur, nx, k, all;
@@ -3146,9 +3309,11 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
                 choose_lane(lane);
                 if (was < NTRACK && was != sel) cat(num(cat(cat(cat(b, "KIT: "), kit_name(kk)), ", MOVED FROM TRACK "), was + 1u, 0), "");
                 else cat(cat(b, "KIT: "), kit_name(kk));
-            } else if (nx >= np) {                      /* one of yours */
-                if (mine_load(mi[nx - np], snd) == 0) preset_label(snd[S_PRESET], cat(b, "YOURS: "));
-                else cat(b, "COULD NOT READ IT");
+            } else if (nx >= np) {                      /* one of yours (and its OTHER, if it has one) */
+                if (mine_load(mi[nx - np], snd) == 0) {
+                    preset_label(snd[S_PRESET], cat(b, "YOURS: "));
+                    if (mine_other(mi[nx - np], other_snd[sel % NTRACK], &other_how[sel % NTRACK]) != 0) other_how[sel % NTRACK] = OH_NONE;
+                } else cat(b, "COULD NOT READ IT");
             } else {
                 uint32_t i = sound_order(nx), n0 = 0, of = 0;
                 for (k = 0; k < np; k++) if (sound_kind(sound_order(k)) == sound_kind(i)) { if (k == nx) of = n0; n0++; }
@@ -3341,7 +3506,7 @@ static void button(uint32_t id, int down)
     case HB_BTN_SEQ: go(S_SEQ); break;
     case HB_BTN_EDIT: edit_button(); break;
     case HB_BTN_FX: via_chain = 0; go(S_FX); break;
-    case HB_BTN_ENV: go(S_ENV); break;
+    case HB_BTN_ENV: if (sel_held && sec == S_ENV && env_is_morph()) { take_other(); sel_used = 1u; } else go(S_ENV); break;
     case HB_BTN_GLO: go(S_GLO); break;
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */
     case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; break;   /* (let go untouched in step record: a rest) */
@@ -3350,7 +3515,7 @@ static void button(uint32_t id, int down)
             char b[40];
             sel_used = sel_held;
             if (sel_held) { toast(mine_used(pick_slot) ? (mine_clear(pick_slot) == 0 ? "SLOT EMPTIED" : "COULD NOT EMPTY IT") : "THAT SLOT IS EMPTY"); break; }
-            if (mine_save(pick_slot, tracks[sel].snd) == 0) {
+            if (mine_save(pick_slot, tracks[sel].snd, other_snd[sel % NTRACK], other_how[sel % NTRACK]) == 0) {
                 tracks[sel].snd[S_PRESET] = (uint8_t)(64u + pick_slot);
                 preset_label(tracks[sel].snd[S_PRESET], cat(b, "SAVED AS "));
                 toast(b);

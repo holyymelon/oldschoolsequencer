@@ -446,7 +446,7 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
     float c1[6], c2[6], gi[6], sg[6], p, base, T, rel, l1, level, bright = (float)q[R_BRIGHT] * (1.0f / 127.0f);
     float damp = (float)q[R_DAMP] * (1.0f / 127.0f), hard = (float)q[R_HARD] * (1.0f / 127.0f);
     float pos = 0.02f + (float)q[R_POS] * (0.48f / 127.0f), stretch = (float)((int32_t)q[R_STRETCH] - 64) * (0.15f / 64.0f);
-    float nmix = (float)q[R_NOISE] * (1.0f / 127.0f), width = (float)q[R_WIDTH] * (1.0f / 127.0f), W, cpl, lpc, mal, plk, peak = 0.0f;
+    float nmix = (float)q[R_NOISE] * (1.0f / 127.0f), width = (float)q[R_WIDTH] * (1.0f / 127.0f), W, cpl, lpc, mal, plk, bc, bn, peak = 0.0f;
     float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
     float vel = v == &VO[KEYV] ? 0.8f : v->vel;
     if (v->fresh) { v->astage = v->fstage = 1u; v->exc = 0.0f; v->penv = 1.0f; v->fresh = 0; }   /* (the modes ring on: struck again) */
@@ -485,6 +485,8 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
     lpc = 0.05f + hard * hard * 0.9f;                  /* the exciter's brightness */
     mal = 2.0f / W;                                     /* (a softer mallet is longer, not louder) */
     plk = 1.2f / sqrt_f(1.0f / (cpl > 0.00001f ? cpl : 0.00001f)) / sqrt_f(lpc);   /* (and a longer pluck) */
+    bc = ex == RX_BOW ? lpc * 0.3f : lpc;
+    bn = 0.17f / sqrt_f(bc / (2.0f - bc));             /* (a one-pole's noise: its spread, as BOWED's always was) */
     level = level_of(v, q) * 0.35f;
     for (i = 0; i < n; i++) {
         float x, y = 0.0f, ys = 0.0f, nz = rnd_f(v);
@@ -497,10 +499,10 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
             x = v->pk[0] * v->penv * plk;
             v->penv -= v->penv * cpl;
             break;
-        default:                                        /* BOW: dark noise; BREATH: brighter; both by the envelope */
-            adsr(&v->fenv, &v->fstage, gate, aa, ad, as, ar);
-            v->pk[0] += (ex == RX_BOW ? lpc * 0.3f : lpc) * (nz - v->pk[0]);
-            x = v->pk[0] * v->fenv;
+        default:                                        /* BOW: dark noise; BREATH: brighter; both by the envelope, */
+            adsr(&v->fenv, &v->fstage, gate, aa, ad, as, ar);   /* as loud whatever their brightness */
+            v->pk[0] += bc * (nz - v->pk[0]);
+            x = v->pk[0] * v->fenv * bn;
             break;
         }
         v->exc += 1.0f;
@@ -511,7 +513,7 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
             y += m; ys += m * sg[k];
         }
         y += x * nmix * 0.5f;
-        y *= level;
+        y = softclip(y * level * 0.8f) * 1.25f;          /* (a body rung too hard: round, not broken) */
         bus[i] += y;
         if (side && width > 0.0f) side[i] += ys * level;
         peak = peak > (y < 0.0f ? -y : y) ? peak : (y < 0.0f ? -y : y);
@@ -567,7 +569,7 @@ static void run_texture(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate,
             v->pk[2] = 0.57000f * v->pk[2] + w * 1.0526913f;
             nz = (v->pk[0] + v->pk[1] + v->pk[2] + w * 0.1848f) * 0.3f;
             break;
-        case TC_RUMBLE: v->pk[0] = 0.985f * v->pk[0] + w * 0.12f; nz = v->pk[0] * 2.5f; break;
+        case TC_RUMBLE: v->pk[0] = 0.985f * v->pk[0] + w * 0.12f; nz = v->pk[0] * 1.5f; break;
         case TC_DUST: nz = (rnd_f(v) * 0.5f + 0.5f) < dprob ? (w < 0.0f ? -1.3f : 1.3f) : 0.0f; break;
         default: nz = w; break;
         }
@@ -578,7 +580,7 @@ static void run_texture(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate,
         y = y * 0.6f + nz * air * 0.35f;
         v->tl[0] += tone * (y - v->tl[0]); v->tl[1] += tone * (ys - v->tl[1]);
         adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
-        y = v->tl[0] * v->aenv * level * gust;
+        y = softclip(v->tl[0] * v->aenv * level * gust * 0.8f) * 1.25f;   /* (bands rung too hard: round, not broken) */
         bus[i] += y;
         if (side && nb == 3u) side[i] += v->tl[1] * v->aenv * level * gust;
     }

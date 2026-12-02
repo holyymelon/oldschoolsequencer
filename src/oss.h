@@ -16,6 +16,7 @@ enum {
     S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_DRIFT, S_TAPE,   /* (PRESET: 1.. a factory sound, 64.. one of yours) */
 };
 enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_N };
+#define S_MORPH 63u                                     /* every engine's last knob: how far toward the track's OTHER sound */
 /* SWARM and WAVETABLE are ANALOG with other oscillators: the same filter, envelopes and LFOs, in the same places */
 enum { W_VOICES = 20, W_DETUNE, W_WIDTH, W_MOTION };    /* SWARM: OSC 1's knobs (16-19), then the swarm's */
 enum { T_TABLE = 16, T_POS, T_OFFSET = 21 };            /* WAVETABLE: A_SUB, A_NOISE, A_TUNE2, A_DETUNE2, A_MIX as ANALOG's */
@@ -43,7 +44,7 @@ enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_T
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
 enum { PIC_SOUND, PIC_WAVE1, PIC_WAVE2, PIC_MIX, PIC_FILTER, PIC_FENV, PIC_AENV, PIC_LFO1, PIC_LFO2, PIC_PLAY,
-       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE };
+       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE, PIC_MORPH };
 const sp_t *sound_param(uint32_t engine, uint32_t i);
 const spage_t *sound_pages(uint32_t engine, uint32_t *n);
 const spage_t *lane_pages(uint32_t *n);                 /* a drum lane's sound, on ENV */
@@ -52,6 +53,12 @@ void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first so
 uint32_t sound_npresets(void);
 const char *sound_preset_name(uint32_t i);
 void sound_preset(uint8_t *snd, uint32_t i);            /* a factory sound */
+void sound_init(void);                                  /* (which knobs are lists, per engine: MORPH switches them halfway) */
+uint32_t sound_is_list(uint32_t engine, uint32_t i);
+uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t keep, uint32_t (*rnd)(void));
+                                                        /* knobs (n of them) rolled anywhere musical, each kept keep% of the
+                                                         * time; how many it rolled */
+uint32_t sound_engine_of(uint32_t i);                   /* a factory sound's engine */
 enum { PK_BASS, PK_LEAD, PK_KEYS, PK_PAD, PK_AMBIENT, PK_DRUMS, PK_N };   /* the factory sounds' kinds, in PRESETS' order */
 extern const char *const KIND_NAME[PK_N];
 uint32_t sound_kind(uint32_t i);
@@ -63,8 +70,13 @@ void mine_scan(void);                                   /* main loop: your own s
 uint32_t mine_used(uint32_t s);
 uint32_t mine_from(uint32_t s);                         /* the factory sound it came from + 1 (0: none) */
 int mine_load(uint32_t s, uint8_t *snd);                /* 0: snd is slot s's (its PRESET: 64 + s) */
-int mine_save(uint32_t s, const uint8_t *snd);          /* the sound stalls ~100 ms */
+int mine_save(uint32_t s, const uint8_t *snd, const uint8_t *oth, uint32_t how);   /* (with its OTHER); stalls ~100 ms */
 int mine_clear(uint32_t s);
+uint32_t mine_engine(uint32_t s);
+/* MORPH: each track's OTHER sound (the same engine as its own), and how it came: picked, taken, rolled */
+enum { OH_NONE, OH_PICKED, OH_TAKEN, OH_ROLLED };
+extern uint8_t other_snd[8][NS], other_how[8];         /* (8: NTRACK) */
+int mine_other(uint32_t s, uint8_t *snd, uint8_t *how); /* slot s's OTHER, if it has one (0) */
 uint32_t sound_preset_of(const char *name);            /* (its number; the demo's sounds) */
 void sound_from_old(const uint8_t *old, uint8_t *snd);  /* a sound saved before (20 knobs, one subtractive voice) */
 uint32_t sound_old_param(uint32_t p);                   /* an old knob's place now (modulation routes) */

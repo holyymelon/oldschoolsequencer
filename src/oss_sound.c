@@ -97,11 +97,111 @@ static const sp_t SP_DRUMS[48] = {
     P("SNAP", SF_PCT), P("PUNCH", SF_PCT),
 };
 
+/* DICE: each engine's knobs (16-63), where a roll may put them: {lo, hi}; {255, 0} never; {254, 0} an interval */
+static const uint8_t DICE_LIM[E_N][48][2] = {
+    {   /* ANALOG */
+        {0, 3}, {0, 100}, {0, 80}, {0, 25}, {0, 3}, {0, 100}, {254, 0}, {54, 74},
+        {0, 100}, {0, 1}, {0, 1}, {0, 60}, {50, 115}, {0, 95}, {40, 110}, {30, 100},
+        {0, 80}, {20, 100}, {0, 127}, {20, 100}, {0, 95}, {30, 100}, {40, 127}, {20, 110},
+        {10, 90}, {0, 3}, {0, 12}, {0, 60}, {10, 90}, {0, 30}, {0, 80}, {0, 60},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* FM */
+        {0, 7}, {0, 80}, {30, 100}, {30, 100}, {0, 17}, {54, 74}, {40, 127}, {30, 127},
+        {0, 17}, {54, 74}, {40, 127}, {30, 127}, {0, 17}, {54, 74}, {40, 127}, {30, 127},
+        {0, 17}, {54, 74}, {40, 127}, {30, 127}, {0, 80}, {30, 110}, {0, 127}, {20, 110},
+        {10, 90}, {0, 15}, {0, 60}, {0, 90}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* DRUMS */
+        {0, 11}, {40, 90}, {20, 110}, {20, 110}, {0, 127}, {0, 127}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* SWARM */
+        {0, 3}, {0, 80}, {0, 70}, {0, 20}, {0, 2}, {20, 95}, {40, 127}, {0, 100},
+        {255, 0}, {255, 0}, {0, 1}, {0, 60}, {50, 115}, {0, 95}, {40, 110}, {30, 100},
+        {0, 80}, {20, 100}, {0, 127}, {20, 100}, {0, 95}, {30, 100}, {40, 127}, {20, 110},
+        {10, 90}, {0, 3}, {0, 12}, {0, 60}, {10, 90}, {0, 30}, {0, 80}, {0, 60},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* RESON */
+        {0, 7}, {0, 3}, {50, 120}, {10, 110}, {0, 100}, {10, 120}, {0, 127}, {0, 50},
+        {44, 84}, {0, 127}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {0, 100}, {30, 110}, {40, 127}, {40, 120},
+        {10, 80}, {0, 3}, {0, 15}, {0, 60}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* TEXTURE */
+        {0, 3}, {0, 110}, {30, 127}, {0, 80}, {0, 7}, {40, 125}, {30, 127}, {0, 100},
+        {0, 100}, {0, 127}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {0, 110}, {30, 110}, {40, 127}, {40, 120},
+        {10, 80}, {0, 3}, {0, 30}, {0, 60}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* WAVE */
+        {0, 7}, {0, 127}, {0, 60}, {0, 20}, {255, 0}, {30, 98}, {254, 0}, {54, 74},
+        {0, 100}, {255, 0}, {0, 1}, {0, 60}, {50, 115}, {0, 95}, {40, 110}, {30, 100},
+        {0, 80}, {20, 100}, {0, 127}, {20, 100}, {0, 95}, {30, 100}, {40, 127}, {20, 110},
+        {10, 90}, {0, 3}, {0, 12}, {0, 60}, {10, 90}, {0, 30}, {0, 100}, {0, 60},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+};
+/* the common knobs: {255, 0} stay (ENGINE, LEVEL, PAN, PITCH, FINE, PRESET) */
+static const uint8_t DICE_COM[16][2] = {{255, 0}, {255, 0}, {255, 0}, {30, 110}, {255, 0}, {255, 0}, {0, 40}, {0, 50},
+                                        {0, 30}, {0, 30}, {0, 80}, {0, 100}, {0, 80}, {255, 0}, {0, 80}, {0, 90}};
+static const int8_t DICE_IV[8] = {0, 0, 12, -12, 7, -5, 5, 19};   /* (an interval: mostly unison, octaves, fifths) */
+uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t keep, uint32_t (*rnd)(void))
+{
+    uint32_t e = snd[S_ENGINE] < E_N ? snd[S_ENGINE] : E_ANALOG, k, done = 0;
+    for (k = 0; k < n; k++) {
+        uint32_t i = knobs[k], lo, hi, r;
+        if (i >= NS || i == S_MORPH) continue;
+        lo = i < 16u ? DICE_COM[i][0] : DICE_LIM[e][i - 16u][0];
+        hi = i < 16u ? DICE_COM[i][1] : DICE_LIM[e][i - 16u][1];
+        if (lo == 255u || (keep && rnd() % 100u < keep)) continue;
+        r = rnd();
+        if (lo == 254u) snd[i] = (uint8_t)(64 + DICE_IV[r % 8u]);
+        else if (sound_param(e, i)->fmt == SF_TIME || i == S_CRUSH || i == S_LOFI || i == S_DRIFT || i == S_TAPE) {
+            uint32_t a = r % 1000u, b = (r >> 10) % 1000u;    /* (times and the rough ones: more often low) */
+            snd[i] = (uint8_t)(lo + (hi - lo) * (a < b ? a : b) / 999u);
+        } else snd[i] = (uint8_t)(lo + r % (hi - lo + 1u));
+        if (e == E_DRUMS && i == D_DRUM && snd[i] == DR_KIT) snd[i] = DR_TOM;   /* (a track's drum: one drum) */
+        done++;
+    }
+    return done;
+}
+
+static const sp_t SP_MORPH = {"MORPH", SF_PCT, 127, 0};
+static uint32_t list_mask[E_N][2];                      /* (each engine's list knobs: switched, not blended) */
+void sound_init(void)
+{
+    uint32_t e, i;
+    for (e = 0; e < E_N; e++) {
+        list_mask[e][0] = list_mask[e][1] = 0;
+        for (i = 0; i < NS; i++) {
+            uint32_t f = sound_param(e, i)->fmt;
+            if (f == SF_LIST || f == SF_ONOFF) list_mask[e][i >> 5] |= 1u << (i & 31u);
+        }
+    }
+}
+uint32_t sound_is_list(uint32_t engine, uint32_t i) { return (list_mask[engine % E_N][(i >> 5) & 1u] >> (i & 31u)) & 1u; }
+
 const sp_t *sound_param(uint32_t engine, uint32_t i)
 {
     static const sp_t NONE = {"", SF_NUM, 127, 0};
     const sp_t *p;
     if (i < 16u) return &SP_COMMON[i];
+    if (i == S_MORPH) return &SP_MORPH;
     if (i >= NS) return &NONE;
     switch (engine) {
     case E_FM: p = &SP_FM[i - 16u]; break;
@@ -135,6 +235,8 @@ static const spage_t PG_ANALOG[] = {
     {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 static const spage_t PG_FM[] = {
     {"SOUND", "FOUR SINE OPERATORS, EACH CHANGING ANOTHER'S PITCH: BELLS, KEYS, BASSES, METAL. PRESETS: A FACTORY SOUND",
@@ -156,6 +258,8 @@ static const spage_t PG_FM[] = {
     {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 static const spage_t PG_DRUMS[] = {
     {"SOUND", "SYNTHESIZED DRUMS: ONE DRUM, THE NOTE TUNING IT, OR KIT: THE NOTE PICKS THE DRUM (C KICK, D SNARE, "
@@ -165,6 +269,8 @@ static const spage_t PG_DRUMS[] = {
     {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 
 static const spage_t PG_SWARM[] = {
@@ -183,6 +289,8 @@ static const spage_t PG_SWARM[] = {
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 static const spage_t PG_WAVE[] = {
     {"SOUND", "TWO OSCILLATORS READING A TABLE OF WAVES, MOVING THROUGH IT: GLASS, VOICES, ORGANS. PRESETS: A FACTORY SOUND",
@@ -201,6 +309,8 @@ static const spage_t PG_WAVE[] = {
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 static const spage_t PG_RESON[] = {
     {"SOUND", "A BODY THAT RINGS: A STRING, A BAR, A BELL, A BOWL, GLASS. STRUCK, PLUCKED, BOWED OR BREATHED INTO. "
@@ -218,6 +328,8 @@ static const spage_t PG_RESON[] = {
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 static const spage_t PG_TEXTURE[] = {
     {"SOUND", "NOISE THROUGH THREE BANDS TUNED TO THE NOTE, OR A CHORD ON IT, WANDERING: WIND, SEA, RAIN, BREATH. "
@@ -234,6 +346,8 @@ static const spage_t PG_TEXTURE[] = {
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 
 static const spage_t PG_LANE[] = {
@@ -446,6 +560,7 @@ uint32_t sound_pos(uint32_t idx)
     return 0;
 }
 
+uint32_t sound_engine_of(uint32_t i) { return PRESETS[i % NPRESET].engine; }
 uint32_t sound_npresets(void) { return NPRESET; }
 const char *sound_preset_name(uint32_t i) { return PRESETS[i % NPRESET].name; }
 

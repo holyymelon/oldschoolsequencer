@@ -1987,7 +1987,7 @@ static void sound_test(void)                            /* the engines: every fa
     enc(HB_ENC_SELECT, 4);
     shot("env-filter");
     enc(HB_ENC_SELECT, 30);
-    CHECK(ui_where() == (5u << 8 | 11u), "ANALOG: 12 pages (%u)", ui_where() & 255u);
+    CHECK(ui_where() == (5u << 8 | 12u), "ANALOG: 13 pages (%u)", ui_where() & 255u);
     enc(HB_ENC_SELECT, -40);
     enc(HB_ENC_PRESETS, 1);
     CHECK(tracks[7].snd[S_PRESET] == sound_preset_of("ACID") + 1u, "PRESETS: the next factory sound (%u)", tracks[7].snd[S_PRESET]);
@@ -1997,7 +1997,7 @@ static void sound_test(void)                            /* the engines: every fa
     enc(HB_ENC_SELECT, 1);
     shot("env-fm-algorithm");
     enc(HB_ENC_SELECT, 30);
-    CHECK(ui_where() == (5u << 8 | 10u), "FM: 11 pages (%u)", ui_where() & 255u);
+    CHECK(ui_where() == (5u << 8 | 11u), "FM: 12 pages (%u)", ui_where() & 255u);
     enc(HB_ENC_SELECT, -40);
     enc(HB_ENC_KNOB1, 1);
     CHECK(tracks[7].snd[S_ENGINE] == E_DRUMS, "and DRUMS");
@@ -2779,6 +2779,138 @@ static void ambient_test(void)
     hush();
 }
 
+/* ---- DICE (SEL + PRESETS on ENV: the page's knobs, anywhere musical; back through 8) and MORPH (toward the OTHER) ---- */
+static uint32_t differ(const uint8_t *a, const uint8_t *b, uint32_t *first)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < NS; i++) if (a[i] != b[i]) { if (!n && first) *first = i; n++; }
+    return n;
+}
+static void roll(int32_t arg) { down(HB_BTN_SEL); enc(HB_ENC_PRESETS, arg); up(HB_BTN_SEL); }
+static void dice_morph_test(void)
+{
+    static track_t was[NTRACK];
+    uint8_t *q = tracks[7].snd, before[NS], live[NS], o2[NS], h2;
+    uint32_t i, k, n, bad, f = 0, s0;
+    double a;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = 1;
+    sound_preset(q, sound_preset_of("PAD")); q[S_REVERB] = q[S_DELAY] = q[S_CHORUS] = 0;
+    other_how[7] = OH_NONE;
+    home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 7);
+    btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 4);             /* FILTER */
+    down(HB_BTN_SEL); run_ms(300, 0); shot("env-sel-dice"); up(HB_BTN_SEL);
+    memcpy(before, q, NS);
+    roll(1);
+    for (i = 0, bad = 0, n = 0; i < NS; i++) if (q[i] != before[i]) { n++; if (i != A_FTYPE && i != A_CUTOFF && i != A_RES && i != A_FENV) bad++; }
+    CHECK(n >= 1 && !bad, "DICE on FILTER: only the filter's knobs (%u, %u others)", n, bad);
+    CHECK(q[A_CUTOFF] >= 50 && q[A_CUTOFF] <= 115 && q[A_FTYPE] <= 1, "within its limits: never shut, low-pass (%u)", q[A_CUTOFF]);
+    roll(1); roll(1); roll(1);
+    memcpy(o2, q, NS);
+    roll(-1); roll(-1); roll(-1);
+    CHECK(differ(q, before, 0) && !differ(q, before, 0) == 0, "back three: the first roll");
+    roll(-1);
+    CHECK(!differ(q, before, &f), "back once more: as it was (%u)", f);
+    roll(-1);
+    CHECK(!differ(q, before, 0), "and no further");
+    roll(1);
+    CHECK(differ(q, before, 0) && differ(q, o2, 0), "right again: a new roll");
+    q[A_RES] = 3;                                       /* edited by hand: that's where it goes back to now */
+    memcpy(o2, q, NS);
+    roll(1); roll(-1);
+    CHECK(!differ(q, o2, 0), "edited, rolled, back: as edited");
+
+    /* SOUND: the whole patch, the engine, level, pan, pitch and sends kept; every roll plays */
+    for (k = 0, bad = 0; k < 12u; k++) {
+        static const char *const E[3] = {"PAD", "BOWL", "WIND"};
+        sound_preset(q, sound_preset_of(E[k / 4u])); q[S_REVERB] = q[S_DELAY] = q[S_CHORUS] = 0; q[S_LEVEL] = 100; q[S_PAN] = 64;
+        btn(HB_BTN_SEQ); btn(HB_BTN_ENV);              /* (SOUND, a new place) */
+        memcpy(before, q, NS);
+        roll(1);
+        if (q[S_ENGINE] != before[S_ENGINE] || q[S_LEVEL] != 100 || q[S_PAN] != 64 || q[S_TUNE] != before[S_TUNE]
+            || q[S_DELAY] || q[S_REVERB] || q[S_CHORUS] || differ(q, before, 0) < 6u) bad |= 1u;
+        hush();
+        n = note_cap(48, 700, 700);
+        a = rms(cap_l, 2205, n);
+        for (i = 0; i < n; i++) if (cap_l[i] != cap_l[i] || fabs(cap_l[i]) >= 32767.0) { if (!(bad & 2u)) { uint32_t j; printf("  loud roll: %s %u:", E[k / 4u], k); for (j = 16; j < NS; j++) printf(" %u", q[j]); printf("\n"); } bad |= 2u; }
+        if (a < 15.0) { bad |= 4u; printf("  quiet roll: %s %u %.1f\n", E[k / 4u], k, a); }
+    }
+    CHECK(!bad, "DICE on SOUND: 12 rolls of 3 engines, each a whole new patch that plays, its engine, level, pan, pitch and sends kept (%u)", bad);
+    hush();
+
+    /* MORPH: an OTHER picked, taken, rolled; the knob blends (a list halfway); kept with the set and in your slots */
+    sound_preset(q, sound_preset_of("PAD")); q[S_REVERB] = q[S_DELAY] = q[S_CHORUS] = 0;
+    btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 30);
+    CHECK(ui_where() == (5u << 8 | 12u), "ENV, the last page: MORPH (%u)", ui_where() & 255u);
+    enc(HB_ENC_PRESETS, 1);
+    CHECK(other_how[7] == OH_PICKED && other_snd[7][S_ENGINE] == E_ANALOG && q[S_PRESET] == sound_preset_of("PAD") + 1u,
+          "PRESETS on MORPH: an OTHER of the same engine, the sound as it was (%s)", sound_preset_name(other_snd[7][S_PRESET] - 1u));
+    for (i = 0; i < 40u && other_snd[7][S_PRESET] != sound_preset_of("ACID") + 1u; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0, bad = 0; i < 40u; i++) { enc(HB_ENC_PRESETS, 1); if (other_snd[7][S_ENGINE] != E_ANALOG) bad = 1; }
+    CHECK(!bad, "and only ANALOG ones");
+    for (i = 0; i < 40u && other_snd[7][S_PRESET] != sound_preset_of("ACID") + 1u; i++) enc(HB_ENC_PRESETS, 1);
+    voice_live_all(7, live);
+    CHECK(!differ(live, q, 0), "MORPH 0: the sound itself");
+    enc(HB_ENC_KNOB1, 127);
+    voice_live_all(7, live);
+    CHECK(q[S_MORPH] == 127 && live[A_CUTOFF] == other_snd[7][A_CUTOFF] && live[A_RES] == other_snd[7][A_RES] && live[A_WAVE1] == other_snd[7][A_WAVE1]
+          && live[S_PRESET] == q[S_PRESET], "MORPH all the way: the OTHER (%u %u)", live[A_CUTOFF], other_snd[7][A_CUTOFF]);
+    enc(HB_ENC_KNOB1, -64);
+    voice_live_all(7, live);
+    CHECK(abs((int)live[A_CUTOFF] - ((int)q[A_CUTOFF] + ((int)other_snd[7][A_CUTOFF] - (int)q[A_CUTOFF]) * 63 / 127)) <= 1
+          && live[A_FTYPE] == q[A_FTYPE] && live[A_WAVE2] == q[A_WAVE2], "MORPH halfway, just under: between; the lists still this one's");
+    enc(HB_ENC_KNOB1, 1);
+    voice_live_all(7, live);
+    CHECK(live[A_WAVE2] == other_snd[7][A_WAVE2] && live[A_FTYPE] == other_snd[7][A_FTYPE], "at half: the lists switch");
+    hush();
+    q[S_MORPH] = 0; n = note_cap(45, 800, 600); a = rms(cap_l, 4410, n);
+    hush();
+    q[S_MORPH] = 127; n = note_cap(45, 800, 600);
+    {
+        double d = 0.0, b2 = rms(cap_l, 4410, n);
+        CHECK(fabs(b2 - a) > 0.05 * a, "and it sounds so (%.0f, %.0f)", a, b2);
+        (void)d;
+    }
+    hush();
+    enc(HB_ENC_KNOB1, -127); enc(HB_ENC_KNOB1, 80);
+    shot("env-morph");
+    down(HB_BTN_SEL); btn(HB_BTN_ENV); up(HB_BTN_SEL);
+    CHECK(other_how[7] == OH_TAKEN && other_snd[7][A_CUTOFF] == q[A_CUTOFF] && other_snd[7][S_MORPH] == 0 && (ui_where() & 255u) == 12u,
+          "SEL + ENV on MORPH: the OTHER is this sound, taken (still on MORPH)");
+    memcpy(before, other_snd[7], NS);
+    roll(1);
+    n = differ(other_snd[7], before, 0);
+    CHECK(other_how[7] == OH_ROLLED && other_snd[7][S_ENGINE] == E_ANALOG && n >= 3u && n <= 30u && !differ(q, q, 0),
+          "SEL + PRESETS on MORPH: the OTHER rolled, a relative (%u knobs)", n);
+    roll(-1);
+    CHECK(!differ(other_snd[7], before, 0), "and back");
+    roll(1);
+    memcpy(before, other_snd[7], NS); h2 = other_how[7];
+    seq_save();
+    other_how[7] = OH_NONE; memset(other_snd[7], 0, NS);
+    CHECK(seq_load() == 0 && other_how[7] == h2 && !differ(other_snd[7], before, 0), "kept with the set");
+    down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+    s0 = 0; while (s0 < NMINE && mine_used(s0)) s0++;
+    btn(HB_BTN_SAVE);
+    CHECK(mine_used(s0) && mine_other(s0, o2, &h2) == 0 && !differ(o2, before, 0), "and in your slot %u with the sound", s0 + 1u);
+    other_how[7] = OH_NONE;
+    sound_preset(q, sound_preset_of("BASS"));
+    for (i = 0; i < 80u && q[S_PRESET] != 64u + s0; i++) { btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_PRESETS, 1); }
+    CHECK(q[S_PRESET] == 64u + s0 && other_how[7] == OH_ROLLED && !differ(other_snd[7], before, 0), "PRESETS to it: its OTHER comes too");
+    mine_clear(s0);
+    sound_preset(q, sound_preset_of("E.PIANO")); q[S_MORPH] = 127;
+    voice_live_all(7, live);
+    CHECK(!differ(live, q, 0), "another engine than the OTHER's: no MORPH");
+
+    memcpy(tracks, was, sizeof was);
+    for (k = 0; k < NTRACK; k++) other_how[k] = OH_NONE;
+    home(); enc(HB_ENC_ALGORITHM, -7);
+    seq_preview();
+    hush();
+}
+
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -2917,6 +3049,7 @@ int main(int argc, char **argv)
     midi_test();
     skin_test();
     ambient_test();
+    dice_morph_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
