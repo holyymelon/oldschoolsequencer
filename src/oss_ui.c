@@ -21,14 +21,14 @@
 #include "oss_font.h"
 
 #define SWAP565(r, g, b) ((uint16_t)(HB_RGB(r, g, b) >> 8 | HB_RGB(r, g, b) << 8))
-/* the palette: four greens, as the first handheld had them (change it here) */
-#define C0 SWAP565(0x0F, 0x38, 0x0F)                    /* darkest: text, bars */
-#define C1 SWAP565(0x30, 0x62, 0x30)                    /* dark: quiet text */
-#define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* light: rules, empty */
-#define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* lightest: the ground */
+/* the four shades, by role: what colour each is, the skin says (oss_skin.c, GLO > SKIN); here, GREEN's, as names */
+#define C0 SWAP565(0x0F, 0x38, 0x0F)                    /* text, bars (GREEN: the darkest) */
+#define C1 SWAP565(0x30, 0x62, 0x30)                    /* quiet text */
+#define C2 SWAP565(0x8B, 0xAC, 0x0F)                    /* rules, empty */
+#define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
-enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_CONTROLS, GP_N };   /* GLO's pages */
+enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_CHORUS, GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
@@ -75,7 +75,6 @@ static const char *by_name(uint32_t by) { return by ? slot_info(BY_KIND(by), BY_
 static uint8_t fb[240 * 240 / 4];                       /* pixel i: bits 2 * (i & 3) of byte i / 4 */
 static uint16_t line[240 * 16];                         /* the band on its way out */
 static uint32_t band_hash[15];
-static const uint16_t PAL[4] = {C0, C1, C2, C3};
 
 static uint32_t cidx(uint16_t c) { return c == C0 ? 0u : c == C1 ? 1u : c == C2 ? 2u : 3u; }
 
@@ -282,19 +281,47 @@ static void amount_str(char *b, int32_t a)
     cat(num(b, (uint32_t)(a < 0 ? -a : a), 0), "%");
 }
 
+/* the skin: each shade's colour, row by row (a gradient), the ground flashed on the beat (PULSE); a skin's swatch
+ * (GLO > SKIN) is a zone drawn in that skin's own colours */
+static uint8_t skin, pulse;                              /* kept in the module's settings record, not the set */
+static uint32_t flash, flash_shown = 0xFFFFFFFFu, skin_shown = 0xFFFFFFFFu;   /* the ground's flash (0..256) */
+typedef struct { int16_t x, y, w, h; uint8_t s; } zone_t;
+static zone_t zone[NSKIN];
+static uint32_t nzone;
+static void row_shades(uint32_t s, uint32_t y, uint32_t h, uint32_t f, uint16_t *p)
+{
+    uint32_t r;
+    for (r = 0; r < 4u; r++) p[r] = skin_shade(s, r, y, h, f);
+}
+
 static void flush(uint32_t all)
 {
-    uint32_t b, i;
+    uint32_t b, i, y, x, z;
+    uint16_t sh[4], zs[4];
+    int flat = !SKINS[skin % NSKIN].grad;
+    if (skin != skin_shown || flash != flash_shown) { all = 1u; skin_shown = skin; flash_shown = flash; }   /* (every band) */
+    if (flat) row_shades(skin, 0, 240u, flash, sh);
     for (b = 0; b < 15u; b++) {
         uint32_t h = 2166136261u;
         const uint8_t *p = fb + b * 16u * 240u / 4u;
         for (i = 0; i < 16u * 240u / 4u; i++) h = (h ^ p[i]) * 16777619u;
-        if (all || h != band_hash[b]) {
-            band_hash[b] = h;
-            for (i = 0; i < 16u * 240u; i++) line[i] = PAL[(p[i >> 2] >> (2u * (i & 3u))) & 3u];
-            H->blit(0, (int32_t)b * 16, 240, 16, line);
-            midi_flush();                               /* (a dock without midi_out: what render queued, between bands) */
+        if (!all && h == band_hash[b]) continue;
+        band_hash[b] = h;
+        for (y = 0; y < 16u; y++) {
+            int32_t yy = (int32_t)(b * 16u + y);
+            const uint8_t *q = p + y * 60u;
+            uint16_t *o = line + y * 240u;
+            if (!flat) row_shades(skin, (uint32_t)yy, 240u, flash, sh);
+            for (x = 0; x < 240u; x++) o[x] = sh[(q[x >> 2] >> (2u * (x & 3u))) & 3u];
+            for (z = 0; z < nzone; z++) {
+                const zone_t *zn = &zone[z];
+                if (yy < zn->y || yy >= zn->y + zn->h) continue;
+                row_shades(zn->s, (uint32_t)(yy - zn->y), (uint32_t)zn->h, 0, zs);
+                for (x = (uint32_t)zn->x; x < (uint32_t)(zn->x + zn->w); x++) o[x] = zs[(q[x >> 2] >> (2u * (x & 3u))) & 3u];
+            }
         }
+        H->blit(0, (int32_t)b * 16, 240, 16, line);
+        midi_flush();                                   /* (a dock without midi_out: what render queued, between bands) */
     }
 }
 
@@ -1994,6 +2021,32 @@ static void paint_effects(void)
 }
 
 /* ---- GLO: settings, and every control ---- */
+/* GLO > SKIN: every skin as a little screen in its own colours, the chosen one framed */
+static void paint_skin(void)
+{
+    static const char *const F[] = {"PRESETS", "SKIN", "GLO", "NEXT PAGE"};
+    static const char *const N[4] = {"SKIN", "", "", "PULSE"};
+    static const char *const PN[PULSE_N] = {"OFF", "SOFT", "HARD"};
+    const char *values[4] = {SKINS[skin % NSKIN].name, "", "", PN[pulse % PULSE_N]};
+    uint32_t i, j;
+    header("GLO > SKIN");
+    pagedots(14, GP_N, page);
+    for (i = 0; i < NSKIN; i++) {
+        int32_t x = 4 + (int32_t)(i % 4u) * 59, y = 26 + (int32_t)(i / 4u) * 40;
+        if (i == skin) { box(x - 2, y - 2, 59, 28, C0); box(x - 1, y - 1, 57, 26, C3); }
+        box(x, y, 55, 24, C3);                          /* its ground, a header, text, quiet text, a rule, steps */
+        box(x, y, 55, 4, C0);
+        box(x + 3, y + 7, 28, 2, C0);
+        box(x + 3, y + 11, 20, 2, C1);
+        box(x + 3, y + 15, 49, 1, C2);
+        for (j = 0; j < 8u; j++) box(x + 3 + (int32_t)j * 6, y + 18, 5, 4, j % 3u == 0u ? C0 : j % 3u == 1u ? C2 : C1);
+        if (nzone < NSKIN) { zone_t zn = {(int16_t)x, (int16_t)y, 55, 24, (uint8_t)i}; zone[nzone++] = zn; }
+        say(x, y + 27, SKINS[i].name, i == skin ? C0 : C1);
+    }
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
 /* GLO > MIDI: each track's channel and OUTPUT (the chosen one on the knobs), the clock out */
 static void paint_midi(void)
 {
@@ -2043,7 +2096,7 @@ static void paint_glo(void)
         cat(num(vals[3], set.swing, 0), "%");
         say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK. CLOCK USB: FOLLOW MIDI CLOCK, START AND STOP FROM THE COMPUTER. "
                         "TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
-        say_wrap(4, 100, "GLO AGAIN: MIDI, THE KEY, THE EFFECTS, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
+        say_wrap(4, 100, "GLO AGAIN: MIDI, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
             say(6, 130, glo_pick == 1u ? "START A PLAIN SET: TRACK 1 AS WRITTEN?" : "LOAD THE DEMO SET: 4 TRACKS?", C3);
@@ -2060,6 +2113,7 @@ static void paint_glo(void)
         knob_row(KNOB_Y, N, values);
         footer(F, 4);
     } else if (page == GP_MIDI) paint_midi();
+    else if (page == GP_SKIN) paint_skin();
     else if (page == GP_KEY) {
         static const char *const F[] = {"GLO", "NEXT PAGE"};
         static const char *const N[4] = {"ROOT", "MOOD", "WALK", "DIRECTION"};
@@ -2149,6 +2203,7 @@ static void paint_sel(void)
 /* ---- the frame ---- */
 static void paint(void)
 {
+    nzone = 0;
     box(0, 0, 240, 240, C3);
     switch (sec) {
     case S_SEQ: paint_seq(); break;
@@ -2247,6 +2302,34 @@ static void lights(void)
     }
 }
 
+/* PULSE: the ground brightens on each beat while playing and fades in a sixth of a second, in three steps (each a
+ * whole screen sent); the bar's first beat harder */
+static uint32_t pulse_now(void)
+{
+    float c, ms;
+    uint32_t beat;
+    if (!pulse || !running) return 0;
+    c = seq_clock();                                    /* (16ths since PLAY) */
+    beat = (uint32_t)(c * 0.25f);
+    ms = (c - (float)beat * 4.0f) * seq_sixteenth() * (1000.0f / 44100.0f);
+    if (ms < 0.0f || ms >= 170.0f) return 0;
+    return (3u - (uint32_t)(ms * (3.0f / 170.0f))) * (pulse == PULSE_HARD ? 72u : 34u) * (beat % 4u ? 3u : 5u) / 5u;
+}
+
+/* the skin and PULSE: the FM-1's (the module's settings record), whatever set is loaded */
+typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } prefs_t;
+#define PREFS_MAGIC 0x4E4B534Fu                         /* "OSKN" */
+void ui_skin_set(uint32_t s, uint32_t p)
+{
+    prefs_t r = {PREFS_MAGIC, 0, 0, {0}};
+    skin = (uint8_t)(s % NSKIN); pulse = (uint8_t)(p < PULSE_N ? p : PULSE_OFF);
+    r.skin = skin; r.pulse = pulse;
+    H->save(&r, sizeof r);                              /* (fm1-dock writes it when nothing plays) */
+    dirty = 1u;
+}
+uint32_t ui_skin(void) { return skin; }
+uint32_t ui_pulse(void) { return pulse; }
+
 void ui_draw(uint32_t full)
 {
     uint32_t now = H->ms();
@@ -2281,7 +2364,11 @@ void ui_draw(uint32_t full)
         dirty = 1u;
     }
     lights();
-    if (!full && !dirty && now - last_paint < (running ? 33u : 150u)) return;
+    flash = pulse_now();
+    if (!full && !dirty && now - last_paint < (running ? 33u : 150u)) {
+        if (flash != flash_shown) flush(0);             /* (the PULSE: the same screen, its ground brighter) */
+        return;
+    }
     last_paint = now;
     dirty = 0u;
     paint();
@@ -2820,6 +2907,9 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 1u) set.clock = arg > 0;
             else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
             else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
+        } else if (page == GP_SKIN) {
+            if (k == 0u) ui_skin_set(wrap((int32_t)skin + arg, NSKIN), pulse);
+            else if (k == 3u) ui_skin_set(skin, (uint32_t)clampi((int32_t)pulse + arg, 0, PULSE_N - 1));
         } else if (page == GP_MIDI) {
             if (k == 0u) {                              /* (the drum machine's track: the drums' channel) */
                 uint8_t *c = sel == kit_track() ? &midi_cfg.drums : &midi_cfg.ch[sel % NTRACK];
@@ -2854,7 +2944,10 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         }
         else set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
         break;
-    case S_GLO: if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2); break;
+    case S_GLO:
+        if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2);
+        else if (page == GP_SKIN) ui_skin_set(wrap((int32_t)skin + arg, NSKIN), pulse);
+        break;
     case S_ENV: {                                       /* a factory sound for the chosen track, or a kit (the drum machine, here) */
         uint32_t np = sound_npresets(), nk = kit_count(), n;
         char b[48];
@@ -3103,5 +3196,10 @@ void ui_init(void)
         for (s = 0; s < MAXSTEP && t < NTRACK; s++) if (tracks[t].note[s] <= 127u) { last_note[t] = tracks[t].note[s]; break; }
     }
     lane = 0; kit_pic = 0;
+    {
+        prefs_t r;
+        skin = 0; pulse = PULSE_OFF;
+        if (H->load(&r, sizeof r) == 0 && r.magic == PREFS_MAGIC) { skin = (uint8_t)(r.skin % NSKIN); pulse = (uint8_t)(r.pulse < PULSE_N ? r.pulse : 0u); }
+    }
     dirty = 1u;
 }

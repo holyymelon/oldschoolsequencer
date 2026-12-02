@@ -984,7 +984,9 @@ static void fx_test(void)                               /* the shared effects: t
     shot("glo-reverb-forever");
     btn(HB_BTN_GLO); shot("glo-chorus");
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 7u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 7u), "then SKIN (%04X)", ui_where());
+    btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 8u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     home();
@@ -2415,6 +2417,108 @@ static void midi_test(void)
     seq_preview();
 }
 
+/* ---- skins: every one readable, the screen in its colours, a gradient, the swatches, PULSE, kept on the FM-1 ---- */
+static double lin(uint8_t v) { double c = v / 255.0; return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
+static double lum3(const uint8_t *c) { return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]); }
+static double contrast(const uint8_t *a, const uint8_t *b)
+{
+    double x = lum3(a), y = lum3(b);
+    return x > y ? (x + 0.05) / (y + 0.05) : (y + 0.05) / (x + 0.05);
+}
+static uint16_t row_ground(int32_t y)                   /* the colour most of row y is */
+{
+    static uint16_t c[240];
+    uint32_t n[240] = {0}, i, j, best = 0, nc = 0;
+    for (i = 0; i < 240u; i++) {
+        uint16_t v = screen[y * 240 + (int32_t)i];
+        for (j = 0; j < nc && c[j] != v; j++) {}
+        if (j == nc) c[nc++] = v;
+        n[j]++;
+    }
+    for (j = 1; j < nc; j++) if (n[j] > n[best]) best = j;
+    return c[best];
+}
+static void skin_test(void)
+{
+    uint32_t s, k, f;
+    char why[96] = "";
+    for (s = 0; s < NSKIN; s++) {                        /* each readable: text 4.5:1, quiet text 3:1, on every ground */
+        const skin_t *sk = &SKINS[s];
+        uint8_t g[4][3];
+        double t = 99.0, q = 99.0;
+        for (k = 0; k < 3u; k++) {
+            g[0][k] = sk->c[3][k]; g[1][k] = sk->grad ? sk->bot[1][k] : sk->c[3][k];
+            g[2][k] = (uint8_t)(g[0][k] + (sk->flash[k] - g[0][k]) * 216 / 256);
+            g[3][k] = (uint8_t)(g[1][k] + (sk->flash[k] - g[1][k]) * 216 / 256);
+        }
+        for (k = 0; k < 4u; k++) { double a = contrast(sk->c[0], g[k]), b = contrast(sk->c[1], g[k]); if (a < t) t = a; if (b < q) q = b; }
+        if ((t < 4.5 || q < 3.0) && !why[0]) sprintf(why, "%s: text %.2f, quiet %.2f", sk->name, t, q);
+        for (k = 0; sk->name[k]; k++) if (sk->name[k] >= 'a' && sk->name[k] <= 'z' && !why[0]) sprintf(why, "%s: lower case", sk->name);
+        if (k > 9u && !why[0]) sprintf(why, "%s: longer than 9", sk->name);
+    }
+    CHECK(!why[0], "every skin reads: %s", why);
+    CHECK(!strcmp(SKINS[0].name, "GREEN") && ui_skin() == 0 && ui_pulse() == PULSE_OFF, "GREEN first, and as new");
+    home(); run_ms(50, 0);
+    CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "GREEN: the ground as ever (%04X)", row_ground(120));
+
+    /* GLO > SKIN */
+    for (k = 0; k < 8u; k++) btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 7u), "GLO, seven times again: SKIN (%04X)", ui_where());
+    enc(HB_ENC_KNOB1, 9);
+    CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
+    CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
+          && skin_shade(9, 3, 20, 240, 0) != skin_shade(9, 3, 220, 240, 0),
+          "the screen in SUNSET: its header, its ground fading to the bottom");
+    for (s = 0; s < NSKIN; s++) {                        /* each swatch in its own colours */
+        int32_t x = 4 + (int32_t)(s % 4u) * 59, y = 26 + (int32_t)(s / 4u) * 40;
+        if (screen[(y + 1) * 240 + x + 50] != skin_shade(s, 0, 1, 24, 0) || screen[(y + 20) * 240 + x + 52] != skin_shade(s, 3, 20, 24, 0)) break;
+    }
+    CHECK(s == NSKIN, "every skin's swatch in its own colours (not %u)", s);
+    shot("glo-skin-sunset");
+    enc(HB_ENC_PRESETS, 1);
+    CHECK(ui_skin() == 10, "PRESETS: the next (%u)", ui_skin());
+    enc(HB_ENC_PRESETS, -11);
+    CHECK(ui_skin() == NSKIN - 1u, "round from GREEN to the last (%u)", ui_skin());
+    enc(HB_ENC_KNOB1, -7);
+    CHECK(ui_skin() == 8 && !strcmp(SKINS[8].name, "NEON"), "NEON (%u)", ui_skin());
+
+    /* PULSE: the ground on the beat, harder on the bar's first */
+    enc(HB_ENC_KNOB4, 5);
+    CHECK(ui_pulse() == PULSE_HARD, "KNOB 4: PULSE HARD");
+    home(); btn(HB_BTN_SEQ);
+    if (running) btn(HB_BTN_PLAY);
+    run_ms(300, 0);
+    f = row_ground(120);
+    CHECK(f == skin_shade(8, 3, 120, 240, 0), "stopped: no pulse");
+    btn(HB_BTN_PLAY);                                   /* (20 ms in: the first beat, bar 1) */
+    CHECK(row_ground(120) == skin_shade(8, 3, 120, 240, 216), "PLAY: the ground flashes on bar 1 (%04X, %04X)", row_ground(120), f);
+    shot("skin-neon-pulse");
+    run_ms(220, 0);
+    CHECK(row_ground(120) == f, "and is back within a sixth of a second");
+    run_ms(500 - 240 + 2, 0);                           /* (the second beat, a few ms in) */
+    CHECK(row_ground(120) == skin_shade(8, 3, 120, 240, 129), "the second beat, softer (%04X)", row_ground(120));
+    btn(HB_BTN_PLAY);
+    run_ms(50, 0);
+    CHECK(row_ground(120) == f, "stopped: as it was");
+
+    /* the FM-1's, not the set's: in the settings record, back at the next start */
+    {
+        struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } r;
+        memcpy(&r, rec_buf, sizeof r);
+        CHECK(rec_n == sizeof r && r.skin == 8 && r.pulse == PULSE_HARD, "kept in the module's settings record (%u %u)", r.skin, r.pulse);
+        r.skin = 5; r.pulse = PULSE_SOFT;
+        memcpy(rec_buf, &r, sizeof r);
+        ui_init();
+        CHECK(ui_skin() == 5 && ui_pulse() == PULSE_SOFT, "at the next start: as kept (%u %u)", ui_skin(), ui_pulse());
+    }
+    home(); run_ms(50, 0); shot("skin-phosphor-home");
+    ui_skin_set(11, 0); home(); btn(HB_BTN_SEQ); run_ms(50, 0); shot("skin-midnight-seq");
+    ui_skin_set(13, 0); btn(HB_BTN_ENV); run_ms(50, 0); shot("skin-mint-env");
+    ui_skin_set(0, 0);
+    home(); run_ms(50, 0);
+    CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "and back to GREEN");
+}
+
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -2551,6 +2655,7 @@ int main(int argc, char **argv)
     clear_test();
     kit_test();
     midi_test();
+    skin_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -2691,6 +2796,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_GLO); shot("glo-midi");
     btn(HB_BTN_GLO); shot("glo-key");
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    btn(HB_BTN_GLO); shot("glo-skin");
     btn(HB_BTN_GLO); shot("glo-controls");
     down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
 

@@ -5,7 +5,7 @@ up to 8 tracks of stacked rhythm, pitch and FX modules (62 of them) that mutate 
 tracks from them in a style (and keeps doing so), 8 modulators routed to any knob, a key that walks, scenes and a
 song, a performance page, a drum machine (8 synthesized drums, each lane with its own steps and modules), and a
 sound for every track: analog, FM or drums, with 24 factory sounds, 4 kits and a shared delay, reverb and chorus.
-Any track can play out over MIDI too (the drum machine as General MIDI drums), and send the clock.
+Any track can play out over MIDI too (the drum machine as General MIDI drums), and send the clock. 16 skins.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -271,7 +271,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | FX | its FX chain |
 | LFO | modulation: the 8 modulators, live / again: their routes / again: where a route goes |
 | ENV | the chosen track's sound, a section a page with a picture / again: its next page |
-| GLO | settings (PRESETS: a plain set or the demo) / again: MIDI / again: THE KEY / again: EFFECTS, DELAY, REVERB, CHORUS / again: every control |
+| GLO | settings (PRESETS: a plain set or the demo) / again: MIDI / again: THE KEY / again: EFFECTS, DELAY, REVERB, CHORUS / again: SKIN / again: every control |
 | PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set |
 | SELECT | the page (the dots at the top right) |
@@ -321,6 +321,23 @@ A track's notes are mono (each cuts the one before) unless they are a chord's, a
 ACCENT, SLIDE and a step's own cutoff and decay shape each note. The voices are summed, then softly clipped. MIDI CC
 74, 71, 73 and 72 set the chosen track's brightness, resonance, attack and release, whatever the engine.
 
+## Skins
+
+**GLO > SKIN**: 16 looks for the screen, each shown as a little screen in its own colours. KNOB 1 or PRESETS
+chooses; the screen changes as you turn. The skin is the FM-1's, not the set's: loading a set or the demo keeps it.
+
+| | |
+| --- | --- |
+| Handhelds | **GREEN** (the first, and as new), **POCKET**, **TEAL**, **VIRTUAL** (red on black) |
+| Terminals | **AMBER**, **PHOSPHOR** (a green CRT, glowing at the top), **COMMODORE**, **NIGHT** (the green, dark) |
+| Synthwave | **NEON**, **SUNSET**, **VAPOR**, **MIDNIGHT** |
+| Pastels | **LAVENDER**, **MINT**, **PEACH**; and **OCEAN**, deeper further down |
+
+Some fade top to bottom (PHOSPHOR, SUNSET, VAPOR, MIDNIGHT, OCEAN): the ground and the rules do, the text stays
+one colour so it reads the same everywhere. **PULSE** (KNOB 4: OFF, SOFT, HARD) brightens the ground on each beat
+while playing, harder on the bar's first, gone in a sixth of a second. Every skin is checked for reading: text at
+4.5:1 against its ground (at PULSE's brightest too), quiet text at 3:1.
+
 ## Try it
 
 Every push to `main` builds on GitHub Actions (**Actions → build**):
@@ -346,7 +363,7 @@ python3 tools/gen_tables.py        # after changing a table's range: writes src/
 The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 62 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, an old save loading...), every link, FLIP evolving, WHEN, 128-step tracks, the drum machine (a kit from ENV, each lane's beat on its own voice, its modules and the shared pool, polymeter, mutes, the hats' choke, every drum sounding, MIDI's drum notes, REC, GENERATE, saving it), an audit of every module (the notes the voice is given match what
 the screen shows, step by step, and what the module says it does: SHIFT +7 is a fifth up, SCALE lands every note in
 its scale, PATH BACKWARD plays from the end, ECHO's repeats come later and quieter, CHORDS plays the chord's notes,
-MARKOV only moves as the written line does...), removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, the drums' General MIDI notes and the machine's OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
+MARKOV only moves as the written line does...), removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB), the skins (each readable, the screen in its colours, a gradient, every swatch in its own, PULSE on the beat and harder on the bar, kept on the FM-1), MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, the drums' General MIDI notes and the machine's OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

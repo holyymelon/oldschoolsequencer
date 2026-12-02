@@ -74,8 +74,9 @@ SHOTS = [
     ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)),
     ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)
      + press(1900, GLO)),
-    ("GLO, CONTROLS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)
-     + press(1500, GLO) + press(1700, GLO) + press(1900, GLO) + press(2100, GLO) + press(2300, GLO)),
+    ("GLO, SKIN", RUN + [x for t in range(900, 2400, 200) for x in press(t, GLO)] + ["2500:e2:9"]),
+    ("A SKIN: NEON, SEQ", RUN + [x for t in range(900, 2400, 200) for x in press(t, GLO)] + ["2500:e2:8"] + press(2700, SEQ)),
+    ("GLO, CONTROLS", RUN + [x for t in range(900, 2600, 200) for x in press(t, GLO)]),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
     ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1000:e0:3", "1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),

@@ -63,6 +63,16 @@ void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop:
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 
+/* ---- skins (oss_skin.c): the screen's four shades (text, quiet text, rules, the ground); GLO > SKIN ---- */
+typedef struct { const char *name; uint8_t c[4][3], bot[2][3], flash[3], grad; } skin_t;   /* bot: rules, ground at the bottom */
+#define NSKIN 16u
+extern const skin_t SKINS[NSKIN];
+uint16_t skin_shade(uint32_t s, uint32_t role, uint32_t y, uint32_t h, uint32_t f);   /* row y of h; the ground flashed f/256 */
+enum { PULSE_OFF, PULSE_SOFT, PULSE_HARD, PULSE_N };
+void ui_skin_set(uint32_t s, uint32_t pulse);           /* main loop: the skin and PULSE, kept on the FM-1 */
+uint32_t ui_skin(void);
+uint32_t ui_pulse(void);
+
 /* ---- MIDI out (oss_midi.c): the tracks' notes on their channels, the lanes as General MIDI drums, the clock ---- */
 extern struct oss_midi { uint8_t ch[8], drums, clock_out; } midi_cfg;   /* channels 0-15 (shown 1-16); CLOCK OUT 0/1 */
 void midi_defaults(void);
@@ -354,6 +364,7 @@ void voice_live_all(uint32_t t, uint8_t *q);            /* all NS of them (rende
 
 /* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
 float seq_clock(void);
+float seq_sixteenth(void);                              /* samples in a 16th at the tempo (no swing) */
 
 /* GENERATE and FREE (oss_gen.c, HOME): tracks built in a style; a track free of its steps. Saved with the set */
 enum { GS_RANDOM, GS_AMBIENT, GS_IDM, GS_TECHNO, GS_ACID, GS_N };
