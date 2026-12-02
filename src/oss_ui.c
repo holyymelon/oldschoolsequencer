@@ -840,7 +840,7 @@ static void paint_tracks(void)
     footer(F, 6);
 }
 
-uint32_t ui_where(void) { return sec << 8 | page | (picking ? 0x10000u : 0u); }   /* (picking: ENV's slots) */
+uint32_t ui_where(void) { return sec << 8 | page | (picking ? 1u << 16 : 0u); }   /* (picking: ENV's slots) */
 
 static void paint_home(void)
 {
