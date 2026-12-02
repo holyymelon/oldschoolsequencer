@@ -1838,7 +1838,7 @@ static void pic_swarm(const uint8_t *snd)
         box(cx - dx - 3, top + h - hh, 2, hh, c);
         if (lean && c == C0) { box(cx + dx + 2 - lean, top + h - hh, lean, 1, C1); box(cx - dx - 1, top + h - hh, lean, 1, C1); }
     }
-    num(b, (uint32_t)(cents + 0.5f), 0); cat(b, " CENTS");
+    cat(num(b, (uint32_t)(cents + 0.5f), 0), " CENTS");
     say_r(PX + PW, PY + PH - 14, b, C1);
     say(PX, PY + PH - 14, nv == 7u ? "7 VOICES" : nv == 5u ? "5 VOICES" : "3 VOICES", C1);
     say(PX, PY - 2, "LEFT", w > 0.01f ? C1 : C2);
