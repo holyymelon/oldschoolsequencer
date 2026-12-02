@@ -98,6 +98,11 @@ void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop:
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 void voice_hush(void);                                  /* main loop: every voice silent at once, tails too (ALL SOUND OFF) */
+/* the load: render() measures each block against its time and tells the voices, which ease off when it runs short:
+ * the quietest tail cut, then fewer swarm oscillators, then fewer voices (guard_lvl 0..3) */
+void voice_load(uint32_t pct);                          /* render: the last block took pct % of its time */
+uint32_t voice_busy(void);                              /* how many of the 10 voices sound now */
+extern volatile uint8_t load_pct, load_top, guard_lvl;  /* (for GLO: now, the most of late, how far it has eased) */
 float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
 uint32_t env_old(uint32_t v);                           /* an envelope knob saved before 30 s: its place now */
 float wt_sample(uint32_t table, float pos, float ph);   /* WAVETABLE: table at position 0..1, phase 0..1 (the drawings) */
@@ -216,6 +221,7 @@ uint32_t chords_prog(const slot_t *s, uint8_t *deg, uint32_t *now);   /* CHORDS:
 
 typedef struct { uint8_t written, played, kind, by; } disp_t;   /* a step as it last played (or would play) */
 #define BY(kind, type) ((uint8_t)((kind) << 6 | (type)))   /* disp's by: which module (kind, type) */
+#define BY_KEY 0xC0u                                    /* (by the track's KEY) */
 #define BY_KIND(by) ((uint32_t)(by) >> 6)
 #define BY_TYPE(by) ((uint32_t)(by) & 63u)
 
@@ -370,6 +376,26 @@ void shadow_add(uint32_t note);                         /* main loop: a key play
 extern char oracle_said[96];                            /* the ORACLE's last card */
 extern volatile uint32_t oracle_n;                      /* cards drawn */                        /* what a track played, into the next empty track: which (NTRACK: none) */
 extern uint8_t key_now;                                 /* the key's root now: GLO's, walked */
+#define NSCALE 14u                                      /* the moods (scales): CHROMATIC .. BLUES, then HARMONIC MINOR,
+                                                         * MELODIC MINOR, LOCRIAN, PHRYGIAN DOMINANT */
+/* GLO > THE KEY's walks: by an interval (FIFTHS..RANDOM), or by what the key is (the relative, the parallel, a mode
+ * brighter or darker, a chromatic mediant, a key near home) */
+enum { WD_FIFTHS, WD_FOURTHS, WD_UP, WD_DOWN, WD_RANDOM, WD_RELATIVE, WD_PARALLEL, WD_BRIGHTER, WD_DARKER, WD_MEDIANTS,
+       WD_NEAR, WD_N };
+/* a track's KEY (FX's last stage): what its notes are pulled into, after the FX */
+enum { KY_FREE, KY_KEY, KY_CHORD, KY_BRIGHTER, KY_DARKER, KY_PARALLEL, KY_PENT, KY_N };
+extern const char *const KY_NAME[KY_N], *const WD_NAME[WD_N];
+extern uint8_t trk_lock[NTRACK], trk_spice[NTRACK], trk_live[NTRACK];
+extern uint8_t scene_lock[NSCENE][NTRACK];              /* each scene's KEYs */   /* KEY, SPICE (%), LIVE KEYS (0 locked, 1 free) */
+extern uint8_t mood_now;                                /* the key's mood now (a walk may change it) */
+extern uint16_t chord_mask;                             /* the chord now: bit pc */
+uint32_t lock_pcs(uint32_t t);                          /* the notes track t is pulled into now (bit pc); 0: free */
+uint32_t lock_note(uint32_t p, uint32_t pcs, uint32_t was);   /* p into pcs: the nearest, a tie leaning off was */
+uint32_t lock_move(uint32_t p, int32_t k, uint32_t pcs);      /* k notes of pcs up (or down) from p */
+uint32_t lock_of(uint32_t lock, uint32_t root, uint32_t mood, uint32_t *r2, uint32_t *m2);   /* a lock's key: its root, mood */
+uint32_t pcs_of(uint32_t root, uint32_t mood);          /* a key's notes (bit pc) */
+uint32_t pcs_pent(uint32_t root, uint32_t mood);        /* its five safest (no half steps) */
+void key_walk_to(uint32_t *root, uint32_t *mood, uint32_t dir, uint32_t home_r, uint32_t home_m, uint32_t r);   /* a walk */
 extern const char *const SCALE_NAME[], *const ROOT_NAME[];                   /* the keys' aftertouch, 0..127, for PRESSURE */
 
 void mod_init(void);                                    /* main loop, first: tables, and nothing playing */

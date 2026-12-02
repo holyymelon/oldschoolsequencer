@@ -84,6 +84,12 @@ static uint8_t lane_seen[NLANE];
 static volatile uint32_t hush_req;                       /* (main loop counts: every voice silent at once) */
 static uint32_t hush_seen;
 static uint8_t main_of[NTRACK];                         /* the voice playing each track's mono notes (NPOOL: none) */
+volatile uint8_t load_pct, load_top, guard_lvl;
+static uint8_t g_over, g_cut;                           /* blocks over in a row; a tail to cut this block */
+static uint16_t g_calm;                                 /* blocks at ease in a row */
+static float g_top;
+static const uint8_t SW_BUDGET[4] = {28, 21, 14, 14};   /* SWARM's oscillators in all, by how far it has eased */
+static const uint8_t V_CAP[4] = {NPOOL, NPOOL, 8, 6};   /* voices that may sound at once */
 static uint32_t ages;
 static volatile uint8_t key_trk;
 
@@ -812,6 +818,11 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
 static uint8_t side_on[NTRACK];                         /* (this block: its sound has a side) */
 static float tape_p[NTRACK];                            /* TAPE: each track's wow and flutter now (semitones) */
+static void steal(voice_t *v)                           /* a voice still sounding, taken: its last sample fades in 5 ms */
+{
+    if (v->astage && (v->last_y > 0.0001f || v->last_y < -0.0001f)) { v->dk_y = v->last_y; v->dk_t = v->trk; v->dk_n = 220u; }
+}
+
 static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[BLK])
 {
     voice_t *v = &VO[vi];
@@ -866,6 +877,48 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     }
     v->last_y = bus[t][n - 1u] - before;
     if (engine != E_RESON) v->loud = v->aenv;
+    if (v->astage == 3u && engine != E_FM && engine != E_DRUMS && engine != E_RESON && v->aenv * v->vel < 0.002f) {
+        steal(v); v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f;   /* a tail too quiet to hear (54 dB down): done */
+    }
+}
+
+void voice_load(uint32_t pct)                           /* render: the last block took pct % of its time */
+{
+    load_pct = (uint8_t)(pct > 255u ? 255u : pct);
+    g_top = (float)pct > g_top ? (float)pct : g_top * 0.997f;   /* (the most of late: fading over seconds) */
+    load_top = (uint8_t)(g_top > 255.0f ? 255.0f : g_top);
+    if (pct >= 78u) {                                   /* short of time: a tail goes now; four blocks running, ease more */
+        g_cut = 1u; g_calm = 0;
+        if (++g_over >= 4u) { g_over = 0; if (guard_lvl < 3u) guard_lvl = (uint8_t)(guard_lvl + 1u); }
+    } else {
+        g_over = 0;
+        if (pct < 60u) { if (++g_calm >= 344u) { g_calm = 0; if (guard_lvl) guard_lvl = (uint8_t)(guard_lvl - 1u); } }   /* (2 s at ease: a step back) */
+        else g_calm = 0;
+    }
+}
+
+uint32_t voice_busy(void)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < NPOOL; i++) n += VO[i].astage || VO[i].gate_left > 0 || VO[i].fresh;
+    return n;
+}
+
+static void cut_tail(void)                              /* the quietest voice let go: gone, its last sample faded */
+{
+    uint32_t i, best = NVO;
+    float lo = 1e9f;
+    for (i = 0; i < NVO; i++) {
+        const voice_t *v = &VO[i];
+        uint32_t held = i == KEYV ? v->k_gate || v->k_trig != v->k_seen : v->gate_left > 0;
+        if (v->astage && !held && !v->fresh && v->loud < lo) { lo = v->loud; best = i; }
+    }
+    if (best < NVO) {
+        voice_t *v = &VO[best];
+        steal(v);
+        v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f;
+        for (i = 0; i < 6u; i++) v->m1[i] = v->m2[i] = 0.0f;
+    }
 }
 
 static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
@@ -892,6 +945,7 @@ void voice_block(int32_t *out, uint32_t n)
                                     for (t = 0; t < 6u; t++) VO[i].m1[t] = VO[i].m2[t] = 0.0f; }
         for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
     }
+    if (g_cut) { g_cut = 0; cut_tail(); }               /* short of time: the quietest tail goes */
     VO[KEYV].trk = key_trk;
     for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
         if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; voice_note(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
@@ -921,7 +975,7 @@ void voice_block(int32_t *out, uint32_t n)
             voice_t *v = &VO[i];
             if ((v->astage || v->fresh || (i == KEYV && v->k_gate)) && Q[v->trk % NSEQ][S_ENGINE] == E_SWARM) { v->uni_n = 7u; idx[nsw++] = i; sum += 7u; }
         }
-        while (sum > 28u) {
+        while (sum > SW_BUDGET[guard_lvl & 3u]) {
             uint32_t best = NVO;
             float lo = 1e9f;
             for (j = 0; j < nsw; j++) { voice_t *v = &VO[idx[j]]; if (v->uni_n > 3u && v->loud + (float)v->uni_n * 0.0001f < lo) { lo = v->loud + (float)v->uni_n * 0.0001f; best = idx[j]; } }
@@ -1008,21 +1062,20 @@ uint32_t voice_idle(void)
 }
 
 static uint32_t take_voice(void)                         /* a free voice; else the quietest let go; else the oldest */
-{
-    uint32_t i, best = NPOOL, oldest = 0, oage = 0xFFFFFFFFu;
+{                                                       /* (eased far: no more than V_CAP sounding, a free one or not) */
+    uint32_t i, best = NPOOL, oldest = NPOOL, oage = 0xFFFFFFFFu, free_v = NPOOL, on = 0;
     float lo = 1e9f;
     for (i = 0; i < NPOOL; i++) {
         const voice_t *v = &VO[i];
-        if (!v->astage && v->gate_left <= 0 && !v->fresh) return i;
+        if (!v->astage && v->gate_left <= 0 && !v->fresh) { if (free_v == NPOOL) free_v = i; continue; }
+        on++;
         if (v->gate_left <= 0 && !v->fresh && v->loud < lo) { lo = v->loud; best = i; }
         if (v->age < oage) { oage = v->age; oldest = i; }
     }
-    return best < NPOOL ? best : oldest;
+    if (free_v < NPOOL && on < V_CAP[guard_lvl & 3u]) return free_v;
+    return best < NPOOL ? best : oldest < NPOOL ? oldest : free_v < NPOOL ? free_v : 0u;
 }
-static void steal(voice_t *v)                           /* a voice still sounding, taken: its last sample fades in 5 ms */
-{
-    if (v->astage && (v->last_y > 0.0001f || v->last_y < -0.0001f)) { v->dk_y = v->last_y; v->dk_t = v->trk; v->dk_n = 220u; }
-}
+
 
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd)
 {

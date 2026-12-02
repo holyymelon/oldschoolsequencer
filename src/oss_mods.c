@@ -8,13 +8,99 @@
 #include "oss_eng.h"
 
 /* ---- names ---- */
-#define NSCALE 10u
 static const uint16_t SCALE_MASK[NSCALE] = {        /* bit d: degree d (semitones above the root) is in */
-    0x0FFF, 0x0AB5, 0x05AD, 0x06AD, 0x05AB, 0x0AD5, 0x06B5, 0x0295, 0x04A9, 0x04E9,
+    0x0FFF, 0x0AB5, 0x05AD, 0x06AD, 0x05AB, 0x0AD5, 0x06B5, 0x0295, 0x04A9, 0x04E9, 0x09AD, 0x0AAD, 0x056B, 0x05B3,
 };
 const char *const SCALE_NAME[NSCALE] = {
     "CHROMATIC", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "MAJOR PENTATONIC", "MINOR PENTATONIC", "BLUES",
+    "HARMONIC MINOR", "MELODIC MINOR", "LOCRIAN", "PHRYGIAN DOMINANT",
 };
+enum { MO_CHROM, MO_MAJOR, MO_MINOR, MO_DORIAN, MO_PHRYG, MO_LYDIAN, MO_MIXO, MO_MPENT, MO_NPENT, MO_BLUES, MO_HARM, MO_MEL,
+       MO_LOCRIAN, MO_PDOM };
+/* how the moods are kin: the relative (the same notes, another home: its mood, how far up its root), the parallel (the
+ * same home), and the modes from dark to bright, each one note raised (past LYDIAN: LOCRIAN a semitone up; the others
+ * step from the mode they come nearest) */
+static const uint8_t REL[NSCALE][2] = {{MO_CHROM, 0}, {MO_MINOR, 9}, {MO_MAJOR, 3}, {MO_LYDIAN, 3}, {MO_MIXO, 3}, {MO_DORIAN, 9},
+                                       {MO_PHRYG, 9}, {MO_NPENT, 9}, {MO_MPENT, 3}, {MO_MPENT, 3}, {MO_PDOM, 7}, {MO_MAJOR, 3},
+                                       {MO_MAJOR, 1}, {MO_HARM, 5}};
+static const uint8_t PAR[NSCALE] = {MO_CHROM, MO_MINOR, MO_MAJOR, MO_MIXO, MO_PDOM, MO_DORIAN, MO_DORIAN, MO_NPENT, MO_MPENT,
+                                    MO_MPENT, MO_MAJOR, MO_MAJOR, MO_MAJOR, MO_PHRYG};
+static const uint8_t LADDER[7] = {MO_LOCRIAN, MO_PHRYG, MO_MINOR, MO_DORIAN, MO_MIXO, MO_MAJOR, MO_LYDIAN};
+static const uint8_t UP_OFF[NSCALE] = {MO_CHROM, 0, 0, 0, 0, 0, 0, MO_LYDIAN, MO_DORIAN, MO_DORIAN, MO_MEL, MO_MAJOR, 0, MO_MIXO};
+static const uint8_t DN_OFF[NSCALE] = {MO_CHROM, 0, 0, 0, 0, 0, 0, MO_MIXO, MO_PHRYG, MO_PHRYG, MO_MINOR, MO_HARM, 0, MO_PHRYG};
+const char *const KY_NAME[KY_N] = {"FREE", "THE KEY", "THE CHORD", "BRIGHTER", "DARKER", "PARALLEL", "PENTATONIC"};
+const char *const WD_NAME[WD_N] = {"FIFTHS", "FOURTHS", "STEP UP", "STEP DOWN", "RANDOM", "RELATIVE", "PARALLEL", "BRIGHTER",
+                                   "DARKER", "MEDIANTS", "NEAR HOME"};
+
+static void mood_step(uint32_t *root, uint32_t *mood, int up)   /* a mode one note brighter (or darker) */
+{
+    uint32_t m = *mood % NSCALE, i;
+    for (i = 0; i < 7u; i++) if (LADDER[i] == m) break;
+    if (i == 7u) { *mood = up ? UP_OFF[m] : DN_OFF[m]; return; }   /* (not one of the seven: to its nearest) */
+    if (up && i == 6u) { *mood = LADDER[0]; *root = (*root + 1u) % 12u; }   /* (C LYDIAN, C raised: C# LOCRIAN) */
+    else if (!up && i == 0u) { *mood = LADDER[6]; *root = (*root + 11u) % 12u; }
+    else *mood = LADDER[up ? i + 1u : i - 1u];
+}
+
+uint32_t pcs_of(uint32_t root, uint32_t mood)
+{
+    uint32_t m = SCALE_MASK[mood % NSCALE], i, out = 0;
+    for (i = 0; i < 12u; i++) if (m >> i & 1u) out |= 1u << ((i + root) % 12u);
+    return out;
+}
+
+uint32_t pcs_pent(uint32_t root, uint32_t mood)         /* the key's notes, those a half step above another gone (but the
+                                                         * root, third and fifth: then the one below goes) */
+{
+    uint32_t m = SCALE_MASK[mood % NSCALE], keep, out, i;
+    if (mood % NSCALE == MO_CHROM) m = SCALE_MASK[MO_MPENT];
+    keep = 1u | (m & 16u ? 16u : m & 8u ? 8u : 0u) | (m & 128u ? 128u : m & 64u ? 64u : 256u);
+    out = m;
+    for (i = 0; i < 12u; i++) {
+        uint32_t hi = (i + 1u) % 12u;
+        if (!(m >> i & 1u) || !(m >> hi & 1u)) continue;
+        if (keep >> hi & 1u) out &= ~(1u << i); else out &= ~(1u << hi);
+    }
+    root %= 12u;
+    return (out << root | out >> (12u - root)) & 0xFFFu;
+}
+
+uint32_t lock_of(uint32_t lock, uint32_t root, uint32_t mood, uint32_t *r2, uint32_t *m2)
+{
+    root %= 12u; mood %= NSCALE;
+    switch (lock) {
+    case KY_BRIGHTER: mood_step(&root, &mood, 1); break;
+    case KY_DARKER: mood_step(&root, &mood, 0); break;
+    case KY_PARALLEL: mood = PAR[mood]; break;
+    default: break;
+    }
+    *r2 = root; *m2 = mood;
+    return lock == KY_PENT ? pcs_pent(root, mood) : pcs_of(root, mood);
+}
+
+void key_walk_to(uint32_t *root, uint32_t *mood, uint32_t dir, uint32_t home_r, uint32_t home_m, uint32_t r)
+{
+    static const uint8_t BY[5] = {7, 5, 2, 10, 0}, MED[4] = {3, 4, 8, 9};
+    int home = *root == home_r && *mood == home_m;
+    switch (dir) {
+    case WD_RELATIVE:                                   /* there and back: home and its relative */
+        if (home) { *root = (home_r + REL[home_m][1]) % 12u; *mood = REL[home_m][0]; } else { *root = home_r; *mood = home_m; }
+        break;
+    case WD_PARALLEL:
+        if (home) *mood = PAR[home_m]; else { *root = home_r; *mood = home_m; }
+        break;
+    case WD_BRIGHTER: mood_step(root, mood, 1); break;
+    case WD_DARKER: mood_step(root, mood, 0); break;
+    case WD_MEDIANTS: *root = (*root + MED[r % 4u]) % 12u; break;   /* (the root a third away, the mood kept) */
+    case WD_NEAR:                                       /* a key one sharp or flat from home, or its relative; or home */
+        if (!home && (r & 1u)) { *root = home_r; *mood = home_m; break; }
+        r >>= 1;
+        *root = (home_r + (r % 3u == 1u ? 7u : r % 3u == 2u ? 5u : 0u)) % 12u; *mood = home_m;
+        if ((r / 3u) % 2u || r % 3u == 0u) { uint32_t m = *mood; *root = (*root + REL[m][1]) % 12u; *mood = REL[m][0]; }
+        break;
+    default: *root = (*root + (dir >= WD_RANDOM ? 1u + r % 11u : BY[dir])) % 12u; break;
+    }
+}
 const char *const ROOT_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const RULE_NAME[8] = {"A:B", "NOT A:B", "FIRST", "NOT FIRST", "FILL", "NOT FILL", "AFTER YES", "AFTER NO"};
 static const char *const WHERE_NAME[7] = {"ALL STEPS", "ODD", "EVEN", "ON BEAT", "OFF BEAT", "EARLY", "LATE"};
@@ -37,7 +123,7 @@ static const char *const SHAPE_NAME[5] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS
 static const char *const ROOTKEY_NAME[13] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "THE KEY"};
 static const char *const SCALEKEY_NAME[NSCALE + 2u] = {
     "CHROMATIC", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "MAJOR PENTATONIC", "MINOR PENTATONIC", "BLUES",
-    "THE KEY", "THE CHORD",
+    "HARMONIC MINOR", "MELODIC MINOR", "LOCRIAN", "PHRYGIAN DOMINANT", "THE KEY", "THE CHORD",
 };
 typedef struct { const char *name; uint8_t n, deg[4]; } prog_t;
 static const prog_t PROG[8] = {
@@ -225,7 +311,7 @@ uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask)
     return p;
 }
 
-uint16_t key_mask(void) { return SCALE_MASK[set.mood < NSCALE ? set.mood : 0]; }
+uint16_t key_mask(void) { return SCALE_MASK[mood_now < NSCALE ? mood_now : 0]; }
 
 static uint32_t key_degrees(uint8_t *deg)               /* the key's notes, semitones above its root */
 {
@@ -847,14 +933,18 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
             off = mut_hist[row][h][st];
             fl = (uint8_t)(mut_hbits[row][h][st >> 3] >> (st & 7u) & 1u);
         } else { off = s->notes[st]; fl = (uint8_t)bit(s, st); }
-        if (fl) {
-            if (n->n) n->n = 0;                         /* a note became a rest */
-            else {                                      /* a rest became a note: the track's last, moved */
-                note_t nt = {0, 90u, 24u, 0, 0, 0, 0};
-                nt.pitch = (uint8_t)clamp_note((int32_t)c->last + (off > 127u ? 0 : (int32_t)off - 64));
-                n->nt[0] = nt; n->n = 1;
-            }
-        } else if (off <= 127u) transpose(n, (int32_t)off - 64);
+        {
+            uint32_t pcs = lock_pcs(c->t), j;           /* (a track with a KEY: it moves in its notes, not semitones) */
+            int32_t by = off > 127u ? 0 : (int32_t)off - 64;
+            if (fl) {
+                if (n->n) n->n = 0;                     /* a note became a rest */
+                else {                                  /* a rest became a note: the track's last, moved */
+                    note_t nt = {0, 90u, 24u, 0, 0, 0, 0};
+                    nt.pitch = (uint8_t)lock_move(c->last, by, pcs);
+                    n->nt[0] = nt; n->n = 1;
+                }
+            } else if (by) for (j = 0; j < n->n; j++) n->nt[j].pitch = (uint8_t)lock_move(n->nt[j].pitch, by, pcs);
+        }
         break;
     }
     case F_RULES:

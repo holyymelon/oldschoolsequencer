@@ -59,6 +59,7 @@ SHOTS = [
     ("EDIT, LINK", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + press(1300, EDIT) + ["1500:e0:2"]),
     ("EDIT, HOW", TRACK2 + press(900, EDIT) + press(1100, BLACK[1]) + press(1300, EDIT) + ["1500:e0:5"]),
     ("FX, WHEN", TRACK2 + press(900, FX) + press(1100, BLACK[1]) + ["1300:e0:2"]),
+    ("FX, KEY", RUN + press(900, FX) + press(1100, BLACK[4]) + ["1300:e2:2"]),
     ("LFO HELD", TRACK2 + press(900, EDIT) + hold(1100, LFO)),
     ("LFO", RUN + press(900, LFO), LONG),
     ("LFO, ROUTES", RUN + press(900, LFO) + press(1100, LFO), LONG),
@@ -74,7 +75,7 @@ SHOTS = [
     ("ENV, MORPH", RUN + press(900, ENV) + ["1100:e0:30", "1300:e6:3", "1500:e2:80"]),
     ("GLO", RUN + press(900, GLO)),
     ("GLO, MIDI", RUN + ["800:e1:1"] + press(900, GLO) + press(1100, GLO) + ["1300:e3:1"]),
-    ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
+    ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + ["1500:e4:2", "1700:e5:5"]),
     ("GLO, EFFECTS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO)),
     ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)),
     ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1500, GLO) + press(1700, GLO)

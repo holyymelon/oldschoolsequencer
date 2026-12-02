@@ -68,7 +68,7 @@ static int track_has(uint32_t t, uint32_t fx)          /* the FX slot holding it
     return -1;
 }
 
-static const char *by_name(uint32_t by) { return by ? slot_info(BY_KIND(by), BY_TYPE(by))->name : ""; }
+static const char *by_name(uint32_t by) { return by == BY_KEY ? "KEY" : by ? slot_info(BY_KIND(by), BY_TYPE(by))->name : ""; }
 
 /* ---- drawing ----
  * The screen is four colours, so it is kept at 2 bits a pixel (14 KB, not 115): a band of 16 rows is turned into
@@ -428,6 +428,7 @@ static const char *const XABOUT[3] = {
 };
 static const char *const LEN_NAME[LEN_N] = {"AS IS", "25%", "50%", "75%", "150%", "200%", "300%", "400%"};
 static const char *const FS_NAME[FS_N] = {"ALL", "BEATS", "OFFBEATS", "ODD", "EVEN", "EARLY", "LATE", "LAST BEAT"};
+static int keystage(void);
 static void chosen(uint32_t *kind, uint32_t *idx)
 {
     if (sec == S_CHAIN) {
@@ -497,7 +498,7 @@ static uint32_t npages(void)
     uint32_t w, k;
     switch (sec) {
     case S_SEQ: return on_kit() ? KP_N : SP_N;
-    case S_EDIT: case S_FX: return slot_pages(0, &w, &k);
+    case S_EDIT: case S_FX: return keystage() ? 1u : slot_pages(0, &w, &k);
     case S_CHAIN: return 1u;
     case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
     case S_ENV: { uint32_t n; env_page(&n); return n; }
@@ -526,6 +527,7 @@ static uint16_t knob_dest(uint32_t k)
     case S_EDIT: case S_FX: {
         uint32_t kind, idx, what, kp, si;
         const slot_t *s;
+        if (keystage()) return 0;
         chosen(&kind, &idx);
         slot_pages(page, &what, &kp);
         s = slot_of(ed(), kind, idx);
@@ -575,12 +577,23 @@ static void knob_row(int32_t y, const char *const *names, const char *const *val
         } else say(x, y + 4, names[i], C1);
         if (n * 12 - 2 <= room) glyphs(x, y + 14, v, C0, 2);
         else if (n * 11 - 1 <= room - 4 && !sp) glyphs_at(x, y + 14, v, C0, 2, 11);   /* (a pixel closer, if it stays clear of the next) */
-        else {
-            char cut[16];
-            int32_t m = (room + 1) / 6;
-            for (j = 0; j < 15u && (int32_t)j < m && v[j]; j++) cut[j] = v[j];
-            cut[j] = 0;
-            say(x, y + 18, cut, C0);
+        else {                                          /* (small: on two lines at its spaces, else cut) */
+            char cut[2][16];
+            int32_t m = (room + 1) / 6, ln = 0, k = 0;
+            uint32_t at = 0;
+            cut[0][0] = cut[1][0] = 0;
+            while (v[at] && ln < 2) {
+                uint32_t e = at;
+                while (v[e] && v[e] != ' ') e++;
+                if (k && k + 1 + (int32_t)(e - at) > m) { cut[ln][k] = 0; ln++; k = 0; if (ln >= 2) break; }
+                if (k) cut[ln][k++] = ' ';
+                for (; at < e && k < m && k < 15; at++) cut[ln][k++] = v[at];
+                at = e;
+                while (v[at] == ' ') at++;
+            }
+            if (ln < 2) cut[ln][k] = 0;
+            if (cut[1][0]) { say(x, y + 13, cut[0], C0); say(x, y + 23, cut[1], C0); }
+            else say(x, y + 18, cut[0], C0);
         }
     }
 }
@@ -1183,7 +1196,7 @@ static void paint_seq(void)
 static void slot_row(uint32_t kind, int32_t y, int chosen_idx)
 {
     uint32_t i;
-    int32_t x = 46;
+    int32_t x = kind == KIND_FX ? 18 : 46;
     say(4, y + 2, KIND_LABEL[kind], C1);
     for (i = 0; i < stack_size(kind); i++) {
         const slot_t *s = slot_of(ed(), kind, i);
@@ -1194,6 +1207,11 @@ static void slot_row(uint32_t kind, int32_t y, int chosen_idx)
         else { frame(x, y, w, 11, s->type ? C1 : C2); say(x + 2, y + 2, label, s->type ? C0 : C1); }
         if (kind == KIND_FX && s->type && s->when != W_ON) box(x + w - 3, y + 1, 2, 2, (int)i == chosen_idx ? C3 : C0);   /* a WHEN mark */
         x += w + 3;
+    }
+    if (kind == KIND_FX && !on_kit()) {                 /* the track's KEY, last: its own box at the end */
+        int on = trk_lock[ed() % NTRACK] % KY_N != KY_FREE && lock_pcs(ed());
+        if (keystage()) { box(214, y, 23, 11, C0); say(216, y + 2, "KEY", C3); }
+        else { frame(214, y, 23, 11, on ? C1 : C2); say(216, y + 2, "KEY", on ? C0 : C1); }
     }
 }
 
@@ -1238,10 +1256,74 @@ static void paint_chain(void)
     footer(F, 6);
 }
 
+static int keystage(void) { return sec == S_FX && f_slot == NFX && !on_kit(); }
+
+/* FX > KEY: the track's last stage, every note into its key (what's in it lit, the key's own framed), the last pass */
+static void paint_key(void)
+{
+    static const char *const F[] = {"BLACK KEYS", "FX 1-4, KEY", "PRESETS", "KEY"};
+    static const char *const N[4] = {"KEY", "SPICE", "LIVE KEYS", ""};
+    uint32_t t = ed() % NTRACK, lock = trk_lock[t] % KY_N, pcs = lock_pcs(t), key = pcs_of(key_now, mood_now), r2, m2, i, w0, pulled = 0, notes = 0;
+    char h[40], vals[4][12], b[64], *p;
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    int drums = tracks[t].snd[S_ENGINE] == E_DRUMS;
+    p = num(cat(h, "FX > TRACK "), t + 1u, 0);
+    cat(p, " > KEY");
+    header(h);
+    slot_row(KIND_FX, 14, -1);
+    say(4, 30, KY_NAME[lock], C0);
+    say_wrap(4, 44, "AFTER THE FX, EVERY NOTE OF THE TRACK INTO ITS KEY, AS THE KEY WALKS. SPICE: OFF THE BEAT, A NOTE "
+                    "OUTSIDE MAY STAY.", C1, 38);
+    p = cat(b, "INTO ");
+    if (drums) cat(b, "A DRUM TRACK: NEVER PULLED INTO A KEY");
+    else if (lock == KY_FREE) cat(b, "FREE: AS THE MODULES GIVE THEM");
+    else if (lock == KY_CHORD) {
+        p = cat(p, "THE CHORD NOW:");
+        for (i = 0; i < 12u; i++) if (chord_mask >> i & 1u) p = cat(cat(p, " "), ROOT_NAME[i]);
+    } else {
+        lock_of(lock, key_now, mood_now, &r2, &m2);
+        p = cat(cat(cat(p, ROOT_NAME[r2]), " "), SCALE_NAME[m2]);
+        if (lock == KY_PENT) cat(p, ", 5");
+    }
+    say(4, 88, b, C0);
+    for (i = 0; i < 12u; i++) {                         /* the notes: in it (lit), the key's (framed), neither (faint) */
+        int32_t x = 12 + (int32_t)i * 18;
+        uint32_t in = pcs ? pcs >> i & 1u : 1u, k = key >> i & 1u;
+        if (drums) in = 0;
+        if (in) box(x, 100, 16, 18, C0); else frame(x, 100, 16, 18, k ? C1 : C2);
+        if (i == key_now % 12u) box(x, 120, 16, 2, C0);
+        say(x + (ROOT_NAME[i][1] ? 2 : 5), 106, ROOT_NAME[i], in ? C3 : k ? C1 : C2);
+    }
+    say(4, 128, "LIT: IN IT. FRAMED: THE KEY ONLY", C1);
+    box(4, 142, 232, 1, C2);
+    w0 = win_start(ed(), 16);                           /* the last pass: each note as it played, pulled ones lit */
+    for (i = 0; i < 16u; i++) {
+        uint32_t st = w0 + i;
+        const disp_t *d;
+        int32_t x = 8 + (int32_t)i * 14;
+        if (st >= track_len(ed())) break;
+        d = &disp[ed()][st];
+        if (d->kind == K_NONE || d->kind == K_DROPPED) { box(x + 4, 160, 4, 1, C2); continue; }
+        notes++;
+        if (d->by == BY_KEY) { pulled++; box(x, 150, 12, 16, C0); }
+        else frame(x, 150, 12, 16, C1);
+    }
+    p = num(cat(b, "PULLED IN: "), pulled, 0);
+    p = num(cat(p, " OF "), notes, 0);
+    cat(p, " NOTES THIS PASS");
+    say(4, 172, b, C1);
+    for (i = 0; i < 4u; i++) vals[i][0] = 0;
+    cat(vals[0], KY_NAME[lock]);
+    cat(num(vals[1], trk_spice[t], 0), "%");
+    cat(vals[2], trk_live[t] ? "FREE" : "LOCKED");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
 static void paint_slots(void)
 {
     static const char *const FE[] = {"BLACK KEYS", "SLOT", "PRESETS", "MODULE"};
-    static const char *const FF[] = {"BLACK KEYS", "FX 1-4", "PRESETS", "MODULE"};
+    static const char *const FF[] = {"BLACK KEYS", "FX 1-4, KEY", "PRESETS", "MODULE"};
     uint32_t kind, idx, what, kp, n, i;
     const slot_t *s;
     const mod_info_t *mi;
@@ -2344,6 +2426,16 @@ static void paint_glo(void)
             cat(q, __TIME__);
             say(4, 130, "PRESETS: A PLAIN SET, OR THE DEMO", C1);
             say(4, 150, b, C1);
+            {                                           /* the load: the sound's share of its time, and if it has eased */
+                static const char *const EASED[4] = {"", ". EASED: SWARMS THINNER", ". EASED: 8 AT MOST", ". EASED: 6 AT MOST"};
+                char l[48], *r = cat(l, "LOAD ");
+                r = cat(num(r, load_pct, 0), "%, AT MOST ");
+                cat(num(r, load_top, 0), "% OF ITS TIME");
+                say(4, 164, l, guard_lvl ? C0 : C1);
+                r = cat(num(l, voice_busy(), 0), " OF 10 VOICES");
+                cat(r, EASED[guard_lvl & 3u]);
+                say(4, 176, l, guard_lvl ? C0 : C1);
+            }
         }
         knob_row(KNOB_Y, N, values);
         footer(F, 4);
@@ -2353,21 +2445,21 @@ static void paint_glo(void)
         static const char *const F[] = {"GLO", "NEXT PAGE"};
         static const char *const N[4] = {"ROOT", "MOOD", "WALK", "DIRECTION"};
         static const char *const WALK[5] = {"STILL", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"};
-        static const char *const DIR[5] = {"FIFTHS", "FOURTHS", "STEP UP", "STEP DOWN", "RANDOM"};
         char vals[4][20], b[40];
         const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
         header("GLO > THE KEY");
         pagedots(14, GP_N, page);
         vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
         cat(vals[0], ROOT_NAME[set.key_root % 12u]);
-        cat(vals[1], SCALE_NAME[set.mood % 10u]);
+        cat(vals[1], SCALE_NAME[set.mood % NSCALE]);
         cat(vals[2], WALK[set.walk % 5u]);
-        cat(vals[3], DIR[set.walk_dir % 5u]);
-        say_wrap(4, 30, "THE KEY EVERYTHING PLAYS IN: SCALE AND HARMONY ON THE KEY, CHORDS AND TONNETZ BUILD THEIR CHORDS "
-                        "FROM IT. WALK: IT MOVES EVERY FEW BARS, BY DIRECTION, WHILE PLAYING.", C1, 38);
-        cat(cat(cat(b, ROOT_NAME[(running ? key_now : set.key_root) % 12u]), " "), SCALE_NAME[set.mood % 10u]);
-        say(4, 108, running && set.walk ? "PLAYING IN, NOW" : "PLAYING IN", C1);
-        { uint32_t n = 0; while (b[n]) n++; if (n <= 19u) glyphs(4, 120, b, C0, 2); else say(4, 124, b, C0); }
+        cat(vals[3], WD_NAME[set.walk_dir % WD_N]);
+        say_wrap(4, 30, "THE KEY EVERYTHING PLAYS IN: EACH TRACK'S KEY (FX), SCALE, HARMONY, CHORDS, TONNETZ. WALK: EVERY "
+                        "FEW BARS IT MOVES BY AN INTERVAL, TO THE RELATIVE OR PARALLEL AND BACK, A MODE BRIGHTER OR DARKER, "
+                        "A MEDIANT, A KEY NEAR HOME.", C1, 38);
+        cat(cat(cat(b, ROOT_NAME[(running ? key_now : set.key_root) % 12u]), " "), SCALE_NAME[(running ? mood_now : set.mood) % NSCALE]);
+        say(4, 118, running && set.walk ? "PLAYING IN, NOW" : "PLAYING IN", C1);
+        { uint32_t n = 0; while (b[n]) n++; if (n <= 19u) glyphs(4, 130, b, C0, 2); else say(4, 134, b, C0); }
         knob_row(KNOB_Y, N, values);
         footer(F, 2);
     } else if (page < GP_CONTROLS) paint_effects();
@@ -2446,7 +2538,7 @@ static void paint(void)
     box(0, 0, 240, 240, C3);
     switch (sec) {
     case S_SEQ: paint_seq(); break;
-    case S_EDIT: case S_FX: paint_slots(); break;
+    case S_EDIT: case S_FX: if (keystage()) paint_key(); else paint_slots(); break;
     case S_CHAIN: paint_chain(); break;
     case S_LFO: paint_lfo(); break;
     case S_ENV: paint_env(); break;
@@ -2477,7 +2569,7 @@ static int key_has_role(uint32_t k)                     /* the key does somethin
         return b >= 0 && b < 8;
     case S_SEQ: return 1;
     case S_EDIT: for (i = 0; i < 6u; i++) if (EDIT_BLACK[i] == (uint8_t)b && b >= 0) return 1; return 0;
-    case S_FX: return b >= 0 && b < (int)NFX;
+    case S_FX: return b >= 0 && (b < (int)NFX || (b == (int)NFX && !on_kit()));
     case S_CHAIN: return b >= 0 && b < (int)NSLOT;
     case S_LFO: return b >= 0 && b < (int)NMOD;
     default: return 0;
@@ -2526,6 +2618,7 @@ static void lights(void)
                         on = i == e_slot ? 1u : s->type ? 2u : 0u;
                     }
             } else if (sec == S_FX && b >= 0 && b < (int)NFX) on = (uint32_t)b == f_slot ? 1u : slot_of(ed(), KIND_FX, (uint32_t)b)->type ? 2u : 0u;
+            else if (sec == S_FX && b == (int)NFX && !on_kit()) on = keystage() ? 1u : lock_pcs(ed()) ? 2u : 0u;
             else if (sec == S_CHAIN && b >= 0) {
                 for (i = 0; i < NSLOT; i++)
                     if (CHAIN_BLACK[i] == (uint8_t)b) {
@@ -2612,7 +2705,8 @@ void ui_draw(uint32_t full)
     }
     lights();
     flash = pulse_now();
-    if (!full && !dirty && now - last_paint < (running ? 33u : 150u)) {
+    if (!full && (!dirty || load_top >= 75u) && now - last_paint < (!running ? 150u : load_top >= 75u ? 80u : 33u)) {   /* (busy: fewer frames, */
+                                                                                                                       /*  more of the main loop for MIDI) */
         if (flash != flash_shown) flush(0);             /* (the PULSE: the same screen, its ground brighter) */
         return;
     }
@@ -2699,6 +2793,12 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
         if (l < NLANE && vel) kit_hit(l, vel);
         else if (l < NLANE) play_lane(l, 0, 0);
         return;
+    }
+    {                                                   /* LIVE KEYS LOCKED: into the track's KEY (its note off: the same) */
+        static uint8_t live_map[128], live_set[128];
+        uint32_t k = key & 127u;
+        if (vel) { live_map[k] = (uint8_t)(sel < NTRACK && !trk_live[sel] ? lock_note(k, lock_pcs(sel), 0) : k); live_set[k] = 1u; }
+        key = live_set[k] ? live_map[k] : k;
     }
     play_key(sel, key, vel);
     if (vel) shadow_add(key);                           /* (SHADOW hears every key) */
@@ -2863,7 +2963,7 @@ static void key_down(uint32_t k, uint32_t vel)
         for (i = 0; i < 6u; i++) if (b >= 0 && EDIT_BLACK[i] == (uint8_t)b) { if (e_slot != i) { e_slot = i; page = 0; } role = KR_PICK; }
         break;
     case S_FX:
-        if (b >= 0 && b < (int)NFX) { if (f_slot != (uint32_t)b) { f_slot = (uint32_t)b; page = 0; } role = KR_PICK; }
+        if (b >= 0 && (b < (int)NFX || (b == (int)NFX && !on_kit()))) { if (f_slot != (uint32_t)b) { f_slot = (uint32_t)b; page = 0; } role = KR_PICK; }
         break;
     case S_CHAIN:
         for (i = 0; i < NSLOT; i++) if (b >= 0 && CHAIN_BLACK[i] == (uint8_t)b) { chain_pos = i; role = KR_PICK; }
@@ -3105,6 +3205,14 @@ static void knob(uint32_t k, int32_t arg)
     case S_EDIT: case S_FX: {
         uint32_t kind, idx, what, kp;
         slot_t *s;
+        if (keystage()) {                               /* KEY, SPICE, LIVE KEYS */
+            uint32_t t = ed() % NTRACK;
+            if (k == 0u) trk_lock[t] = (uint8_t)clampi((int32_t)(trk_lock[t] % KY_N) + arg, 0, KY_N - 1u);
+            else if (k == 1u) trk_spice[t] = (uint8_t)clampi((int32_t)trk_spice[t] + arg, 0, 100);
+            else if (k == 2u) trk_live[t] = arg > 0;
+            seq_preview();
+            break;
+        }
         chosen(&kind, &idx);
         s = slot_of(ed(), kind, idx);
         slot_pages(page, &what, &kp);
@@ -3166,9 +3274,9 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 2u) midi_cfg.clock_out = arg > 0;
         } else if (page == GP_KEY) {
             if (k == 0u) set.key_root = (uint8_t)((set.key_root + 12u + (uint32_t)(arg % 12 + 12)) % 12u);
-            else if (k == 1u) set.mood = (uint8_t)clampi((int32_t)set.mood + arg, 0, 9);
+            else if (k == 1u) set.mood = (uint8_t)clampi((int32_t)set.mood + arg, 0, NSCALE - 1u);
             else if (k == 2u) set.walk = (uint8_t)clampi((int32_t)set.walk + arg, 0, 4);
-            else set.walk_dir = (uint8_t)clampi((int32_t)set.walk_dir + arg, 0, 4);
+            else set.walk_dir = (uint8_t)clampi((int32_t)set.walk_dir + arg, 0, WD_N - 1u);
             seq_preview();
         } else if (page >= GP_EFFECTS && page <= GP_CHORUS && (page != GP_SHIMMER || k < 3u)) {
             uint32_t i = fx_page_base(page) + (k & 3u);
@@ -3338,6 +3446,13 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     case S_CHAIN: case S_EDIT: case S_FX: {
         uint32_t kind, idx;
         int32_t ty;
+        if (keystage()) {                               /* PRESETS: what it pulls into */
+            uint32_t t = ed() % NTRACK;
+            if (sel_held) { sel_used = 1u; toast("ONE KEY A TRACK: SEL + ALGO COPIES IT"); break; }
+            trk_lock[t] = (uint8_t)wrap((int32_t)(trk_lock[t] % KY_N) + arg, KY_N);
+            seq_preview();
+            break;
+        }
         chosen(&kind, &idx);
         if (sel_held) {                                 /* SEL: a copy, into the next empty slot of its stack */
             int j = slot_copy(ed(), kind, idx, ed());
@@ -3369,7 +3484,22 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 static void encoder(uint32_t id, int32_t arg)
 {
     if (id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4) { knob(id - HB_ENC_KNOB1, arg); return; }
-    if (id == HB_ENC_SELECT && sel_held && (sec == S_CHAIN || sec == S_EDIT || sec == S_FX)) {   /* SEL: the module moves */
+    if ((id == HB_ENC_SELECT || id == HB_ENC_ALGORITHM) && sel_held && keystage()) {   /* the KEY: it stays last; to the next track */
+        sel_used = 1u;
+        if (id == HB_ENC_SELECT) toast("THE KEY STAYS LAST");
+        else {
+            uint32_t t2 = (uint32_t)wrap((int32_t)sel + (arg < 0 ? -1 : 1), (int32_t)ntr());
+            char b[32];
+            if (t2 == sel) toast("ONE TRACK IN USE (GLO > TRACKS)");
+            else {
+                trk_lock[t2 % NTRACK] = trk_lock[sel % NTRACK]; trk_spice[t2 % NTRACK] = trk_spice[sel % NTRACK]; trk_live[t2 % NTRACK] = trk_live[sel % NTRACK];
+                num(cat(b, "KEY COPIED TO TRACK "), t2 + 1u, 0);
+                toast(b);
+                seq_preview();
+            }
+        }
+    }
+    else if (id == HB_ENC_SELECT && sel_held && (sec == S_CHAIN || sec == S_EDIT || sec == S_FX)) {   /* SEL: the module moves */
         uint32_t kind, idx;
         int j;
         char b[40];

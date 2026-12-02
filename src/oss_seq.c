@@ -31,11 +31,66 @@ struct oss_set set = {120, 0, VIEW_BARS, 0, 4};
 uint32_t eng_tick;
 uint8_t fx_pass_on[NSEQ][NFX];                          /* SOMETIMES: this pass's dice */
 uint8_t last_pitch[NSEQ];
-uint8_t key_now;
+uint8_t key_now, mood_now;
 uint16_t chord_mask = 0x0089u;                         /* (C minor's first chord) */
-static uint8_t walk_off;                                /* how far the key has walked since PLAY */
+static uint8_t walk_off, walk_mood = 0xFFu;             /* where the key has walked since PLAY: its root's distance from
+                                                         * GLO's, its mood (0xFF: GLO's) */
 static const uint8_t WALK_BARS[5] = {0, 1, 2, 4, 8};
-static const uint8_t WALK_BY[4] = {7, 5, 2, 10};
+static uint8_t was_root, was_mood, was_on, last_root, last_mood;   /* the key before it last changed (a lock leans off it) */
+static uint16_t chord_was, chord_last;
+uint8_t trk_lock[NTRACK], trk_spice[NTRACK], trk_live[NTRACK];
+
+static uint32_t lock_pcs_at(uint32_t t, uint32_t root, uint32_t mood, uint32_t chord)
+{
+    uint32_t r2, m2, l;
+    if (t >= NTRACK || tracks[t].snd[S_ENGINE] == E_DRUMS) return 0;   /* (drums: never) */
+    l = trk_lock[t] % KY_N;
+    if (l == KY_FREE) return 0;
+    if (l == KY_CHORD) return chord ? chord : 1u;
+    return lock_of(l, root, mood, &r2, &m2);
+}
+uint32_t lock_pcs(uint32_t t) { return lock_pcs_at(t, key_now, mood_now, chord_mask); }
+static uint32_t lock_was(uint32_t t)                    /* what it was pulled into before the key (or chord) changed */
+{
+    if (t < NTRACK && trk_lock[t] % KY_N == KY_CHORD) return chord_was;
+    return was_on ? lock_pcs_at(t, was_root, was_mood, chord_was) : 0u;
+}
+
+uint32_t lock_note(uint32_t p, uint32_t pcs, uint32_t was)
+{
+    uint32_t d;
+    if (!pcs || p > 127u || pcs >> (p % 12u) & 1u) return p;
+    for (d = 1; d < 12u; d++) {
+        int dn = p >= d && pcs >> ((p - d) % 12u) & 1u, up = p + d <= 127u && pcs >> ((p + d) % 12u) & 1u;
+        if (dn && up && was) {                          /* both as near: the one the key before did not have */
+            int dw = was >> ((p - d) % 12u) & 1u, uw = was >> ((p + d) % 12u) & 1u;
+            if (dw && !uw) return p + d;
+        }
+        if (dn) return p - d;
+        if (up) return p + d;
+    }
+    return p;
+}
+
+uint32_t lock_move(uint32_t p, int32_t k, uint32_t pcs)
+{
+    int32_t q;
+    if (!pcs) return clamp_note((int32_t)p + k);
+    q = (int32_t)lock_note(p, pcs, 0);
+    while (k > 0 && q < 127) { q++; if (pcs >> (q % 12) & 1u) k--; }
+    while (k < 0 && q > 0) { q--; if (pcs >> (q % 12) & 1u) k++; }
+    return (uint32_t)q;
+}
+
+static void key_now_set(void)                           /* the key now: GLO's, walked; a change remembered */
+{
+    key_now = (uint8_t)((set.key_root + walk_off) % 12u);
+    mood_now = (uint8_t)((walk_mood < NSCALE ? walk_mood : set.mood) % NSCALE);
+    if (key_now != last_root || mood_now != last_mood) {
+        was_root = last_root; was_mood = last_mood; was_on = 1u;
+        last_root = key_now; last_mood = mood_now;
+    }
+}
 uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];
 
 /* ---- slots ---- */
@@ -467,7 +522,7 @@ void seq_clear_track(uint32_t t)
     }
     for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
     tr->len = 16u; tr->div = 1u; tr->mute = 0;
-    if (t < NTRACK) gen.free[t] = FREE_OFF;
+    if (t < NTRACK) { gen.free[t] = FREE_OFF; trk_lock[t] = KY_KEY; }   /* (a track from new: in the key) */
     slot_type(t, KIND_RH, 0, R_STEPS);
     if (t < NTRACK) slot_type(t, KIND_PI, 0, P_STEPS);  /* (a lane plays its steps' own tune: no pitch STEPS) */
     seq_preview();
@@ -585,7 +640,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     o->d.written = REST; o->d.played = REST; o->d.kind = K_NONE; o->d.by = 0;
     c.t = t; c.pos = posn; c.h = h; c.pass = pass; c.preview = (uint32_t)preview; c.tr = tr; c.len = track_len(t);
     c.dropped = REST; c.last = last_pitch[t]; c.nextra = 0; c.extra_of = REST;
-    if (!running) key_now = (uint8_t)(set.key_root % 12u);
+    if (!running) { key_now = (uint8_t)(set.key_root % 12u); mood_now = (uint8_t)(set.mood % NSCALE); }
     fx_active(FX, t, pass, preview, on);
     for (k = 0; k < NFX; k++)                           /* each FX's STEPS and AMOUNT */
         if (FX[k]->type && on[k]) {
@@ -714,6 +769,16 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         else if (had && o->n.n && o->n.nt[0].pitch != before) chg_by = BY(KIND_FX, s->type);
     }
 
+    if (o->n.n && t < NTRACK) {                         /* the track's KEY: the last word on pitch */
+        uint32_t pcs = lock_pcs(t), was = lock_was(t), sp = trk_spice[t] > 100u ? 100u : trk_spice[t];
+        for (k = 0; pcs && k < o->n.n; k++) {
+            uint32_t q = o->n.nt[k].pitch;
+            if (pcs >> (q % 12u) & 1u) continue;
+            if (sp && st % 4u && (preview ? sp >= 50u : chance(sp))) continue;   /* SPICE: off the beat, it may stay */
+            o->n.nt[k].pitch = (uint8_t)lock_note(q, pcs, was);
+            if (!k) chg_by = BY_KEY;
+        }
+    }
     if (o->n.n && !preview) {                           /* HOME > PERFORM: BURST, INVERT; the set's TRANSPOSE */
         int32_t tr8 = (int32_t)(set.transpose > 127u ? 64u : set.transpose) - 64;
         if (perf & 1u << PF_BURST && o->n.n * 3u <= MAXN) {
@@ -826,8 +891,16 @@ static uint32_t jump_seen;
 static uint8_t cur_len[NSEQ], cur_div[NSEQ], set_len[NSEQ];   /* length and divider for this pass */
 static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's requests, counted */
 static uint32_t seen_start, seen_stop, seen_cont;
-static volatile uint32_t usb_steps, usb_epoch;
-static uint32_t usb_seen, usb_epoch_seen, usb_count;
+static volatile uint32_t usb_epoch;
+static uint32_t usb_epoch_seen;
+/* following MIDI clock: a flywheel. The main loop stamps each pulse with the 24 MHz counter (as late as it got to it:
+ * when busy, several at once); the sequencer runs on at the tempo of the last beat's pulses, a little faster when
+ * behind them and slower when ahead, so its steps come evenly whatever the stamps' jitter; far off (a jump), it goes
+ * straight there. A step every 6 pulses. */
+#define NPULSE 32u
+static volatile uint32_t pl_n, pl_t[NPULSE];            /* pulses since START, and their times (ticks) */
+static float fw_x, fw_pp;                               /* where it is (pulses since START), samples a pulse */
+static uint32_t fw_step, fw_on;                         /* the next step (at pulse 6 x), the first pulse came */
 
 static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
 {
@@ -955,10 +1028,14 @@ static void tick(void)
     eng_tick = tick_n;
     if (tick_n && tick_n % 16u == 0u) {                 /* a bar begins: the key may walk */
         uint32_t bars = WALK_BARS[set.walk % 5u];
-        if (bars && (tick_n / 16u) % bars == 0u)
-            walk_off = (uint8_t)((walk_off + (set.walk_dir >= 4u ? 1u + rnd() % 11u : WALK_BY[set.walk_dir])) % 12u);
+        if (bars && (tick_n / 16u) % bars == 0u) {
+            uint32_t r = key_now, m = mood_now, hr = set.key_root % 12u, hm = set.mood % NSCALE;
+            key_walk_to(&r, &m, set.walk_dir % WD_N, hr, hm, rnd());
+            walk_off = (uint8_t)((r + 12u - hr) % 12u);
+            walk_mood = (uint8_t)(m == hm ? 0xFFu : m);
+        }
     }
-    key_now = (uint8_t)((set.key_root + walk_off) % 12u);
+    key_now_set();
     if (perf_jump != jump_seen) {                       /* JUMP: every track to its first step */
         jump_seen = perf_jump;
         for (t = 0; t < NSEQ; t++) stp[t] = 0;
@@ -978,6 +1055,7 @@ static void tick(void)
     beat_ph += 1.0f / 128.0f;                           /* (8 bars a breath) */
     if (beat_ph >= 1.0f) beat_ph -= 1.0f;
     chords_tick(tick_n);
+    if (chord_mask != chord_last) { chord_was = chord_last; chord_last = chord_mask; }
     for (t = 0; t < n; t++) l[t] = (uint32_t)listens(t);
     for (t = 0; t < n; t++) if (!l[t] && t != kit) track_tick(t, last);   /* those that only speak first, */
     for (t = 0; t < n; t++) if (l[t] && t != kit) track_tick(t, last);    /* then those that listen: they hear this 16th */
@@ -996,10 +1074,31 @@ static void restart(void)
         if (t < NTRACK) for (i = 0; i < NHEARD; i++) heard[t][i] = REST;
     }
     mods_reset();
-    walk_off = 0;
-    key_now = (uint8_t)(set.key_root % 12u);
+    walk_off = 0; walk_mood = 0xFFu; was_on = 0;
+    key_now = last_root = (uint8_t)(set.key_root % 12u);
+    mood_now = last_mood = (uint8_t)(set.mood % NSCALE);
     acc = 0.0f;
     since = 0.0f;
+}
+
+static void flywheel(uint32_t n)
+{
+    uint32_t N = pl_n, last, k;
+    float tgt, ahead;
+    if (!N) return;                                     /* (waiting for the first pulse) */
+    last = pl_t[(N - 1u) % NPULSE];
+    k = N - 1u < 24u ? N - 1u : 24u;                    /* the tempo: over the last beat's pulses */
+    if (k) fw_pp = (float)(last - pl_t[(N - 1u - k) % NPULSE]) / (float)k * (44100.0f / 24000000.0f);
+    if (fw_pp < 100.0f || fw_pp > 100000.0f) fw_pp = step_len() / 6.0f;   /* (one pulse yet, or nonsense: the tempo's) */
+    ahead = (float)(H->ticks() - last) * (44100.0f / 24000000.0f) / fw_pp;
+    tgt = (float)(N - 1u) + (ahead > 1.5f ? 1.5f : ahead);   /* where the pulses say it is now */
+    if (!fw_on) { fw_on = 1u; fw_x = tgt; }
+    else {
+        float err = tgt - fw_x, r = 1.0f + err / 6.0f;   /* (behind: faster; ahead: slower; eased over a step's pulses) */
+        if (err > 6.0f || err < -6.0f) fw_x = tgt;
+        else fw_x += (float)n / fw_pp * (r < 0.25f ? 0.25f : r > 1.75f ? 1.75f : r);
+    }
+    while (fw_x + 0.0001f >= (float)(6u * fw_step)) { fw_step++; tick(); }
 }
 
 void seq_advance(uint32_t n)
@@ -1023,9 +1122,9 @@ void seq_advance(uint32_t n)
         midi_all_off();
     }
     if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; }
-    if (set.clock && usb_epoch != usb_epoch_seen) {     /* USB start: from the top, the next pulse is step 0 */
+    if (set.clock && usb_epoch != usb_epoch_seen) {     /* MIDI start: from the top, the next pulse is step 0 */
         usb_epoch_seen = usb_epoch;
-        usb_seen = 0;
+        fw_on = 0; fw_step = 0; fw_x = 0.0f;
         restart();
         running = 1u;
     }
@@ -1042,9 +1141,7 @@ void seq_advance(uint32_t n)
                 tick();
             }
             clock_due();
-        } else {
-            while (usb_seen != usb_steps) { usb_seen++; tick(); }
-        }
+        } else flywheel(n);
     }
     events(n);
     /* the clock synced modulators follow: 16ths since PLAY; stopped, it runs on at the tempo */
@@ -1064,13 +1161,10 @@ void seq_midi_rt(uint32_t st)                           /* main loop */
 {
     if (!set.clock) return;
     switch (st) {
-    case 0xFAu: usb_count = 0; usb_steps = 0; usb_epoch = usb_epoch + 1u; break;
+    case 0xFAu: pl_n = 0; usb_epoch = usb_epoch + 1u; break;
     case 0xFBu: req_cont = req_cont + 1u; break;
     case 0xFCu: req_stop = req_stop + 1u; break;
-    case 0xF8u:
-        if (usb_count % 6u == 0u) usb_steps = usb_steps + 1u;   /* 24 a quarter: a step every 6 */
-        usb_count++;
-        break;
+    case 0xF8u: pl_t[pl_n % NPULSE] = H->ticks(); pl_n = pl_n + 1u; break;   /* (its time first, then the count) */
     default: break;
     }
 }
@@ -1136,7 +1230,10 @@ typedef struct {
     uint8_t gen[32];                                    /* GENERATE and FREE; gen[31] FX_MARK: there */
     uint8_t midi[16];                                   /* GLO > MIDI: the channels, the drums', CLOCK OUT; [15] FX_MARK: there */
     uint8_t sver[16];                                   /* the sounds' format: [15] FX_MARK, envelopes to 30 s (else: to 8) */
-    uint8_t spare[160];                                 /* (room to grow without another version) */
+    uint8_t keys[64];                                   /* each track's KEY [0-7], SPICE [8-15], LIVE KEYS [16-23], each
+                                                         * scene's KEYs [24-55]; [63] FX_MARK: there (and 14 moods: SCALE's
+                                                         * THE KEY and THE CHORD after them) */
+    uint8_t spare[96];                                  /* (room to grow without another version) */
 } head_t;
 #define FX_MARK 0xF1u
 typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
@@ -1214,6 +1311,12 @@ int seq_save(void)
     head.h.midi[15] = FX_MARK;
     for (i = 0; i < sizeof head.h.sver; i++) head.h.sver[i] = 0;
     head.h.sver[0] = 1u; head.h.sver[15] = FX_MARK;
+    for (i = 0; i < sizeof head.h.keys; i++) head.h.keys[i] = 0;
+    for (t = 0; t < NTRACK; t++) {
+        head.h.keys[t] = trk_lock[t]; head.h.keys[8u + t] = trk_spice[t]; head.h.keys[16u + t] = trk_live[t];
+        for (sc = 0; sc < NSCENE; sc++) head.h.keys[24u + sc * NTRACK + t] = scene_lock[sc][t];
+    }
+    head.h.keys[63] = FX_MARK;
     for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
     head.h.fx[31] = FX_MARK;
     copy(head.h.gen, &gen, sizeof gen);
@@ -1332,9 +1435,26 @@ static void env_convert(uint8_t *snd)                   /* a sound's envelopes, 
     if (snd[S_ENGINE] == E_FM) for (i = 0; i < 4u; i++) snd[FK[i]] = (uint8_t)env_old(snd[FK[i]]);
 }
 
+static void scale_convert(void)                         /* a set from before the 4 new moods: SCALE's THE KEY and THE CHORD
+                                                         * (10, 11) are 14, 15 now; in the tracks, the kit and the scenes */
+{
+    uint32_t t, k, sc;
+    for (t = 0; t < NTRACK; t++)
+        for (k = 0; k < NFX; k++) {
+            if (tracks[t].fx[k].type != F_SCALE) continue;
+            if (tracks[t].fx[k].p[1] >= 10u) tracks[t].fx[k].p[1] = (uint8_t)(tracks[t].fx[k].p[1] + 4u);
+            for (sc = 0; sc < NSCENE; sc++) { uint8_t *q = &scenes[sc].p[t][NRH + NPI + k][1]; if (*q >= 10u && *q < 12u) *q = (uint8_t)(*q + 4u); }
+        }
+    for (k = 0; k < NKIT; k++) {
+        if (kit_slot[k].type != F_SCALE || kit_own[k] == 0xFFu || (kit_own[k] & 15u) < NRH + NPI) continue;
+        if (kit_slot[k].p[1] >= 10u) kit_slot[k].p[1] = (uint8_t)(kit_slot[k].p[1] + 4u);
+        for (sc = 0; sc < NSCENE; sc++) { uint8_t *q = &kscenes[sc].p[k][1]; if (*q >= 10u && *q < 12u) *q = (uint8_t)(*q + 4u); }
+    }
+}
+
 int seq_load(void)
 {
-    uint32_t t, i, ver, conv;
+    uint32_t t, i, ver, conv, keys;
     if (!HB_HOST_HAS(H, bank_load_n)) return -1;
     if (H->bank_load(&head.h, sizeof head.h) == 0 && (head.h.magic == SET_MAGIC || head.h.magic == OSQ7)) ver = head.h.magic == SET_MAGIC ? 8 : 7;
     else if (H->bank_load(&head.o6, sizeof head.o6) == 0 && head.o6.magic == OSQ6) ver = 6;
@@ -1395,6 +1515,13 @@ int seq_load(void)
         copy(song, head.o6.song, sizeof song);
     } else scene_init();
     if (ver < 8) kscene_init();
+    keys = ver >= 8 && head.h.keys[63] == FX_MARK;      /* each track's KEY: as saved; a set from before it: FREE */
+    for (t = 0; t < NTRACK; t++) {
+        trk_lock[t] = keys ? (uint8_t)(head.h.keys[t] % KY_N) : KY_FREE;
+        trk_spice[t] = keys ? (uint8_t)(head.h.keys[8u + t] > 100u ? 100u : head.h.keys[8u + t]) : 0u;
+        trk_live[t] = keys ? (uint8_t)(head.h.keys[16u + t] != 0u) : 0u;
+        for (i = 0; i < NSCENE; i++) scene_lock[i][t] = keys ? (uint8_t)(head.h.keys[24u + i * NTRACK + t] % KY_N) : KY_FREE;
+    }
     conv = ver < 7 || head.h.sver[15] != FX_MARK;       /* a set from before 30 s envelopes: each as long as it was */
     if (conv) for (i = 0; i < NSCENE; i++) for (t = 0; t < NTRACK; t++) env_convert(scenes[i].snd[t]);
     for (t = 0; t < NTRACK; t++) {
@@ -1435,6 +1562,7 @@ int seq_load(void)
             }
         for (i = 0; i < NKIT; i++) if (kit_own[i] != 0xFFu) kit_slot[i].type = ty[i];
     }
+    if (!keys) scale_convert();
     seq_preview();
     return 0;
 }
@@ -1556,6 +1684,8 @@ static void set_clear(void)                             /* every track empty, th
         for (k = 0; k < NFX; k++) tr->fx[k].type = 0;
         tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
         other_how[t] = OH_NONE;                         /* (no OTHER to morph toward) */
+        trk_lock[t] = KY_KEY; trk_spice[t] = 0; trk_live[t] = 0;   /* (a new track: in the key) */
+        for (k = 0; k < NSCENE; k++) scene_lock[k][t] = KY_KEY;
         if (t == 0u) { fx_defaults(); gen_defaults(); midi_defaults(); }
         sound_preset(tr->snd, sound_preset_of(FIRST_SOUND[t]));
         for (s = 0; s < MAXSTEP; s++) {

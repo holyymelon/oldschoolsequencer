@@ -291,6 +291,7 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
         tracks[T].mute = 0;
         if (tracks[T].len < 1u || tracks[T].len > 32u) tracks[T].len = 16u;
         gen.part[T] = (uint8_t)part;
+        trk_lock[T] = KY_KEY;                           /* (a part from new: in the key) */
     }
     build_part(part, style);
 }

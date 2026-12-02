@@ -11,6 +11,7 @@
 #include "oss_eng.h"
 
 scene_t scenes[NSCENE];
+uint8_t scene_lock[NSCENE][NTRACK];                     /* each track's KEY, in each scene */
 kscene_t kscenes[NSCENE];                               /* the drum machine's: its lanes' mutes and sounds, its pool's knobs */
 char oracle_said[96];
 volatile uint32_t oracle_n;
@@ -49,6 +50,7 @@ void scene_store(uint32_t i)
         sc->mute[t] = tracks[t].mute;
         for (j = 0; j < NRH + NPI + NFX; j++) for (k = 0; k < 8u; k++) sc->p[t][j][k] = slot_n(t, j)->p[k];
         for (k = 0; k < NS; k++) sc->snd[t][k] = tracks[t].snd[k];
+        scene_lock[i % NSCENE][t] = trk_lock[t];
     }
     for (t = 0; t < NLANE; t++) { ks->mute[t] = lanes[t].mute; for (k = 0; k < KSND; k++) ks->snd[t][k] = lanes[t].snd[k]; }
     for (j = 0; j < NKIT; j++) for (k = 0; k < 8u; k++) ks->p[j][k] = kit_slot[j].p[k];
@@ -60,6 +62,7 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
     uint32_t t, j, k;
     for (t = 0; t < NTRACK; t++) {
         tracks[t].mute = f <= 50u ? a->mute[t] : b->mute[t];
+        trk_lock[t] = (uint8_t)(scene_lock[(f <= 50u ? a : b) - scenes][t] % KY_N);   /* (the KEY: a choice, halfway) */
         for (j = 0; j < NRH + NPI + NFX; j++) {
             slot_t *s = slot_n(t, j);
             for (k = 0; k < 8u; k++)

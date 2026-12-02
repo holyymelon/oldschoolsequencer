@@ -13,15 +13,36 @@
 
 const hb_host_t *H;
 
+/* Time, from the 24 MHz counter: a render that starts with the interrupt idle before it started on its block (the grid);
+ * one that starts right after the last one ended was late, and if the blocks of sound that came due meanwhile are more
+ * than this one, the others were lost (the host's interrupt was still busy with the one before): the sequencer passes
+ * over them, so the clock keeps its time. The render's own time, against its block's, is the load. */
+static uint32_t r_start, r_end, r_grid, r_on;
+static float r_per;                                     /* a block's time in ticks, as measured (the audio's own clock) */
+
 static void render(int32_t *out, uint32_t n)
 {
-    uint32_t b;
+    uint32_t b, t0 = H->ticks(), t1, lost = 0, bt = (uint32_t)((float)n * (24000000.0f / 44100.0f));
+    if (r_per < (float)bt * 0.9f || r_per > (float)bt * 1.1f) r_per = (float)bt;
+    if (r_on && t0 - r_end < bt / 10u) {                /* right after the last: count the blocks that came due */
+        uint32_t a = (uint32_t)((float)(r_start - r_grid) / r_per), c = (uint32_t)((float)(t0 - r_grid) / r_per);
+        lost = c > a + 1u ? c - a - 1u : 0u;
+        if (lost > 8u) lost = 8u;
+    } else {                                            /* the interrupt was idle: this one is on its block */
+        if (r_on && r_start == r_grid && t0 - r_start > bt / 2u && t0 - r_start < bt * 3u / 2u)
+            r_per += ((float)(t0 - r_start) - r_per) * 0.01f;   /* (two on their blocks, one after the other: a block's time) */
+        r_grid = t0;
+    }
+    for (b = 0; b < lost * n; b += BLK) { seq_advance(BLK); mod_block(BLK); }   /* (the lost blocks: time, no sound) */
     for (b = 0; b < n; b += BLK) {
         uint32_t m = n - b < BLK ? n - b : BLK;
         seq_advance(m);
         mod_block(m);
         voice_block(out + 2u * b, m);
     }
+    t1 = H->ticks();
+    voice_load((t1 - t0) * 100u / (bt ? bt : 1u));
+    r_start = t0; r_end = t1; r_on = 1u;
 }
 
 static void note(uint32_t ch, uint32_t key, uint32_t vel) { (void)ch; ui_note(key, vel); }

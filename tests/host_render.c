@@ -25,7 +25,8 @@ static int fails;
 /* ---- the fake host ---- */
 static double sim_ms;
 static uint32_t h_ms(void) { return (uint32_t)sim_ms; }
-static uint32_t h_ticks(void) { return (uint32_t)(sim_ms * 24000.0); }
+static uint32_t tq[8], tq_n, tq_i;                     /* the counter's next readings, when a test sets them */
+static uint32_t h_ticks(void) { if (tq_i < tq_n) return tq[tq_i++]; return (uint32_t)(sim_ms * 24000.0); }
 static void h_log(const char *s) { printf("log: %s\n", s); }
 static void h_log_u32(const char *s, uint32_t v) { printf("log: %s%08x\n", s, v); }
 static void h_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
@@ -177,7 +178,9 @@ static void clear_track(uint32_t t)
     for (k = 0; k < NFX; k++) slot_type(t, KIND_FX, k, 0);
     for (k = 0; k < MAXSTEP; k++) tracks[t].note[k] = REST;
     tracks[t].len = 16; tracks[t].div = 1; tracks[t].dest = DEST_OFF; tracks[t].mute = 0;
+    trk_lock[t % NTRACK] = KY_FREE;                     /* (the modules' own notes, unpulled) */
 }
+static void free_keys(void) { uint32_t t; for (t = 0; t < NTRACK; t++) trk_lock[t] = KY_FREE; }   /* every track as the modules give it */
 
 /* ---- the modules, one by one: track 8 alone, what it plays ---- */
 static void t8(uint32_t rh, uint32_t pi, uint32_t fx)   /* track 8: one rhythm, one pitch, one FX module */
@@ -448,14 +451,14 @@ static void m7_test(void)                               /* the key and the chord
     set.key_root = 2; set.mood = 1;                     /* D major */
     f = fx8(F_SCALE);
     for (s = 0; s < 16; s++) tracks[7].note[s] = (uint8_t)(60 + s);
-    CHECK(slot_get(f, KIND_FX, 0) == 12 && slot_get(f, KIND_FX, 1) == 10, "SCALE starts on THE KEY");
+    CHECK(slot_get(f, KIND_FX, 0) == 12 && slot_get(f, KIND_FX, 1) == (int32_t)NSCALE, "SCALE starts on THE KEY");
     btn(HB_BTN_PLAY);
     pass_kinds(7, 0, na);
     btn(HB_BTN_PLAY);
     for (s = 0, k = 1; s < 16; s++) k &= (0x0AB5u >> ((na[s] + 10u) % 12u)) & 1u;
     CHECK(k, "GLO's key D MAJOR: every note in D major (%u %u %u)", na[0], na[1], na[2]);
     set.key_root = 0; set.mood = 2;                     /* C minor */
-    slot_set(f, KIND_FX, 1, 11);                        /* THE CHORD (no CHORDS: the key's own, C Eb G) */
+    slot_set(f, KIND_FX, 1, NSCALE + 1u);               /* THE CHORD (no CHORDS: the key's own, C Eb G) */
     btn(HB_BTN_PLAY);
     pass_kinds(7, 0, na);
     btn(HB_BTN_PLAY);
@@ -2153,7 +2156,7 @@ static void noise_probe(void)
     uint32_t t, k, n;
     char nm[32];
     n = run_cap(1500); dump("boot-stopped", n);       /* a fresh start, nothing playing */
-    seq_demo();
+    seq_demo(); free_keys();
     for (t = 0; t < NTRACK; t++) tracks[t].mute = 1;
     btn(HB_BTN_PLAY); n = run_cap(3000); dump("demo-all-muted", n); btn(HB_BTN_PLAY);
     for (t = 0; t < 4; t++) {                           /* each of the demo's tracks alone, with its sends, then without */
@@ -2787,6 +2790,264 @@ static uint32_t differ(const uint8_t *a, const uint8_t *b, uint32_t *first)
     return n;
 }
 static void roll(int32_t arg) { down(HB_BTN_SEL); enc(HB_ENC_PRESETS, arg); up(HB_BTN_SEL); }
+
+#ifndef N_POLY
+#define N_POLY 4u
+#endif
+static int in_pcs(uint32_t p, uint32_t pcs) { return (int)(pcs >> (p % 12u) & 1u); }
+static void steady_key_test(void)                       /* the load guard, the clock, the moods and walks, the track's KEY */
+{
+    uint32_t i, k, n, r, m, ok, out, bad;
+    uint8_t na[MAXSTEP];
+    char nm[64];
+
+    /* ---- the guard: tails cut when short of time, then swarms thinner, then fewer voices; back when at ease ---- */
+    if (running) btn(HB_BTN_PLAY);
+    set.ntracks = 8; set.tempo = 120; set.swing = 0; set.heartbeat = 0; set.clock = 0;
+    hush();
+    sound_preset(tracks[0].snd, sound_preset_of("ACID"));
+    tracks[0].snd[A_AR] = 127; tracks[0].mute = 1;
+    for (i = 0; i < 6u; i++) voice_note(0, 48u + i * 3u, 30u + i * 15u, 400, N_POLY, 0, 0);
+    run_ms(600, 0);
+    n = voice_busy();
+    CHECK(n == 6u && guard_lvl == 0u, "six tails ringing (%u), at ease", n);
+    voice_load(90); run_ms(6, 0);
+    CHECK(voice_busy() == n - 1u, "short of time: the quietest tail cut (%u left)", voice_busy());
+    for (i = 0; i < 4u; i++) voice_load(90);
+    CHECK(guard_lvl == 1u, "four blocks short: eased once (%u)", guard_lvl);
+    for (i = 0; i < 8u; i++) voice_load(90);
+    CHECK(guard_lvl == 3u && load_top >= 89u, "twelve: as far as it goes (%u, the most %u%%)", guard_lvl, load_top);
+    hush();
+    for (i = 0; i < 10u; i++) voice_note(0, 48u + i, 100u, 40000, N_POLY, 0, 0);
+    run_ms(20, 0);
+    CHECK(voice_busy() == 6u, "eased all the way: 6 voices at most (%u)", voice_busy());
+    for (i = 0; i < 344u * 3u; i++) voice_load(40);
+    CHECK(guard_lvl == 0u, "six seconds at ease: all ten again (%u)", guard_lvl);
+    hush();
+    tracks[0].snd[A_AR] = 94;                           /* (5.3 s to 60 dB down) */
+    voice_note(0, 60u, 12u, 200, N_POLY, 0, 0);         /* a quiet note: it ends when it can't be heard */
+    run_ms(4000, 0);
+    k = voice_busy();
+    voice_note(0, 60u, 127u, 200, N_POLY, 0, 0);
+    run_ms(4000, 0);
+    CHECK(k == 0u && voice_busy() == 1u, "a quiet tail ends 54 dB down, sooner than a loud one (%u, %u)", k, voice_busy());
+    tracks[0].mute = 0;
+    load_pct = load_top = 0;
+
+    /* ---- the clock: a block lost to a long render is caught up ---- */
+    {
+        uint32_t g = (uint32_t)(sim_ms * 24000.0), bt = (uint32_t)(256.0f * (24000000.0f / 44100.0f)), before;
+        int32_t buf[512];
+        run_ms(30, 0);
+        g = (uint32_t)(sim_ms * 24000.0);
+        before = seq_samples;
+        tq[0] = g; tq[1] = g + bt * 5u / 2u;            /* a render 2.5 blocks long */
+        tq[2] = g + bt * 5u / 2u + 100u; tq[3] = tq[2] + 100u;   /* the next right after it: one block was lost */
+        tq[4] = g + 3u * bt; tq[5] = g + 3u * bt;       /* then on its block again */
+        tq_n = 6; tq_i = 0;
+        for (i = 0; i < 3u; i++) { memset(buf, 0, sizeof buf); M.render(buf, 256); sim_ms += 256.0 * 1000.0 / FS; }
+        tq_n = tq_i = 0;
+        CHECK(seq_samples - before == 4u * 256u, "a lost block: the sequencer passes it too (%u samples for 4 blocks)", seq_samples - before);
+        run_ms(30, 0);
+        g = (uint32_t)(sim_ms * 24000.0);
+        before = seq_samples;
+        tq[0] = g; tq[1] = g + bt * 7u / 5u;            /* 1.4 blocks: late, nothing lost */
+        tq[2] = g + bt * 7u / 5u + 100u; tq[3] = tq[2] + 100u;
+        tq[4] = g + 2u * bt; tq[5] = g + 2u * bt;
+        tq_n = 6; tq_i = 0;
+        for (i = 0; i < 3u; i++) { memset(buf, 0, sizeof buf); M.render(buf, 256); sim_ms += 256.0 * 1000.0 / FS; }
+        tq_n = tq_i = 0;
+        CHECK(seq_samples - before == 3u * 256u, "late but nothing lost: nothing caught up (%u)", seq_samples - before);
+        hush();
+    }
+
+    /* ---- MIDI clock: pulses read in bunches (a busy main loop), steps still even ---- */
+    {
+        double next = 0.0, per = 1000.0 / 48.0;         /* 120 BPM: 48 pulses a second */
+        uint32_t pulses = 0, h0, worst = 0, steps = 0, last_at = 0, blk = 0;
+        if (running) btn(HB_BTN_PLAY);
+        t8(R_STEPS, P_STEPS, 0);
+        for (k = 0; k < 16; k++) tracks[7].note[k] = 60;
+        tracks[7].dest = DEST_VOICE;
+        set.clock = 1;
+        M.midi(0xFA, 0, 0);
+        next = sim_ms;
+        h0 = heard_n;
+        while (pulses < 48u * 4u) {
+            if (++blk % 4u == 0u)                        /* every 4th block: the pulses due, all at once */
+                while (next <= sim_ms && pulses < 48u * 4u) { M.midi(0xF8, 0, 0); pulses++; next += per; }
+            run_ms(5, 0);
+        }
+        for (i = h0; i < heard_n; i++) {
+            const heard_t *g = &heard_log[i % NHEARD_LOG];
+            if (g->t != 7u) continue;
+            if (steps++ >= 2u) { uint32_t d = g->at - last_at, e = d > 5512u ? d - 5512u : 5512u - d; if (e > worst) worst = e; }
+            last_at = g->at;
+        }
+        CHECK(steps >= 30u && steps <= 34u, "192 pulses: 32 steps (%u)", steps);
+        CHECK(worst < 350u, "bunched pulses, even steps: a 16th 125 ms, at most %u samples off", worst);
+        M.midi(0xFC, 0, 0); run_ms(10, 0);
+        set.clock = 0;
+        clear_track(7);
+    }
+
+    /* ---- the moods and their kin ---- */
+    CHECK(pcs_of(0, 10) == 0x9ADu && pcs_of(0, 11) == 0xAADu && pcs_of(0, 12) == 0x56Bu && pcs_of(0, 13) == 0x5B3u && pcs_of(2, 1) == 0xAD6u,
+          "HARMONIC MINOR, MELODIC MINOR, LOCRIAN, PHRYGIAN DOMINANT; D MAJOR");
+    CHECK(pcs_pent(0, 1) == 0x295u && pcs_pent(0, 2) == 0x4A9u && pcs_pent(0, 3) == 0x2A9u && pcs_pent(9, 2) == pcs_of(0, 7),
+          "PENTATONIC: C major's, C minor's, C dorian's five; A minor's is C major's (%03X %03X %03X)", pcs_pent(0, 1), pcs_pent(0, 2), pcs_pent(0, 3));
+    r = 0; m = 1; key_walk_to(&r, &m, WD_RELATIVE, 0, 1, 0); ok = r == 9u && m == 2u;
+    key_walk_to(&r, &m, WD_RELATIVE, 0, 1, 0); ok &= r == 0u && m == 1u;
+    CHECK(ok, "RELATIVE: C major to A minor, and back");
+    r = 0; m = 1; key_walk_to(&r, &m, WD_PARALLEL, 0, 1, 0); ok = r == 0u && m == 2u;
+    key_walk_to(&r, &m, WD_PARALLEL, 0, 1, 0); ok &= r == 0u && m == 1u;
+    CHECK(ok, "PARALLEL: C major to C minor, and back");
+    r = 0; m = 1; key_walk_to(&r, &m, WD_BRIGHTER, 0, 1, 0); ok = r == 0u && m == 5u && __builtin_popcount(pcs_of(0, 1) ^ pcs_of(r, m)) == 2;
+    key_walk_to(&r, &m, WD_BRIGHTER, 0, 1, 0); ok &= r == 1u && m == 12u && __builtin_popcount(pcs_of(0, 5) ^ pcs_of(r, m)) == 2;
+    CHECK(ok, "BRIGHTER: C major, C lydian (F#), C# locrian (C#): a note raised each time (%u %u)", r, m);
+    r = 0; m = 12; key_walk_to(&r, &m, WD_DARKER, 0, 12, 0); ok = r == 11u && m == 5u && pcs_of(r, m) == (pcs_of(0, 12) & ~1u) + 0x800u;
+    r = 0; m = 1; key_walk_to(&r, &m, WD_DARKER, 0, 1, 0); ok &= r == 0u && m == 6u;
+    CHECK(ok, "DARKER: C locrian to B lydian (C lowered); C major to C mixolydian");
+    for (i = 0, ok = 1; i < 8u; i++) { r = 0; m = 1; key_walk_to(&r, &m, WD_MEDIANTS, 0, 1, i); ok &= (r == 3u || r == 4u || r == 8u || r == 9u) && m == 1u; }
+    CHECK(ok, "MEDIANTS: the root a third away, the mood kept");
+    for (i = 0, ok = 1, out = 0; i < 64u; i++) {
+        uint32_t pc;
+        r = 0; m = 1; key_walk_to(&r, &m, WD_NEAR, 0, 1, i * 2654435761u);
+        pc = pcs_of(r, m);
+        ok &= __builtin_popcount(pc ^ pcs_of(0, 1)) <= 2;   /* one sharp or flat at most */
+        out += pc != pcs_of(0, 1) || r != 0u;
+        r = 7; m = 1; key_walk_to(&r, &m, WD_NEAR, 0, 1, i * 2654435761u);
+        ok &= __builtin_popcount(pcs_of(r, m) ^ pcs_of(0, 1)) <= 2;
+    }
+    CHECK(ok && out == 64u, "NEAR HOME: always a key one sharp or flat from home (or home), never further (%u away)", out);
+
+    /* ---- the walk, playing: RELATIVE every bar ---- */
+    set.key_root = 0; set.mood = 1; set.walk = 1; set.walk_dir = WD_RELATIVE;
+    btn(HB_BTN_PLAY);
+    run_ms(250, 0);
+    run_ms(16 * 125, 0);
+    CHECK(key_now == 9u && mood_now == 2u, "a bar in: A minor (%u %u)", key_now, mood_now);
+    run_ms(16 * 125, 0);
+    CHECK(key_now == 0u && mood_now == 1u, "another: C major again (%u %u)", key_now, mood_now);
+    btn(HB_BTN_PLAY);
+    set.walk = 0; set.walk_dir = 0;
+
+    /* ---- the track's KEY ---- */
+    CHECK(lock_note(65, pcs_of(7, 1), pcs_of(0, 1)) == 66u && lock_note(64, pcs_of(0, 2), pcs_of(0, 1)) == 63u
+          && lock_note(69, pcs_of(0, 2), pcs_of(0, 1)) == 68u && lock_note(66, pcs_of(0, 1), 0) == 65u,
+          "into the key, leaning to the new: C>G F to F#, C>C minor E to E flat, A to A flat; nothing before: down");
+    CHECK(lock_move(60, 2, pcs_of(0, 1)) == 64u && lock_move(60, -1, pcs_of(0, 1)) == 59u && lock_move(61, 1, pcs_of(0, 1)) == 62u
+          && lock_move(60, 3, 0) == 63u, "moving in the key's notes: C up 2 is E, down 1 B; free: semitones");
+    set.key_root = 0; set.mood = 2;                     /* C minor */
+    t8(R_STEPS, P_RANDOM, 0);
+    tracks[7].dest = DEST_VOICE;
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 48); slot_set(&tracks[7].pi[0], KIND_PI, 1, 72); slot_set(&tracks[7].pi[0], KIND_PI, 2, 0);
+    for (k = 0; k < 16; k++) tracks[7].note[k] = 60;
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    for (k = 0, out = 0; k < 16; k++) out += na[k] <= 127u && !in_pcs(na[k], pcs_of(0, 2));
+    CHECK(out > 0u, "FREE: RANDOM's notes, some outside C minor (%u)", out);
+    trk_lock[7] = KY_KEY;
+    pass_kinds(7, 0, na);
+    for (k = 0, bad = 0, n = 0; k < 16; k++) { bad += na[k] <= 127u && !in_pcs(na[k], pcs_of(0, 2)); n += disp[7][k].by == BY_KEY; }
+    CHECK(!bad && n > 0u, "THE KEY: every note in C minor (%u outside), %u pulled in and shown so", bad, n);
+    trk_lock[7] = KY_PENT;
+    pass_kinds(7, 0, na);
+    for (k = 0, bad = 0; k < 16; k++) bad += na[k] <= 127u && !in_pcs(na[k], pcs_pent(0, 2));
+    CHECK(!bad, "PENTATONIC: C minor's five (%u outside)", bad);
+    trk_lock[7] = KY_BRIGHTER;
+    pass_kinds(7, 0, na);
+    for (k = 0, bad = 0; k < 16; k++) bad += na[k] <= 127u && !in_pcs(na[k], pcs_of(0, 3));
+    CHECK(!bad, "BRIGHTER: C dorian, C minor's A raised (%u outside)", bad);
+    trk_lock[7] = KY_CHORD;
+    pass_kinds(7, 0, na);
+    for (k = 0, bad = 0; k < 16; k++) bad += na[k] <= 127u && !in_pcs(na[k], chord_mask);
+    CHECK(!bad && chord_mask == 0x089u, "THE CHORD: C, E flat, G (%u outside)", bad);
+    trk_lock[7] = KY_KEY; trk_spice[7] = 100;
+    pass_kinds(7, 0, na);
+    for (k = 0, bad = 0, out = 0; k < 16; k++) {
+        int o2 = na[k] <= 127u && !in_pcs(na[k], pcs_of(0, 2));
+        if (k % 4u == 0u) bad += o2; else out += o2;
+    }
+    CHECK(!bad && out > 0u, "SPICE 100%%: the beats in the key, %u notes off them left outside", out);
+    trk_spice[7] = 0;
+    btn(HB_BTN_PLAY);
+    tracks[7].snd[S_ENGINE] = E_DRUMS;
+    CHECK(lock_pcs(7) == 0u, "a drum track: never pulled into a key");
+    sound_preset(tracks[7].snd, sound_preset_of("ACID"));
+
+    /* MUTATE, in the key's notes */
+    t8(R_STEPS, P_STEPS, F_MUTATE);
+    tracks[7].dest = DEST_VOICE;
+    for (k = 0; k < 16; k++) tracks[7].note[k] = (uint8_t)(k % 2 ? REST : 60);
+    slot_set(&tracks[7].fx[0], KIND_FX, 0, 100); slot_set(&tracks[7].fx[0], KIND_FX, 1, 1); slot_set(&tracks[7].fx[0], KIND_FX, 2, 0);
+    trk_lock[7] = KY_KEY;
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na); pass_kinds(7, 0, na);
+    for (k = 0, bad = 0, out = 0; k < 16; k++) if (na[k] <= 127u) { bad += !in_pcs(na[k], pcs_of(0, 2)); out += na[k] != 60u; }
+    CHECK(!bad && out > 0u, "MUTATE on a track in C minor: %u notes moved, all in the key (%u outside)", out, bad);
+    btn(HB_BTN_PLAY);
+
+    /* the walk: a line with F, the key C major to G major: F leans to F# */
+    t8(R_STEPS, P_STEPS, 0);
+    tracks[7].dest = DEST_VOICE;
+    for (k = 0; k < 16; k++) tracks[7].note[k] = 65;
+    trk_lock[7] = KY_KEY;
+    set.key_root = 0; set.mood = 1; set.walk = 3; set.walk_dir = WD_FIFTHS;   /* (every 4 bars) */
+    btn(HB_BTN_PLAY);
+    for (i = 0; i < 4000u && key_now != 7u; i++) run_ms(5, 0);
+    pass_kinds(7, 0, na);
+    CHECK(key_now == 7u && na[0] == 66u, "the key walks to G major: F, outside it, to F# (%u, %u)", key_now, na[0]);
+    btn(HB_BTN_PLAY);
+    set.walk = 0;
+
+    /* scenes keep it; a set keeps it; a set from before: FREE, its SCALE's THE KEY still THE KEY */
+    trk_lock[7] = KY_PARALLEL; scene_store(0);
+    trk_lock[7] = KY_KEY; scene_store(1);
+    scene_recall(0);
+    CHECK(trk_lock[7] == KY_PARALLEL, "a scene brings back the track's KEY");
+    set.scene_a = 0; set.scene_b = 1; set.fade = 40; scene_fade();
+    ok = trk_lock[7] == KY_PARALLEL;
+    set.fade = 60; scene_fade();
+    CHECK(ok && trk_lock[7] == KY_KEY, "the crossfader: the scene's KEY halfway");
+    scenes[0].used = scenes[1].used = 0; set.fade = 0;
+    trk_lock[7] = KY_PENT; trk_spice[7] = 35; trk_live[7] = 1;
+    slot_add(7, KIND_FX); slot_type(7, KIND_FX, 0, F_SCALE);
+    CHECK(seq_save() == 0, "saved");
+    trk_lock[7] = KY_FREE; trk_spice[7] = 0; trk_live[7] = 0;
+    CHECK(seq_load() == 0 && trk_lock[7] == KY_PENT && trk_spice[7] == 35 && trk_live[7] == 1, "loaded: KEY, SPICE, LIVE KEYS as saved");
+    tracks[7].fx[0].p[1] = 10;                          /* (as a set from before kept THE KEY) */
+    CHECK(seq_save() == 0, "saved again");
+    for (i = bank_n; i-- > 0u;) if (bank[i] == 0xF1u) { bank[i] = 0; break; }   /* (and without the KEYs' mark, the last: a set from before them) */
+    CHECK(seq_load() == 0 && trk_lock[7] == KY_FREE && trk_lock[0] == KY_FREE && slot_get(&tracks[7].fx[0], KIND_FX, 1) == (int32_t)NSCALE,
+          "a set from before: FREE as it played; SCALE's THE KEY still THE KEY (%d)", slot_get(&tracks[7].fx[0], KIND_FX, 1));
+
+    /* FX > KEY on the panel */
+    clear_track(7);
+    enc(HB_ENC_ALGORITHM, 7);
+    btn(HB_BTN_FX);
+    tap(BK[4]);
+    trk_lock[7] = KY_FREE;
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(trk_lock[7] == KY_KEY, "FX, the fifth black key: the KEY; its first knob: THE KEY");
+    enc(HB_ENC_PRESETS, 4);
+    CHECK(trk_lock[7] == KY_PARALLEL, "PRESETS turns it too (%u)", trk_lock[7]);
+    enc(HB_ENC_KNOB2, 30); enc(HB_ENC_KNOB3, 1);
+    CHECK(trk_spice[7] == 30 && trk_live[7] == 1, "SPICE, LIVE KEYS (%u %u)", trk_spice[7], trk_live[7]);
+    enc(HB_ENC_PRESETS, -2);
+    set.key_root = 0; set.mood = 2; seq_preview();
+    shot("fx-key");
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    enc(HB_ENC_KNOB2, 20); enc(HB_ENC_KNOB4, 20);
+    CHECK(set.mood == NSCALE - 1u && set.walk_dir == WD_N - 1u, "GLO > THE KEY: up to PHRYGIAN DOMINANT, NEAR HOME (%u %u)", set.mood, set.walk_dir);
+    snprintf(nm, sizeof nm, "glo-key-walks");
+    shot(nm);
+    set.mood = 2; set.walk_dir = 0;
+    trk_spice[7] = 0; trk_live[7] = 0; trk_lock[7] = KY_FREE;
+    enc(HB_ENC_ALGORITHM, -7);
+    home();
+}
+
 static void dice_morph_test(void)
 {
     static track_t was[NTRACK];
@@ -2934,7 +3195,7 @@ int main(int argc, char **argv)
           && route_count() == 0 && set.view == VIEW_ROLL, "a fresh start: one plain track, nothing routed, the piano roll");
     CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
     if (getenv("OSS_NOISE")) { noise_probe(); return 0; }   /* (a look at the noise floor, then out) */
-    seq_demo();                                         /* (the tests: the demo set) */
+    seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
     /* 1. the default set, as written */
@@ -3050,6 +3311,7 @@ int main(int argc, char **argv)
     skin_test();
     ambient_test();
     dice_morph_test();
+    steady_key_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");
     set.ntracks = 2; run_ms(100, 0); shot("home-2");
@@ -3215,9 +3477,22 @@ int main(int argc, char **argv)
     enc(HB_ENC_ALGORITHM, -1);                          /* track 1 */
     tap(WK[8]); tap(WK[8]);                             /* step 9 chosen (on, then off again) */
     btn(HB_BTN_REC);
+    trk_lock[0] = KY_KEY; trk_live[0] = 1;              /* LIVE KEYS FREE: as played */
     tap(0); tap(2); tap(1);                             /* F3, G3, F#3 (a black key: it plays too) */
     CHECK(tracks[0].note[8] == 53 && tracks[0].note[9] == 55 && tracks[0].note[10] == 54,
           "REC: F3 G3 F#3 on steps 9-11 (%u %u %u)", tracks[0].note[8], tracks[0].note[9], tracks[0].note[10]);
+    {
+        uint8_t was = set.key_root, wm = set.mood;
+        set.key_root = 0; set.mood = 2; seq_preview();  /* C minor: F#3 is out */
+        trk_live[0] = 0;                                /* LIVE KEYS LOCKED: into the track's KEY */
+        tap(1);
+        CHECK(tracks[0].note[11] == 53, "LIVE KEYS LOCKED: F#3 played, F3 in C minor (%u)", tracks[0].note[11]);
+        trk_lock[0] = KY_FREE;
+        tap(1);
+        CHECK(tracks[0].note[12] == 54, "a track FREE: F#3 as played (%u)", tracks[0].note[12]);
+        trk_live[0] = 1; set.key_root = was; set.mood = wm;
+        for (k = 11; k < 13; k++) tracks[0].note[k] = REST;
+    }
     btn(HB_BTN_REC);
 
     /* every knob on every page of every section, to both ends; PRESETS through every type */
@@ -3244,7 +3519,7 @@ int main(int argc, char **argv)
     }
 
     /* 9. modulation: what a route does to the notes and the sound; the knob as set never moves */
-    seq_demo();
+    seq_demo(); free_keys();
     CHECK(route_count() == 4, "the first set has 4 routes (%u)", route_count());
     run_ms(500, 0);
     {
@@ -3409,7 +3684,7 @@ int main(int argc, char **argv)
     home();
 
     /* 10. saving: the set comes back, its modulation too */
-    seq_demo();
+    seq_demo(); free_keys();
     route_turn(5, 0x4000u | A_RES, 33);
     mods[4].val[3] = -77;
     fxs[X_RSIZE] = 33; fxs[X_DTIME] = 2;
