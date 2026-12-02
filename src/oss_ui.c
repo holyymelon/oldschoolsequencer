@@ -1989,8 +1989,15 @@ static void pic_morph(uint32_t t, const uint8_t *own)
             uint32_t np2, pi, r2;
             const spage_t *pgs = sound_pages(e, &np2);
             char *q = b;
-            for (pi = 0; pi < np2 && q == b; pi++)          /* (named with its page: FILTER ENV ATTACK, AMP ENV ATTACK) */
-                for (r2 = 0; r2 < 4u; r2++) if (pgs[pi].p[r2] == best && pi) { q = cat(cat(b, pgs[pi].name), " "); break; }
+            int found = 0;
+            for (pi = 1; pi < np2 && !found; pi++)          /* (named with its page: FILTER ENV ATTACK, AMP ENV ATTACK; MIX's MIX just MIX) */
+                for (r2 = 0; r2 < 4u; r2++) if (pgs[pi].p[r2] == best) {
+                    const char *u = pgs[pi].name, *v = sound_param(e, best)->name;
+                    while (*u && *u == *v) { u++; v++; }
+                    if (*u || *v) q = cat(cat(b, pgs[pi].name), " ");
+                    found = 1;
+                    break;
+                }
             q = cat(cat(cat(q, sound_param(e, best)->name), " "), sound_value(e, best, own[best], c));
             cat(cat(q, " > "), sound_value(e, best, other_snd[t][best], c));
         }
