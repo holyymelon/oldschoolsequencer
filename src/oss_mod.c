@@ -400,6 +400,7 @@ uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint
     return x < (int32_t)lo ? lo : x > (int32_t)hi ? hi : (uint32_t)x;
 }
 
+static uint8_t vmod[NSEQ];                              /* (a route moves something of its sound this block) */
 void voice_live_all(uint32_t t, uint8_t *q)
 {
     const uint8_t *snd = TR(t % NSEQ)->snd, *b = 0;
@@ -410,6 +411,16 @@ void voice_live_all(uint32_t t, uint8_t *q)
         m = (int32_t)snd[S_MORPH] + o[S_MORPH];
         m = m < 0 ? 0 : m > 127 ? 127 : m;
         if (m) b = other_snd[t];
+    }
+    if (!b && !vmod[t % NSEQ] && !((uintptr_t)snd & 1u) && !((uintptr_t)q & 3u)) {   /* (most of the time: as set; */
+        for (i = 0; i < NS / 2u; i++) {                                                 /*  a track's sound: 2-aligned) */
+            uint32_t w = ((const uint16_t *)snd)[i];
+            if (w & 0x8080u) {                          /* (a byte past 127: as the full way would have it) */
+                q[2u * i] = (uint8_t)(snd[2u * i] > 127u ? 127u : snd[2u * i]);
+                q[2u * i + 1u] = (uint8_t)(snd[2u * i + 1u] > 127u ? 127u : snd[2u * i + 1u]);
+            } else ((uint16_t *)q)[i] = (uint16_t)w;
+        }
+        return;
     }
     for (i = 0; i < NS; i++) {
         int32_t v = (int32_t)snd[i];
@@ -544,6 +555,7 @@ void mod_block(uint32_t n)
     /* the routes: last block's offsets out, this block's in */
     for (r = 0; r < NROUTE; r++)
         if (last_dest[r]) { int16_t *o = off_of(last_dest[r]); if (o) *o = 0; last_dest[r] = 0; }
+    for (t = 0; t < NSEQ; t++) vmod[t] = 0;
     for (r = 0; r < NROUTE; r++) {
         const route_t *rt = &routes[r];
         uint32_t src = rt->src, via = rt->via, dest = rt->dest;
@@ -562,6 +574,7 @@ void mod_block(uint32_t n)
         v += *o;
         *o = (int16_t)(v < -32767 ? -32767 : v > 32767 ? 32767 : v);
         last_dest[r] = (uint16_t)dest;
+        if (dest >> 12 == 4u) vmod[(dest >> 6) & 15u] = 1u;
     }
 }
 

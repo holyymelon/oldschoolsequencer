@@ -99,7 +99,7 @@ static volatile uint8_t key_trk;
 
 /* a block: each core sums its voices per track; then each track's own, into the stereo mix and the sends */
 static float bus0[NSEQ][BLK], bus1[NSEQ][BLK];         /* (8-15: the lanes) */
-static uint8_t Q[NSEQ][NS];                              /* each track's (and lane's) sound, as played this block */
+static uint8_t Q[NSEQ][NS] __attribute__((aligned(4)));   /* each track's (and lane's) sound, as played this block */
 static uint8_t q_ok[NSEQ];
 static uint32_t job_n;
 static float mixl[BLK], mixr[BLK], snd_d[BLK], snd_r[BLK], snd_c[BLK], snd_g[BLK];
@@ -895,7 +895,7 @@ static void steal(voice_t *v)                           /* a voice still soundin
 static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[BLK])
 {
     voice_t *v = &VO[vi];
-    uint8_t q[NS];
+    uint8_t q[NS] __attribute__((aligned(4)));
     uint32_t gate, i, engine, t = v->trk % NSEQ;
     float target, before, *sd = t < NTRACK && side_on[t] ? side[t] : 0;
     const uint8_t *src = Q[t];
@@ -908,7 +908,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
         v->dk_n = (uint16_t)(v->dk_n - m);
     }
     if (!v->astage && !gate && !v->fresh) { v->pitch = target; return; }   /* silent: costs nothing */
-    for (i = 0; i < NS; i++) q[i] = src[i];
+    for (i = 0; i < NS / 4u; i++) ((uint32_t *)q)[i] = ((const uint32_t *)src)[i];   /* (Q's rows: word aligned) */
     engine = q[S_ENGINE] < E_N ? q[S_ENGINE] : E_ANALOG;
     if (vi >= LV0) engine = E_DRUMS;                    /* (a lane: always a drum) */
     if (v->fresh && v->eng != engine) {                 /* another engine than it played last: its states from nothing */
@@ -1096,7 +1096,10 @@ void voice_block(int32_t *out, uint32_t n)
         }
     }
     job_n = n;
-    fx_setup();                                         /* (the tempo, the knobs: read here, on this core) */
+    {
+        static uint32_t fxs_n;
+        if ((fxs_n++ & 3u) == 0u) fx_setup();          /* (the tempo, the knobs: read here, on this core, every 64 samples) */
+    }
     share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
@@ -1121,6 +1124,15 @@ void voice_block(int32_t *out, uint32_t n)
         gr = q[S_PAN] >= 64u ? 1.0f : (float)q[S_PAN] * (1.0f / 64.0f);
         sd = (float)q[S_DELAY] * (1.0f / 127.0f); sr = (float)q[S_REVERB] * (1.0f / 127.0f); sc = (float)q[S_CHORUS] * (1.0f / 127.0f);
         sg = (float)q[S_GRAINS] * (1.0f / 127.0f);
+        if (!q[S_DRIVE] && qn <= 0.0f && hold <= 1u && !extra) {   /* (most: none of those, so no test in the loop) */
+            const float *b0 = bus0[t], *b1 = bus1[t];
+            for (i = 0; i < n; i++) {
+                float x = b0[i] + b1[i];
+                mixl[i] += x * gl; mixr[i] += x * gr;
+                snd_d[i] += x * sd; snd_r[i] += x * sr; snd_c[i] += x * sc; snd_g[i] += x * sg;
+            }
+            continue;
+        }
         for (i = 0; i < n; i++) {
             float x = bus0[t][i] + bus1[t][i];
             if (q[S_DRIVE]) x = softclip(x * dr) * (1.0f / (0.7f + 0.3f * dr)) * 1.4f;

@@ -22,8 +22,8 @@ const char *const RLINK_NAME[L_RN] = {"OR", "AND", "XOR", "NOT", "FLIP"};
 const char *const PLINK_NAME[L_PN] = {"ADD", "ALT", "PICK", "FLIP"};
 const char *const WHEN_NAME[W_N] = {"ON", "SOMETIMES", "EVERY", "FILL", "ALTERNATE"};
 
-track_t tracks[NTRACK];
-lane_t lanes[NLANE];
+track_t tracks[NTRACK] __attribute__((aligned(4)));   /* (each one's sound 2-aligned: read in halves) */
+lane_t lanes[NLANE] __attribute__((aligned(4)));
 disp_t disp[NSEQ][MAXSTEP];
 volatile uint8_t pos[NSEQ];
 volatile uint8_t running, fill_on;

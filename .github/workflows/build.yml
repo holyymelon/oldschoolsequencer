@@ -69,6 +69,7 @@ jobs:
           for e in fm1-dock/build/modules/oldschool/*.elf; do
             [ -f "$e" ] && "$HOME/.jieli/toolchain/common/bin/objdump" -t "$e" > "out/oldschool-$(basename "$e" .elf).syms" || true
           done
+          gzip -c fm1-dock/build/modules/oldschool/module.dis > out/oldschool-module.dis.gz || true
           ls fm1-dock/build/modules/oldschool/ || true
           ls -la out
 
