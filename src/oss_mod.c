@@ -403,7 +403,7 @@ uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint
 static uint8_t vmod[NSEQ];                              /* (a route moves something of its sound this block) */
 RAMCODE void voice_live_all(uint32_t t, uint8_t *q)
 {
-    const uint8_t *snd = TR(t % NSEQ)->snd, *b = 0;
+    const uint8_t *snd = t % NSEQ < NTRACK ? tracks[t % NSEQ].snd : lanes[t % NSEQ - NTRACK].snd, *b = 0;   /* (TR's, here) */
     const int16_t *o = off_voice[t % NSEQ];
     uint32_t i, e = snd[S_ENGINE];
     int32_t m = 0;
