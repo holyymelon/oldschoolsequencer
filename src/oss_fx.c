@@ -218,19 +218,22 @@ static inline __attribute__((always_inline)) void shimmer_step(float m)         
     slp += slpc * (y - slp);
     sfb = slp * samt;
 }
+static float rlenf[RN] = {601, 673, 757, 829, 919, 1009, 1103, 1201};   /* (RLEN, and with RPAD: here in RAM) */
+static uint16_t rlenp[RN] = {601 + RPAD, 673 + RPAD, 757 + RPAD, 829 + RPAD, 919 + RPAD, 1009 + RPAD, 1103 + RPAD, 1201 + RPAD};
 static inline __attribute__((always_inline)) float rread(uint32_t i, float d)
 {
-    uint32_t len = RLEN[i] + RPAD, i0, i1;
+    const int16_t *rb = rbuf + rbase[i];
+    uint32_t len = rlenp[i], i0, i1;
     float rp = (float)rpos[i] - d, fr;
     if (rp < 0.0f) rp += (float)len;
     i0 = (uint32_t)rp; fr = rp - (float)i0;
     if (i0 >= len) i0 -= len;
     i1 = i0 + 1u < len ? i0 + 1u : 0u;
-    return ((float)rbuf[rbase[i] + i0] + (float)(rbuf[rbase[i] + i1] - rbuf[rbase[i] + i0]) * fr) * (1.0f / 32768.0f);
+    return ((float)rb[i0] + (float)(rb[i1] - rb[i0]) * fr) * (1.0f / 32768.0f);
 }
 static inline __attribute__((always_inline)) void reverb_step(float x, float *ol, float *or_)
 {
-    float a[RN], s = 0.0f;
+    float a[RN], s = 0.0f, m[4];
     uint32_t i;
     rsz += (rszt - rsz) * 0.0004f;
     rph += rinc; if (rph >= 1.0f) rph -= 1.0f;
@@ -242,9 +245,10 @@ static inline __attribute__((always_inline)) void reverb_step(float x, float *ol
         x = z - 0.62f * v;
         if (++apos[i] >= ALEN[i]) apos[i] = 0;
     }
+    m[0] = psin(rph); m[1] = psin(rph + 0.25f); m[2] = -m[0]; m[3] = -m[1];   /* (half a cycle on: the opposite) */
     for (i = 0; i < RN; i++) {
-        float d = (float)RLEN[i] * rsz;
-        if (i < 4u) d += rmot * (1.0f + psin(rph + (float)i * 0.25f)) * 0.5f;
+        float d = rlenf[i] * rsz;
+        if (i < 4u) d += rmot * (1.0f + m[i]) * 0.5f;
         a[i] = rread(i, d < 2.0f ? 2.0f : d);
         rlp[i] += rdamp * (a[i] - rlp[i]);
         a[i] = rlp[i] * rgain[i];
@@ -256,7 +260,7 @@ static inline __attribute__((always_inline)) void reverb_step(float x, float *ol
     s *= 2.0f / (float)RN;                              /* Householder: each line, less twice the mean */
     for (i = 0; i < RN; i++) {
         rbuf[rbase[i] + rpos[i]] = q16(a[i] - s + ((i & 1u) ? -x : x));
-        if (++rpos[i] >= RLEN[i] + RPAD) rpos[i] = 0;
+        if (++rpos[i] >= rlenp[i]) rpos[i] = 0;
     }
 }
 
@@ -366,14 +370,14 @@ static inline __attribute__((always_inline)) float up2_i(const float *u, uint32_
 }
 static float down2(const float *x, uint32_t p) { return down2_i(x, p); }   /* (the flash's: STUTTER) */
 static float up2(const float *u, uint32_t m) { return up2_i(u, m); }
-RAMCODE static float down2r(const float *x, uint32_t p)  /* (the effects', in RAM: the same sums, unrolled, on the doubled */
+RAMCODE __attribute__((noinline)) static float down2r(const float *x, uint32_t p)   /* (the effects', in RAM: the same sums, unrolled, on the doubled */
 {                                                       /*  history: x + p + 64 the newest, 38 back still in it) */
     const float *b = x + (p & 63u) + 64u;
     return 0.5f * b[-19] + HB[0] * (b[-20] + b[-18]) + HB[1] * (b[-22] + b[-16]) + HB[2] * (b[-24] + b[-14])
          + HB[3] * (b[-26] + b[-12]) + HB[4] * (b[-28] + b[-10]) + HB[5] * (b[-30] + b[-8]) + HB[6] * (b[-32] + b[-6])
          + HB[7] * (b[-34] + b[-4]) + HB[8] * (b[-36] + b[-2]) + HB[9] * (b[-38] + b[0]);
 }
-RAMCODE static float up2r(const float *u, uint32_t m)
+RAMCODE __attribute__((noinline)) static float up2r(const float *u, uint32_t m)   /* (one copy each: RAM is short) */
 {
     const float *b = u + (m & 63u) + 64u;
     return 2.0f * (HB[0] * (b[-10] + b[-9]) + HB[1] * (b[-11] + b[-8]) + HB[2] * (b[-12] + b[-7]) + HB[3] * (b[-13] + b[-6])

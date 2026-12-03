@@ -1031,8 +1031,9 @@ RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float 
     }
     if (oss_split) vcost[i] = (vcost[i] * 3u + (H->ticks() - t0)) / 4u;
 }
-RAMCODE static void mix_sums(uint32_t core, float (*bus)[BLK], float *l, float *r, float *d, float *rv, float *c, float *g)
-{                                                       /* (a core's buses, the tracks that are sums: into its own mix) */
+RAMCODE static void mix_sums(uint32_t core, float (*bus)[BLK], float (*side)[BLK], float *l, float *r, float *d, float *rv,
+                             float *c, float *g)        /* (a core's buses, the tracks that are sums: into its own mix) */
+{
     uint32_t t, i, n = job_n;
     for (i = 0; i < n; i++) l[i] = r[i] = d[i] = rv[i] = c[i] = g[i] = 0.0f;
     for (t = 0; t < NSEQ; t++) {
@@ -1045,6 +1046,8 @@ RAMCODE static void mix_sums(uint32_t core, float (*bus)[BLK], float *l, float *
             l[i] += x * gl; r[i] += x * gr;
             d[i] += x * sd; rv[i] += x * sr; c[i] += x * sc; g[i] += x * sg;
         }
+        if (t < NTRACK && side_on[t])                   /* (SWARM, RESONATOR, TEXTURE: the side, opposite on each) */
+            for (i = 0; i < n; i++) { l[i] += side[t][i]; r[i] -= side[t][i]; }
     }
 }
 RAMCODE static void job(uint32_t arg)                   /* (the second core) its voices, maybe the effects */
@@ -1055,7 +1058,7 @@ RAMCODE static void job(uint32_t arg)                   /* (the second core) its
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  sounding: no other is read) */
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
     t0 = oss_split ? H->ticks() : 0u;
-    mix_sums(1u, bus1, mix1[0], mix1[1], mix1[2], mix1[3], mix1[4], mix1[5]);
+    mix_sums(1u, bus1, side1, mix1[0], mix1[1], mix1[2], mix1[3], mix1[4], mix1[5]);
     FAR(mod_block)(job_n);                              /* the modulators: what the next block's steps and sounds hear */
     FAR(stutter_rec)();                                 /* (STUTTER, not held: the last block's mix, kept) */
     if (oss_split) xcost = (xcost * 3u + (H->ticks() - t0)) / 4u;
@@ -1139,7 +1142,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         mg[t][1] = q[S_PAN] >= 64u ? 1.0f : (float)q[S_PAN] * (1.0f / 64.0f);
         mg[t][2] = (float)q[S_DELAY] * (1.0f / 127.0f); mg[t][3] = (float)q[S_REVERB] * (1.0f / 127.0f);
         mg[t][4] = (float)q[S_CHORUS] * (1.0f / 127.0f); mg[t][5] = (float)q[S_GRAINS] * (1.0f / 127.0f);
-        lin[t] = (uint8_t)(!q[S_DRIVE] && !q[S_CRUSH] && q[S_LOFI] < 4u && !(t < NTRACK && (side_on[t] || q[S_TAPE])));
+        lin[t] = (uint8_t)(!q[S_DRIVE] && !q[S_CRUSH] && q[S_LOFI] < 4u && !(t < NTRACK && q[S_TAPE]));   /* (a side: a sum too) */
     }
     share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
@@ -1147,10 +1150,10 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     for (t = 0; t < NSEQ; t++) { wrote[2][t] = 0; if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f; }
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
     for (i = 0; i <= NVO; i++) run_one(i, 2u, bus0, side0);
-    mix_sums(2u, bus0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (this core's sums, while the other finishes) */
+    mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (this core's sums, while the other finishes) */
     if (on1 && H->c1_wait() != 0) {                     /* (core 1 did not finish: done here, from the start) */
         job(0);
-        mix_sums(2u, bus0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);
+        mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);
     }
     for (i = 0; i < n; i++) {                           /* the second core's sums */
         mixl[i] += mix1[0][i]; mixr[i] += mix1[1][i];
