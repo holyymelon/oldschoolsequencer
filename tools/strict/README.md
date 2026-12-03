@@ -1,0 +1,32 @@
+# The render as an FM-1 times it
+
+CI's emulator run (fm1-live, its JIT) counts instructions, not what they cost: the FM-1's flash cache (32 KB, ~300
+cycles a miss), its taken branches and calls. fm1-emu's strict mode does count them, and is what these tools run:
+the firmware from the branch `builds`, headless, with a key script, and fm1-dock's render log at the end.
+
+Build ossbench once (fm1-emu's machine without its GUI and audio crates, so it builds offline):
+
+    git clone https://github.com/joakimeriksson/fm1-emu
+    mkdir ws && cp -r fm1-emu/crates/fm1-core fm1-emu/crates/fm1-isa fm1-emu/crates/fm1-soc ws/ && cp -r tools/strict/ossbench ws/
+    printf '[workspace]\nresolver = "2"\nmembers = ["fm1-core", "fm1-isa", "fm1-soc", "ossbench"]\n[workspace.package]\nversion = "0.5.1"\nedition = "2021"\nlicense = "MIT"\n[profile.release]\nopt-level = 3\n' > ws/Cargo.toml
+    (cd ws && cargo build --release -p ossbench)     # (ossbench's Cargo.toml: its paths are ../fm1-core, ../fm1-soc)
+
+Then, with the firmware and its symbols from `builds` (`oldschool.fwsc`, `oldschool.syms`, `oldschool-module_02200000.syms`):
+
+    OSSBENCH=ws/target/release/ossbench FM1_DOCK=../fm1-dock OSS_SERIES=1000 tools/strict/run.py STRESS 21500 strict
+    OSS_SERIES=4000 tools/strict/run.py KIT_HEAVY 92000 strict          # the drum machine, four busy lanes (~4 min)
+    OSS_PROF=prof.txt OSS_PROF_FROM=15500 tools/strict/run.py STRESS 19000 strict
+    FW_SYMS=oldschool.syms tools/strict/prof.py prof.txt oldschool-module_02200000.syms 25
+
+`OSS_SERIES` prints the worst block of each window (% of a block's time: past 100 the audio breaks up) and the
+flash cache's misses. `prof.py` attributes each core's cycles to functions (`RAM:` the module's .ram_text). The
+render's own code, its effects and the sharing between the cores live in .ram_text (16 KiB, nearly full); the
+voices (`voice_run`, 20 KB) and the rest run from the flash.
+
+Where it stood (worst 4 s window, strict; before: the build before the cores shared by cost):
+
+| set | before | now |
+|---|---|---|
+| the demo, playing | 106-155 %, ~100 overruns in 6 s | 53-68 %, none |
+| the drum machine, 4 lanes x RATCHET ECHO GRACE GHOSTS, with the demo | 172-185 %, ~50 overruns a second | 86-91 % (p99 of blocks 76 %), none |
+| STRESS (HARMONY, ECHO, CHORDS on a SWARM, the kit, MIDI out, ENERGY full, BURST held) | | 99-113 %, a few overruns |

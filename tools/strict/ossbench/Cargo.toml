@@ -1,0 +1,9 @@
+[package]
+name = "ossbench"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+# built inside a workspace of fm1-emu's crates (README.md here): only fm1-core and fm1-soc, no GUI or audio crates
+[dependencies]
+fm1-core = { path = "../fm1-core" }
+fm1-soc = { path = "../fm1-soc" }
