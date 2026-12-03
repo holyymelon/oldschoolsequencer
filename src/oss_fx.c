@@ -457,8 +457,18 @@ void stutter_block(float *l, float *r, uint32_t n)
         st_start = (stw + 2u * STLEN - 20u - (uint32_t)d - (rev ? st_len : 0u)) % STLEN;
         st_rec = rev ? 0u : st_len - (uint32_t)d;
         st_pos = rev ? (float)st_len - 1.0f - d : d;
+        if (st_g <= 0.0f) for (i = 0; i < 64u; i++) su[i] = 0.0f;   /* (what it played last time: gone) */
         st_on = 1u;
     } else if (!want) st_on = 0;
+    if (!st_on && st_g <= 0.0f) {                       /* (not held: only kept) */
+        for (i = 0; i < n; i++) {
+            sxp = (sxp + 1u) & 63u;
+            sx[sxp] = 0.5f * (l[i] + r[i]);
+            if (sph) { stb[stw] = q16(sat(down2(sx, sxp))); if (++stw >= STLEN) stw = 0; }
+            sph ^= 1u;
+        }
+        return;
+    }
     for (i = 0; i < n; i++) {
         float y;
         sxp = (sxp + 1u) & 63u;
