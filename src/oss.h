@@ -13,7 +13,8 @@
 #define FAR(fn) (fn)
 #else
 #define RAMCODE __attribute__((section(".ram_text")))
-#define FAR(fn) HB_FAR(fn)
+static inline __attribute__((always_inline)) void *oss_far(void *p) { void *volatile q = p; return q; }   /* (HB_FAR's, */
+#define FAR(fn) ((__typeof__(&fn))oss_far((void *)&fn))                                           /*  never a call) */
 #endif
 
 extern const hb_host_t *H;
