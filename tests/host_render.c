@@ -3211,6 +3211,79 @@ static void qol_test(void)
     home();
 }
 
+
+/* ---- a step heard is always let go: the NOTE knob turned quickly, a step held while its note turns, while the
+ * track changes, the section changes or PLAY starts ---- */
+static void stuck_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint32_t k, sound;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    set.ntracks = 8; set.spare[0] = 0;
+    for (k = 0; k < 16u; k++) { tracks[1].note[k] = (uint8_t)(48u + k); tracks[1].vel[k] = 100u; }
+    tracks[1].len = 16; tracks[1].dest = DEST_VOICE; tracks[1].mute = 0;
+    seq_preview();
+    choose(1); btn(HB_BTN_SEQ);
+    enc(HB_ENC_SELECT, -5);                             /* the step's page */
+#define LET_GO(what) do { run_ms(600, 0); sound = now_gate[1] || now_gate[0]; CHECK(!sound, "a step heard, let go: " what); hush(); } while (0)
+    tap(WK[2]);
+    for (k = 0; k < 5u; k++) enc(HB_ENC_KNOB1, 1);      /* NOTE, quickly */
+    LET_GO("the NOTE knob turned quickly");
+    for (k = 0; k < 5u; k++) enc(HB_ENC_KNOB1, -1);
+    key(WK[3], 1); run_ms(30, 0);
+    enc(HB_ENC_KNOB1, 3);                               /* held, its note turned */
+    key(WK[3], 0); run_ms(20, 0);
+    LET_GO("a step held while its NOTE turns");
+    enc(HB_ENC_KNOB1, -3);
+    key(WK[4], 1); run_ms(30, 0);
+    enc(HB_ENC_ALGORITHM, -1);                          /* held: another track */
+    key(WK[4], 0); run_ms(20, 0);
+    LET_GO("a step held while the track changes");
+    choose(1); btn(HB_BTN_SEQ);
+    key(WK[5], 1); run_ms(30, 0);
+    btn(HB_BTN_EDIT);                                   /* held: another section */
+    key(WK[5], 0); run_ms(20, 0);
+    LET_GO("a step held while the section changes");
+    btn(HB_BTN_SEQ);
+    key(WK[6], 1); run_ms(30, 0);
+    btn(HB_BTN_PLAY);                                   /* held: PLAY */
+    key(WK[6], 0); run_ms(20, 0);
+    btn(HB_BTN_PLAY);
+    LET_GO("a step held while PLAY starts");
+    key(WK[7], 1); key(WK[7 + 1], 1); run_ms(30, 0);
+    btn(HB_BTN_OCT_DOWN);                               /* held: removed */
+    key(WK[7], 0); key(WK[8], 0); run_ms(20, 0);
+    LET_GO("steps held and removed");
+    tap(WK[2]);
+    turn(HB_ENC_PRESETS, 3);
+    LET_GO("PRESETS through the steps");
+    home(); choose(1);
+    key(WK[9], 1); run_ms(30, 0);
+    set.spare[0] = 8;                                   /* held: track 8, the drum machine, chosen */
+    enc(HB_ENC_ALGORITHM, 6);
+    key(WK[9], 0); run_ms(20, 0);
+    set.spare[0] = 0;
+    LET_GO("a key held while the drum machine is chosen");
+    clear_track(1); tracks[1].dest = DEST_VOICE;
+    choose(1); btn(HB_BTN_ARP); home(); choose(1);
+    btn(HB_BTN_PLAY);
+    key(WK[9], 1); run_ms(100, 0);
+    CHECK(arp_held(1) == 1u, "the ARP has the key held (%u)", arp_held(1));
+    enc(HB_ENC_ALGORITHM, 1);                           /* held, its ARP playing: another track */
+    key(WK[9], 0); run_ms(100, 0);
+    btn(HB_BTN_PLAY);
+    CHECK(arp_held(1) == 0u, "a step heard, let go: a key held on an ARP while the track changes (%u)", arp_held(1));
+    hush();
+#undef LET_GO
+    memcpy(tracks, was, sizeof was);
+    set = set0;
+    seq_preview();
+    home();
+}
+
 /* ---- the third lot: off the grid, endless, turns ---- */
 static void every_step(uint32_t pi)                     /* track 8: a hit on every step, pitch module pi */
 {
@@ -3961,6 +4034,7 @@ int main(int argc, char **argv)
     dice_morph_test();
     chord_test();
     qol_test();
+    stuck_test();
     play_test();
     grains_chip_test();
     steady_key_test();

@@ -39,7 +39,8 @@ static uint32_t sec = S_HOME, page;                     /* the section, its page
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
 static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row;
 static uint32_t note_ms, midi_said, glo_pick;            /* a step heard while its note turns; LOCAL OFF said once; GLO's set to load */
-static uint8_t note_on = 0xFFu;
+static uint8_t pv_note[17] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+                               0xFFu, 0xFFu, 0xFFu, 0xFFu}, pv_trk[17];   /* a step heard: on a white key (16: the knobs, PRESETS) */
 static int32_t octave;
 static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
@@ -331,6 +332,7 @@ static uint32_t sel;
 static uint32_t lane;                                   /* the drum machine's lane chosen (SEQ: PRESETS; elsewhere: its key) */
 static int on_kit(void) { return sel == kit_track(); }
 static void play_key(uint32_t t, uint32_t key, uint32_t vel);
+static void pv_off(uint32_t i);
 static int env_is_morph(void);
 static uint32_t ed(void) { return on_kit() ? NTRACK + lane % NLANE : sel; }   /* what SEQ, EDIT, FX, ENV show: the track, or the lane */
 uint32_t ui_edit(void) { return ed(); }
@@ -2810,7 +2812,7 @@ void ui_draw(uint32_t full)
         toast(on_kit() ? "LANE CLEARED: ITS STEPS, ITS SOUND KEPT" : "TRACK CLEARED: STEPS AND STEPS, ITS SOUND KEPT");
     }
     if (clr_held) dirty = 1u;
-    if (note_on <= 127u && now - note_ms > 300u) { play_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
+    if (pv_note[16] <= 127u && now - note_ms > 300u) pv_off(16);   /* (a step heard by a knob: let go) */
     if (solo_k <= 127u && now - solo_ms >= 1000u) { solo_k = 0xFFu; solo_now(); dirty = 1u; }   /* a black key held: SOLO */
     if (running && !rec_on && !held_steps && track_len(ed()) > 16u && now - page_ms > 4000u && step_page != pos[ed()] / 16u) {
         step_page = pos[ed()] / 16u;                     /* left alone, the step page follows the playhead */
@@ -2866,10 +2868,23 @@ void ui_note(uint32_t key, uint32_t vel)
     from_midi = 0;
 }
 
-static void hear(uint32_t note, uint32_t vel)          /* a step's note, heard (stopped): the voice, or the lane */
+static void pv_off(uint32_t i)                          /* a step heard: let go, the very note, where it sounds */
 {
+    uint32_t t = pv_trk[i];
+    if (pv_note[i] > 127u) return;
+    if (t >= NTRACK) play_lane(t - NTRACK, pv_note[i], 0);
+    else play_key(t, pv_note[i], 0);
+    pv_note[i] = 0xFFu;
+}
+static void pv_on(uint32_t i, uint32_t note, uint32_t vel)   /* a step's note, heard (stopped): the voice, or the lane */
+{
+    pv_off(i);
+    if (note > 127u || !vel) return;
+    pv_trk[i] = (uint8_t)(on_kit() ? NTRACK + lane % NLANE : sel);
     if (on_kit()) play_lane(lane, note, vel);
     else play_key(sel, note, vel);
+    pv_note[i] = (uint8_t)note;
+    note_ms = H->ms();
 }
 static void ensure_steps(uint32_t t)                    /* written steps must play: STEPS in its rhythm stack (OR) */
 {
@@ -2898,27 +2913,31 @@ static void kit_hit(uint32_t l, uint32_t vel)           /* a lane's key, or its 
 
 void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys or MIDI: on the chosen track's voice; with REC, recorded */
 {
-    track_t *tr = TR(ed());
-    uint32_t s;
-    if (on_kit()) {                                     /* the drum machine: a General MIDI drum note, its lane */
+    static uint8_t on_trk[128];                         /* (the track a note went to, + 1: its note off goes there too, */
+    track_t *tr = TR(ed());                             /*  whatever's chosen by then) */
+    uint32_t s, t = sel;
+    key &= 127u;
+    if (vel) on_trk[key] = (uint8_t)(sel + 1u);
+    else if (on_trk[key]) { t = on_trk[key] - 1u; on_trk[key] = 0; }
+    if (t == kit_track()) {                             /* the drum machine: a General MIDI drum note, its lane */
         uint32_t l = lane_of_note(key);
         if (vel) shadow_add(key);
         if (l < NLANE && vel) kit_hit(l, vel);
         else if (l < NLANE) play_lane(l, 0, 0);
         return;
     }
-    if (sel < NTRACK) listen_key(sel, key, vel);        /* (a LISTEN on THE KEYS: the chord) */
-    if ((!vel || !rec_on) && arp_key(sel, key, vel)) {  /* an ARP, playing: its notes, in time */
+    if (t < NTRACK) listen_key(t, key, vel);            /* (a LISTEN on THE KEYS: the chord) */
+    if ((!vel || !rec_on) && arp_key(t, key, vel)) {    /* an ARP, playing: its notes, in time */
         if (vel) shadow_add(key);
         return;
     }
     {                                                   /* LIVE KEYS LOCKED: into the track's KEY (its note off: the same) */
         static uint8_t live_map[128], live_set[128];
         uint32_t k = key & 127u;
-        if (vel) { live_map[k] = (uint8_t)(sel < NTRACK && !trk_live[sel] ? lock_note(k, lock_pcs(sel), 0) : k); live_set[k] = 1u; }
+        if (vel) { live_map[k] = (uint8_t)(t < NTRACK && !trk_live[t] ? lock_note(k, lock_pcs(t), 0) : k); live_set[k] = 1u; }
         key = live_set[k] ? live_map[k] : k;
     }
-    play_key(sel, key, vel);
+    play_key(t, key, vel);
     if (vel) shadow_add(key);                           /* (SHADOW hears every key) */
     if (!vel || !rec_on) return;
     if (sec == S_SEQ) {                                 /* step record: the selected step, then on to the next */
@@ -3017,16 +3036,16 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
         seq_preview();
     }
     if (on_kit() ? page >= KP_LANE : page >= SP_TRACK) page = SP_STEP;   /* a step chosen: its knobs */
-    if (!running) hear(tr->note[st], tr->vel[st]);     /* stopped: hear it */
+    if (!running) pv_on(w, tr->note[st], tr->vel[st]);   /* stopped: hear it */
 }
 
 static void step_up(uint32_t w)
 {
     track_t *tr = TR(ed());
     uint32_t bit = 1u << w, st = held_st[w];
+    pv_off(w);                                          /* (whatever happened since: what it sounds, let go) */
     if (!(held_steps & bit)) return;
     held_steps &= ~bit;
-    if (!running) hear(tr->note[st] <= 127u ? tr->note[st] : last_note[ed()], 0);
     if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on the selected note: off */
 }
 
@@ -3324,7 +3343,7 @@ static void knob(uint32_t k, int32_t arg)
         else if (k == 1u) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
         if (page <= SP_LOCKS && !held_steps && !running) {   /* stopped: hear the selected step */
             uint32_t q = tr->note[cursor % MAXSTEP];
-            if (q <= 127u && k == 0u) { play_key(sel, q, tr->vel[cursor % MAXSTEP]); note_ms = H->ms(); note_on = (uint8_t)q; }
+            if (q <= 127u && k == 0u) pv_on(16, q, tr->vel[cursor % MAXSTEP]);   /* (the note before it: let go) */
         }
         seq_preview();
         break;
@@ -3512,13 +3531,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             step_page = cursor / 16u;
             page_ms = H->ms();
             if (on_kit() ? page >= KP_LANE : page >= SP_TRACK) page = SP_STEP;
-            if (!running && tr->note[cursor] <= 127u && tr->vel[cursor]) {   /* stopped: hear it */
-                if (on_kit()) hear(tr->note[cursor], tr->vel[cursor]);   /* (a drum: a hit) */
-                else {
-                    if (note_on <= 127u) play_key(sel, note_on, 0);
-                    play_key(sel, tr->note[cursor], tr->vel[cursor]); note_ms = H->ms(); note_on = tr->note[cursor];
-                }
-            }
+            if (!running) pv_on(16, tr->note[cursor], tr->vel[cursor]);   /* stopped: hear it */
             break;
         }
         sel_used = 1u;
