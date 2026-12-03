@@ -347,7 +347,8 @@ static inline __attribute__((always_inline)) void grains_step(float x, float *ol
 #define HBN 10u
 static const float HB[HBN] = {0.31523838f, -0.0972097848f, 0.0497928086f, -0.0278684915f, 0.0154436805f,
                               -0.00806024406f, 0.00379279199f, -0.00151536255f, 0.0004541708f, -0.0000624727887f};
-static float hx[3][64], hu[2][64];                      /* in: the delay's, the reverb's, the grains' sends; out: left, right */
+static float hx[3][128], hu[2][128];                    /* in: the delay's, the reverb's, the grains' sends; out: left, right */
+                                                        /* (each sample twice, at p and p + 64: read straight, never wrapped) */
 static uint32_t hxp, hup;
 static inline __attribute__((always_inline)) float down2_i(const float *x, uint32_t p)   /* x[p] the newest: the half-rate */
 {                                                                                            /* sample centred 19 back */
@@ -365,8 +366,20 @@ static inline __attribute__((always_inline)) float up2_i(const float *u, uint32_
 }
 static float down2(const float *x, uint32_t p) { return down2_i(x, p); }   /* (the flash's: STUTTER) */
 static float up2(const float *u, uint32_t m) { return up2_i(u, m); }
-RAMCODE static float down2r(const float *x, uint32_t p) { return down2_i(x, p); }   /* (the effects', in RAM) */
-RAMCODE static float up2r(const float *u, uint32_t m) { return up2_i(u, m); }
+RAMCODE static float down2r(const float *x, uint32_t p)  /* (the effects', in RAM: the same sums, unrolled, on the doubled */
+{                                                       /*  history: x + p + 64 the newest, 38 back still in it) */
+    const float *b = x + (p & 63u) + 64u;
+    return 0.5f * b[-19] + HB[0] * (b[-20] + b[-18]) + HB[1] * (b[-22] + b[-16]) + HB[2] * (b[-24] + b[-14])
+         + HB[3] * (b[-26] + b[-12]) + HB[4] * (b[-28] + b[-10]) + HB[5] * (b[-30] + b[-8]) + HB[6] * (b[-32] + b[-6])
+         + HB[7] * (b[-34] + b[-4]) + HB[8] * (b[-36] + b[-2]) + HB[9] * (b[-38] + b[0]);
+}
+RAMCODE static float up2r(const float *u, uint32_t m)
+{
+    const float *b = u + (m & 63u) + 64u;
+    return 2.0f * (HB[0] * (b[-10] + b[-9]) + HB[1] * (b[-11] + b[-8]) + HB[2] * (b[-12] + b[-7]) + HB[3] * (b[-13] + b[-6])
+                 + HB[4] * (b[-14] + b[-5]) + HB[5] * (b[-15] + b[-4]) + HB[6] * (b[-16] + b[-3]) + HB[7] * (b[-17] + b[-2])
+                 + HB[8] * (b[-18] + b[-1]) + HB[9] * (b[-19] + b[0]));
+}
 
 /* ---- all three ---- */
 static uint32_t ph, quiet;
@@ -390,14 +403,14 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
     for (i = 0; i < n; i++) {
         float ol, or_, cy[2];
         hxp = (hxp + 1u) & 63u;
-        hx[0][hxp] = d[i]; hx[1][hxp] = rv[i]; hx[2][hxp] = gs[i];
+        hx[0][hxp] = hx[0][hxp + 64u] = d[i]; hx[1][hxp] = hx[1][hxp + 64u] = rv[i]; hx[2][hxp] = hx[2][hxp + 64u] = gs[i];
         if (ph) {                                       /* the second of a pair: the half-rate effects */
             float yl, yr, el, er, gl = 0.0f, gr = 0.0f;
             if (grun) grains_step(down2r(hx[2], hxp), &gl, &gr);
             delay_step(down2r(hx[0], hxp), &yl, &yr);
             reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
             hup = (hup + 1u) & 63u;
-            hu[0][hup] = yl * dl + el * rl + gl * glev; hu[1][hup] = yr * dl + er * rl + gr * glev;
+            hu[0][hup] = hu[0][hup + 64u] = yl * dl + el * rl + gl * glev; hu[1][hup] = hu[1][hup + 64u] = yr * dl + er * rl + gr * glev;
             ol = hu[0][(hup - 10u) & 63u]; or_ = hu[1][(hup - 10u) & 63u];
         } else { ol = up2r(hu[0], hup); or_ = up2r(hu[1], hup); }
         ph ^= 1u;
@@ -530,7 +543,7 @@ void fx_clear(void)                                     /* every tail, gone */
     slp = sfb = 0.0f;
     for (i = 0; i < RN; i++) rlp[i] = 0.0f;
     dlp[0] = dlp[1] = dhp[0] = dhp[1] = 0.0f;
-    for (i = 0; i < 64u; i++) hx[0][i] = hx[1][i] = hx[2][i] = hu[0][i] = hu[1][i] = 0.0f;
+    for (i = 0; i < 128u; i++) hx[0][i] = hx[1][i] = hx[2][i] = hu[0][i] = hu[1][i] = 0.0f;
     for (i = 0; i < GLEN; i++) gbuf[i] = 0;
     for (i = 0; i < NGR; i++) grn[i].age = grn[i].len = 0;
     gw_ = 0; gnext = 0; grnd = 0x2468ACE1u; gidle = 0xFFFFFFFFu;
