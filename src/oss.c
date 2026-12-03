@@ -38,7 +38,7 @@ static void render(int32_t *out, uint32_t n)
         uint32_t m = n - b < BLK ? n - b : BLK;
         seq_advance(m);
         mod_block(m);
-        voice_block(out + 2u * b, m);
+        FAR(voice_block)(out + 2u * b, m);
     }
     t1 = H->ticks();
     voice_load((t1 - t0) * 100u / (bt ? bt : 1u));

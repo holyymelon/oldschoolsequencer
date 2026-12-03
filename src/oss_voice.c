@@ -113,7 +113,7 @@ static float polyblep(float t, float dt)               /* the step's correction 
     return 0.0f;
 }
 
-static float softclip(float x)                         /* tanh-like, smooth up to |x| = 3 */
+static inline __attribute__((always_inline)) float softclip(float x)   /* tanh-like, smooth up to |x| = 3 */
 {
     if (x > 3.0f) return 1.0f;
     if (x < -3.0f) return -1.0f;
@@ -131,14 +131,14 @@ static float lerp_tab(const float *t, uint32_t last, float x)   /* t[0..last+1],
     return t[i] + (t[i + 1u] - t[i]) * f;
 }
 
-static float sin_at(uint32_t i)                         /* the sine's i-th of 2048, from its first quarter */
+static inline __attribute__((always_inline)) float sin_at(uint32_t i)   /* the sine's i-th of 2048, from its first quarter */
 {
     uint32_t r = i & 511u;
     float v = i & 512u ? OSS_SINQ[512u - r] : OSS_SINQ[r];
     return i & 1024u ? -v : v;
 }
-static float sine(float ph)                             /* ph in cycles: between the table's steps, a straight line */
-{                                                       /* (truncated, its error was a noise floor; FM multiplied it) */
+static inline __attribute__((always_inline)) float sine_i(float ph)   /* ph in cycles: between the table's steps, */
+{                                                       /* a straight line (truncated, its error was a noise floor; FM multiplied it) */
     float x = ph * 2048.0f, f;
     int32_t i = (int32_t)x;
     if (x < (float)i) i--;                              /* (floor, below 0 too) */
@@ -148,6 +148,7 @@ static float sine(float ph)                             /* ph in cycles: between
         return a + (b - a) * f;
     }
 }
+static float sine(float ph) { return sine_i(ph); }
 
 static float rnd_f(voice_t *v)                          /* white noise, -1..1 */
 {
@@ -887,7 +888,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
 static uint8_t side_on[NTRACK];                         /* (this block: its sound has a side) */
 static float tape_p[NTRACK];                            /* TAPE: each track's wow and flutter now (semitones) */
-static void steal(voice_t *v)                           /* a voice still sounding, taken: its last sample fades in 5 ms */
+static inline __attribute__((always_inline)) void steal(voice_t *v)   /* a voice still sounding, taken: its last sample fades in 5 ms */
 {
     if (v->astage && (v->last_y > 0.0001f || v->last_y < -0.0001f)) { v->dk_y = v->last_y; v->dk_t = v->trk; v->dk_n = 220u; }
 }
@@ -975,7 +976,7 @@ uint32_t voice_busy(void)
     return n;
 }
 
-static void cut_tail(void)                              /* the quietest voice let go: gone, its last sample faded */
+static inline __attribute__((always_inline)) void cut_tail(void)   /* the quietest voice let go: gone, its last sample faded */
 {
     uint32_t i, best = NVO;
     float lo = 1e9f;
@@ -1000,12 +1001,12 @@ static uint32_t fx_n;
 static uint8_t run_on[NVO + 1u];                        /* this block: 0 not run, 1 the second core, 2 this one (NVO: the effects) */
 static uint32_t vcost[NVO + 1u];                        /* (ticks, the last times it ran: a running average) */
 volatile uint8_t oss_split = 1u;                        /* (0: the fixed split as before, for comparing in the emulator) */
-static uint32_t sounding(uint32_t i)
+static inline __attribute__((always_inline)) uint32_t sounding(uint32_t i)
 {
     const voice_t *v = &VO[i];
     return v->astage || v->fresh || v->gate_left > 0 || v->dk_n || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen));
 }
-static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float (*side)[BLK])
+RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float (*side)[BLK])
 {
     uint32_t t0;
     if (run_on[i] != core) return;
@@ -1014,10 +1015,10 @@ static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float (*side)[
         for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
         if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
         i = NVO;
-    } else voice_run(i, job_n, bus, side);
+    } else FAR(voice_run)(i, job_n, bus, side);
     if (oss_split) vcost[i] = (vcost[i] * 3u + (H->ticks() - t0)) / 4u;
 }
-static void job(uint32_t arg)                           /* (the second core) its voices, maybe the effects */
+RAMCODE static void job(uint32_t arg)                   /* (the second core) its voices, maybe the effects */
 {
     uint32_t i, t;
     (void)arg;
@@ -1025,7 +1026,7 @@ static void job(uint32_t arg)                           /* (the second core) its
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  no other is written or read) */
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
 }
-static void share(void)                                 /* (before the second core starts) who runs what */
+RAMCODE static void share(void)                         /* (before the second core starts) who runs what */
 {
     uint32_t idx[NVO + 1u], c[NVO + 1u], na = 0, i, j, load[3] = {0, 0, 0};
     if (!oss_split) {                                   /* (as before: voices 0-4, lanes 0-3 and the effects there) */
@@ -1047,7 +1048,7 @@ static void share(void)                                 /* (before the second co
     }
 }
 
-void voice_block(int32_t *out, uint32_t n)
+RAMCODE void voice_block(int32_t *out, uint32_t n)
 {
     uint32_t i, t, on1 = 0, swarms = 0;
     if (n > BLK) n = BLK;
@@ -1060,7 +1061,7 @@ void voice_block(int32_t *out, uint32_t n)
     if (g_cut) { g_cut = 0; cut_tail(); }               /* short of time: the quietest tail goes */
     VO[KEYV].trk = key_trk;
     for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
-        if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; voice_note(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
+        if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
     for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
     for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound */
         voice_t *v = &VO[i];
@@ -1077,7 +1078,7 @@ void voice_block(int32_t *out, uint32_t n)
         tw[t] += 0.55f * (float)n * (1.0f / 44100.0f); if (tw[t] >= 1.0f) tw[t] -= 1.0f;
         tf[t] += 6.3f * (float)n * (1.0f / 44100.0f); if (tf[t] >= 1.0f) tf[t] -= 1.0f;
         tape_p[t] = q_ok[t] && Q[t][S_TAPE] ? (float)Q[t][S_TAPE] * (1.0f / 127.0f)
-                    * (0.11f * sine(tw[t]) + 0.035f * sine(tf[t]) * (0.7f + 0.3f * sine(tw[t] * 3.0f))) : 0.0f;
+                    * (0.11f * sine_i(tw[t]) + 0.035f * sine_i(tf[t]) * (0.7f + 0.3f * sine_i(tw[t] * 3.0f))) : 0.0f;
         side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE));
         if (side_on[t]) swarms |= e == E_SWARM;
     }
@@ -1098,7 +1099,7 @@ void voice_block(int32_t *out, uint32_t n)
     job_n = n;
     {
         static uint32_t fxs_n;
-        if ((fxs_n++ & 3u) == 0u) fx_setup();          /* (the tempo, the knobs: read here, on this core, every 64 samples) */
+        if ((fxs_n++ & 3u) == 0u) FAR(fx_setup)();          /* (the tempo, the knobs: read here, on this core, every 64 samples) */
     }
     share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
@@ -1159,7 +1160,7 @@ void voice_block(int32_t *out, uint32_t n)
     for (i = 0; i < n && i < fx_n; i++) { mixl[i] += fxo_l[i]; mixr[i] += fxo_r[i]; }   /* the shared effects (oss_fx.c) */
     for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; fxi_g[i] = snd_g[i]; }
     fx_n = n;
-    stutter_block(mixl, mixr, n);                       /* PERFORM's STUTTER, REVERSE, HALF: the mix, held */
+    FAR(stutter_block)(mixl, mixr, n);                       /* PERFORM's STUTTER, REVERSE, HALF: the mix, held */
     for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
         float a = softclip(mixl[i]) * 32767.0f, b = softclip(mixr[i]) * 32767.0f;   /* (Q15, rounded: truncating */
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */

@@ -6,6 +6,16 @@
 #define OSS_H
 #include "hb_module.h"
 
+/* code kept in RAM (fm1-dock's .ram_text, 16 KiB, away from the flash cache): the render's inner loops. A call from
+ * flash into it, or from it out to flash, goes through a pointer (FAR): the two are beyond each other's reach */
+#ifdef OSS_TEST
+#define RAMCODE
+#define FAR(fn) (fn)
+#else
+#define RAMCODE __attribute__((section(".ram_text")))
+#define FAR(fn) HB_FAR(fn)
+#endif
+
 extern const hb_host_t *H;
 
 /* ---- the voices: one per track, each with its track's own sound (tracks[t].snd) ---- */
@@ -89,7 +99,7 @@ extern volatile uint8_t last_vel[], last_gate[];       /* each track's last note
 
 #define BLK 16u                                         /* frames between control updates */
 void voice_init(void);
-void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames, every voice, mixed */
+RAMCODE void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames, every voice, mixed */
 uint32_t voice_idle(void);                              /* every voice silent */
 /* render only: a note of track t (its sound), gate in samples; flags N_ACCENT, N_SLIDE, N_POLY (oss_eng.h); locks:
  * its own cutoff and decay (0 none, v + 1) */
@@ -447,7 +457,7 @@ int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i);
 uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint32_t hi);   /* link, amount, when... */
 int32_t live_off(uint32_t dest);                        /* the routes' sum, in the knob's own units */
 uint32_t voice_live(uint32_t t, uint32_t i);           /* track t's voice's knob i, as played */
-void voice_live_all(uint32_t t, uint8_t *q);            /* all NS of them (render: a block's sound) */
+RAMCODE void voice_live_all(uint32_t t, uint8_t *q);            /* all NS of them (render: a block's sound) */
 
 /* the sequencer's clock, for synced modulators: 16ths since PLAY (or free, at the tempo, when stopped) */
 float seq_clock(void);

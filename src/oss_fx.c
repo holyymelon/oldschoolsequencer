@@ -95,7 +95,7 @@ const char *fx_value(uint32_t i, uint32_t v, char *b)
     return b;
 }
 
-static float sat(float x)                               /* a ceiling at 1: untouched below 0.75, bending softly above */
+static inline __attribute__((always_inline)) float sat(float x)                               /* a ceiling at 1: untouched below 0.75, bending softly above */
 {
     float a = x < 0.0f ? -x : x;
     if (a <= 0.75f) return x;
@@ -103,8 +103,8 @@ static float sat(float x)                               /* a ceiling at 1: untou
     a = 0.75f + 0.25f * a / (0.25f + a);
     return x < 0.0f ? -a : a;
 }
-static int16_t q16(float x) { x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x; return (int16_t)(x * 32767.0f); }   /* (toward 0: tails end) */
-static float psin(float ph)                             /* a sine from a parabola, ph in cycles */
+static inline __attribute__((always_inline)) int16_t q16(float x) { x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x; return (int16_t)(x * 32767.0f); }   /* (toward 0: tails end) */
+static inline __attribute__((always_inline)) float psin(float ph)                             /* a sine from a parabola, ph in cycles */
 {
     float x;
     ph -= (float)(int32_t)ph;
@@ -134,7 +134,7 @@ static void delay_setup(void)                           /* once a block: the tim
     dhpc = 6.2832f * (tone > 0.0f ? 40.0f * ex2(tone * 5.5f) : 30.0f) / HALF;
     if (dlpc > 1.0f) dlpc = 1.0f;
 }
-static void delay_step(float x, float *ol, float *or_)
+static inline __attribute__((always_inline)) void delay_step(float x, float *ol, float *or_)
 {
     float rp, fr, a[2], fb[2], w[2];
     uint32_t i0, i1, c;
@@ -195,7 +195,7 @@ static void reverb_setup(void)
         slpc = 0.08f + 0.9f * t * t;
     }
 }
-static float sread(float d)
+static inline __attribute__((always_inline)) float sread(float d)
 {
     float rp = (float)sw_ - d, fr;
     uint32_t i0, i1;
@@ -203,7 +203,7 @@ static float sread(float d)
     i0 = (uint32_t)rp & (SLEN - 1u); i1 = (i0 + 1u) & (SLEN - 1u); fr = rp - (float)(uint32_t)rp;
     return ((float)sbuf[i0] + (float)(sbuf[i1] - sbuf[i0]) * fr) * (1.0f / 32768.0f);
 }
-static void shimmer_step(float m)                       /* the reverb's output in; what goes back in: sfb, next sample */
+static inline __attribute__((always_inline)) void shimmer_step(float m)                       /* the reverb's output in; what goes back in: sfb, next sample */
 {
     float d2, g1, g2, y;
     sbuf[sw_] = q16(sat(m));
@@ -218,7 +218,7 @@ static void shimmer_step(float m)                       /* the reverb's output i
     slp += slpc * (y - slp);
     sfb = slp * samt;
 }
-static float rread(uint32_t i, float d)
+static inline __attribute__((always_inline)) float rread(uint32_t i, float d)
 {
     uint32_t len = RLEN[i] + RPAD, i0, i1;
     float rp = (float)rpos[i] - d, fr;
@@ -228,7 +228,7 @@ static float rread(uint32_t i, float d)
     i1 = i0 + 1u < len ? i0 + 1u : 0u;
     return ((float)rbuf[rbase[i] + i0] + (float)(rbuf[rbase[i] + i1] - rbuf[rbase[i] + i0]) * fr) * (1.0f / 32768.0f);
 }
-static void reverb_step(float x, float *ol, float *or_)
+static inline __attribute__((always_inline)) void reverb_step(float x, float *ol, float *or_)
 {
     float a[RN], s = 0.0f;
     uint32_t i;
@@ -273,7 +273,7 @@ static void chorus_setup(void)
     cinc = rate_hz(fxs[X_CRATE]) / 44100.0f;
     cfbg = ((float)fxs[X_CFEED] - 50.0f) * 0.018f;      /* -0.9 .. 0.9 */
 }
-static float cread(float d)
+static inline __attribute__((always_inline)) float cread(float d)
 {
     float rp = (float)cw - d, fr;
     uint32_t i0, i1;
@@ -290,8 +290,8 @@ static uint32_t gw_, gnext, grnd = 0x2468ACE1u, gfrz, gidle = 0xFFFFFFFFu;   /* 
 static struct { float pos, inc, gl, gr; uint32_t age, len; } grn[NGR];
 static float gsize, gint, gscat, gback, gwash, glev;
 static const float GRATIO[9] = {0.25f, 0.5f, 0.66742f, 1.0f, 1.49831f, 2.0f, 4.0f, 1.0f, 1.0f};
-static uint32_t grand(void) { grnd ^= grnd << 13; grnd ^= grnd >> 17; grnd ^= grnd << 5; return grnd; }
-static float gfrac(void) { return (float)(grand() >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
+static inline __attribute__((always_inline)) uint32_t grand(void) { grnd ^= grnd << 13; grnd ^= grnd >> 17; grnd ^= grnd << 5; return grnd; }
+static inline __attribute__((always_inline)) float gfrac(void) { return (float)(grand() >> 8) * (1.0f / 16777216.0f); }   /* 0..1 */
 static void grains_setup(void)
 {
     gsize = grain_ms(fxs[X_GSIZE]) * (HALF / 1000.0f);
@@ -300,7 +300,7 @@ static void grains_setup(void)
     gscat = (float)fxs[X_GSCAT] * 0.01f; gback = (float)fxs[X_GBACK]; gwash = (float)fxs[X_GWASH] * 0.01f;
     glev = (float)fxs[X_GLEVEL] * 0.01f; gfrz = fxs[X_GFREEZE];
 }
-static void grain_new(void)
+static inline __attribute__((always_inline)) void grain_new(void)
 {
     static const float OCT[3] = {0.5f, 1.0f, 2.0f}, FIF[4] = {1.0f, 1.49831f, 2.0f, 0.5f};
     uint32_t k, pi = fxs[X_GPITCH] < 9u ? fxs[X_GPITCH] : 3u;
@@ -320,7 +320,7 @@ static void grain_new(void)
     grn[k].len = (uint32_t)len; grn[k].age = 0;
     grn[k].gl = 0.55f * (1.0f - p); grn[k].gr = 0.55f * (1.0f + p);
 }
-static void grains_step(float x, float *ol, float *or_)
+static inline __attribute__((always_inline)) void grains_step(float x, float *ol, float *or_)
 {
     uint32_t k;
     float l = 0.0f, r = 0.0f;
@@ -349,20 +349,24 @@ static const float HB[HBN] = {0.31523838f, -0.0972097848f, 0.0497928086f, -0.027
                               -0.00806024406f, 0.00379279199f, -0.00151536255f, 0.0004541708f, -0.0000624727887f};
 static float hx[3][64], hu[2][64];                      /* in: the delay's, the reverb's, the grains' sends; out: left, right */
 static uint32_t hxp, hup;
-static float down2(const float *x, uint32_t p)          /* x[p] the newest: the half-rate sample centred 19 back */
-{
+static inline __attribute__((always_inline)) float down2_i(const float *x, uint32_t p)   /* x[p] the newest: the half-rate */
+{                                                                                            /* sample centred 19 back */
     uint32_t c = p - 19u, i;
     float y = 0.5f * x[c & 63u];
     for (i = 0; i < HBN; i++) y += HB[i] * (x[(c - 2u * i - 1u) & 63u] + x[(c + 2u * i + 1u) & 63u]);
     return y;
 }
-static float up2(const float *u, uint32_t m)            /* u[m] the newest: the full-rate sample between u[m-10] and u[m-9] */
-{
+static inline __attribute__((always_inline)) float up2_i(const float *u, uint32_t m)   /* u[m] the newest: the full-rate */
+{                                                                                          /* sample between u[m-10] and u[m-9] */
     uint32_t i;
     float y = 0.0f;
     for (i = 0; i < HBN; i++) y += HB[i] * (u[(m - 10u - i) & 63u] + u[(m - 9u + i) & 63u]);
     return 2.0f * y;
 }
+static float down2(const float *x, uint32_t p) { return down2_i(x, p); }   /* (the flash's: STUTTER) */
+static float up2(const float *u, uint32_t m) { return up2_i(u, m); }
+RAMCODE static float down2r(const float *x, uint32_t p) { return down2_i(x, p); }   /* (the effects', in RAM) */
+RAMCODE static float up2r(const float *u, uint32_t m) { return up2_i(u, m); }
 
 /* ---- all three ---- */
 static uint32_t ph, quiet;
@@ -372,7 +376,7 @@ void fx_setup(void)                                     /* render, before fx_blo
 {
     delay_setup(); reverb_setup(); chorus_setup(); grains_setup();
 }
-void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gs, uint32_t n)
+RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gs, uint32_t n)
 {
     uint32_t i, in = 0, out = 0, grun;
     float dl = (float)fxs[X_DLEVEL] * 0.01f, rl = (float)fxs[X_RLEVEL] * 0.012f, cl = (float)fxs[X_CLEVEL] * 0.01f,
@@ -389,13 +393,13 @@ void fx_block(float *l, float *r, const float *d, const float *rv, const float *
         hx[0][hxp] = d[i]; hx[1][hxp] = rv[i]; hx[2][hxp] = gs[i];
         if (ph) {                                       /* the second of a pair: the half-rate effects */
             float yl, yr, el, er, gl = 0.0f, gr = 0.0f;
-            if (grun) grains_step(down2(hx[2], hxp), &gl, &gr);
-            delay_step(down2(hx[0], hxp), &yl, &yr);
-            reverb_step(down2(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
+            if (grun) grains_step(down2r(hx[2], hxp), &gl, &gr);
+            delay_step(down2r(hx[0], hxp), &yl, &yr);
+            reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
             hup = (hup + 1u) & 63u;
             hu[0][hup] = yl * dl + el * rl + gl * glev; hu[1][hup] = yr * dl + er * rl + gr * glev;
             ol = hu[0][(hup - 10u) & 63u]; or_ = hu[1][(hup - 10u) & 63u];
-        } else { ol = up2(hu[0], hup); or_ = up2(hu[1], hup); }
+        } else { ol = up2r(hu[0], hup); or_ = up2r(hu[1], hup); }
         ph ^= 1u;
         cph += cinc; if (cph >= 1.0f) cph -= 1.0f;      /* the chorus */
         cy[0] = cread(cbase + cdepth * (0.5f + 0.5f * psin(cph)));
