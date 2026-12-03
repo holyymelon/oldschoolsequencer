@@ -23,24 +23,25 @@ static const char *const SYNC_NAME[16] = {
     "1.5 BARS", "2 BARS", "3 BARS", "4 BARS", "6 BARS", "8 BARS", "12 BARS", "16 BARS",
 };
 
+#define KP(...) ((const knob_info_t[]){__VA_ARGS__})
 const mod_info_t MOD_INFO[M_NTYPES] = {
-    {"OFF", "NOTHING YET: ALGO CHOOSES WHAT IT IS", 0, {{0, 0, 0, 0, 0}}},
+    {"OFF", "NOTHING YET: ALGO CHOOSES WHAT IT IS", 0, KP({0, 0, 0, 0, 0})},
     {"LFO", "A WAVE, IN TIME WITH THE TEMPO (SYNC ON) OR FREE", 4,
-     {{"SHAPE", 0, 4, 0, F_SHAPE}, {"RATE", 0, 127, 72, F_RATE}, {"PHASE", 0, 99, 0, F_PCT}, {"SYNC", 0, 1, 1, F_ONOFF}}},
+     KP({"SHAPE", 0, 4, 0, F_SHAPE}, {"RATE", 0, 127, 72, F_RATE}, {"PHASE", 0, 99, 0, F_PCT}, {"SYNC", 0, 1, 1, F_ONOFF})},
     {"S&H", "A NEW RANDOM VALUE EACH TIME; LOCK KEEPS THEM, SO A LOOP OF LENGTH VALUES COMES BACK", 4,
-     {{"RATE", 0, 15, 3, F_STEPS}, {"SMOOTH", 0, 100, 0, F_PCT}, {"LOCK", 0, 100, 0, F_PCT}, {"LENGTH", 1, 16, 8, F_NUM}}},
+     KP({"RATE", 0, 15, 3, F_STEPS}, {"SMOOTH", 0, 100, 0, F_PCT}, {"LOCK", 0, 100, 0, F_PCT}, {"LENGTH", 1, 16, 8, F_NUM})},
     {"ENV", "AN ENVELOPE, STARTED BY A TRACK'S NOTES", 3,
-     {{"TRACK", 0, 7, 0, F_TRACK}, {"ATTACK", 0, 127, 0, F_MS}, {"DECAY", 0, 127, 70, F_MS}}},
+     KP({"TRACK", 0, 7, 0, F_TRACK}, {"ATTACK", 0, 127, 0, F_MS}, {"DECAY", 0, 127, 70, F_MS})},
     {"STEP", "ITS OWN 16 VALUES, ONE EACH TIME (SEL: SET THEM)", 3,
-     {{"RATE", 0, 15, 0, F_STEPS}, {"LENGTH", 1, 16, 8, F_NUM}, {"SMOOTH", 0, 100, 0, F_PCT}}},
+     KP({"RATE", 0, 15, 0, F_STEPS}, {"LENGTH", 1, 16, 8, F_NUM}, {"SMOOTH", 0, 100, 0, F_PCT})},
     {"CHAOS", "A RESTLESS LINE THAT NEVER REPEATS", 3,
-     {{"RATE", 0, 127, 70, F_HZ}, {"CHAOS", 0, 100, 80, F_PCT}, {"SMOOTH", 0, 100, 50, F_PCT}}},
+     KP({"RATE", 0, 127, 70, F_HZ}, {"CHAOS", 0, 100, 80, F_PCT}, {"SMOOTH", 0, 100, 50, F_PCT})},
     {"VELOCITY", "THE VELOCITY OF A TRACK'S LAST NOTE", 2,
-     {{"TRACK", 0, 7, 0, F_TRACK}, {"SMOOTH", 0, 100, 20, F_PCT}}},
+     KP({"TRACK", 0, 7, 0, F_TRACK}, {"SMOOTH", 0, 100, 20, F_PCT})},
     {"MIDI CC", "A CONTROLLER FROM MIDI IN (THE MOD WHEEL IS 1)", 2,
-     {{"NUMBER", 0, 127, 1, F_NUM}, {"SMOOTH", 0, 100, 30, F_PCT}}},
+     KP({"NUMBER", 0, 127, 1, F_NUM}, {"SMOOTH", 0, 100, 30, F_PCT})},
     {"PRESSURE", "HOW HARD YOU PRESS A KEY YOU HOLD (THE KEYS THAT SENSE IT)", 1,
-     {{"SMOOTH", 0, 100, 30, F_PCT}}},
+     KP({"SMOOTH", 0, 100, 30, F_PCT})},
 };
 
 modl_t mods[NMOD];
@@ -285,7 +286,7 @@ const char *dest_name(uint32_t d, char *b)
         const mod_info_t *mi = slot_info(kind, s->type);
         p = a < NTRACK ? put_u(put_s(p, "TRACK "), a + 1u) : put_u(put_s(p, "LANE "), a - NTRACK + 1u);
         p = put_s(put_s(p, " "), mi->name);
-        if (c < 8u) put_s(put_s(p, " "), mi->p[c].name);
+        if (c < 8u) put_s(put_s(p, " "), c < mi->np ? mi->p[c].name : "?");
         else put_s(p, c == DP_LINK ? " LINK" : c == DP_AMOUNT ? " LINK AMOUNT" : c == DP_WHEN ? " WHEN" : c == DP_EVERY ? " EVERY" : " CHANCE");
         break;
     }

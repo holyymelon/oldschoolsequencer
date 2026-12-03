@@ -635,37 +635,6 @@ uint32_t lane_of_note(uint32_t note)
     }
 }
 
-/* ---- a sound saved before (one subtractive voice, 20 knobs: saw, pulse, sub, noise; width, its LFO, the sub's
- * octave, level; cutoff, resonance, envelope, keyboard; attack, decay, sustain, release; LFO rate, LFO to the
- * filter, glide, amp on the gate) ---- */
-enum { O_SAW, O_PULSE, O_SUB, O_NOISE, O_PW, O_PWM, O_SUBOCT, O_LEVEL, O_CUT, O_RES, O_ENV, O_KEY, O_A, O_D, O_S, O_R,
-       O_LRATE, O_LFLT, O_GLIDE, O_VCA, O_N };
-
-void sound_from_old(const uint8_t *old, uint8_t *snd)
-{
-    uint32_t i, sw = old[O_SAW], pu = old[O_PULSE];
-    for (i = 0; i < 16u; i++) snd[i] = DEF_COMMON[i];
-    sound_engine(snd, E_ANALOG);
-    snd[A_WAVE1] = 0; snd[A_WAVE2] = 1; snd[A_TUNE2] = 64; snd[A_DETUNE2] = 64;
-    snd[A_MIX] = (uint8_t)(sw + pu ? pu * 127u / (sw + pu) : 0u);
-    snd[A_SHAPE2] = old[O_PW]; snd[A_L2SHAPE] = old[O_PWM]; snd[A_L2RATE] = old[O_LRATE];
-    snd[A_SUB] = old[O_SUB]; snd[A_NOISE] = old[O_NOISE]; snd[S_LEVEL] = old[O_LEVEL];
-    snd[A_FTYPE] = 1; snd[A_CUTOFF] = old[O_CUT]; snd[A_RES] = old[O_RES]; snd[A_FENV] = (uint8_t)(64u + old[O_ENV] / 2u);
-    snd[A_KEY] = old[O_KEY];
-    snd[A_FA] = snd[A_AA] = old[O_A]; snd[A_FD] = snd[A_AD] = old[O_D]; snd[A_FS] = snd[A_AS] = old[O_S];
-    snd[A_FR] = snd[A_AR] = old[O_R];
-    if (old[O_VCA] >= 64u) { snd[A_AA] = 0; snd[A_AS] = 127; snd[A_AR] = 5; }
-    snd[A_L1RATE] = old[O_LRATE]; snd[A_L1CUT] = (uint8_t)(old[O_LFLT] * 36u / 48u); snd[S_GLIDE] = old[O_GLIDE];
-    for (i = 0; i < NS; i++) if (snd[i] > 127u) snd[i] = 127u;
-}
-
-uint32_t sound_old_param(uint32_t p)
-{
-    static const uint8_t MAP[O_N] = {A_MIX, A_MIX, A_SUB, A_NOISE, A_SHAPE2, A_L2SHAPE, A_SUB, S_LEVEL, A_CUTOFF, A_RES,
-                                     A_FENV, A_KEY, A_AA, A_AD, A_AS, A_AR, A_L1RATE, A_L1CUT, S_GLIDE, A_AS};
-    return p < O_N ? MAP[p] : A_CUTOFF;
-}
-
 /* ---- one oscillator's wave, for the drawings (the voice's own are band-limited) ---- */
 static float fold(float x)                             /* folded back into -1..1 */
 {

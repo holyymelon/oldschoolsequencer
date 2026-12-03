@@ -97,9 +97,10 @@ static float psin(float ph)                             /* a sine from a parabol
 #define HALF 22050.0f
 
 /* ---- the delay ---- */
-#define DLEN 16384u
+#define DLEN 8192u                                      /* (kept at a quarter of the rate: 0.74 s, in half the room) */
 static int16_t dbuf[2][DLEN];
-static uint32_t dw;
+static uint32_t dw, dodd;                               /* where it writes; the half of a pair it's on */
+static float dacc[2];                                   /* (a pair's first half, to average with its second) */
 static float dcur = 4000.0f, dtgt = 4000.0f, dlp[2], dhp[2], dg, dwid, dlpc, dhpc;
 
 float fx_delay_time(void) { return dtgt / HALF; }       /* (seconds, as it plays: a long one folded) */
@@ -108,7 +109,7 @@ static void delay_setup(void)                           /* once a block: the tim
 {
     uint32_t k = fxs[X_DTIME] < 12u ? fxs[X_DTIME] : 11u;
     float t = seq_sixteenth() * 0.5f * (float)TIME_32[k][0] / (float)TIME_32[k][1] * 0.5f, tone = ((float)fxs[X_DTONE] - 50.0f) * 0.02f;
-    while (t > (float)(DLEN - 8u)) t *= 0.5f;           /* (too long for the line: half) */
+    while (t > (float)(2u * DLEN - 8u)) t *= 0.5f;      /* (too long for the line: half) */
     dtgt = t < 8.0f ? 8.0f : t;
     dg = (float)fxs[X_DFEED] * 0.01f;
     dwid = (float)fxs[X_DWIDTH] * 0.01f;
@@ -121,7 +122,7 @@ static void delay_step(float x, float *ol, float *or_)
     float rp, fr, a[2], fb[2], w[2];
     uint32_t i0, i1, c;
     dcur += (dtgt - dcur) * 0.0008f;                    /* a new time: glides there, like tape */
-    rp = (float)dw - dcur;
+    rp = ((float)(2u * dw + dodd) - dcur - 0.5f) * 0.5f;   /* (the line's samples: each a pair of these) */
     if (rp < 0.0f) rp += (float)DLEN;
     i0 = (uint32_t)rp & (DLEN - 1u); i1 = (i0 + 1u) & (DLEN - 1u); fr = rp - (float)(uint32_t)rp;
     for (c = 0; c < 2u; c++) a[c] = ((float)dbuf[c][i0] + (float)(dbuf[c][i1] - dbuf[c][i0]) * fr) * (1.0f / 32768.0f);
@@ -134,8 +135,11 @@ static void delay_step(float x, float *ol, float *or_)
     }
     w[0] = x * (0.5f + 0.5f * dwid) + dg * fb[0];        /* (wide: it starts on the left) */
     w[1] = x * (0.5f - 0.5f * dwid) + dg * fb[1];
-    dbuf[0][dw] = q16(sat(w[0])); dbuf[1][dw] = q16(sat(w[1]));
-    dw = (dw + 1u) & (DLEN - 1u);
+    if (!dodd) { dacc[0] = w[0]; dacc[1] = w[1]; dodd = 1u; }   /* a pair, averaged: the line at a quarter of the rate */
+    else {                                              /* (its top above ~5 kHz rolls off: darker, like tape) */
+        dbuf[0][dw] = q16(sat(0.5f * (dacc[0] + w[0]))); dbuf[1][dw] = q16(sat(0.5f * (dacc[1] + w[1])));
+        dw = (dw + 1u) & (DLEN - 1u); dodd = 0;
+    }
     *ol = a[0]; *or_ = a[1];
 }
 
@@ -336,6 +340,7 @@ void fx_clear(void)                                     /* every tail, gone */
 {
     uint32_t i;
     for (i = 0; i < DLEN; i++) dbuf[0][i] = dbuf[1][i] = 0;
+    dacc[0] = dacc[1] = 0.0f; dodd = 0;
     for (i = 0; i < sizeof rbuf / sizeof rbuf[0]; i++) rbuf[i] = 0;
     for (i = 0; i < sizeof abuf / sizeof abuf[0]; i++) abuf[i] = 0.0f;
     for (i = 0; i < CLEN; i++) cbuf[i] = 0;

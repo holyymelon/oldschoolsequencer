@@ -1473,7 +1473,7 @@ static void paint_slots(void)
             const route_t *rt = &routes[r];
             char nm[16], b2[40], *q = b2;
             if (!rt->src || (rt->dest & 0xFFF0u) != (dest_slot(ed(), slot_index(kind, idx), 0) & 0xFFF0u) || (rt->dest & 15u) >= 8u) continue;
-            q = cat(q, mod_name(rt->src - 1u, nm)); q = cat(q, " > "); cat(q, mi->p[rt->dest & 7u].name);
+            q = cat(q, mod_name(rt->src - 1u, nm)); q = cat(q, " > "); cat(q, (rt->dest & 7u) < mi->np ? mi->p[rt->dest & 7u].name : "?");
             say(4, y, b2, C0);
             amount_str(b2, rt->amount);
             say_r(236, y, b2, C0);
@@ -2665,6 +2665,7 @@ uint32_t ui_pulse(void) { return pulse; }
 void ui_draw(uint32_t full)
 {
     uint32_t now = H->ms();
+    if (sel < NTRACK && pic_track != sel) { pic_track = (uint8_t)sel; seq_preview(); }   /* (another track on show: its pictures) */
     if (now - scope_ms >= 55u) {                        /* the modulators, for their pictures */
         uint32_t m;
         scope_ms = now;

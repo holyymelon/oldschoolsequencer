@@ -78,8 +78,6 @@ enum { OH_NONE, OH_PICKED, OH_TAKEN, OH_ROLLED };
 extern uint8_t other_snd[8][NS], other_how[8];         /* (8: NTRACK) */
 int mine_other(uint32_t s, uint8_t *snd, uint8_t *how); /* slot s's OTHER, if it has one (0) */
 uint32_t sound_preset_of(const char *name);            /* (its number; the demo's sounds) */
-void sound_from_old(const uint8_t *old, uint8_t *snd);  /* a sound saved before (20 knobs, one subtractive voice) */
-uint32_t sound_old_param(uint32_t p);                   /* an old knob's place now (modulation routes) */
 extern const float FM_RATIO[18];
 float osc_shape(uint32_t wave, float t, float shape);   /* one oscillator, no band limit (the screen's drawings) */
 extern volatile uint8_t now_note[], now_gate[], played[];   /* what each track's voices play now, for the screens */
@@ -203,7 +201,7 @@ int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2);  /* into t2's
 int fs_takes(uint32_t which, uint32_t st, uint32_t len);   /* FX STEPS: does it take step st */
 /* what each module did at each step, as the steps last ran (or would run, stopped): for the modules' pictures */
 enum { FD_NONE, FD_SAME, FD_CHANGED, FD_ADDED, FD_DROPPED, FD_MORE };   /* an FX: off, on but no change, ... more notes */
-#define NPIC (NTRACK + 1u)                              /* (the tracks', and one row: the drum lane on show, kit_pic) */
+#define NPIC 2u                                         /* (two rows: the track on show, pic_track; the drum lane on show, kit_pic) */
 extern uint8_t own_hit[NPIC][NRH][MAXSTEP / 8u];       /* a rhythm module's own hits (before its links) */
 extern uint8_t own_note[NPIC][NPI][MAXSTEP];           /* a pitch module's own note (REST: none) */
 extern uint8_t fx_did[NPIC][NFX][MAXSTEP];             /* an FX's FD_* */
@@ -228,13 +226,14 @@ typedef struct { uint8_t written, played, kind, by; } disp_t;   /* a step as it 
 #define BY_TYPE(by) ((uint32_t)(by) & 63u)
 
 typedef struct {
+    const char *name; int16_t lo, hi, def; uint8_t fmt;
+    uint8_t role;                                       /* what the ENERGY and STEER macros do to it */
+    const char *const *list;                            /* F_LIST: the values' names, from lo */
+} knob_info_t;
+typedef struct {
     const char *name, *about;                           /* at most 7 letters; one line on what it does */
     uint8_t np;                                         /* knobs: 0-7 in the slot's p[]; WEIGHTS' 8-12 at its notes' end */
-    struct {
-        const char *name; int16_t lo, hi, def; uint8_t fmt;
-        uint8_t role;                                   /* what the ENERGY and STEER macros do to it */
-        const char *const *list;                        /* F_LIST: the values' names, from lo */
-    } p[13];
+    const knob_info_t *p;                               /* np of them (as many as it has, no more) */
 } mod_info_t;
 enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRACKN, F_OFFON, F_STEP48 };
 enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY; STEER moves LOCK down, WILD up */
@@ -278,6 +277,7 @@ uint32_t track_len(uint32_t t);
 extern slot_t kit_slot[NKIT];
 extern uint8_t kit_own[NKIT], lane_slot[NLANE][NSLOT];
 extern volatile uint8_t kit_pic;                        /* the lane on show (main loop sets) */
+extern volatile uint8_t pic_track;                      /* the track on show (main loop sets): its modules' pictures */
 uint32_t kit_track(void);                               /* the track that is the drum machine; NTRACK: none */
 uint32_t kit_used(void);                                /* pool slots in use */
 int kit_load(uint32_t t, uint32_t kit);                 /* main loop: a kit's sounds on the lanes, the machine on track t */

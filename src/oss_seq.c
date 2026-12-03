@@ -111,7 +111,8 @@ volatile uint8_t kit_pic;                               /* the lane on show (its
 static slot_t no_slot;                                  /* an empty place of a lane reads as this */
 
 uint32_t kit_track(void) { return set.spare[0] >= 1u && set.spare[0] <= NTRACK ? set.spare[0] - 1u : NTRACK; }
-uint32_t pic_row(uint32_t t) { return t < NTRACK ? t : t == NTRACK + kit_pic % NLANE ? NTRACK : NPIC; }
+volatile uint8_t pic_track;                             /* the track on show (its modules' pictures are kept) */
+uint32_t pic_row(uint32_t t) { return t < NTRACK ? (t == pic_track ? 0u : NPIC) : t == NTRACK + kit_pic % NLANE ? 1u : NPIC; }
 uint32_t kit_used(void) { uint32_t p, n = 0; for (p = 0; p < NKIT; p++) n += kit_own[p] != 0xFFu; return n; }
 
 slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i)
@@ -409,8 +410,9 @@ static void own(uint32_t t, uint32_t k, uint32_t st, uint32_t on)
 static void copy(void *d, const void *s, uint32_t n);
 typedef struct { lane_t l; slot_t s[NSLOT]; uint8_t has[NSLOT]; } lane_keep_t;   /* a lane, and its modules */
 typedef union { track_t t; lane_keep_t k; } keep_t;
-static keep_t undo_tr, undo_tmp;
-static track_t put_tmp;
+static keep_t undo_tr;
+static keep_t *undo_spare(void);                        /* (the save's scratch: the undo never runs during one) */
+static track_t *put_spare(void);
 static route_t undo_rt[NROUTE], undo_rtmp[NROUTE];
 static uint8_t undo_t = 0xFFu, undo_free;
 static void keep_seq(keep_t *d, uint32_t t)             /* track t (or a lane, its modules too) as it is */
@@ -444,9 +446,10 @@ static void put_track(uint32_t t, const track_t *src)   /* a whole track in: eac
     track_t *tr = &tracks[t];
     uint32_t i;
     for (i = 0; i < NSLOT; i++) slot_n(tr, i)->type = 0;
-    put_tmp = *src;
-    for (i = 0; i < NSLOT; i++) slot_n(&put_tmp, i)->type = 0;
-    copy(tr, &put_tmp, sizeof put_tmp);
+    track_t *put_tmp = put_spare();
+    *put_tmp = *src;
+    for (i = 0; i < NSLOT; i++) slot_n(put_tmp, i)->type = 0;
+    copy(tr, put_tmp, sizeof *put_tmp);
     for (i = 0; i < NSLOT; i++) slot_n(tr, i)->type = slot_n((track_t *)src, i)->type;
 }
 static void put_lane(uint32_t t, const lane_keep_t *k)  /* a lane back, its modules into the pool (as there is room) */
@@ -466,11 +469,12 @@ int seq_undo(void)
     uint32_t t = undo_t, i;
     uint8_t fr;
     if (t >= NSEQ) return -1;
-    keep_seq(&undo_tmp, t);                             /* (what's there now becomes the redo) */
+    keep_t *undo_tmp = undo_spare();
+    keep_seq(undo_tmp, t);                              /* (what's there now becomes the redo) */
     copy(undo_rtmp, routes, sizeof routes);
     if (t < NTRACK) put_track(t, &undo_tr.t); else put_lane(t, &undo_tr.k);
     for (i = 0; i < NROUTE; i++) { route_t r = undo_rt[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
-    copy(&undo_tr, &undo_tmp, sizeof undo_tr);
+    copy(&undo_tr, undo_tmp, sizeof undo_tr);
     copy(undo_rt, undo_rtmp, sizeof undo_rt);
     if (t < NTRACK) { fr = gen.free[t]; gen.free[t] = undo_free; undo_free = fr; }
     seq_preview();
@@ -1214,15 +1218,10 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
 
 /* ---- the set: settings, modulation, scenes and the song in the first flash bank, each track in one of its own (and
  * with it a lane of the drum machine and an eighth of the kit's pool) ----
- * Sets saved by earlier versions load too: OSQ4 (before each step had its own data and the key), OSQ5 (before
- * scenes), OSQ6 (before the engines: its sounds become ANALOG ones, as near as they go), OSQ7 (before the drum
- * machine: a track's slots came before its steps); what they lack starts as new. */
+ * Sets saved by the version before load too: OSQ7 (before the drum machine: a track's slots came before its steps);
+ * what it lacks starts as new. (OSQ4-6, the first versions', no longer: any set saved since is OSQ7 or OSQ8.) */
 #define SET_MAGIC 0x3851534Fu                           /* "OSQ8": the drum machine */
 #define OSQ7 0x3751534Fu
-#define OSQ6 0x3651534Fu
-#define OSQ5 0x3551534Fu
-#define OSQ4 0x3451534Fu
-#define NOLD 20u                                        /* an old sound's knobs */
 typedef struct {
     uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
     scene_t scenes[NSCENE]; song_t song[NSONG];
@@ -1238,12 +1237,6 @@ typedef struct {
 #define FX_MARK 0xF1u
 typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
 typedef char midi_fits[sizeof(struct oss_midi) <= 15u ? 1 : -1];
-typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NOLD]; } scene_old_t;
-typedef struct {                                        /* a track as OSQ4-6 kept it */
-    uint8_t len, div, dest, mute, snd[NOLD];
-    slot_t rh[NRH], pi[NPI], fx[NFX];
-    uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP], flags[MAXSTEP], miss[MAXSTEP], late[MAXSTEP], lockc[MAXSTEP], lockd[MAXSTEP];
-} track_old_t;
 typedef struct {                                        /* a track as OSQ7 kept it: its slots before its steps */
     uint8_t len, div, dest, mute, snd[NS];
     slot_t rh[NRH], pi[NPI], fx[NFX];
@@ -1268,24 +1261,23 @@ typedef struct { uint8_t ohow[MPER], osnd[MPER][NS], thow, tsnd[NS]; } morph_t;
 typedef struct { track_t tr; kitpart_t kp; mine_t mine; morph_t mo; } bank10_t;
 uint8_t other_snd[NTRACK][NS], other_how[NTRACK];
 typedef char other_sized[NTRACK == 8u ? 1 : -1];
+/* one scratch for what saving, loading and the undo need, as they never run at once (main loop): the head, a
+ * track's bank and a track as read; or the undo's two */
 static union {
-    head_t h;
-    struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; scene_old_t scenes[NSCENE];
-             song_t song[NSONG]; uint8_t spare[256]; } o6;
-    struct { uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o5;
-    struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
-} head;
-static union { bank8_t n; bank9_t m9; bank10_t m10; track7_t n7; track_old_t o; } tb;
+    struct { head_t h; union { bank8_t n; bank9_t m9; bank10_t m10; track7_t n7; } tb; track_t tbuf; } io;
+    struct { keep_t tmp; track_t put; } un;
+} scr;
+#define head (scr.io)
+#define tb (scr.io.tb)
+#define tbuf (scr.io.tbuf)
+static keep_t *undo_spare(void) { return &scr.un.tmp; }
+static track_t *put_spare(void) { return &scr.un.put; }
 static int tb_n;                                        /* (what the last load_track read) */
 static int sound_ok(const uint8_t *snd);
-static track_t tbuf;
 static modl_t lmods[NMOD];
 static route_t lroutes[NROUTE];
 static struct oss_set lset;
-#define OLD_STEPS ((uint32_t)offsetof(track_old_t, flags))   /* OSQ4-5: before each step had its own data */
-typedef char track_sizes_differ[sizeof(track7_t) - sizeof(((track7_t *)0)->xtra) != sizeof(track_old_t)
-                                && sizeof(track7_t) - sizeof(((track7_t *)0)->xtra) != OLD_STEPS
-                                && sizeof(track7_t) == sizeof(track_t) && sizeof(bank10_t) <= HB_BANK_MAX ? 1 : -1];
+typedef char track_sizes_differ[sizeof(track7_t) == sizeof(track_t) && sizeof(bank10_t) <= HB_BANK_MAX ? 1 : -1];
 
 static void copy(void *d, const void *s, uint32_t n)
 {
@@ -1387,16 +1379,7 @@ static int load_track(uint32_t t, uint32_t ver)         /* into tbuf, whole (an 
         if (n == (int)sizeof(track7_t)) copy(tbuf.xtra, tb.n7.xtra, sizeof tbuf.xtra);
         return track_ok(&tbuf);
     }
-    if (n != (int)sizeof(track_old_t) && n != (int)OLD_STEPS) return 0;
-    if (n == (int)OLD_STEPS) { uint8_t *p = (uint8_t *)&tb.o + OLD_STEPS; for (i = OLD_STEPS; i < sizeof(track_old_t); i++) *p++ = 0; }
-    for (i = 0; i < NOLD; i++) if (tb.o.snd[i] > 127u) return 0;
-    tbuf.len = tb.o.len; tbuf.div = tb.o.div; tbuf.dest = tb.o.dest; tbuf.mute = tb.o.mute;
-    sound_from_old(tb.o.snd, tbuf.snd);
-    copy(tbuf.rh, tb.o.rh, sizeof tbuf.rh); copy(tbuf.pi, tb.o.pi, sizeof tbuf.pi); copy(tbuf.fx, tb.o.fx, sizeof tbuf.fx);
-    copy(tbuf.note, tb.o.note, MAXSTEP); copy(tbuf.vel, tb.o.vel, MAXSTEP); copy(tbuf.gate, tb.o.gate, MAXSTEP);
-    copy(tbuf.flags, tb.o.flags, MAXSTEP); copy(tbuf.miss, tb.o.miss, MAXSTEP); copy(tbuf.late, tb.o.late, MAXSTEP);
-    copy(tbuf.lockc, tb.o.lockc, MAXSTEP); copy(tbuf.lockd, tb.o.lockd, MAXSTEP);
-    return track_ok(&tbuf);
+    return 0;
 }
 typedef char steps_in_a_row[offsetof(track_t, lockd) - offsetof(track_t, note) == 7u * MAXSTEP
                             && offsetof(track7_t, lockd) - offsetof(track7_t, note) == 7u * MAXSTEP ? 1 : -1];
@@ -1457,28 +1440,10 @@ int seq_load(void)
     uint32_t t, i, ver, conv, keys;
     if (!HB_HOST_HAS(H, bank_load_n)) return -1;
     if (H->bank_load(&head.h, sizeof head.h) == 0 && (head.h.magic == SET_MAGIC || head.h.magic == OSQ7)) ver = head.h.magic == SET_MAGIC ? 8 : 7;
-    else if (H->bank_load(&head.o6, sizeof head.o6) == 0 && head.o6.magic == OSQ6) ver = 6;
-    else if (H->bank_load(&head.o5, sizeof head.o5) == 0 && head.o5.magic == OSQ5) ver = 5;
-    else if (H->bank_load(&head.o4, sizeof head.o4) == 0 && head.o4.magic == OSQ4) ver = 4;
     else return -1;
     set_defaults(&lset);
-    if (ver == 4) {
-        lset.tempo = head.o4.set.tempo; lset.clock = head.o4.set.clock; lset.view = head.o4.set.view;
-        lset.swing = head.o4.set.swing; lset.ntracks = head.o4.set.ntracks;
-        copy(lmods, head.o4.mods, sizeof lmods); copy(lroutes, head.o4.routes, sizeof lroutes);
-    } else if (ver == 5) {
-        lset = head.o5.set; copy(lmods, head.o5.mods, sizeof lmods); copy(lroutes, head.o5.routes, sizeof lroutes);
-    } else if (ver == 6) {
-        lset = head.o6.set; copy(lmods, head.o6.mods, sizeof lmods); copy(lroutes, head.o6.routes, sizeof lroutes);
-    } else {
-        lset = head.h.set; copy(lmods, head.h.mods, sizeof lmods); copy(lroutes, head.h.routes, sizeof lroutes);
-    }
+    lset = head.h.set; copy(lmods, head.h.mods, sizeof lmods); copy(lroutes, head.h.routes, sizeof lroutes);
     if (ver < 8) lset.spare[0] = lset.spare[1] = 0;     /* (no drum machine then) */
-    if (ver < 7)                                        /* routes to an old sound's knob: to its place now */
-        for (i = 0; i < NROUTE; i++) {
-            uint16_t d = lroutes[i].dest;
-            if ((d >> 12) == 4u) lroutes[i].dest = (uint16_t)(0x4000u | ((d >> 5) & 7u) << 6 | sound_old_param(d & 31u));
-        }
     for (i = 0; i < NMOD; i++) if (lmods[i].type >= M_NTYPES) return -1;
     for (i = 0; i < NROUTE; i++) if (!route_ok(&lroutes[i])) return -1;
     for (t = 0; t < NTRACK; t++) if (!load_track(t, ver)) return -1;   /* all eight must be whole before any is taken */
@@ -1489,31 +1454,21 @@ int seq_load(void)
     for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
     for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
-    if (ver >= 7 && head.h.gen[31] == FX_MARK) {
+    if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
         if (gen.style >= GS_N) gen.style = 0;
         for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] >= PART_N) gen.part[i] = 0; }
     }
     midi_defaults();                                    /* MIDI: as saved, else as new */
-    if (ver >= 7 && head.h.midi[15] == FX_MARK) {
+    if (head.h.midi[15] == FX_MARK) {
         copy(&midi_cfg, head.h.midi, sizeof midi_cfg);
         for (i = 0; i < NTRACK; i++) midi_cfg.ch[i] &= 15u;
         midi_cfg.drums &= 15u; midi_cfg.clock_out = midi_cfg.clock_out != 0;
     }
     fx_defaults();                                      /* the effects: as saved, else as new */
-    if (ver >= 7 && head.h.fx[31] == FX_MARK)
+    if (head.h.fx[31] == FX_MARK)
         for (i = 0; i < X_N; i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
-    if (ver >= 7) { copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song); }
-    else if (ver == 6) {                                /* the scenes: their sounds as near as they go */
-        for (i = 0; i < NSCENE; i++) {
-            const scene_old_t *o = &head.o6.scenes[i];
-            scenes[i].used = o->used;
-            copy(scenes[i].mute, o->mute, sizeof o->mute);
-            copy(scenes[i].p, o->p, sizeof o->p);
-            for (t = 0; t < NTRACK; t++) sound_from_old(o->snd[t], scenes[i].snd[t]);
-        }
-        copy(song, head.o6.song, sizeof song);
-    } else scene_init();
+    copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song);
     if (ver < 8) kscene_init();
     keys = ver >= 8 && head.h.keys[63] == FX_MARK;      /* each track's KEY: as saved; a set from before it: FREE */
     for (t = 0; t < NTRACK; t++) {
@@ -1522,7 +1477,7 @@ int seq_load(void)
         trk_live[t] = keys ? (uint8_t)(head.h.keys[16u + t] != 0u) : 0u;
         for (i = 0; i < NSCENE; i++) scene_lock[i][t] = keys ? (uint8_t)(head.h.keys[24u + i * NTRACK + t] % KY_N) : KY_FREE;
     }
-    conv = ver < 7 || head.h.sver[15] != FX_MARK;       /* a set from before 30 s envelopes: each as long as it was */
+    conv = head.h.sver[15] != FX_MARK;       /* a set from before 30 s envelopes: each as long as it was */
     if (conv) for (i = 0; i < NSCENE; i++) for (t = 0; t < NTRACK; t++) env_convert(scenes[i].snd[t]);
     for (t = 0; t < NTRACK; t++) {
         uint32_t k, sc;

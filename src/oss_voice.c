@@ -127,6 +127,12 @@ static float lerp_tab(const float *t, uint32_t last, float x)   /* t[0..last+1],
     return t[i] + (t[i + 1u] - t[i]) * f;
 }
 
+static float sin_at(uint32_t i)                         /* the sine's i-th of 2048, from its first quarter */
+{
+    uint32_t r = i & 511u;
+    float v = i & 512u ? OSS_SINQ[512u - r] : OSS_SINQ[r];
+    return i & 1024u ? -v : v;
+}
 static float sine(float ph)                             /* ph in cycles: between the table's steps, a straight line */
 {                                                       /* (truncated, its error was a noise floor; FM multiplied it) */
     float x = ph * 2048.0f, f;
@@ -134,7 +140,7 @@ static float sine(float ph)                             /* ph in cycles: between
     if (x < (float)i) i--;                              /* (floor, below 0 too) */
     f = x - (float)i;
     {
-        float a = OSS_SIN[(uint32_t)i & 2047u], b = OSS_SIN[(uint32_t)(i + 1) & 2047u];
+        float a = sin_at((uint32_t)i & 2047u), b = sin_at((uint32_t)(i + 1) & 2047u);
         return a + (b - a) * f;
     }
 }

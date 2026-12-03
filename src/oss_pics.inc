@@ -38,7 +38,7 @@ static void blob(int32_t x, int32_t y, int32_t r, uint16_t c)   /* a dot, r 1..4
     box(x - r + 1, y - r, 2 * r - 1, 2 * r + 1, c);
     box(x - r, y - r + 1, 2 * r + 1, 2 * r - 1, c);
 }
-static uint32_t PR(uint32_t t) { uint32_t r = pic_row(t); return r < NPIC ? r : NTRACK; }   /* t's row of what the modules did */
+static uint32_t PR(uint32_t t) { uint32_t r = pic_row(t); return r < NPIC ? r : 0u; }   /* t's row of what the modules did */
 static int bit_of(const slot_t *s, uint32_t i) { i %= MAXSTEP; return (s->bits[i >> 3] >> (i & 7u)) & 1u; }
 static int own_of(uint32_t t, uint32_t k, uint32_t st) { st %= MAXSTEP; return (own_hit[PR(t)][k % NRH][st >> 3] >> (st & 7u)) & 1u; }
 static int played_at(uint32_t t, uint32_t st)

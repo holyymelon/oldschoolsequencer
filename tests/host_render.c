@@ -941,6 +941,12 @@ static void fx_test(void)                               /* the shared effects: t
     voice_all_off(); run_ms(4000, 0);
     CHECK(fx_delay_time() > 0.49f && fx_delay_time() < 0.74f, "a time too long for the line folds to half (%.2f s)", fx_delay_time());
     set.tempo = 120;
+    fxs[X_DTIME] = 8; set.tempo = 90; fxs[X_DWIDTH] = 0;   /* 1/4 at 90: two thirds of a second, the line's whole length */
+    voice_all_off(); run_ms(4000, 0); fx_clear();
+    hit(7); n = run_cap(1200);
+    for (i = 0, first = 0; i + 441u <= n; i += 441u) if (i > 4410u && rms(cap_r, i, i + 441u) > 300.0) { first = i; break; }
+    CHECK(fx_delay_time() > 0.66f && first >= 28224u && first <= 30429u, "DELAY 1/4 at 90: the echo at two thirds of a second, not folded (%.3f s)", first / 44100.0);
+    set.tempo = 120;
 
     /* the reverb: a longer DECAY, a longer tail; FOREVER holds */
     tracks[7].snd[S_DELAY] = 0; tracks[7].snd[S_REVERB] = 127;
@@ -3965,29 +3971,13 @@ int main(int argc, char **argv)
     tracks[0].mute = 1;
     down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
     CHECK(!tracks[0].mute, "SEL + SAVE: back to the saved set");
-    {                                                   /* a set saved by the version before (OSQ4): it loads */
+    {                                                   /* a set from the first versions (OSQ4): no longer loaded, nothing changes */
         static struct { uint32_t magic; struct { uint8_t tempo, clock, view, swing, ntracks; } set; modl_t mods[NMOD]; route_t routes[NROUTE]; } o4;
-        static struct { uint8_t len, div, dest, mute, snd[20]; slot_t rh[NRH], pi[NPI], fx[NFX]; uint8_t note[MAXSTEP], vel[MAXSTEP], gate[MAXSTEP]; } ot;
-        uint32_t old = (uint32_t)sizeof ot, t;          /* (a track then: a 20-knob sound, no step data) */
+        uint8_t keep0 = tracks[0].note[0], tempo0 = set.tempo;
         memset(&o4, 0, sizeof o4);
-        o4.magic = 0x3451534Fu; o4.set.tempo = 97; o4.set.ntracks = 3; o4.set.view = VIEW_BARS;
-        memcpy(o4.mods, mods, sizeof mods);
-        o4.routes[0].src = 1; o4.routes[0].amount = 20; o4.routes[0].dest = 0x4000u | 8u;   /* an old route: track 1's cutoff */
+        o4.magic = 0x3451534Fu; o4.set.tempo = 97; o4.set.ntracks = 3;
         memcpy(bank, &o4, sizeof o4); bank_n = sizeof o4;
-        for (t = 0; t < NTRACK; t++) {
-            memset(&ot, 0, sizeof ot);
-            ot.len = tracks[t].len; ot.div = tracks[t].div; ot.dest = tracks[t].dest;
-            ot.snd[0] = 90; ot.snd[8] = 33; ot.snd[7] = 100;   /* saw 90, cutoff 33, level 100 */
-            memcpy(ot.rh, tracks[t].rh, sizeof ot.rh); memcpy(ot.pi, tracks[t].pi, sizeof ot.pi); memcpy(ot.fx, tracks[t].fx, sizeof ot.fx);
-            memcpy(ot.note, tracks[t].note, MAXSTEP); memcpy(ot.vel, tracks[t].vel, MAXSTEP); memcpy(ot.gate, tracks[t].gate, MAXSTEP);
-            memcpy(banks[t + 1], &ot, old); banks_n[t + 1] = old;
-        }
-        tracks[0].flags[0] = 3;
-        CHECK(seq_load() == 0 && set.tempo == 97 && set.ntracks == 3 && set.mood == 2, "a set saved before (OSQ4) loads: its tempo, the key new");
-        CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].flags[0] == 0 && tracks[0].note[0] == 48, "its tracks too, each step's own data new");
-        CHECK(tracks[0].snd[S_ENGINE] == E_ANALOG && tracks[0].snd[A_CUTOFF] == 33 && tracks[0].snd[A_MIX] == 0 && tracks[0].snd[S_LEVEL] == 100,
-              "an old sound: ANALOG, its cutoff and level, the saw (%u %u)", tracks[0].snd[A_CUTOFF], tracks[0].snd[A_MIX]);
-        CHECK(routes[0].dest == (0x4000u | A_CUTOFF), "an old route to the cutoff: to the cutoff now (%04X)", routes[0].dest);
+        CHECK(seq_load() != 0 && set.tempo == tempo0 && tracks[0].note[0] == keep0, "a set from the first versions (OSQ4): not loaded, the set as it was");
         set.tempo = 120; set.ntracks = 4;
         down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
     }
