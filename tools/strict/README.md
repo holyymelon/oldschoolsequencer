@@ -29,8 +29,8 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 |---|---|---|
 | the demo, playing | 106-155 %, ~100 overruns in 6 s | 53-68 %, none |
 | the drum machine, 4 lanes x RATCHET ECHO GRACE GHOSTS, with the demo (KIT_HEAVY) | 172-185 %, ~50 overruns a second | up to 90 %, none |
-| HOME > GENERATE, 8 tracks, COMPLEX 100, DENSITY 70: IDM / TECHNO / ACID / RANDOM | | 86-99 / 88-99 / 86-98 / 81-95 %, 0-1 overruns in 18 s |
-| the same, AMBIENT (swarms, resonators, textures) | 95-106 %, 11 overruns | 95-105 %, 8 overruns in 18 s |
+| HOME > GENERATE, 8 tracks, COMPLEX 100, DENSITY 70: IDM / TECHNO / ACID / RANDOM | | 86-95 (2b5c962) / 88-99 / 86-98 / 81-95 %, 0-1 overruns in 18 s |
+| the same, AMBIENT (swarms, resonators, textures) | 95-106 %, 11 overruns | 89-111 %, 2 overruns in 20 s (2b5c962: the guard sooner) |
 | the same, IDM with ENDLESS every 4 bars | | 86-100 %, 1 overrun |
 | STRESS (HARMONY, ECHO, CHORDS on a SWARM, the kit, MIDI out, ENERGY full, BURST held) | | 99-113 %, a few overruns |
 
