@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* OLDSCHOOL's shared effects. Every track sends to them (ENV > SENDS); GLO > EFFECTS sets them.
  *   DELAY   an echo at the tempo, left and right taking turns (WIDTH), its TONE inside the loop.
- *           At half the rate (22 kHz) in 16-bit lines: 0.74 s a side; a longer time folds to half.
+ *           Run at 22 kHz, its 16-bit lines kept at 11 kHz (each pair averaged): 0.74 s a side, the echoes
+ *           a little darker each time round; a longer time folds to half.
  *   REVERB  eight delay lines feeding each other through a Householder matrix, damped (TONE), slowly moving
  *           (MOTION) so it doesn't ring like metal; four allpasses blur what comes in. 22 kHz, 16-bit lines.
  *           DECAY all the way: FOREVER, what's in it stays and nothing new gets in.
