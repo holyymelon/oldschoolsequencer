@@ -98,7 +98,9 @@ extern volatile uint8_t now_note[], now_gate[], played[];   /* what each track's
 extern volatile uint32_t voice_count[];                /* notes each track has started (the tests count them) */
 extern volatile uint8_t last_vel[], last_gate[];       /* each track's last note: its velocity, its length (1/48 step) */
 
+#ifndef BLK
 #define BLK 16u                                         /* frames between control updates */
+#endif
 void voice_init(void);
 RAMCODE void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames, every voice, mixed */
 uint32_t voice_idle(void);                              /* every voice silent */

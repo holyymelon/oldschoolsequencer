@@ -3952,6 +3952,12 @@ static void bench(void)
     else if (!strcmp(w, "kit8")) { bench_kit(8, 0, 0, 0); bench_run("kit, 8 lanes every 16th", secs); }
     else if (!strcmp(w, "kit4")) { bench_kit(4, 0, 0, 0); bench_run("kit, 4 lanes every 16th", secs); }
     else if (!strcmp(w, "kit4h")) { bench_kit(4, HEAVY, 4, 4); bench_run("kit, 4 lanes x RATCHET ECHO GRACE GHOSTS", secs); }
+    else if (!strcmp(w, "info")) {                       /* (the demo's tracks: where ENV's PRESETS starts, how far the kits) */
+        uint32_t t;
+        seq_demo();
+        for (t = 0; t < 4u; t++) printf("track %u: preset %u (pos %u)\n", t + 1u, tracks[t].snd[S_PRESET], tracks[t].snd[S_PRESET] ? sound_pos(tracks[t].snd[S_PRESET] - 1u) : 0u);
+        printf("sounds %u, kits %u\n", sound_npresets(), kit_count());
+    }
     else if (!strcmp(w, "idle")) { bench_kit(0, 0, 0, 0); bench_run("kit, nothing playing", secs); }
     else { uint8_t one[1]; char nm[64]; one[0] = (uint8_t)atoi(w); bench_kit(4, one, 1, 4); snprintf(nm, sizeof nm, "kit, 4 lanes x %s", FX_INFO[one[0]].name); bench_run(nm, secs); }
 }

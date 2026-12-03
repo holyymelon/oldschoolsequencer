@@ -96,25 +96,27 @@ SHOTS = [
     ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
-    ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ)),
-    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ)
+    ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)),
+    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)
      + [f"1450:{SEL}", "1500:e6:2", f"1560:{SEL}^"]
      + press(1700, EDIT)),
-    ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, HOME)),
+    ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, HOME)),
 ]
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
 # CHORDS (the whole chord) in its third pitch slot and HALO (a SWARM: thinned as the chord piles up), track 4 the drum
-# machine (a kit: 8 lanes on voices of their own);
+# machine (a kit: 8 lanes on voices of their own; PRESETS back 13 from its sound: the first kit, however many sounds);
 # GLO > MIDI: track 4 and track 1 to BOTH (MIDI out from render, the clock too); then HOME > PERFORM, ENERGY full and
 # BURST held
-STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + ["700:e6:25", "900:e2:4"]
-                      + ["1100:e1:1"] + press(1300, BLACK[2]) + ["1500:e6:12"]
-                      + ["1700:e1:1"] + press(1900, EDIT) + press(2100, BLACK[7]) + ["2300:e6:8", "2500:e4:4"]
-                      + press(2550, ENV) + ["2600:e6:18"] + ["2620:e1:1", "2650:e6:33"]
-                      + press(2700, GLO) + press(2800, GLO) + ["2900:e3:2", "2950:e1:-3", "3000:e3:2"]
-                      + press(3100, HOME) + press(3300, HOME) + ["3500:e2:100"] + press(3700, PLAY) + hold(3900, WHITE[6]), 900)
-STRESS_MS = 12000
+# (the pickers come in groups: a quick turn jumps one; one click at a time, 200 ms apart, moves one)
+def clicks(t, e, n): return [f"{t + 200 * i}:e{e}:{1 if n > 0 else -1}" for i in range(abs(n))]
+STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + clicks(700, 6, 8) + ["2400:e2:4"]   # HARMONY
+                      + ["2600:e1:1"] + press(2800, BLACK[2]) + clicks(3000, 6, 19)              # ECHO
+                      + ["6900:e1:1"] + press(7100, EDIT) + press(7300, BLACK[7]) + clicks(7500, 6, 13) + ["10200:e4:4"]   # CHORDS
+                      + press(10250, ENV) + ["10300:e6:18"] + ["10800:e1:1", "11000:e6:-13"]   # (a turn's clicks
+                      + press(11500, GLO) + press(11600, GLO) + ["11700:e3:2", "11900:e1:-3", "12100:e3:2"]   # come in over
+                      + press(12300, HOME) + press(12500, HOME) + ["12700:e2:100"] + press(13300, PLAY) + hold(13500, WHITE[6]), 900)   # time)
+STRESS_MS = 21500
 # (the scripts after RUN were written for a PLAY at 0.6 s: they move on with it)
 SHOTS = [(n, RUN + later(k[len(RUN):], DEMO_MS) if k[:len(RUN)] == RUN else k, *ms) for (n, k, *ms) in SHOTS]
 SHOT_MS = 3500
