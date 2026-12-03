@@ -65,6 +65,11 @@ jobs:
           cp fm1-dock/build/oldschool.fwsc fm1-dock/build/oldschool.syms out/
           cp fm1-dock/build/modules/oldschool.dock out/
           cp oss/build/host/oldschool.wav out/host-test.wav
+          # the module's symbols (each link of it), for profiles in the emulator
+          for e in fm1-dock/build/modules/oldschool/*.elf; do
+            [ -f "$e" ] && "$HOME/.jieli/toolchain/common/bin/objdump" -t "$e" > "out/oldschool-$(basename "$e" .elf).syms" || true
+          done
+          ls fm1-dock/build/modules/oldschool/ || true
           ls -la out
 
       # The screens and the sound from fm1-emu's emulator (joakimeriksson/fm1-emu): its latest Linux release,

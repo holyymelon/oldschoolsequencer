@@ -6,10 +6,13 @@
  * and modulators, OCT as step pages, PRESETS, SEL's shortcuts, LFO + a knob, SAVE held, REC; every screen, every
  * knob to both ends, the sound (no clipping, a voice that falls silent). Pictures of every screen: build/host/.
  *
- *   tests/run_host.sh [path to fm1-dock]      (the module's sources are built with flags that refuse double) */
+ *   tests/run_host.sh [path to fm1-dock]      (the module's sources are built with flags that refuse double)
+ *   OSS_BENCH=demo|kit4|kit8|kit4h|idle|<an FX's number>: the render's time instead (OSS_SECS long) */
+#define _POSIX_C_SOURCE 199309L                         /* (clock_gettime, for OSS_BENCH) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <math.h>
 #include <stddef.h>
 #include "../src/oss.h"
@@ -3893,6 +3896,64 @@ static void dice_morph_test(void)
     hush();
 }
 
+
+/* ---- OSS_BENCH: the render's time, block by block (256 frames, as the FM-1's), for heavy sets ---- */
+static double now_us(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3; }
+static void bench_run(const char *name, double secs)
+{
+    static int32_t buf[256u * 2u];
+    uint32_t nb = (uint32_t)(secs * 44100.0 / 256.0), i;
+    double sum = 0, worst = 0;
+    if (!running) { M.ui(HB_EV_BTN_DOWN | HB_BTN_PLAY, 0); M.ui(HB_EV_BTN_UP | HB_BTN_PLAY, 0); }
+    for (i = 0; i < 40u; i++) { memset(buf, 0, sizeof buf); M.render(buf, 256u); sim_ms += 256.0 * 1000.0 / 44100.0; }
+    for (i = 0; i < nb; i++) {
+        double t, d;
+        memset(buf, 0, sizeof buf);
+        t = now_us(); M.render(buf, 256u); d = now_us() - t;
+        sum += d; if (d > worst) worst = d;
+        if (getenv("OSS_SPIKES") && i > 2u && d > 3.0 * sum / (i + 1u)) printf("  spike block %u (%.1f ms in): %.0f us\n", i, i * 5.805, d);
+        sim_ms += 256.0 * 1000.0 / 44100.0;
+        if (i % 8u == 0u) M.draw(0);
+    }
+    printf("%-34s avg %7.1f us  worst %7.1f us\n", name, sum / nb, worst);
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_PLAY, 0); M.ui(HB_EV_BTN_UP | HB_BTN_PLAY, 0);
+    for (i = 0; i < 20u; i++) { memset(buf, 0, sizeof buf); M.render(buf, 256u); sim_ms += 5.8; }
+}
+static void bench_kit(uint32_t lanes_n, const uint8_t *fx, uint32_t nfx, uint32_t ratchet)
+{
+    uint32_t t, l, k;
+    for (t = 0; t < NTRACK; t++) clear_track(t);
+    kit_load(0, 0);
+    tracks[0].dest = DEST_VOICE; set.ntracks = 8;
+    for (l = 0; l < NLANE; l++) {
+        for (k = 0; k < 16u; k++) { lanes[l].note[k] = l < lanes_n ? 48u : REST; lanes[l].vel[k] = 100u; lanes[l].gate[k] = 4u; }
+        for (k = 0; k < NFX; k++) slot_type(NTRACK + l, KIND_FX, k, 0);
+        for (k = 1; k < NRH; k++) slot_type(NTRACK + l, KIND_RH, k, 0);
+        for (k = 0; k < NPI; k++) slot_type(NTRACK + l, KIND_PI, k, 0);
+    }
+    for (l = 0; l < lanes_n; l++)
+        for (k = 0; k < nfx; k++) {
+            int j = slot_add(NTRACK + l, KIND_FX);
+            if (j < 0) { printf("(lane %u: no slot for FX %u)\n", l + 1u, k + 1u); continue; }
+            slot_type(NTRACK + l, KIND_FX, (uint32_t)j, fx[k]);
+            if (fx[k] == F_RATCHET) { slot_set(slot_of(NTRACK + l, KIND_FX, (uint32_t)j), KIND_FX, 0, ratchet); slot_set(slot_of(NTRACK + l, KIND_FX, (uint32_t)j), KIND_FX, 1, 100); }
+        }
+    seq_preview();
+    printf("(kit pool: %u of %u)\n", kit_used(), NKIT);
+}
+static void bench(void)
+{
+    static const uint8_t HEAVY[4] = {F_RATCHET, F_ECHO, F_GRACE, F_GHOSTS};
+    const char *w = getenv("OSS_BENCH");
+    double secs = getenv("OSS_SECS") ? atof(getenv("OSS_SECS")) : 6.0;
+    set.tempo = 120;
+    if (!strcmp(w, "demo")) { seq_demo(); seq_preview(); bench_run("the demo set", secs); }
+    else if (!strcmp(w, "kit8")) { bench_kit(8, 0, 0, 0); bench_run("kit, 8 lanes every 16th", secs); }
+    else if (!strcmp(w, "kit4")) { bench_kit(4, 0, 0, 0); bench_run("kit, 4 lanes every 16th", secs); }
+    else if (!strcmp(w, "kit4h")) { bench_kit(4, HEAVY, 4, 4); bench_run("kit, 4 lanes x RATCHET ECHO GRACE GHOSTS", secs); }
+    else if (!strcmp(w, "idle")) { bench_kit(0, 0, 0, 0); bench_run("kit, nothing playing", secs); }
+    else { uint8_t one[1]; char nm[64]; one[0] = (uint8_t)atoi(w); bench_kit(4, one, 1, 4); snprintf(nm, sizeof nm, "kit, 4 lanes x %s", FX_INFO[one[0]].name); bench_run(nm, secs); }
+}
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -3915,7 +3976,8 @@ int main(int argc, char **argv)
     CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].pi[0].type == R_STEPS && !tracks[0].fx[0].type && !tracks[1].rh[0].type
           && route_count() == 0 && set.view == VIEW_ROLL, "a fresh start: one plain track, nothing routed, the piano roll");
     CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
-    if (getenv("OSS_NOISE")) { noise_probe(); return 0; }   /* (a look at the noise floor, then out) */
+    if (getenv("OSS_NOISE")) { noise_probe(); return 0; }
+    if (getenv("OSS_BENCH")) { bench(); return 0; }   /* (a look at the noise floor, then out) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

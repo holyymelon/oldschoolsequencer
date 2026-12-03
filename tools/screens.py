@@ -97,7 +97,8 @@ SHOTS = [
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
     ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ)),
-    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ) + ["1500:e6:2"]
+    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, SEQ)
+     + [f"1450:{SEL}", "1500:e6:2", f"1560:{SEL}^"]
      + press(1700, EDIT)),
     ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:33"] + press(1300, HOME)),
 ]
