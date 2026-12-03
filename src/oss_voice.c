@@ -959,6 +959,7 @@ void voice_load(uint32_t pct)                           /* render: the last bloc
     load_pct = (uint8_t)(pct > 255u ? 255u : pct);
     g_top = (float)pct > g_top ? (float)pct : g_top * 0.997f;   /* (the most of late: fading over seconds) */
     load_top = (uint8_t)(g_top > 255.0f ? 255.0f : g_top);
+    if (pct >= 95u && !guard_lvl) guard_lvl = 1u;       /* (nearly over in one block: the swarms thin at once, no further) */
     if (pct >= 70u) g_cut = 1u;                         /* getting short: a tail goes now (the next step's notes land on */
     if (pct >= 78u) {                                   /*  fewer); short of time four blocks running: ease more */
         g_calm = 0;

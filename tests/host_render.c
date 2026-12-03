@@ -2868,6 +2868,11 @@ static void steady_key_test(void)                       /* the load guard, the c
     CHECK(voice_busy() == n - 1u, "short of time: the quietest tail cut (%u left)", voice_busy());
     voice_load(72); run_ms(6, 0);
     CHECK(voice_busy() == n - 2u && guard_lvl == 0u, "getting short (72%%): a tail cut sooner, nothing eased (%u left)", voice_busy());
+    voice_load(97);
+    CHECK(guard_lvl == 1u, "nearly over in one block (97%%): the swarms thin at once (%u)", guard_lvl);
+    voice_load(97);
+    CHECK(guard_lvl == 1u, "and no further by that alone (%u)", guard_lvl);
+    guard_lvl = 0; voice_load(40);
     for (i = 0; i < 4u; i++) voice_load(90);
     CHECK(guard_lvl == 1u, "four blocks short: eased once (%u)", guard_lvl);
     for (i = 0; i < 8u; i++) voice_load(90);
