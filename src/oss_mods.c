@@ -161,6 +161,60 @@ static const char *const XY_NAME[4] = {"COLUMNS", "SNAKE", "DIAGONAL", "SPIRAL"}
 static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
 static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
+/* the pickers' order: in groups (EMPTY first; TWELVE last, as passing it frees a KEY). A group starts where its
+ * first type is; the names are the screen's */
+static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
+    R_EUCLID, R_TUPLET, R_SIEVE, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,  R_FOLLOW, R_CANON, R_REPLY, R_SHADOW,
+    R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA};
+static const uint8_t PI_ORDER[P_NTYPES] = {P_NONE, P_STEPS,
+    P_RANDOM, P_TURING, P_DRUNK, P_CHAOS, P_BYTES,  P_FOLLOW, P_CANON, P_REPLY, P_SHADOW, P_LISTEN, P_COUNTER,
+    P_CHORDS, P_TONNETZ, P_VOICE, P_BASSIST,  P_MARKOV, P_GROW, P_EVOLVE, P_MOTIF, P_ENDLESS,
+    P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE};
+static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
+    F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_KEYED,  F_RULES, F_ERODE, F_FORM,
+    F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
+    F_RATCHET, F_ECHO, F_ARP, F_GRACE, F_STRUM, F_CONNECT, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
+    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS};
+static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {7, "CHANCE"},
+    {10, "FOLLOWING"}, {14, "GROWING"}, {18, "BOUNCING"}},
+  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {7, "FOLLOWING"}, {13, "CHORDS"}, {17, "GROWING"}, {22, "SHAPES"}},
+  FX_GROUP[] = {{1, "NOTES"}, {10, "RULES"}, {13, "ORDER"}, {18, "MORE NOTES"}, {28, "FEEL"}};
+static const uint8_t *order_of(uint32_t kind, uint32_t *n)
+{
+    *n = kind == KIND_RH ? R_NTYPES : kind == KIND_PI ? P_NTYPES : F_NTYPES;
+    return kind == KIND_RH ? RH_ORDER : kind == KIND_PI ? PI_ORDER : FX_ORDER;
+}
+uint32_t mod_pos(uint32_t kind, uint32_t type)          /* where a type is in its picker */
+{
+    uint32_t n, i;
+    const uint8_t *o = order_of(kind, &n);
+    for (i = 0; i < n; i++) if (o[i] == type) return i;
+    return 0;
+}
+uint32_t mod_at(uint32_t kind, uint32_t pos)            /* the type at a place in the picker */
+{
+    uint32_t n;
+    const uint8_t *o = order_of(kind, &n);
+    return o[pos < n ? pos : n - 1u];
+}
+const char *mod_group(uint32_t kind, uint32_t pos, uint32_t *start, uint32_t *next)   /* its group: name, first, the next's first */
+{
+    uint32_t n = kind == KIND_RH ? 6u : kind == KIND_PI ? 6u : 5u, g, tot;
+    const uint8_t *o = order_of(kind, &tot);
+    (void)o;
+    for (g = n; g-- > 0u;) {
+        uint32_t at = kind == KIND_RH ? RH_GROUP[g].at : kind == KIND_PI ? PI_GROUP[g].at : FX_GROUP[g].at;
+        if (pos >= at || g == 0u) {
+            *start = pos ? at : 0u;
+            *next = g + 1u < n ? (kind == KIND_RH ? RH_GROUP[g + 1u].at : kind == KIND_PI ? PI_GROUP[g + 1u].at : FX_GROUP[g + 1u].at) : tot;
+            if (!pos) *next = 1u;
+            return pos ? (kind == KIND_RH ? RH_GROUP[g].name : kind == KIND_PI ? PI_GROUP[g].name : FX_GROUP[g].name) : "EMPTY";
+        }
+    }
+    *start = 0; *next = 1u;
+    return "EMPTY";
+}
+
 static const char *const AGAIN_NAME[4] = {"SETTLED", "1 BAR", "2 BARS", "4 BARS"};
 static const char *const JOIN_NAME[4] = {"OR", "AND", "ONE ONLY", "A NOT B"};
 static const char *const COUNT_NAME[2] = {"EACH PASS", "ON AND ON"};

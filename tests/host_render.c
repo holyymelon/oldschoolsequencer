@@ -176,6 +176,10 @@ static uint32_t run_cap(double ms);
 static double rms(const float *x, uint32_t from, uint32_t to);
 static double loop_diff(uint32_t n, uint32_t P);
 static void down(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); run_ms(10, 0); }
+static void turn(uint32_t id, int32_t n)                /* a knob turned slowly, a click at a time (no flick) */
+{
+    while (n) { int32_t d = n > 0 ? 1 : -1; M.ui(HB_EV_ENC | id, d); run_ms(200, 0); n -= d; }
+}
 static void up(uint32_t id) { M.ui(HB_EV_BTN_UP | id, 0); run_ms(10, 0); }
 
 static void clear_track(uint32_t t)
@@ -1906,8 +1910,8 @@ static void kit_test(void)
     btn(HB_BTN_SEQ);
     CHECK(ui_edit() == NTRACK, "SEQ on the drum machine: lane 1 (%u)", ui_edit());
     shot("kit-seq");
-    enc(HB_ENC_PRESETS, 2);
-    CHECK(ui_edit() == NTRACK + 2 && kit_pic == 2, "PRESETS: lane 3");
+    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 2); up(HB_BTN_SEL);
+    CHECK(ui_edit() == NTRACK + 2 && kit_pic == 2, "SEL + PRESETS: lane 3");
     tap(WK[1]);
     CHECK(lanes[2].note[1] == 48, "a white key: the lane's step 2 on");
     tap(WK[1]);
@@ -3104,6 +3108,109 @@ static uint32_t pcs_heard(uint32_t from_pass_hs)        /* the notes hs holds, a
 }
 static void choose(uint32_t t) { home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, (int32_t)t); }
 
+
+/* ---- small things: a step at a time, the pickers in groups, undo for every one-track change, a track copied,
+ * the tempo tapped, a track soloed ---- */
+static void qol_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    uint8_t snd0[NS], mut[NTRACK];
+    uint32_t k, t, n0;
+    double q0, q1;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    set.ntracks = 8; set.spare[0] = 0;                  /* (eight tracks, no drum machine) */
+    for (k = 0; k < NTRACK; k++) { mut[k] = tracks[k].mute; trk_lock[k] = KY_FREE; tracks[k].mute = 0; }
+    for (k = 2; k < NTRACK; k++) clear_track(k);
+
+    /* SEQ: PRESETS walks the selected step, the page following; stopped, each heard */
+    choose(1); btn(HB_BTN_SEQ);
+    tracks[1].len = 32;
+    for (k = 0; k < 32u; k++) { tracks[1].note[k] = (uint8_t)(48u + k % 12u); tracks[1].vel[k] = 100u; }
+    seq_preview();
+    tap(WK[14]);                                        /* step 15 */
+    run_ms(1500, 0);
+    n0 = run_cap(150); q0 = rms(cap_l, 0, n0);
+    M.ui(HB_EV_ENC | HB_ENC_PRESETS, 1);
+    n0 = run_cap(150); q1 = rms(cap_l, 0, n0);
+    run_ms(100, 0);
+    turn(HB_ENC_PRESETS, 1);                            /* 16, 17: the second page */
+    CHECK(leds[HB_BTN_OCT_DOWN] == 1 && leds[HB_BTN_OCT_UP] == 0, "PRESETS: a step at a time, onto the second page");
+    CHECK(q1 > 4.0 * q0 && q1 > 1e-4, "stopped: each step heard as it's reached (%.5f, %.5f before)", q1, q0);
+    shot("seq-step-17");
+    turn(HB_ENC_PRESETS, -2);
+    CHECK(leds[HB_BTN_OCT_UP] == 1 && leds[HB_BTN_OCT_DOWN] == 0, "and back: the first page");
+    tracks[1].len = 16;
+
+    /* the pickers: in groups, a quick turn a group at a time; one undo for the turn through the list */
+    t8(R_EUCLID, P_STEPS, 0);
+    choose(7); btn(HB_BTN_FX); tap(BK[0]);
+    turn(HB_ENC_PRESETS, 1);
+    CHECK(tracks[7].fx[0].type == F_CHANCE, "FX 1, PRESETS from EMPTY: CHANCE, NOTES' first (%u)", tracks[7].fx[0].type);
+    enc(HB_ENC_PRESETS, 3);                             /* a flick */
+    CHECK(tracks[7].fx[0].type == F_RULES, "a quick turn: the next group, RULES (%u)", tracks[7].fx[0].type);
+    enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);   /* (quick too) */
+    CHECK(tracks[7].fx[0].type == F_PATH, "three quick clicks: ORDER, PATH (%u)", tracks[7].fx[0].type);
+    run_ms(300, 0);
+    turn(HB_ENC_PRESETS, 1);
+    CHECK(tracks[7].fx[0].type == F_ROTATE, "slowly: one on, ROTATE (%u)", tracks[7].fx[0].type);
+    enc(HB_ENC_PRESETS, -3);
+    CHECK(tracks[7].fx[0].type == F_PATH, "a quick turn back: its group's first (%u)", tracks[7].fx[0].type);
+    run_ms(300, 0);
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(tracks[7].fx[0].type == 0, "SEL + OCT+: as before the turn through the list, EMPTY (%u)", tracks[7].fx[0].type);
+    for (k = 1, t = 0; k < F_NTYPES; k++) t |= mod_at(KIND_FX, mod_pos(KIND_FX, k)) != k;
+    for (k = 1; k < R_NTYPES; k++) t |= mod_at(KIND_RH, mod_pos(KIND_RH, k)) != k;
+    for (k = 1; k < P_NTYPES; k++) t |= mod_at(KIND_PI, mod_pos(KIND_PI, k)) != k;
+    CHECK(!t && mod_at(KIND_PI, P_NTYPES - 1u) == P_TWELVE, "every module in its picker once; TWELVE last");
+
+    /* DICE, then SEL + OCT+: the sound as it was */
+    btn(HB_BTN_ENV);
+    memcpy(snd0, tracks[7].snd, NS);
+    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+    CHECK(memcmp(snd0, tracks[7].snd, NS) != 0, "DICE: the sound rolled");
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(memcmp(snd0, tracks[7].snd, NS) == 0, "SEL + OCT+: as before the first roll");
+
+    /* SEL + ALGO on HOME: the whole track into the next empty one; SEL + OCT+: gone again */
+    choose(0);
+    down(HB_BTN_SEL); enc(HB_ENC_ALGORITHM, 1); up(HB_BTN_SEL);
+    for (t = 0; t < NTRACK && !(t != 0u && tracks[t].rh[0].type == tracks[0].rh[0].type && !memcmp(tracks[t].note, tracks[0].note, MAXSTEP)); t++) {}
+    CHECK(t < NTRACK && t >= 2u && !memcmp(tracks[t].snd, tracks[0].snd, NS), "SEL + ALGO: track 1, all of it, into an empty track (%u)", t + 1u);
+    if (t < NTRACK) {
+        down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(!tracks[t].rh[0].type, "SEL + OCT+: the copy undone (%u)", tracks[t].rh[0].type);
+    }
+
+    /* GLO > SETTINGS: four taps half a second apart, 120 */
+    btn(HB_BTN_GLO);
+    set.clock = 0; set.tempo = 90;
+    for (k = 0; k < 4u; k++) { key(WK[k], 1); run_ms(20, 0); key(WK[k], 0); run_ms(480, 0); }
+    CHECK(set.tempo >= 118u && set.tempo <= 122u, "GLO, the white keys tapped every half second: 120 (%u)", set.tempo);
+    shot("glo-tapped");
+
+    /* SOLO: SEL + track 2's key held a second: only it; again: as it was */
+    home();
+    tracks[3].mute = 1;
+    down(HB_BTN_SEL); key(BK[1], 1); run_ms(1200, 0); key(BK[1], 0); up(HB_BTN_SEL);
+    for (k = 0, t = 0; k < 8u; k++) t += tracks[k].mute != (k != 1u);
+    CHECK(!t, "SEL + track 2 held: SOLO, the rest muted (%u wrong)", t);
+    shot("home-solo");
+    down(HB_BTN_SEL); key(BK[1], 1); run_ms(1200, 0); key(BK[1], 0); up(HB_BTN_SEL);
+    CHECK(tracks[3].mute && !tracks[0].mute && !tracks[1].mute && !tracks[2].mute, "again: every track as it was (track 4 still muted)");
+    down(HB_BTN_SEL); tap(BK[2]); up(HB_BTN_SEL);
+    CHECK(tracks[2].mute == 1, "SEL + a black key, a tap: mute, as before");
+    down(HB_BTN_SEL); tap(BK[2]); up(HB_BTN_SEL);
+
+    memcpy(tracks, was, sizeof was);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mut[k];
+    set = set0;
+    seq_preview();
+    home();
+}
+
 /* ---- the third lot: off the grid, endless, turns ---- */
 static void every_step(uint32_t pi)                     /* track 8: a hit on every step, pitch module pi */
 {
@@ -3853,6 +3960,7 @@ int main(int argc, char **argv)
     ambient_test();
     dice_morph_test();
     chord_test();
+    qol_test();
     play_test();
     grains_chip_test();
     steady_key_test();
@@ -3933,7 +4041,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_SEQ);                                    /* again: VIEW */
     for (k = 0; k < VIEW_N; k++) {
         static const char *const V[VIEW_N] = {"list", "grid", "bars", "roll"};
-        while (set.view != k) enc(HB_ENC_PRESETS, 1);
+        while (set.view != k) { down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL); }   /* (SEL + PRESETS: the view) */
         run_ms(60, 0);
         shot(V[k]);
     }
@@ -3970,7 +4078,7 @@ int main(int argc, char **argv)
     enc(HB_ENC_SELECT, 5);
     shot("edit-how");
     tap(BK[0]);                                         /* rhythm 1: EUCLID > EMPTY */
-    enc(HB_ENC_PRESETS, -5);
+    turn(HB_ENC_PRESETS, -5);
     CHECK(tracks[1].rh[0].type == 0 && tracks[1].rh[1].type == R_RANDOM, "PRESETS to EMPTY: rhythm 1 empty, RANDOM stays in 2");
     CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2, "its light: chosen; RANDOM's: dim");
     shot("edit-empty");

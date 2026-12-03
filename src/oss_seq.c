@@ -420,7 +420,7 @@ static keep_t undo_tr;
 static keep_t *undo_spare(void);                        /* (the save's scratch: the undo never runs during one) */
 static track_t *put_spare(void);
 static route_t undo_rt[NROUTE], undo_rtmp[NROUTE];
-static uint8_t undo_t = 0xFFu, undo_free;
+static uint8_t undo_t = 0xFFu, undo_free, undo_lock;
 static void keep_seq(keep_t *d, uint32_t t)             /* track t (or a lane, its modules too) as it is */
 {
     if (t < NTRACK) { copy(&d->t, &tracks[t], sizeof d->t); return; }
@@ -440,6 +440,23 @@ static void keep_undo(uint32_t t)
     keep_seq(&undo_tr, t);
     copy(undo_rt, routes, sizeof routes);
     undo_free = t < NTRACK ? gen.free[t] : 0u;
+    undo_lock = t < NTRACK ? trk_lock[t] : 0u;
+}
+static void put_track(uint32_t t, const track_t *src);
+void seq_keep(uint32_t t) { if (t < NSEQ) keep_undo(t); }   /* (main loop: before a change to one track, so SEL + OCT+ brings it back) */
+uint32_t seq_copy_track(uint32_t from)                 /* the whole track into the next empty one (its number; NTRACK: none) */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK && (t == from || stack_used(t, KIND_RH)); t++) {}
+    if (from >= NTRACK || t >= NTRACK) return NTRACK;
+    keep_undo(t);
+    put_track(t, &tracks[from]);
+    tracks[t].mute = 0;
+    trk_lock[t] = trk_lock[from]; trk_spice[t] = trk_spice[from]; trk_live[t] = trk_live[from];
+    gen.free[t] = gen.free[from];
+    if (set.ntracks <= t) set.ntracks = (uint8_t)(t + 1u);
+    seq_preview();
+    return t;
 }
 static slot_t *slot_n(track_t *tr, uint32_t i)          /* slot i of 10: rhythm, pitch, FX */
 {
@@ -482,7 +499,7 @@ int seq_undo(void)
     for (i = 0; i < NROUTE; i++) { route_t r = undo_rt[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
     copy(&undo_tr, undo_tmp, sizeof undo_tr);
     copy(undo_rt, undo_rtmp, sizeof undo_rt);
-    if (t < NTRACK) { fr = gen.free[t]; gen.free[t] = undo_free; undo_free = fr; }
+    if (t < NTRACK) { fr = gen.free[t]; gen.free[t] = undo_free; undo_free = fr; fr = trk_lock[t]; trk_lock[t] = undo_lock; undo_lock = fr; }
     seq_preview();
     return (int)t;
 }

@@ -1066,7 +1066,7 @@ static void kit_rows(int32_t y0, int32_t rh, uint32_t first)   /* the lanes: nam
 }
 static void paint_kit_seq(void)
 {
-    static const char *const F[] = {"PRESETS", "LANE", "SEL+BLACK", "MUTE A LANE"};
+    static const char *const F[] = {"PRESETS", "A STEP", "SEL+PRESETS", "LANE"};
     static const char *const FR[] = {"KEYS", "HIT THIS STEP", "SEL", "THE NEXT"};
     static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
     const track_t *tr = TR(ed());
@@ -1116,7 +1116,7 @@ static void paint_kit_seq(void)
 
 static void paint_seq(void)
 {
-    static const char *const F[] = {"TAP", "SELECT", "AGAIN", "OFF", "REC", "STEP RECORD"};
+    static const char *const F[] = {"TAP", "SELECT", "PRESETS", "MOVE", "REC", "STEP RECORD"};
     static const char *const FR[] = {"KEYS", "A NOTE, THEN ON", "SEL", "A REST", "REC", "DONE"};
     static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW"};
     uint32_t span = note_span(), ws = win_start(ed(), span), len = track_len(ed());
@@ -2484,8 +2484,8 @@ static void paint_glo(void)
         vals[1][0] = 0; cat(vals[1], set.clock ? "USB" : "INTERNAL");
         num(vals[2], ntr(), 0);
         cat(num(vals[3], set.swing, 0), "%");
-        say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK. CLOCK USB: FOLLOW MIDI CLOCK, START AND STOP FROM THE COMPUTER. "
-                        "TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
+        say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK; THE WHITE KEYS TAPPED IN TIME SET THE TEMPO. CLOCK USB: FOLLOW "
+                        "MIDI CLOCK, START AND STOP FROM THE COMPUTER. TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
         say_wrap(4, 100, "GLO AGAIN: MIDI, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
@@ -2735,6 +2735,44 @@ void ui_skin_set(uint32_t s, uint32_t p)
 uint32_t ui_skin(void) { return skin; }
 uint32_t ui_pulse(void) { return pulse; }
 
+/* SOLO: a track's black key held a second, where it mutes (SEL + it; PERFORM's black keys): only it plays; held
+ * again on it, every track as it was. TAP: GLO > SETTINGS' white keys, in time: 4 taps set the TEMPO */
+static uint8_t solo_k = 0xFFu, solo_t, solo_pre, solo_on, solo_was;
+static uint32_t solo_ms, tap_at[4], tap_n;
+static void solo_arm(uint32_t k, uint32_t t, uint32_t was) { solo_k = (uint8_t)k; solo_t = (uint8_t)t; solo_pre = (uint8_t)was; solo_ms = H->ms(); }
+static void solo_now(void)
+{
+    uint32_t i, t = solo_t;
+    char b[32];
+    tracks[t].mute = solo_pre;                          /* (the press's own mute, undone) */
+    if (solo_on == t + 1u) {
+        for (i = 0; i < NTRACK; i++) tracks[i].mute = (uint8_t)(solo_was >> i & 1u);
+        solo_on = 0;
+        toast("SOLO OFF: EVERY TRACK AS IT WAS");
+        return;
+    }
+    if (!solo_on) for (solo_was = 0, i = 0; i < NTRACK; i++) solo_was = (uint8_t)(solo_was | (tracks[i].mute ? 1u : 0u) << i);
+    for (i = 0; i < NTRACK; i++) tracks[i].mute = i != t;
+    solo_on = (uint8_t)(t + 1u);
+    num(cat(b, "SOLO: TRACK "), t + 1u, 0);
+    toast(b);
+}
+static void tap_tempo(void)
+{
+    uint32_t now = H->ms();
+    char b[32];
+    if (set.clock) { toast("THE TEMPO FOLLOWS THE USB CLOCK"); return; }
+    if (tap_n && now - tap_at[(tap_n - 1u) % 4u] > 2000u) tap_n = 0;   /* (a pause: from the start) */
+    tap_at[tap_n % 4u] = now; tap_n++;
+    if (tap_n < 4u) { num(cat(num(cat(b, "TAP "), tap_n, 0), " OF "), 4u, 0); toast(b); return; }
+    {
+        uint32_t span = now - tap_at[(tap_n - 4u) % 4u];   /* (the last three gaps) */
+        set.tempo = (uint8_t)clampi((int32_t)((180000u + span / 2u) / (span ? span : 1u)), 40, 240);
+        cat(num(cat(b, "TEMPO "), set.tempo, 0), " (TAPPED)");
+        toast(b);
+    }
+}
+
 void ui_draw(uint32_t full)
 {
     uint32_t now = H->ms();
@@ -2773,6 +2811,7 @@ void ui_draw(uint32_t full)
     }
     if (clr_held) dirty = 1u;
     if (note_on <= 127u && now - note_ms > 300u) { play_key(sel, note_on, 0); note_on = 0xFFu; }   /* (a step heard: let go) */
+    if (solo_k <= 127u && now - solo_ms >= 1000u) { solo_k = 0xFFu; solo_now(); dirty = 1u; }   /* a black key held: SOLO */
     if (running && !rec_on && !held_steps && track_len(ed()) > 16u && now - page_ms > 4000u && step_page != pos[ed()] / 16u) {
         step_page = pos[ed()] / 16u;                     /* left alone, the step page follows the playhead */
         dirty = 1u;
@@ -2964,7 +3003,7 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
         char b[40];
         sel_used = 1u;
         if (!clip_has) { clip_note = tr->note[st]; clip_vel = tr->vel[st]; clip_gate = tr->gate[st]; clip_has = 1u; num(cat(b, "COPIED STEP "), st + 1u, 0); }
-        else { tr->note[st] = clip_note; tr->vel[st] = clip_vel; tr->gate[st] = clip_gate; num(cat(b, "PASTED TO STEP "), st + 1u, 0); seq_preview(); }
+        else { seq_keep(ed()); tr->note[st] = clip_note; tr->vel[st] = clip_vel; tr->gate[st] = clip_gate; num(cat(b, "PASTED TO STEP "), st + 1u, 0); seq_preview(); }
         toast(b);
         return;
     }
@@ -3006,12 +3045,12 @@ static void key_down(uint32_t k, uint32_t vel)
         if (sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE)) {   /* white keys: actions; black keys: mutes */
             if (w >= 0 && w < PF_N) {
                 if (w == PF_JUMP) perf_jump = perf_jump + 1u;
-                else if (w == PF_REROLL) { seq_reroll(ed()); toast("RE-ROLLED: THE TRACK'S DICE"); }
+                else if (w == PF_REROLL) { seq_keep(ed()); seq_reroll(ed()); toast("RE-ROLLED: THE TRACK'S DICE"); }
                 else if (w == PF_FILL) fill_on = 1u;
                 else perf |= 1u << w;
             }
             if (b >= 0 && b < 8) {
-                if ((uint32_t)b < ntr()) { tracks[b].mute = !tracks[b].mute; toast(tracks[b].mute ? "MUTED" : "UNMUTED"); }
+                if ((uint32_t)b < ntr()) { solo_arm(k, (uint32_t)b, tracks[b].mute); tracks[b].mute = !tracks[b].mute; toast(tracks[b].mute ? "MUTED" : "UNMUTED"); }
             }
             role = KR_PERF;
             break;
@@ -3035,8 +3074,15 @@ static void key_down(uint32_t k, uint32_t vel)
             if (b >= 0) role = KR_PICK;
             break;
         }
-        if (b >= 0 && b < 8) { choose_track((uint32_t)b); role = KR_PICK; }
+        if (b >= 0 && b < 8) {
+            uint32_t was = (uint32_t)b < NTRACK ? tracks[b].mute : 0u;
+            if (sel_held && (uint32_t)b < ntr() && !(sec == S_SEQ && on_kit())) solo_arm(k, (uint32_t)b, was);   /* (held on: SOLO) */
+            choose_track((uint32_t)b); role = KR_PICK;
+        }
         else if (sec == S_SEQ && w >= 0) { step_down((uint32_t)w); role = KR_STEP; }
+        break;
+    case S_GLO:
+        if (page == 0u && w >= 0 && !set.keys_mode) { tap_tempo(); role = KR_PICK; }   /* SETTINGS: the white keys tap the tempo (KEYS TRANSPOSE: theirs) */
         break;
     case S_EDIT:
         for (i = 0; i < 6u; i++) if (b >= 0 && EDIT_BLACK[i] == (uint8_t)b) { if (e_slot != i) { e_slot = i; page = 0; } role = KR_PICK; }
@@ -3073,6 +3119,7 @@ static void key_down(uint32_t k, uint32_t vel)
 
 static void key_up(uint32_t k)
 {
+    if (k == solo_k) solo_k = 0xFFu;
     if (key_role[k] == KR_PLAY) ui_key(key_note[k], 0);
     else if (key_role[k] == KR_DRUM && WHITE_OF[k] >= 0) play_lane((uint32_t)WHITE_OF[k], 0, 0);
     else if (key_role[k] == KR_PERF && WHITE_OF[k] >= 0 && WHITE_OF[k] < PF_N) {
@@ -3458,13 +3505,30 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 {
     switch (sec) {
     case S_SEQ:
-        if (on_kit()) {                                 /* the drum machine: its lanes */
+        if (!sel_held) {                                /* PRESETS: the selected step, one at a time, its page following */
+            track_t *tr = TR(ed());
+            uint32_t len = track_len(ed());
+            cursor = (uint32_t)wrap((int32_t)(cursor % len) + arg, (int32_t)len);
+            step_page = cursor / 16u;
+            page_ms = H->ms();
+            if (on_kit() ? page >= KP_LANE : page >= SP_TRACK) page = SP_STEP;
+            if (!running && tr->note[cursor] <= 127u && tr->vel[cursor]) {   /* stopped: hear it */
+                if (on_kit()) hear(tr->note[cursor], tr->vel[cursor]);   /* (a drum: a hit) */
+                else {
+                    if (note_on <= 127u) play_key(sel, note_on, 0);
+                    play_key(sel, tr->note[cursor], tr->vel[cursor]); note_ms = H->ms(); note_on = tr->note[cursor];
+                }
+            }
+            break;
+        }
+        sel_used = 1u;
+        if (on_kit()) {                                 /* SEL: the drum machine's lanes */
             char b[32], d[16];
             choose_lane((uint32_t)wrap((int32_t)lane + arg, NLANE));
             cat(cat(num(cat(b, "LANE "), lane + 1u, 0), " "), drum_of(lane, d));
             toast(b);
         }
-        else set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
+        else set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);   /* SEL: the view */
         break;
     case S_GLO:
         if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2);
@@ -3482,6 +3546,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             dirty = 1u;
             break;
         } else if (sel_held) {                          /* SEL: DICE, this page's knobs (SOUND: all; MORPH: the OTHER) */
+            if (!sel_used) seq_keep(sel);               /* (as it was before the first roll: SEL + OCT+) */
             dice(arg);
             sel_used = 1u;
             break;
@@ -3534,7 +3599,9 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         }
         chosen(&kind, &idx);
         if (sel_held) {                                 /* SEL: a copy, into the next empty slot of its stack */
-            int j = slot_copy(ed(), kind, idx, ed());
+            int j;
+            seq_keep(ed());
+            j = slot_copy(ed(), kind, idx, ed());
             char b[40];
             sel_used = 1u;
             if (!slot_of(ed(), kind, idx)->type) { toast("NOTHING HERE TO COPY"); break; }
@@ -3544,7 +3611,28 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             toast(b);
             break;
         }
-        ty = clampi((int32_t)slot_of(ed(), kind, idx)->type + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
+        {                                               /* in groups; turned quickly, a group at a time */
+            static uint32_t flick_ms, kept_key, kept_ms;
+            static int32_t flick;
+            uint32_t now = H->ms(), at = mod_pos(kind, slot_of(ed(), kind, idx)->type), g0, g1, key = ed() << 8 | kind << 4 | idx;
+            const char *gn;
+            if (now - flick_ms > 150u || (flick > 0) != (arg > 0)) flick = 0;
+            flick += arg; flick_ms = now;
+            mod_group(kind, at, &g0, &g1);
+            if (flick >= 3 || flick <= -3) {            /* a flick: the next group's first (back: this one's, or the last's) */
+                uint32_t b0, b1;
+                flick = 0;
+                if (arg > 0) ty = (int32_t)(g1 < ntypes(kind) ? g1 : at);
+                else { mod_group(kind, at > g0 ? at : g0 ? g0 - 1u : 0u, &b0, &b1); ty = (int32_t)(at > g0 ? g0 : b0); }
+            } else ty = clampi((int32_t)at + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
+            gn = mod_group(kind, (uint32_t)ty, &g0, &g1);
+            ty = (int32_t)mod_at(kind, (uint32_t)ty);
+            if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
+                if (key != kept_key || now - kept_ms > 4000u) seq_keep(ed());   /* (one undo for a turn through the list) */
+                kept_key = key; kept_ms = now;
+                if (mod_pos(kind, (uint32_t)ty) == g0 && ty) toast(gn);   /* (a group's first: its name) */
+            }
+        }
         if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
             int r = slot_type(ed(), kind, idx, (uint32_t)ty);
             if (r < 0) { char b[48]; cat(num(cat(b, "THE KIT'S "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
@@ -3586,6 +3674,7 @@ static void encoder(uint32_t id, int32_t arg)
         char b[40];
         chosen(&kind, &idx);
         sel_used = 1u;
+        if (slot_of(ed(), kind, idx)->type) seq_keep(ed());
         if (!slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO MOVE");
         else if ((j = slot_move(ed(), kind, idx, arg)) < 0) toast(arg < 0 ? "IT'S FIRST ALREADY" : "IT'S LAST ALREADY");
         else {
@@ -3612,8 +3701,16 @@ static void encoder(uint32_t id, int32_t arg)
         }
         else if (!slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO COPY");
         else if (t2 == sel) toast("ONE TRACK IN USE (GLO > TRACKS)");
-        else if ((j = slot_copy(ed(), kind, idx, t2)) < 0) { q = num(cat(b, "TRACK "), t2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
+        else if ((seq_keep(t2), j = slot_copy(ed(), kind, idx, t2)) < 0) { q = num(cat(b, "TRACK "), t2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
         else { q = num(cat(b, "COPIED TO TRACK "), t2 + 1u, 0); num(cat(cat(cat(q, ", "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0); toast(b); }
+    }
+    else if (id == HB_ENC_ALGORITHM && sel_held && sec == S_HOME) {   /* SEL + ALGO: the whole track, into the next empty */
+        char b[48];
+        uint32_t t;
+        sel_used = 1u;
+        if (sel == kit_track()) toast("THE DRUM MACHINE STAYS ON ITS TRACK");
+        else if ((t = seq_copy_track(sel)) >= NTRACK) toast("NO EMPTY TRACK TO COPY INTO");
+        else { num(cat(num(cat(b, "TRACK "), sel + 1u, 0), " COPIED TO TRACK "), t + 1u, 0); toast(b); }
     }
     else if (id == HB_ENC_SELECT && sec == S_CHAIN) chain_pos = (uint32_t)clampi((int32_t)(chain_pos % NSLOT) + arg, 0, NSLOT - 1);
     else if (id == HB_ENC_SELECT) {
@@ -3679,7 +3776,7 @@ static void button(uint32_t id, int down)
             int t = seq_undo();
             char b[40];
             sel_used = 1u;
-            if (t < 0) toast("NOTHING TO UNDO");
+            if (t < 0) toast("NOTHING TO UNDO");   /* (a clear, a remove, DICE, RE-ROLL, a module, a paste, a capture, a copy, a take) */
             else if ((uint32_t)t >= NTRACK) { cat(num(cat(b, "LANE "), (uint32_t)t - NTRACK + 1u, 0), " AS IT WAS"); toast(b); }
             else { cat(num(cat(b, "TRACK "), (uint32_t)t + 1u, 0), " AS IT WAS"); toast(b); }
             break;
@@ -3709,13 +3806,17 @@ static void button(uint32_t id, int down)
     case HB_BTN_REC:
         if (sel_held) {                                 /* SEL+REC: CAPTURE */
             char b[40], *p;
-            uint32_t t = capture(ed());
+            uint32_t t;
+            for (t = 0; t < NTRACK && stack_used(t, KIND_RH); t++) {}   /* (where it goes, kept: SEL + OCT+) */
+            if (on_kit()) seq_keep(ed()); else if (t < NTRACK) seq_keep(t);
+            t = capture(ed());
             if (on_kit()) { cat(num(cat(b, "LANE "), lane + 1u, 0), ": WHAT IT PLAYED, NOW ITS STEPS"); toast(b); break; }
             if (t >= NTRACK) { toast("NO EMPTY TRACK TO CAPTURE INTO"); break; }
             p = num(cat(b, "TRACK "), sel + 1u, 0); p = cat(p, " CAPTURED AS TRACK "); num(p, t + 1u, 0);
             toast(b);
         } else {
             rec_on = !rec_on;
+            if (rec_on && sec == S_SEQ) seq_keep(ed());     /* (the track before it: SEL + OCT+) */
             if (sec == S_SEQ) toast(rec_on ? (on_kit() ? "STEP RECORD: KEYS 1-8 HIT, SEL ON" : "STEP RECORD: PLAY THE NOTES") : "STEP RECORD DONE");
             else if (rec_on && on_kit()) toast("REC: KEYS 1-8 RECORD WHERE THEY PLAY");
         }

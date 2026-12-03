@@ -242,6 +242,9 @@ enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRA
 enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY; STEER moves LOCK down, WILD up */
 
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];
+uint32_t mod_pos(uint32_t kind, uint32_t type);         /* the pickers: in groups */
+uint32_t mod_at(uint32_t kind, uint32_t pos);
+const char *mod_group(uint32_t kind, uint32_t pos, uint32_t *start, uint32_t *next);
 extern const char *const RLINK_NAME[L_RN], *const PLINK_NAME[L_PN], *const WHEN_NAME[W_N];
 extern track_t tracks[NTRACK];
 extern lane_t lanes[NLANE];
@@ -303,7 +306,9 @@ extern volatile uint32_t heard_n, seq_samples;
 void seq_clear_steps(uint32_t t);                       /* every step empty (modules kept, their edits of the steps gone) */
 void seq_clear_track(uint32_t t);                       /* and its modules: STEPS + STEPS, 16 steps; its sound kept */
 uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n);   /* those steps out, the rest move up: how many */
-int seq_undo(void);                                     /* the track as before the last clear or remove (again: redo); -1 none */
+int seq_undo(void);                                     /* the track as before the last change kept (again: redo); -1 none */
+void seq_keep(uint32_t t);                              /* keep track (or lane) t as it is, for seq_undo */
+uint32_t seq_copy_track(uint32_t from);                 /* into the next empty track (kept for undo): which; NTRACK none */
 void seq_plain(void);                                   /* a plain set: track 1 plays what's written, the rest empty */
 void seq_demo(void);                                    /* the demo: four tracks that change themselves */
 void seq_advance(uint32_t n);                           /* render: n frames have passed */
