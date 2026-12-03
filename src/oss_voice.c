@@ -999,7 +999,7 @@ static uint32_t fx_n;
  * less to do so far, the costliest first, by what each took the last time (measured: an engine, a lane full of hits
  * and the effects' tails cost what they cost here, not what a fixed split guessed). A voice that's silent isn't run. */
 static uint8_t run_on[NVO + 1u];                        /* this block: 0 not run, 1 the second core, 2 this one (NVO: the effects) */
-static uint32_t vcost[NVO + 1u];                        /* (ticks, the last times it ran: a running average) */
+static uint32_t vcost[NVO + 1u], xcost;                 /* (ticks, the last times it ran: a running average; the job's own) */
 volatile uint8_t oss_split = 1u;                        /* (0: the fixed split as before, for comparing in the emulator) */
 static inline __attribute__((always_inline)) uint32_t sounding(uint32_t i)
 {
@@ -1022,17 +1022,19 @@ RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float 
 }
 RAMCODE static void job(uint32_t arg)                   /* (the second core) its voices, maybe the effects */
 {
-    uint32_t i, t;
+    uint32_t i, t, t0;
     (void)arg;
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;   /* (only the ones sounding: */
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  no other is written or read) */
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
+    t0 = oss_split ? H->ticks() : 0u;
     FAR(mod_block)(job_n);                              /* the modulators: what the next block's steps and sounds hear */
     FAR(stutter_rec)();                                 /* (STUTTER, not held: the last block's mix, kept) */
+    if (oss_split) xcost = (xcost * 3u + (H->ticks() - t0)) / 4u;
 }
 RAMCODE static void share(void)                         /* (before the second core starts) who runs what */
 {
-    uint32_t idx[NVO + 1u], c[NVO + 1u], na = 0, i, j, load[3] = {0, 0, 0};
+    uint32_t idx[NVO + 1u], c[NVO + 1u], na = 0, i, j, load[3] = {0, xcost, 0};   /* (the second core's own work first) */
     if (!oss_split) {                                   /* (as before: voices 0-4, lanes 0-3 and the effects there) */
         for (i = 0; i <= NVO; i++) run_on[i] = (uint8_t)(i < 5u || (i >= LV0 && i < LV0 + 4u) || i == NVO ? 1u : 2u);
         return;
