@@ -1012,6 +1012,8 @@ RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float 
     if (run_on[i] != core) return;
     t0 = oss_split ? H->ticks() : 0u;
     if (i == NVO) {
+        static uint32_t fxs_n;
+        if ((fxs_n++ & 3u) == 0u) FAR(fx_setup)();      /* (the tempo, the knobs: every 64 samples) */
         for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
         if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
         i = NVO;
@@ -1025,6 +1027,8 @@ RAMCODE static void job(uint32_t arg)                   /* (the second core) its
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;   /* (only the ones sounding: */
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  no other is written or read) */
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
+    FAR(mod_block)(job_n);                              /* the modulators: what the next block's steps and sounds hear */
+    FAR(stutter_rec)();                                 /* (STUTTER, not held: the last block's mix, kept) */
 }
 RAMCODE static void share(void)                         /* (before the second core starts) who runs what */
 {
@@ -1097,10 +1101,6 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         }
     }
     job_n = n;
-    {
-        static uint32_t fxs_n;
-        if ((fxs_n++ & 3u) == 0u) FAR(fx_setup)();          /* (the tempo, the knobs: read here, on this core, every 64 samples) */
-    }
     share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);

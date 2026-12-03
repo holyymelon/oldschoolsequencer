@@ -424,6 +424,8 @@ void fx_init(void)
 /* ---- STUTTER, REVERSE, HALF: the mix, held ---- */
 #define STLEN 14336u                                    /* (0.65 s at 22 kHz: a beat at 92 BPM) */
 static int16_t stb[STLEN];
+static float st_pend[BLK];                              /* not held: the last block's mix, kept on the second core */
+static uint32_t st_pend_n;
 static float sx[64], su[64], st_pos, st_g;
 static uint32_t sxp, sup, sph, stw, st_on, st_start, st_len, st_rec, st_min;
 static void stutter_clear(void)
@@ -431,7 +433,7 @@ static void stutter_clear(void)
     uint32_t i;
     for (i = 0; i < STLEN; i++) stb[i] = 0;
     for (i = 0; i < 64u; i++) sx[i] = su[i] = 0.0f;
-    st_on = 0; st_g = 0.0f; stw = 0;
+    st_on = 0; st_g = 0.0f; stw = 0; st_pend_n = 0;
 }
 static float st_read(void)                              /* the slice at st_pos, softened at its edges */
 {
@@ -443,11 +445,29 @@ static float st_read(void)                              /* the slice at st_pos, 
     return ((float)stb[i0] + (float)(stb[i1] - stb[i0]) * fr) * (e / 32768.0f);
 }
 uint32_t stutter_len(void) { return st_len; }           /* (tests: the slice, held, at 22 kHz) */
+void stutter_rec(void)                                  /* (the second core, beside the voices; or here before a key) */
+{
+    uint32_t i;
+    for (i = 0; i < st_pend_n; i++) {
+        sxp = (sxp + 1u) & 63u;
+        sx[sxp] = st_pend[i];
+        if (sph) { stb[stw] = q16(sat(down2(sx, sxp))); if (++stw >= STLEN) stw = 0; }
+        sph ^= 1u;
+    }
+    st_pend_n = 0;
+}
 void stutter_block(float *l, float *r, uint32_t n)
 {
     static const uint8_t S16x2[4] = {8, 4, 2, 1};       /* the slice in 32nds: 1/4, 1/8, 1/16, 1/32 (SHRINK: from 1/4) */
     uint32_t i, want = perf & (1u << PF_STUTTER | 1u << PF_REVERSE | 1u << PF_HALF), rev = perf >> PF_REVERSE & 1u;
     float spd = perf >> PF_HALF & 1u ? 0.5f : 1.0f;
+    if (!want && !st_on && st_g <= 0.0f) {              /* not held: only kept (the next block, on the other core) */
+        if (st_pend_n) stutter_rec();                   /* (one not taken yet: now) */
+        for (i = 0; i < n; i++) st_pend[i] = 0.5f * (l[i] + r[i]);
+        st_pend_n = n;
+        return;
+    }
+    if (st_pend_n) stutter_rec();                       /* (what's waiting: kept first, the slice is measured from it) */
     if (want && !st_on) {                               /* the key down: the slice it's in (REVERSE: the one before) */
         float six = seq_sixteenth(), L = six * 0.25f * (float)S16x2[fxs[X_SLICE] < 4u ? fxs[X_SLICE] : 0u], d;
         uint32_t s32 = S16x2[fxs[X_SLICE] < 4u ? fxs[X_SLICE] : 0u];

@@ -67,7 +67,9 @@ extern uint32_t heard_cnt[NTRACK];                      /* how many notes each h
 int mod_hears(uint32_t kind, uint32_t type);
 /* oss_fx.c: the shared delay, reverb and chorus (render); l, r: the mix, in and out; d, rv, ch: the sends */
 RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gr, uint32_t n);
-void stutter_block(float *l, float *r, uint32_t n);    /* render, core 0: PERFORM's STUTTER, REVERSE, HALF, on the mix */
+void stutter_block(float *l, float *r, uint32_t n);
+void stutter_rec(void);                                 /* render, either core: the last block's mix, kept for it */
+    /* render, core 0: PERFORM's STUTTER, REVERSE, HALF, on the mix */
 float seq_since(void);                                  /* samples since the last 16th */
 uint32_t stutter_len(void);
 uint32_t fx_idle(void);                                 /* nothing rings on */
