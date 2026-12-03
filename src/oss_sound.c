@@ -4,11 +4,15 @@
  *          its DELAY, REVERB and CHORUS sends, the factory sound it came from, DRIFT, TAPE
  *   16-63  the engine's own: ANALOG (two oscillators, a filter, two envelopes, two LFOs), FM (four operators),
  *          DRUMS (kick, snare, hats, clap, tom, rim, cowbell, cymbal, FM blip, metal, or a kit the note plays),
- *          SWARM and WAVETABLE (ANALOG's, other oscillators), RESONATOR (a body's modes), TEXTURE (noise in bands)
+ *          SWARM and WAVETABLE (ANALOG's, other oscillators), RESONATOR (a body's modes), TEXTURE (noise in bands),
+ *          CHIP (a Game Boy's channel)
  * and the drum machine's kits: each of its 8 lanes a DRUMS sound, with its own mix */
 #include "oss_eng.h"
 
-static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS", "SWARM", "RESONATOR", "TEXTURE", "WAVETABLE"};
+static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS", "SWARM", "RESONATOR", "TEXTURE", "WAVETABLE", "CHIP"};
+static const char *const CWAVE_NAME[CW_N] = {"PULSE 12", "PULSE 25", "SQUARE", "TRIANGLE", "SAW", "ORGAN", "NOISE", "METAL"};
+static const char *const CARP_NAME[7] = {"OFF", "THE CHORD", "OCTAVE", "FIFTH", "MAJOR", "MINOR", "SUSPENDED"};
+static const char *const CHZ_NAME[8] = {"60 HZ", "50 HZ", "30 HZ", "25 HZ", "20 HZ", "15 HZ", "12 HZ", "10 HZ"};
 static const char *const VOICES_NAME[3] = {"3", "5", "7"};
 static const char *const MODEL_NAME[RM_N] = {"STRING", "BAR", "BELL", "BOWL", "GLASS", "MEMBRANE", "TUBE", "CHORD"};
 static const char *const EXCITER_NAME[RX_N] = {"MALLET", "PLUCK", "BOW", "BREATH"};
@@ -92,6 +96,10 @@ static const sp_t SP_FM[48] = {
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     P("RATE", SF_NUM), P("VIBRATO", SF_PCT), P("SWEEP", SF_PCT), T("BLOOM"),
 };
+static const sp_t SP_CHIP[48] = {
+    L("WAVE", CWAVE_NAME, CW_N), L("ARP", CARP_NAME, 7), L("SPEED", CHZ_NAME, 8), P("SWEEP", SF_BI),
+    P("VIBRATO", SF_PCT), P("FADE", SF_BI), T("RELEASE"),
+};
 static const sp_t SP_DRUMS[48] = {
     L("DRUM", DRUM_NAME, DR_N), P("TUNE", SF_SEMI), P("DECAY", SF_NUM), P("TONE", SF_PCT),
     P("SNAP", SF_PCT), P("PUNCH", SF_PCT),
@@ -155,6 +163,14 @@ static const uint8_t DICE_LIM[E_N][48][2] = {
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
     },
+    {   /* CHIP */
+        {0, 5}, {0, 6}, {0, 7}, {50, 78}, {0, 70}, {20, 100}, {0, 90}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
 };
 /* the common knobs: {255, 0} stay (ENGINE, LEVEL, PAN, PITCH, FINE, PRESET) */
 static const uint8_t DICE_COM[16][2] = {{255, 0}, {255, 0}, {255, 0}, {30, 110}, {255, 0}, {255, 0}, {0, 40}, {0, 50},
@@ -181,7 +197,7 @@ uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t kee
     return done;
 }
 
-static const sp_t SP_MORPH = {"MORPH", SF_PCT, 127, 0};
+static const sp_t SP_MORPH = {"MORPH", SF_PCT, 127, 0}, SP_GRAINS = {"GRAINS", SF_PCT, 127, 0};
 static uint32_t list_mask[E_N][2];                      /* (each engine's list knobs: switched, not blended) */
 void sound_init(void)
 {
@@ -202,6 +218,7 @@ const sp_t *sound_param(uint32_t engine, uint32_t i)
     const sp_t *p;
     if (i < 16u) return &SP_COMMON[i];
     if (i == S_MORPH) return &SP_MORPH;
+    if (i == S_GRAINS) return &SP_GRAINS;
     if (i >= NS) return &NONE;
     switch (engine) {
     case E_FM: p = &SP_FM[i - 16u]; break;
@@ -210,6 +227,7 @@ const sp_t *sound_param(uint32_t engine, uint32_t i)
     case E_RESON: p = &SP_RESON[i - 16u]; break;
     case E_TEXTURE: p = &SP_TEXTURE[i - 16u]; break;
     case E_WAVE: p = &SP_WAVE[i - 16u]; break;
+    case E_CHIP: p = &SP_CHIP[i - 16u]; break;
     default: p = &SP_ANALOG[i - 16u]; break;
     }
     return p->name ? p : &NONE;
@@ -233,7 +251,7 @@ static const spage_t PG_ANALOG[] = {
     {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER. DRIFT: EACH NOTE A LITTLE OUT, WANDERING",
      {A_KEY, A_FDRIVE, S_FINE, S_DRIFT}, PIC_PLAY},
     {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -256,7 +274,7 @@ static const spage_t PG_FM[] = {
      {F_LRATE, F_VIB, F_SWEEP, F_BLOOM}, PIC_LFO1},
     {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
     {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -267,7 +285,7 @@ static const spage_t PG_DRUMS[] = {
     {"DRUM", "TONE: DARKER OR BRIGHTER. DECAY: HOW LONG IT RINGS", {D_DRUM, D_TUNE, D_DECAY, D_TONE}, PIC_DRUM},
     {"HIT", "SNAP: THE CLICK OR THE NOISE. PUNCH: THE PITCH DROPPING AT THE START", {D_SNAP, D_PUNCH, S_TUNE, N_}, PIC_HIT},
     {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -287,7 +305,7 @@ static const spage_t PG_SWARM[] = {
     {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
     {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER", {A_KEY, A_FDRIVE, N_, N_}, PIC_PLAY},
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -307,7 +325,7 @@ static const spage_t PG_WAVE[] = {
     {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
     {"MORE", "KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER", {A_KEY, A_FDRIVE, N_, N_}, PIC_PLAY},
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -326,7 +344,7 @@ static const spage_t PG_RESON[] = {
     {"LFO", "VIBRATO, AND THE BRIGHTNESS MOVING", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
     {"PLAY", "THE VOICE'S PITCH. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -344,7 +362,22 @@ static const spage_t PG_TEXTURE[] = {
     {"LFO", "TO THE BANDS' PITCH AND THE TONE", {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
     {"PLAY", "THE VOICE'S PITCH. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
 {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
-    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, N_},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
+     PIC_SENDS},
+    {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
+};
+
+static const spage_t PG_CHIP[] = {
+    {"SOUND", "A GAME BOY'S CHANNEL: PULSES, A 4-BIT WAVE, NOISE, ITS LOUDNESS IN 16 STEPS. PRESETS: A FACTORY SOUND",
+     {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"CHIP", "WAVE: PULSES, A 4-BIT WAVE, NOISE. ARP: A CHORD ON ONE VOICE, FLICKERING (THE CHORD: THE NOTES IT GETS). "
+             "SWEEP: THE PITCH RUNS OFF", {CP_WAVE, CP_ARP, CP_SPEED, CP_SWEEP}, PIC_CHIP},
+    {"LOUDNESS", "FADE: DOWN (OR UP) WHILE HELD, IN 16 STEPS. RELEASE: LET GO. VIBRATO: AFTER A MOMENT",
+     {CP_FADE, CP_RELEASE, CP_VIB, S_GLIDE}, PIC_CHIP},
+    {"PLAY", "THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING", {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+    {"FX", "THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)", {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", "HOW MUCH GOES TO THE SHARED DELAY, REVERB, CHORUS AND GRAINS (GLO > EFFECTS)", {S_DELAY, S_REVERB, S_CHORUS, S_GRAINS},
      PIC_SENDS},
     {"MORPH", "TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW",
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
@@ -370,6 +403,7 @@ const spage_t *sound_pages(uint32_t engine, uint32_t *n)
     if (engine == E_WAVE) { *n = sizeof PG_WAVE / sizeof PG_WAVE[0]; return PG_WAVE; }
     if (engine == E_RESON) { *n = sizeof PG_RESON / sizeof PG_RESON[0]; return PG_RESON; }
     if (engine == E_TEXTURE) { *n = sizeof PG_TEXTURE / sizeof PG_TEXTURE[0]; return PG_TEXTURE; }
+    if (engine == E_CHIP) { *n = sizeof PG_CHIP / sizeof PG_CHIP[0]; return PG_CHIP; }
     *n = sizeof PG_ANALOG / sizeof PG_ANALOG[0];
     return PG_ANALOG;
 }
@@ -437,6 +471,7 @@ static const uint8_t DEF_RESON[48] = {
     RM_STRING, RX_MALLET, 80, 50,   50, 60, 40, 20,   64, 50, 0, 0,   0, 0, 0, 0,
     0, 0, 0, 0,   40, 80, 100, 90,   40, 0, 0, 0,
 };
+static const uint8_t DEF_CHIP[48] = {CW_SQUARE, 1, 0, 64, 0, 64, 30};
 static const uint8_t DEF_TEXTURE[48] = {
     TC_PINK, 0, 70, 20,   TB_FIFTHS, 90, 80, 40,   40, 40, 0, 0,   0, 0, 0, 0,
     0, 0, 0, 0,   80, 80, 110, 95,   20, 0, 0, 0,
@@ -445,16 +480,16 @@ static const uint8_t DEF_TEXTURE[48] = {
 void sound_engine(uint8_t *snd, uint32_t engine)
 {
     const uint8_t *d = engine == E_FM ? DEF_FM : engine == E_DRUMS ? DEF_DRUMS : engine == E_SWARM ? DEF_SWARM : engine == E_WAVE ? DEF_WAVE
-                     : engine == E_RESON ? DEF_RESON : engine == E_TEXTURE ? DEF_TEXTURE : DEF_ANALOG;
+                     : engine == E_RESON ? DEF_RESON : engine == E_TEXTURE ? DEF_TEXTURE : engine == E_CHIP ? DEF_CHIP : DEF_ANALOG;
     uint32_t i;
     for (i = 0; i < 16u; i++) if (i == S_ENGINE || i == S_PRESET || i == S_TUNE || i == S_FINE || i == S_GLIDE) snd[i] = DEF_COMMON[i];
     snd[S_ENGINE] = (uint8_t)(engine < E_N ? engine : 0u);
-    for (i = 16; i < NS; i++) snd[i] = d[i - 16u];
+    for (i = 16; i < NS; i++) if (i != S_GRAINS) snd[i] = d[i - 16u];   /* (the GRAINS send: the track's, kept) */
 }
 
 /* ---- factory sounds: an engine, its kind (PRESETS goes through them kind by kind), and how they differ from the
  * engine's first sound. New ones only ever go at the end: a sound keeps the number of the one it came from ---- */
-const char *const KIND_NAME[PK_N] = {"BASS", "LEAD", "KEYS", "PAD", "AMBIENT", "DRUMS"};
+const char *const KIND_NAME[PK_N] = {"BASS", "LEAD", "KEYS", "PAD", "AMBIENT", "DRUMS", "CHIP"};
 typedef struct { const char *name; uint8_t engine, kind; uint8_t set[48]; } preset_t;   /* set: index, value pairs, 0 ends */
 #define END 0
 static const preset_t PRESETS[] = {
@@ -544,6 +579,15 @@ static const preset_t PRESETS[] = {
     {"DRIFT KEYS", E_FM, PK_KEYS, {F_ALGO, 3, F_TOUCH, 90, F_OP + 2, 110, F_OP + 3, 80, F_OP + 6, 60, F_OP + 7, 50, F_OP + 10, 100,
                                    F_OP + 11, 70, F_OP + 12, 16, F_OP + 14, 30, F_OP + 15, 20, F_AD, 90, F_AS, 40, F_AR, 80,
                                    S_DRIFT, 50, S_TAPE, 70, S_CHORUS, 60, END}},
+    /* CHIP: a Game Boy's */
+    {"CHIP LEAD", E_CHIP, PK_CHIP, {CP_WAVE, CW_P25, CP_ARP, 0, CP_VIB, 60, CP_FADE, 54, CP_RELEASE, 40, S_DELAY, 35, END}},
+    {"CHIP BASS", E_CHIP, PK_CHIP, {CP_WAVE, CW_TRI, CP_ARP, 0, CP_RELEASE, 20, END}},
+    {"CHIP ARP", E_CHIP, PK_CHIP, {CP_WAVE, CW_P12, CP_ARP, 4, CP_FADE, 44, CP_RELEASE, 30, S_DELAY, 40, END}},
+    {"WAVE PAD", E_CHIP, PK_CHIP, {CP_WAVE, CW_ORGAN, CP_ARP, 1, CP_SPEED, 5, CP_FADE, 110, CP_RELEASE, 95, CP_VIB, 40,
+                                  S_CHORUS, 50, S_REVERB, 70, END}},
+    {"CHIP KICK", E_CHIP, PK_CHIP, {CP_WAVE, CW_SQUARE, CP_ARP, 0, CP_SWEEP, 8, CP_FADE, 4, CP_RELEASE, 10, S_TUNE, 52, END}},
+    {"CHIP SNARE", E_CHIP, PK_CHIP, {CP_WAVE, CW_NOISE, CP_ARP, 0, CP_FADE, 14, CP_RELEASE, 15, S_TUNE, 76, END}},
+    {"CHIP HAT", E_CHIP, PK_CHIP, {CP_WAVE, CW_METAL, CP_ARP, 0, CP_FADE, 0, CP_RELEASE, 5, S_TUNE, 88, END}},
 };
 #define NPRESET (sizeof PRESETS / sizeof PRESETS[0])
 uint32_t sound_kind(uint32_t i) { return PRESETS[i % NPRESET].kind; }
@@ -569,6 +613,7 @@ void sound_preset(uint8_t *snd, uint32_t i)
     const preset_t *p = &PRESETS[i % NPRESET];
     uint32_t k;
     for (k = 0; k < 16u; k++) snd[k] = DEF_COMMON[k];
+    snd[S_GRAINS] = 0;
     sound_engine(snd, p->engine);
     for (k = 0; k + 1u < sizeof p->set && p->set[k]; k += 2u) if (p->set[k] < NS) snd[p->set[k]] = p->set[k + 1u];
     snd[S_PRESET] = (uint8_t)(i % NPRESET + 1u);
@@ -615,6 +660,7 @@ void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)
     const uint8_t *l = KITS[k % NKITS].lane[lane % NLANE];
     uint32_t i;
     for (i = 0; i < 16u; i++) snd[i] = DEF_COMMON[i];
+    snd[S_GRAINS] = 0;
     sound_engine(snd, E_DRUMS);
     for (i = 0; i < KL_N; i++) snd[KL_TO[i]] = l[i];
     snd[S_PRESET] = 0;

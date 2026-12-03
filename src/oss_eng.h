@@ -12,11 +12,15 @@
 #define N_ACCENT 1u
 #define N_SLIDE 2u
 #define N_POLY 4u                                       /* a voice of its own (a chord's, an echo's): it cuts nothing */
+#define N_MUTE 8u                                       /* heard by the other tracks, not played (HOCKET: not its turn) */
 #define TICKS 48u                                       /* a step, in note times */
 
 typedef struct { uint8_t pitch, vel, gate, flags, lockc, lockd; uint16_t at; } note_t;   /* gate, at: 1/48 step */
 typedef struct { uint32_t n; note_t nt[MAXN]; } notes_t;
-typedef struct { uint8_t hit, vel, gate, note; } rh_out_t;   /* gate: 1/16 of a step; note: a drum's (MAPS ALL), else REST */
+typedef struct {                                        /* gate: 1/16 of a step; note: a drum's (MAPS ALL), else REST */
+    uint8_t hit, vel, gate, note;
+    uint8_t late, nmore, more_at[3], more_vel[3];       /* off the grid: how late (1/48 step); more hits in the step */
+} rh_out_t;
 
 typedef struct {                                        /* what a module sees of the step being played */
     uint32_t t, pos, st, h, pass, len, preview;         /* pos: the playhead; st: the step it plays (PATH...) */
@@ -24,7 +28,7 @@ typedef struct {                                        /* what a module sees of
     uint32_t dropped;                                   /* a note dropped at this step (by a link or an FX): its pitch */
     uint32_t last;                                      /* the track's last played pitch */
     uint32_t nextra, extra_of;                          /* a pitch module's chord: its other notes, and its own note */
-    uint8_t extra[4];
+    uint8_t extra[4], xvel[4], pvel;                    /* (and how loud each, its own: % of the hit's; 0: as loud) */
 } ctx_t;
 
 /* dice: the audio interrupt's, and the main loop's */
@@ -59,9 +63,13 @@ void mods_reset(void);                                  /* render, from the top:
 extern uint32_t eng_tick;                               /* 16ths since PLAY */
 extern uint8_t last_pitch[NSEQ];                        /* each track's (and lane's) last note */
 extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
+extern uint32_t heard_cnt[NTRACK];                      /* how many notes each has played (HOCKET's turns) */
 int mod_hears(uint32_t kind, uint32_t type);
 /* oss_fx.c: the shared delay, reverb and chorus (render); l, r: the mix, in and out; d, rv, ch: the sends */
-void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, uint32_t n);
+void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gr, uint32_t n);
+void stutter_block(float *l, float *r, uint32_t n);    /* render, core 0: PERFORM's STUTTER, REVERSE, HALF, on the mix */
+float seq_since(void);                                  /* samples since the last 16th */
+uint32_t stutter_len(void);
 uint32_t fx_idle(void);                                 /* nothing rings on */
 void fx_init(void);
 void fx_clear(void);                                    /* every tail, gone */
@@ -95,4 +103,12 @@ void voice_lead(void);                                  /* the voices, to the ch
 uint32_t pi_chord(ctx_t *c, slot_t *s);
 void fx_arp(ctx_t *c, slot_t *s, notes_t *n);
 void fx_chord(ctx_t *c, slot_t *s, notes_t *n);
+/* oss_play.c: BOUNCE, TUPLET, SIEVE, FRACTAL; SHEPARD, TENSION, TWELVE, GRAVITY; REPEAT, HOCKET, ACCENTS, SPEED */
+int rh_play(ctx_t *c, slot_t *s, rh_out_t *o);
+uint32_t pi_play(ctx_t *c, slot_t *s);
+uint32_t pi_play_base(const slot_t *s);
+void fx_play(ctx_t *c, slot_t *s, notes_t *n);
+void init_play(slot_t *s, uint32_t kind, uint32_t type);
+void play_reset(void);                                  /* render, from the top: REPEAT's memory */
+int speed_ratio(const slot_t *s, uint32_t *num, uint32_t *den);   /* SPEED: steps per step, num / den */
 #endif

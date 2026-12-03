@@ -310,7 +310,7 @@ uint32_t pi_chord(ctx_t *c, slot_t *s)
         k = code == 1u || code == 4u ? mv : code == 2u ? 2 * mv : 0;
         return k ? degree_move(p, k) : p;
     }
-    default: return REST;
+    default: return pi_play(c, s);
     }
 }
 
@@ -491,6 +491,6 @@ void fx_chord(ctx_t *c, slot_t *s, notes_t *n)
         for (i = 0; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[i].at + off);
         break;
     }
-    default: break;
+    default: fx_play(c, s, n); break;
     }
 }

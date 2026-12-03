@@ -15,12 +15,15 @@ enum {
     S_ENGINE, S_LEVEL, S_PAN, S_VELO, S_TUNE, S_FINE, S_GLIDE, S_DRIVE,
     S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_DRIFT, S_TAPE,   /* (PRESET: 1.. a factory sound, 64.. one of yours) */
 };
-enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_N };
+#define S_GRAINS 62u                                    /* every engine's: the GRAINS send (no engine uses 48-62) */
+enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_CHIP, E_N };
 #define S_MORPH 63u                                     /* every engine's last knob: how far toward the track's OTHER sound */
 /* SWARM and WAVETABLE are ANALOG with other oscillators: the same filter, envelopes and LFOs, in the same places */
 enum { W_VOICES = 20, W_DETUNE, W_WIDTH, W_MOTION };    /* SWARM: OSC 1's knobs (16-19), then the swarm's */
 enum { T_TABLE = 16, T_POS, T_OFFSET = 21 };            /* WAVETABLE: A_SUB, A_NOISE, A_TUNE2, A_DETUNE2, A_MIX as ANALOG's */
 enum { R_MODEL = 16, R_EXCITER, R_DECAY, R_BRIGHT, R_DAMP, R_HARD, R_POS, R_NOISE, R_STRETCH, R_WIDTH };   /* RESONATOR */
+enum { CP_WAVE = 16, CP_ARP, CP_SPEED, CP_SWEEP, CP_VIB, CP_FADE, CP_RELEASE };   /* CHIP: a Game Boy's channel */
+enum { CW_P12, CW_P25, CW_SQUARE, CW_TRI, CW_SAW, CW_ORGAN, CW_NOISE, CW_METAL, CW_N };
 enum { TX_COLOR = 16, TX_DENSITY, TX_TONE, TX_AIR, TX_CHORD, TX_RES, TX_WIDTH, TX_MOTION, TX_WANDER, TX_GUSTS };      /* TEXTURE */
 /* (RESONATOR and TEXTURE: the amp's envelope at A_AA-A_AR, LFO 1 at A_L1RATE-A_L1CUT, as ANALOG's) */
 enum { RM_STRING, RM_BAR, RM_BELL, RM_BOWL, RM_GLASS, RM_MEMBRANE, RM_TUBE, RM_CHORD, RM_N };
@@ -44,7 +47,7 @@ enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_T
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
 enum { PIC_SOUND, PIC_WAVE1, PIC_WAVE2, PIC_MIX, PIC_FILTER, PIC_FENV, PIC_AENV, PIC_LFO1, PIC_LFO2, PIC_PLAY,
-       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE, PIC_MORPH };
+       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE, PIC_MORPH, PIC_CHIP };
 const sp_t *sound_param(uint32_t engine, uint32_t i);
 const spage_t *sound_pages(uint32_t engine, uint32_t *n);
 const spage_t *lane_pages(uint32_t *n);                 /* a drum lane's sound, on ENV */
@@ -59,7 +62,7 @@ uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t kee
                                                         /* knobs (n of them) rolled anywhere musical, each kept keep% of the
                                                          * time; how many it rolled */
 uint32_t sound_engine_of(uint32_t i);                   /* a factory sound's engine */
-enum { PK_BASS, PK_LEAD, PK_KEYS, PK_PAD, PK_AMBIENT, PK_DRUMS, PK_N };   /* the factory sounds' kinds, in PRESETS' order */
+enum { PK_BASS, PK_LEAD, PK_KEYS, PK_PAD, PK_AMBIENT, PK_DRUMS, PK_CHIP, PK_N };   /* the factory sounds' kinds, in PRESETS' order */
 extern const char *const KIND_NAME[PK_N];
 uint32_t sound_kind(uint32_t i);
 uint32_t sound_order(uint32_t pos);                     /* the factory sound at PRESETS' place pos (kind by kind) */
@@ -144,14 +147,14 @@ void midi_live(uint32_t t, uint32_t key, uint32_t vel); /* main loop: a key on t
 
 /* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
 enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY,
-       R_LIFE, R_CELLS, R_ANT, R_MAPS, R_BYTES, R_TOMBOLA, R_EVOLVE, R_SHADOW, R_NTYPES };
+       R_LIFE, R_CELLS, R_ANT, R_MAPS, R_BYTES, R_TOMBOLA, R_EVOLVE, R_SHADOW, R_BOUNCE, R_TUPLET, R_SIEVE, R_FRACTAL, R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
-       P_NTYPES };
+       P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE, P_NTYPES };   /* (TWELVE last: passing it frees a KEY) */
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
        F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY,
-       F_DUCK, F_GROOVE, F_NTYPES };
+       F_DUCK, F_GROOVE, F_REPEAT, F_HOCKET, F_ACCENTS, F_SPEED, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -474,6 +477,9 @@ enum { X_DLEVEL, X_RLEVEL, X_CLEVEL, X_WASH,           /* EFFECTS: what comes ba
        X_RSIZE, X_RDECAY, X_RTONE, X_RMOTION,           /* REVERB */
        X_CRATE, X_CDEPTH, X_CTIME, X_CFEED,             /* CHORUS */
        X_SAMOUNT, X_SINT, X_STONE,                      /* SHIMMER: the reverb's tail pitched up, fed back into it */
+       X_GLEVEL, X_GSIZE, X_GDENS, X_GSCAT,             /* GRAINS: what comes back, their length, how many, from where */
+       X_GPITCH, X_GBACK, X_GFREEZE, X_GWASH,           /*  their pitch, backwards, held, into the reverb */
+       X_SLICE,                                         /* STUTTER (PERFORM's held keys, on the sound): its slice */
        X_N };
 extern uint8_t fxs[X_N];
 void fx_defaults(void);

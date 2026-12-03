@@ -1,0 +1,307 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* OLDSCHOOL's modules, the third lot: time bent, notes that climb forever, turns taken.
+ *   rhythm   BOUNCE (a ball dropped: hits closer and softer till it settles), TUPLET (hits spread evenly over so
+ *            many steps, off the 16th grid), SIEVE (Xenakis' sieves: where two countings land), FRACTAL (a small
+ *            rhythm made of itself at every scale)
+ *   pitch    SHEPARD (an endless rise or fall, in octaves fading in and out), TENSION (a phrase that wanders from
+ *            home and comes back by its end), TWELVE (a twelve-tone row, forwards, backwards, upside down),
+ *            GRAVITY (notes thrown up, falling back, bouncing lower)
+ *   FX       REPEAT (beat repeat: a slice of what plays, again and again), HOCKET (tracks take turns at a line),
+ *            ACCENTS (accents of its own length, against the bar), SPEED (half, double, dotted, triplets: in time)
+ * Off the grid (BOUNCE, TUPLET): a rhythm module says how late its hit is, and up to 3 more in the step. Everything
+ * here runs in the audio interrupt but the preview (the screens), which is the same, without the dice. */
+#include "oss_eng.h"
+
+#define KN(c, s, kind, i) knob_of(c, s, kind, i)
+
+static uint32_t where(const ctx_t *c) { return c->pass * c->len + c->pos; }   /* steps since PLAY, on this track */
+static void hit_at(rh_out_t *o, uint32_t at, uint32_t vel)   /* a hit at a 48th of the step: the first, or one more */
+{
+    if (!o->hit) { o->hit = 1u; o->late = (uint8_t)(at > 47u ? 47u : at); o->vel = (uint8_t)(vel < 1u ? 1u : vel > 127u ? 127u : vel); }
+    else if (o->nmore < 3u) { o->more_at[o->nmore] = (uint8_t)(at > 47u ? 47u : at); o->more_vel[o->nmore++] = (uint8_t)(vel < 1u ? 1u : vel > 127u ? 127u : vel); }
+}
+static uint32_t mix32(uint32_t h) { h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16; return h; }
+
+/* ---- rhythm ---- */
+int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
+{
+    switch (s->type) {
+    case R_BOUNCE: {                                    /* the gaps: HEIGHT, then each BOUNCY % of the last */
+        static const uint8_t BARS[4] = {0, 1, 2, 4};
+        float e = (float)KN(c, s, KIND_RH, 1) * 0.01f, gap = (float)KN(c, s, KIND_RH, 0), tk = 0.0f, fade = (float)KN(c, s, KIND_RH, 3) * 0.01f, lv = 1.0f;
+        uint32_t bars = BARS[(uint32_t)KN(c, s, KIND_RH, 2) % 4u], per, q, k;
+        float end = 0.0f, g2 = gap;
+        while (g2 >= 0.125f && end < 512.0f) { end += g2; g2 *= e; }   /* where it settles */
+        per = bars ? 16u * bars : ((uint32_t)end + 4u) / 4u * 4u;      /* SETTLED: dropped again on the next beat */
+        q = where(c) % (per ? per : 16u);
+        for (k = 0; k < 64u && gap >= 0.125f && tk < (float)(q + 1u); k++) {
+            if (tk >= (float)q) hit_at(o, (uint32_t)((tk - (float)q) * 48.0f), (uint32_t)(127.0f * (1.0f - fade * (1.0f - lv))));
+            tk += gap; gap *= e; lv *= e;
+            if (bars && tk >= (float)per) break;
+        }
+        return 1;
+    }
+    case R_TUPLET: {                                    /* hit k at k OVER / HITS steps */
+        uint32_t n = (uint32_t)KN(c, s, KIND_RH, 0), over = (uint32_t)KN(c, s, KIND_RH, 1), sh = (uint32_t)KN(c, s, KIND_RH, 2) % over;
+        uint32_t j = (where(c) + over - sh) % over, k = (j * n + over - 1u) / over, k1 = ((j + 1u) * n + over - 1u) / over;
+        uint32_t v = (uint32_t)KN(c, s, KIND_RH, 3);
+        for (; k < k1 && k < n; k++) hit_at(o, 48u * (k * over - j * n) / n, k ? v : v + 20u);
+        return 1;
+    }
+    case R_SIEVE: {
+        uint32_t n = KN(c, s, KIND_RH, 5) ? where(c) : c->pos, a = (uint32_t)KN(c, s, KIND_RH, 0), b = (uint32_t)KN(c, s, KIND_RH, 2);
+        int ha = (n + 16u * a - (uint32_t)KN(c, s, KIND_RH, 1) % a) % a == 0u, hb = (n + 16u * b - (uint32_t)KN(c, s, KIND_RH, 3) % b) % b == 0u;
+        switch (KN(c, s, KIND_RH, 4)) {
+        case 1: o->hit = (uint8_t)(ha && hb); break;
+        case 2: o->hit = (uint8_t)(ha != hb); break;
+        case 3: o->hit = (uint8_t)(ha && !hb); break;
+        default: o->hit = (uint8_t)(ha || hb); break;
+        }
+        o->vel = ha && hb ? 120u : 90u;                 /* (both: louder) */
+        return 1;
+    }
+    case R_FRACTAL: {                                   /* the seed's cells, at every scale: CELLS ^ DEPTH steps */
+        uint32_t cells = (uint32_t)KN(c, s, KIND_RH, 1), depth = (uint32_t)KN(c, s, KIND_RH, 2), seed = (uint32_t)KN(c, s, KIND_RH, 0) & ((1u << cells) - 1u);
+        uint32_t L = 1u, i, n, on = 0, first = 0;
+        if (!seed) seed = 1u << (cells - 1u);
+        for (i = 0; i < depth; i++) L *= cells;
+        n = where(c) % L;
+        for (i = 0; i < depth; i++, n /= cells) {       /* (each level's cell: seed's bits, left to right) */
+            uint32_t b = seed >> (cells - 1u - n % cells) & 1u;
+            on += b;
+            if (!i) first = b;
+        }
+        if (KN(c, s, KIND_RH, 3)) { o->hit = (uint8_t)first; o->vel = (uint8_t)(45u + 82u * on / depth); }   /* ACCENTS */
+        else o->hit = (uint8_t)(on == depth);           /* SPARSE: every level plays here (Cantor's dust) */
+        return 1;
+    }
+    default: return 0;
+    }
+}
+
+/* ---- pitch ---- */
+static const uint8_t SHEP_STEP[5] = {1, 0, 2, 3, 7};    /* SEMITONE, THE KEY (its own), WHOLE TONE, MINOR THIRD, FIFTH */
+static uint32_t shepard(ctx_t *c, slot_t *s)
+{
+    uint8_t deg[12];
+    uint32_t mask = key_mask(), m = 0, i, oct = (uint32_t)KN(c, s, KIND_PI, 2), span = 12u * oct, every = (uint32_t)KN(c, s, KIND_PI, 4);
+    uint32_t stepk = SHEP_STEP[(uint32_t)KN(c, s, KIND_PI, 1) % 5u], cyc, w[4], best = 0;
+    int32_t k = (int32_t)(c->h / (every ? every : 1u)), off, lo = KN(c, s, KIND_PI, 3) - 6 * (int32_t)oct, x0;
+    for (i = 0; i < 12u; i++) if (mask >> i & 1u) deg[m++] = (uint8_t)i;
+    if (!m) { deg[0] = 0; m = 1; }
+    cyc = stepk == 0u ? m : stepk == 7u ? 12u : 12u / stepk;   /* steps round the octave */
+    switch (KN(c, s, KIND_PI, 0)) {
+    case 1: k = -k; break;                              /* DOWN */
+    case 2: k %= (int32_t)(2u * cyc); if (k > (int32_t)cyc) k = 2 * (int32_t)cyc - k; break;   /* UP DOWN */
+    default: break;
+    }
+    k %= (int32_t)cyc; if (k < 0) k += (int32_t)cyc;
+    off = stepk == 0u ? deg[k] : (int32_t)((uint32_t)k * stepk % 12u);
+    x0 = ((int32_t)key_now + off - lo) % 12; if (x0 < 0) x0 += 12;   /* the lowest copy, above the span's foot */
+    for (i = 0; i < oct; i++) {                         /* each copy's loudness: high in the middle, nothing at the edges */
+        uint32_t x = (uint32_t)x0 + 12u * i;
+        w[i] = 400u * x * (span - x) / (span * span);
+        if (w[i] > w[best]) best = i;
+    }
+    c->nextra = 0;
+    for (i = 0; i < oct; i++) if (i != best) {
+        c->extra[c->nextra] = (uint8_t)clamp_note(lo + x0 + 12 * (int32_t)i);
+        c->xvel[c->nextra++] = (uint8_t)(1u + w[i] * 100u / (w[best] ? w[best] : 1u));
+    }
+    c->pvel = (uint8_t)(1u + w[best]);
+    c->extra_of = clamp_note(lo + x0 + 12 * (int32_t)best);
+    return c->extra_of;
+}
+
+static uint32_t tension(ctx_t *c, slot_t *s)            /* bits 0: where it is (key steps above home, + 64) */
+{
+    static const uint8_t PH[3] = {16, 32, 64};
+    uint32_t plen = PH[(uint32_t)KN(c, s, KIND_PI, 0) % 3u], q = where(c), f = q % plen, ph = q / plen, end = (uint32_t)KN(c, s, KIND_PI, 2);
+    uint32_t root = KN(c, s, KIND_PI, 3) ? chord_root % 12u : key_now % 12u, home = 12u * ((uint32_t)KN(c, s, KIND_PI, 4) + 1u) + root;
+    int32_t reach = KN(c, s, KIND_PI, 1), cur = s->bits[0] ? (int32_t)s->bits[0] - 64 : 0, tgt, t100;
+    t100 = f * 4u < plen * 3u ? (int32_t)(f * 400u / (plen * 3u)) : (int32_t)((plen - f) * 400u / plen);   /* up to 3/4, then down */
+    if (f + 4u >= plen) tgt = end == 1u && ph % 2u == 0u ? 4 : end == 2u && ph % 2u ? 5 : 0;   /* the last beat: home (or not) */
+    else tgt = (reach * t100 + 50) / 100;
+    if (tgt > cur + 2) cur += 2; else if (tgt < cur - 2) cur -= 2; else cur = tgt;
+    if (f + 4u < plen && !c->preview && chance((uint32_t)t100 / 2u)) cur += rnd() & 1u ? 1 : -1;   /* tense: restless */
+    if (f + 4u >= plen) cur = tgt;
+    if (!c->preview) s->bits[0] = (uint8_t)(cur + 64);
+    return degree_move(home, cur);
+}
+
+static void twelve_new(slot_t *s, uint32_t (*dice)(void))   /* a new row: the twelve, shuffled; each its octave */
+{
+    uint32_t i;
+    for (i = 0; i < 12u; i++) s->notes[i] = (uint8_t)i;
+    for (i = 11u; i > 0u; i--) { uint32_t j = dice() % (i + 1u); uint8_t x = s->notes[i]; s->notes[i] = s->notes[j]; s->notes[j] = x; }
+    for (i = 0; i < 12u; i++) s->notes[12u + i] = (uint8_t)(dice() % 3u);
+}
+static uint32_t twelve(ctx_t *c, slot_t *s)
+{
+    static const uint8_t NEWR[4] = {0, 4, 8, 16};
+    uint32_t idx = c->h % 12u, round = c->h / 12u, form, nr = NEWR[(uint32_t)KN(c, s, KIND_PI, 4) % 4u], i, ok = 0, pc;
+    uint32_t base = (uint32_t)KN(c, s, KIND_PI, 2), spread = (uint32_t)KN(c, s, KIND_PI, 3);
+    for (i = 0; i < 12u; i++) ok |= s->notes[i] < 12u ? 1u << s->notes[i] : 0u;
+    if (ok != 0xFFFu) twelve_new(s, c->preview ? urnd : rnd);   /* (not a row: a new one) */
+    if (!c->preview && idx == 0u && round && nr && round % nr == 0u) twelve_new(s, rnd);
+    switch (KN(c, s, KIND_PI, 0)) {
+    case 0: form = round % 4u; break;                   /* IN TURN: as it is, backwards, upside down, both */
+    case 1: form = round % 2u; break;                   /* THERE AND BACK */
+    case 2: form = mix32(round + s->notes[0] * 977u) % 4u; break;
+    default: form = 0; break;
+    }
+    i = form & 1u ? 11u - idx : idx;
+    pc = s->notes[i];
+    if (form >= 2u) pc = (2u * s->notes[0] + 12u - pc) % 12u;   /* upside down, round its first note */
+    pc = (pc + round * (uint32_t)KN(c, s, KIND_PI, 1)) % 12u;
+    return clamp_note((int32_t)(base + (pc + 12u - base % 12u) % 12u + 12u * (s->notes[12u + i] % spread)));
+}
+
+static uint32_t gravity(ctx_t *c, slot_t *s)            /* thrown up from FLOOR: arcs TIME, TIME x BOUNCY... steps long */
+{
+    float e = (float)KN(c, s, KIND_PI, 2) * 0.01f, T = (float)KN(c, s, KIND_PI, 3), H = (float)KN(c, s, KIND_PI, 1), tot = 0.0f, t, u, g = T;
+    uint32_t k;
+    while (g >= 1.0f && tot < 1000.0f) { tot += g; g *= e; }
+    t = (float)(where(c) % (uint32_t)(tot + 1.0f));
+    for (k = 0; k < 40u && T >= 1.0f && t >= T; k++) { t -= T; T *= e; H *= e * e; }   /* which arc, how far in */
+    if (T < 1.0f) return clamp_note(KN(c, s, KIND_PI, 0));
+    u = t / T;
+    return degree_move((uint32_t)KN(c, s, KIND_PI, 0), (int32_t)(4.0f * H * u * (1.0f - u) + 0.5f));
+}
+
+uint32_t pi_play(ctx_t *c, slot_t *s)
+{
+    switch (s->type) {
+    case P_SHEPARD: return shepard(c, s);
+    case P_TENSION: return tension(c, s);
+    case P_TWELVE: return twelve(c, s);
+    case P_GRAVITY: return gravity(c, s);
+    default: return REST;
+    }
+}
+uint32_t pi_play_base(const slot_t *s)
+{
+    switch (s->type) {
+    case P_SHEPARD: return (uint32_t)slot_live(s, KIND_PI, 3);
+    case P_TWELVE: return (uint32_t)slot_live(s, KIND_PI, 2);
+    case P_GRAVITY: return (uint32_t)slot_live(s, KIND_PI, 0);
+    default: return 60u;
+    }
+}
+
+/* ---- FX ---- */
+/* REPEAT: from START, the first SLICE of what plays is kept (and plays); then it again and again, to LENGTH beats
+ * (SHRINK: each time half as long). The notes kept: their time from START, in 48ths of a step */
+#define NREP 16u
+typedef struct { uint16_t off; uint8_t pitch, vel, gate, flags; } rnote_t;
+static struct { uint8_t on, n, pick; uint16_t at0, slice; uint32_t pass; rnote_t nt[NREP]; } rep[NSEQ];
+void play_reset(void) { uint32_t t; for (t = 0; t < NSEQ; t++) rep[t].on = 0; }
+
+static void repeat(ctx_t *c, slot_t *s, notes_t *n)
+{
+    static const uint16_t SL[5] = {24, 48, 96, 192, 384};
+    uint32_t t = c->t % NSEQ, p = c->pos, start = (uint32_t)KN(c, s, KIND_FX, 1), i, k, rel, R, r, at, len;
+    int32_t pitch = KN(c, s, KIND_FX, 4), fade = KN(c, s, KIND_FX, 5);
+    notes_t out;
+    if (c->preview) return;
+    if (p == 0u || rep[t].pass != c->pass) {            /* a new pass: ANY BEAT picks one */
+        if (rep[t].pass != c->pass) rep[t].on = 0;
+        rep[t].pass = c->pass;
+        rep[t].pick = (uint8_t)(rnd() % (c->len / 4u ? c->len / 4u : 1u));
+    }
+    if (!rep[t].on && p == (start >= 4u ? rep[t].pick * 4u : start * 4u)) {
+        rep[t].on = 1u; rep[t].n = 0; rep[t].at0 = (uint16_t)p; rep[t].slice = SL[(uint32_t)KN(c, s, KIND_FX, 0) % 5u];
+    }
+    if (!rep[t].on) return;
+    rel = (p - rep[t].at0) * 48u;
+    R = (uint32_t)KN(c, s, KIND_FX, 2) * 192u;
+    if (R > (c->len - rep[t].at0) * 48u) R = (c->len - rep[t].at0) * 48u;   /* (to the pass's end at most) */
+    if (p < rep[t].at0 || rel >= R) { rep[t].on = 0; return; }
+    out.n = 0;
+    for (i = 0; i < n->n; i++) {                        /* the slice, as it plays: kept */
+        at = rel + n->nt[i].at;
+        if (at >= rep[t].slice) continue;
+        out.nt[out.n++] = n->nt[i];
+        if (rep[t].n < NREP) {
+            rnote_t *q = &rep[t].nt[rep[t].n++];
+            q->off = (uint16_t)at; q->pitch = n->nt[i].pitch; q->vel = n->nt[i].vel; q->gate = n->nt[i].gate; q->flags = n->nt[i].flags;
+        }
+    }
+    for (r = 1u, at = rep[t].slice; at < rel + 48u && at < R && r < 400u; r++) {   /* each repeat: from at, len long */
+        len = KN(c, s, KIND_FX, 3) ? rep[t].slice >> (r - 1u < 6u ? r - 1u : 6u) : rep[t].slice;
+        if (len < 6u) len = 6u;
+        for (k = 0; k < rep[t].n && out.n < MAXN; k++) {
+            uint32_t when = at + rep[t].nt[k].off, v, f;
+            note_t nt;
+            if (rep[t].nt[k].off >= len || when < rel || when >= rel + 48u || when >= R) continue;
+            nt.pitch = (uint8_t)clamp_note((int32_t)rep[t].nt[k].pitch + pitch * (int32_t)r);
+            for (v = rep[t].nt[k].vel, f = 0; f < r && f < 16u; f++) v = v * (uint32_t)(100 - fade) / 100u;
+            if (v < 1u) continue;
+            nt.vel = (uint8_t)v;
+            nt.gate = (uint8_t)(rep[t].nt[k].gate < len * 3u / 4u ? rep[t].nt[k].gate : len * 3u / 4u < 2u ? 2u : len * 3u / 4u);
+            nt.flags = (uint8_t)(rep[t].nt[k].flags & ~N_SLIDE);
+            nt.at = (uint16_t)(when - rel); nt.lockc = 0; nt.lockd = 0;
+            out.nt[out.n++] = nt;
+        }
+        at += len;
+    }
+    *n = out;
+}
+
+static void hocket(ctx_t *c, slot_t *s, notes_t *n)     /* TRACK's line, a turn each: PART of OF */
+{
+    uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0) % NTRACK, part = (uint32_t)KN(c, s, KIND_FX, 1) - 1u, of = (uint32_t)KN(c, s, KIND_FX, 2), turn, idx, i;
+    uint32_t own = x == c->t, p = own ? REST : mod_heard(c, x, 0);
+    idx = own ? heard_cnt[x] : heard_cnt[x] ? heard_cnt[x] - 1u : 0u;   /* (the notes it played before this one) */
+    if (c->preview) idx = c->h;
+    switch (KN(c, s, KIND_FX, 3)) {
+    case 1: turn = eng_tick; break;                     /* 16TH */
+    case 2: turn = eng_tick / 4u; break;                /* BEAT */
+    case 3: turn = eng_tick / 16u; break;               /* BAR */
+    case 4: turn = mix32(eng_tick * 2654435761u + 77u); break;   /* RANDOM (the same for every track) */
+    default: turn = idx; break;                         /* NOTE */
+    }
+    if (c->preview && KN(c, s, KIND_FX, 3)) turn = c->st;
+    if (own) {                                          /* its own line: the other turns heard, not played */
+        if (turn % of != part % of) for (i = 0; i < n->n; i++) n->nt[i].flags |= N_MUTE;
+        return;
+    }
+    if (p > 127u || turn % of != part % of) { n->n = 0; return; }
+    if (!n->n) { note_t nt = {0, 100u, 24u, 0, 0, 0, 0}; n->nt[0] = nt; n->n = 1; }
+    n->n = 1;
+    n->nt[0].pitch = (uint8_t)p; n->nt[0].vel = c->preview ? 100u : heard_vel[x];
+}
+
+int speed_ratio(const slot_t *s, uint32_t *num, uint32_t *den)
+{
+    static const uint8_t R[5][2] = {{1, 2}, {2, 1}, {2, 3}, {3, 2}, {1, 4}};   /* HALF, DOUBLE, DOTTED, TRIPLETS, QUARTER */
+    uint32_t i = (uint32_t)slot_live(s, KIND_FX, 0) % 5u;
+    *num = R[i][0]; *den = R[i][1];
+    return 1;
+}
+
+void fx_play(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t i;
+    switch (s->type) {
+    case F_REPEAT: repeat(c, s, n); break;
+    case F_HOCKET: hocket(c, s, n); break;
+    case F_ACCENTS: {                                   /* PULSES spread over LENGTH, counted on and on */
+        uint32_t len = (uint32_t)KN(c, s, KIND_FX, 0), pu = (uint32_t)KN(c, s, KIND_FX, 1), d = (uint32_t)KN(c, s, KIND_FX, 2);
+        uint32_t j = (where(c) + (uint32_t)KN(c, s, KIND_FX, 3)) % len;
+        int acc = pu >= len || j * pu % len < pu;
+        for (i = 0; i < n->n; i++) {
+            if (acc) n->nt[i].flags |= N_ACCENT;
+            else { uint32_t v = n->nt[i].vel * (100u - d) / 100u; n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v); n->nt[i].flags &= (uint8_t)~N_ACCENT; }
+        }
+        break;
+    }
+    default: break;                                     /* (SPEED: the sequencer's, speed_ratio) */
+    }
+}
+
+void init_play(slot_t *s, uint32_t kind, uint32_t type)  /* (main loop) */
+{
+    if (kind == KIND_PI && type == P_TWELVE) twelve_new(s, urnd);
+    if (kind == KIND_PI && type == P_TENSION) s->bits[0] = 64u;
+}

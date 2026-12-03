@@ -264,7 +264,7 @@ int rh_more(ctx_t *c, slot_t *s, rh_out_t *o)           /* 0: not one of these *
         o->hit = (uint8_t)(shadow_at(c, CYC[(uint32_t)KN(c, s, KIND_RH, 0) % 3u], (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u);
         return 1;
     }
-    default: return 0;
+    default: return rh_play(c, s, o);
     }
 }
 
@@ -353,7 +353,7 @@ uint32_t pi_more_base(const slot_t *s)
 {
     switch (s->type) {
     case P_ENDLESS: case P_GROW: return (uint32_t)slot_live(s, KIND_PI, s->type == P_GROW ? 3 : 2);
-    default: return 60u;
+    default: return pi_play_base(s);
     }
 }
 
@@ -431,4 +431,5 @@ void init_more(slot_t *s, uint32_t kind, uint32_t type) /* (main loop) */
     if (kind == KIND_PI && type == P_GROW) s->bits[0] = 0;
     if (kind == KIND_PI && type == P_CHAOS) { xyz_t v; v.f[0] = 0.1f; v.f[1] = 0.0f; v.f[2] = 0.0f; xyz_put(s, &v); }
     if (kind == KIND_PI && type == P_EVOLVE) for (i = 0; i < MAXSTEP; i++) s->notes[i] = (uint8_t)(55u + urnd() % 13u);
+    init_play(s, kind, type);
 }

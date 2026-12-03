@@ -28,7 +28,8 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
-enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
+enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_GRAINS, GP_GPITCH, GP_STUTTER,
+       GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
@@ -639,7 +640,7 @@ static const char *const PF_NAME[PF_N] = {"STUTTER", "REVERSE", "HALF", "JUMP", 
 static void perform_keys(int32_t y)                     /* the white keys' actions, and the black keys' mutes */
 {
     uint32_t i;
-    say(4, y, "WHITE KEYS, HELD:", C1);
+    say(4, y, "WHITE KEYS, HELD (1-3: ON THE SOUND):", C1);
     for (i = 0; i < PF_N; i++) {
         int32_t x = 4 + (int32_t)(i % 3u) * 78, yy = y + 12 + (int32_t)(i / 3u) * 13;
         char b[16], *p = b;
@@ -1599,7 +1600,7 @@ static uint16_t where_default(void)
         if (slot_info(kind, slot_of(ed(), kind, idx)->type)->np) return dest_slot(ed(), slot_index(kind, idx), 0);
     {
         uint32_t e = env_engine();
-        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : e == E_RESON ? R_BRIGHT : e == E_TEXTURE ? TX_TONE : A_CUTOFF));
+        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : e == E_RESON ? R_BRIGHT : e == E_TEXTURE ? TX_TONE : e == E_CHIP ? CP_VIB : A_CUTOFF));
     }
 }
 
@@ -2089,6 +2090,34 @@ static void pic_morph(uint32_t t, const uint8_t *own)
     if (!shown) say(PX, PY + 42, "THE SAME SOUND", C1);
 }
 
+static void pic_chip(const uint8_t *snd)                /* CHIP: two cycles of its wave, as it steps; its flicker's notes */
+{
+    static const uint8_t O4[32] = {8, 10, 12, 13, 14, 15, 15, 14, 13, 12, 11, 10, 9, 8, 8, 8, 8, 7, 7, 7, 6, 5, 4, 3, 2, 1, 0, 0, 1, 2, 3, 5};
+    static const int8_t ARP[7][3] = {{0, 0, 0}, {0, 4, 7}, {0, 12, 12}, {0, 7, 7}, {0, 4, 7}, {0, 3, 7}, {0, 5, 7}};
+    uint32_t w = snd[CP_WAVE] % CW_N, x, seed = 99u, a = snd[CP_ARP] % 7u, k;
+    int32_t ys[128], fade = (int32_t)snd[CP_FADE] - 64;
+    for (x = 0; x < 128u; x++) {
+        uint32_t s = x % 64u / 2u, lv;
+        if (w <= CW_SQUARE) lv = s < (w == CW_P12 ? 4u : w == CW_P25 ? 8u : 16u) ? 15u : 0u;
+        else if (w >= CW_NOISE) { if (x % (w == CW_METAL ? 6u : 2u) == 0u) seed = seed * 1664525u + 1013904223u; lv = (seed >> 20) & 1u ? 15u : 0u; }
+        else lv = w == CW_TRI ? (s < 16u ? s : 31u - s) : w == CW_SAW ? s >> 1 : O4[s];
+        ys[x] = PY + 12 + (int32_t)(15u - lv) * 3;
+    }
+    polyline(PX + 4, ys, 128, C0);
+    for (k = 0; k < 16u; k++) {                         /* its loudness, step by step (FADE) */
+        int32_t v = 15 + fade * (int32_t)k * 15 / 64 / 8, h;
+        v = v < 0 ? 0 : v > 15 ? 15 : fade > 2 ? (int32_t)k : v;
+        h = v * 2 + 1;
+        box(PX + 140 + (int32_t)k * 5, PY + 57 - h, 4, h, C1);
+    }
+    say(PX + 140, PY + 60, "16 STEPS", C1);
+    if (a) for (k = 0; k < 6u; k++) {                   /* the flicker: its notes in turn */
+        int32_t d = ARP[a][k % (a == 2u || a == 3u ? 2u : 3u)];
+        box(PX + 4 + (int32_t)k * 14, PY + 94 - d * 2, 12, 3, C0);
+    }
+    say(PX + 100, PY + 86, a ? (a == 1u ? "THE CHORD, FLICKERING" : "FLICKERING") : "ARP OFF", C1);
+}
+
 static void paint_env(void)
 {
     static const char *const F[] = {"ENV", "NEXT PAGE", "PRESETS", "A SOUND", "ALGO", "TRACK"};
@@ -2111,7 +2140,8 @@ static void paint_env(void)
     case PIC_SOUND: {
         static const char *const CHAIN[E_N][5] = {{"OSC 1 + 2", "FILTER", "AMP", "FX", "SENDS"}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0},
                                                   {"SWARM", "FILTER", "AMP", "FX", "SENDS"}, {"STRIKE", "BODY", "FX", "SENDS", 0},
-                                                  {"NOISE", "BANDS", "AMP", "FX", "SENDS"}, {"TABLE", "FILTER", "AMP", "FX", "SENDS"}};
+                                                  {"NOISE", "BANDS", "AMP", "FX", "SENDS"}, {"TABLE", "FILTER", "AMP", "FX", "SENDS"},
+                                                  {"CHANNEL", "16 STEPS", "FX", "SENDS", 0}};
         char en[12];
         glyphs(PX, PY + 4, sound_value(e, S_ENGINE, e, en), C0, 2);
         if (own[S_PRESET]) { p = cat(t, "FROM "); preset_label(own[S_PRESET], p); say(PX, PY + 28, t, C1); }
@@ -2166,6 +2196,7 @@ static void paint_env(void)
     case PIC_BANDS: pic_bands(snd); break;
     case PIC_TABLE: pic_table(snd); break;
     case PIC_MORPH: pic_morph(ed(), own); break;
+    case PIC_CHIP: pic_chip(snd); break;
     default: {
         char b[16];
         say(PX, PY + 10, "NOTE", C1);
@@ -2299,23 +2330,63 @@ static void pic_chorus(void)                            /* the two taps' delay, 
     say(PX + 2, PY + 2, ms < 4.0f && (fxs[X_CFEED] > 65u || fxs[X_CFEED] < 35u) ? "A FLANGER" : "A CHORUS", C1);
     say(PX + PW - width("30 MS"), PY + 2, "30 MS", C1);
 }
+static void pic_cloud(uint32_t pitch)                   /* GRAINS: each a dash, where it comes from (or its pitch) */
+{
+    static const int8_t UP[9] = {-24, -12, -5, 0, 7, 12, 24, 0, 0};
+    uint32_t seed = 777u, k, n = 4u + fxs[X_GDENS] / 3u, pi = fxs[X_GPITCH] % 9u;
+    int32_t len = 2 + (int32_t)fxs[X_GSIZE] / 4, sc = (int32_t)fxs[X_GSCAT];
+    box(PX, PY + PH - 6, PW, 1, C2);
+    for (k = 0; k < n; k++) {
+        int32_t back = (int32_t)(lcg(&seed) % 101u) * sc / 100, x = PX + PW - 8 - len - back * (PW - 16 - len) / 100;
+        int32_t semi = pi == 7u ? 12 * ((int32_t)(lcg(&seed) % 3u) - 1) : pi == 8u ? (int32_t)UP[3u + lcg(&seed) % 4u] : UP[pi];
+        int32_t y = pitch ? PY + PH / 2 - semi * (PH / 2 - 14) / 24 : PY + 14 + (int32_t)(lcg(&seed) % (uint32_t)(PH - 26));
+        int b = lcg(&seed) % 100u < fxs[X_GBACK];
+        box(x, y, len, 2, b ? C1 : C0);
+        if (b) box(x, y - 2, 1, 6, C1);                 /* (backwards: its start at the right) */
+        else box(x + len - 1, y - 2, 1, 6, C0);
+    }
+    say(PX + 2, PY + 2, fxs[X_GFREEZE] ? "HELD: NOTHING NEW COMES IN" : pitch ? "HIGHER, LOWER; DIM: BACKWARDS" : "FROM THE LAST HALF SECOND", C1);
+    say(PX + PW - width("NOW"), PY + PH - 14, "NOW", C1);
+}
+static void pic_stutter(void)                           /* a bar, its beats; the slice, round and round */
+{
+    static const uint8_t W[5] = {48, 24, 12, 6, 48};
+    int32_t x = PX + 8, w = W[fxs[X_SLICE] % 5u], k;
+    for (k = 0; k < 5; k++) box(PX + 8 + k * 48, PY + 20, 1, 30, C2);
+    for (k = 0; k < 4 && x < PX + 8 + 192; k++) {
+        int32_t bw = w;
+        while (x + bw <= PX + 8 + 192 && bw >= 3) {
+            frame(x, PY + 26, bw - 1, 18, k ? C1 : C0);
+            x += bw;
+            if (fxs[X_SLICE] >= 4u && bw > 6) bw /= 2;  /* SHRINK */
+            if (fxs[X_SLICE] < 4u) break;
+        }
+    }
+    say(PX + 2, PY + 2, "ONE BAR: THE SLICE, AGAIN AND AGAIN", C1);
+    say_wrap(PX + 2, PY + 56, "HOME > PERFORM: HOLD STUTTER, REVERSE (BACKWARDS) OR HALF (AN OCTAVE DOWN)", C1, 37);
+}
 static uint32_t fx_page_base(uint32_t pg)              /* a GLO effects page's first knob in fxs */
 {
-    static const uint8_t B[5] = {X_DLEVEL, X_DTIME, X_RSIZE, X_SAMOUNT, X_CRATE};
-    return B[pg >= GP_EFFECTS && pg <= GP_CHORUS ? pg - GP_EFFECTS : 0u];
+    static const uint8_t B[8] = {X_DLEVEL, X_DTIME, X_RSIZE, X_SAMOUNT, X_CRATE, X_GLEVEL, X_GPITCH, X_SLICE};
+    return B[pg >= GP_EFFECTS && pg <= GP_STUTTER ? pg - GP_EFFECTS : 0u];
 }
+static uint32_t fx_page_n(uint32_t pg) { return pg == GP_SHIMMER ? 3u : pg == GP_STUTTER ? 1u : 4u; }
 static void paint_effects(void)
 {
-    static const char *const H[5] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > SHIMMER", "GLO > CHORUS"};
-    static const char *const A[5] = {
+    static const char *const H[8] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > SHIMMER", "GLO > CHORUS",
+                                     "GLO > GRAINS", "GLO > GRAIN PITCH", "GLO > STUTTER"};
+    static const char *const A[8] = {
         "EVERY TRACK SENDS TO THREE SHARED EFFECTS (ENV > SENDS). THESE KNOBS: HOW MUCH COMES BACK. WASH: THE DELAY INTO THE REVERB",
         "ECHOES AT THE TEMPO. FEEDBACK: HOW MANY. TONE: DARKER OR THINNER EACH TIME. WIDTH: LEFT AND RIGHT TAKE TURNS",
         "A ROOM, A HALL, A CAVE. TONE: DARK OR BRIGHT. MOTION: IT DRIFTS, SO IT DOESN'T RING. DECAY ALL THE WAY: FOREVER",
         "THE REVERB'S TAIL PITCHED UP AND FED BACK IN, EACH PASS HIGHER: THE GLOWING TAIL. TONE: DARK OR BRIGHT",
         "TWO MOVING COPIES, LEFT AND RIGHT: WIDE AND WOBBLY. A SHORT TIME AND FEEDBACK: A FLANGER",
+        "WHAT THE TRACKS SEND IT (ENV > SENDS), IN SHORT PIECES, OVERLAPPING: A CLOUD. SCATTER: FROM FURTHER BACK, MORE APART",
+        "EACH GRAIN'S PITCH, HOW MANY PLAY BACKWARDS, WASH: INTO THE REVERB. FREEZE: IT KEEPS WHAT IT HAS, FOREVER",
+        "PERFORM'S HELD KEYS, ON THE SOUND ITSELF: THE SLICE PLAYING AS YOU PRESS, IN TIME. SHRINK: 1/4 DOWN TO 1/32",
     };
     static const char *const F[] = {"GLO", "NEXT PAGE"};
-    uint32_t g = page - GP_EFFECTS, k, base = fx_page_base(page), nk = page == GP_SHIMMER ? 3u : 4u;
+    uint32_t g = page - GP_EFFECTS, k, base = fx_page_base(page), nk = fx_page_n(page);
     char vals[4][12];
     const char *names[4], *values[4];
     header(H[g]);
@@ -2326,7 +2397,9 @@ static void paint_effects(void)
     case 1: pic_delay(); break;
     case 2: pic_reverb(); break;
     case 3: pic_shimmer(); break;
-    default: pic_chorus(); break;
+    case 4: pic_chorus(); break;
+    case 5: case 6: pic_cloud(g == 6u); break;
+    default: pic_stutter(); break;
     }
     pic_frame();
     for (k = 0; k < 4u; k++) {
@@ -3284,7 +3357,7 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 2u) set.walk = (uint8_t)clampi((int32_t)set.walk + arg, 0, 4);
             else set.walk_dir = (uint8_t)clampi((int32_t)set.walk_dir + arg, 0, WD_N - 1u);
             seq_preview();
-        } else if (page >= GP_EFFECTS && page <= GP_CHORUS && (page != GP_SHIMMER || k < 3u)) {
+        } else if (page >= GP_EFFECTS && page <= GP_STUTTER && k < fx_page_n(page)) {
             uint32_t i = fx_page_base(page) + (k & 3u);
             fxs[i] = (uint8_t)clampi((int32_t)fxs[i] + arg, 0, (int32_t)fx_hi(i));
         }
@@ -3473,7 +3546,9 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         }
         ty = clampi((int32_t)slot_of(ed(), kind, idx)->type + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
         if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
-            if (slot_type(ed(), kind, idx, (uint32_t)ty) < 0) { char b[48]; cat(num(cat(b, "THE KIT'S "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
+            int r = slot_type(ed(), kind, idx, (uint32_t)ty);
+            if (r < 0) { char b[48]; cat(num(cat(b, "THE KIT'S "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
+            else if (r > 0) toast("ALL TWELVE NOTES: THE TRACK'S KEY IS FREE");
             page = 0;
         }
         break;

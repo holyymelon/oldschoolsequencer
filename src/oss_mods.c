@@ -161,6 +161,20 @@ static const char *const XY_NAME[4] = {"COLUMNS", "SNAKE", "DIAGONAL", "SPIRAL"}
 static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
 static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
+static const char *const AGAIN_NAME[4] = {"SETTLED", "1 BAR", "2 BARS", "4 BARS"};
+static const char *const JOIN_NAME[4] = {"OR", "AND", "ONE ONLY", "A NOT B"};
+static const char *const COUNT_NAME[2] = {"EACH PASS", "ON AND ON"};
+static const char *const FRAC_NAME[2] = {"SPARSE", "ACCENTS"};
+static const char *const SDIR_NAME[3] = {"UP", "DOWN", "UP DOWN"};
+static const char *const SSTEP_NAME[5] = {"SEMITONE", "THE KEY", "WHOLE TONE", "MINOR THIRD", "FIFTH"};
+static const char *const ENDING_NAME[3] = {"HOME", "QUESTION", "SURPRISE"};
+static const char *const HOME_NAME[2] = {"THE KEY", "THE CHORD"};
+static const char *const FORMS_NAME[4] = {"IN TURN", "THERE AND BACK", "RANDOM", "AS IT IS"};
+static const char *const NEWROW_NAME[4] = {"NEVER", "EVERY 4", "EVERY 8", "EVERY 16"};
+static const char *const SLICE_NAME[5] = {"1/32", "1/16", "1/8", "1/4", "1/2"};
+static const char *const START_NAME[5] = {"BEAT 1", "BEAT 2", "BEAT 3", "BEAT 4", "ANY BEAT"};
+static const char *const TURNS_NAME[5] = {"NOTE", "16TH", "BEAT", "BAR", "RANDOM"};
+static const char *const SPEED_NAME[5] = {"HALF", "DOUBLE", "DOTTED", "TRIPLETS", "QUARTER"};
 static const char *const HISTORY_NAME[9] = {"NOW", "1 PASS AGO", "2 PASSES", "3 PASSES", "4 PASSES", "5 PASSES", "6 PASSES",
                                             "7 PASSES", "8 PASSES"};
 
@@ -202,6 +216,19 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      KP(KL("TARGET", 4, 1, TARGET_R), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK))},
     {"SHADOW", "WHAT YOU PLAYED ON THE KEYS, A BAR (OR TWO, OR FOUR) AGO, FOR HOLD TIMES ROUND", 2,
      KP(KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM))},
+    {"BOUNCE", "A BALL DROPPED: A HIT EACH BOUNCE, CLOSER AND SOFTER TILL IT SETTLES (OFF THE 16THS); THEN DROPPED AGAIN. "
+               "HEIGHT: THE FIRST GAP, IN STEPS", 4,
+     KP(K("HEIGHT", 1, 16, 8, F_NUM), KR("BOUNCY", 30, 95, 70, F_PCT, ROLE_DENSITY), KL("AGAIN", 3, 1, AGAIN_NAME), K("FADE", 0, 100, 60, F_PCT))},
+    {"TUPLET", "HITS SPREAD EVENLY OVER STEPS, OFF THE 16TH GRID: 5 OVER 4, 7 OVER 16. THE FIRST A LITTLE LOUDER. ITS COUNT "
+               "IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK", 4,
+     KP(KR("HITS", 1, 16, 5, F_NUM, ROLE_DENSITY), K("OVER", 1, 32, 4, F_NUM), K("SHIFT", 0, 31, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM))},
+    {"SIEVE", "XENAKIS' SIEVES: A HIT WHERE COUNTING BY A (FROM A FROM) LANDS, OR BY B; JOIN: EITHER, BOTH, ONE ONLY. "
+              "ON AND ON: THE COUNT NEVER STARTS AGAIN, SO IT COMES ROUND IN A X B", 6,
+     KP(K("A", 1, 16, 3, F_NUM), K("A FROM", 0, 15, 0, F_NUM), K("B", 1, 16, 5, F_NUM), K("B FROM", 0, 15, 0, F_NUM),
+      KL("JOIN", 3, 0, JOIN_NAME), KL("COUNT", 1, 1, COUNT_NAME))},
+    {"FRACTAL", "A SMALL RHYTHM (SEED, ITS CELLS) MADE OF ITSELF AT EVERY SCALE. ACCENTS: IT PLAYS, LOUDER WHERE THE BIGGER "
+                "ONES AGREE. SPARSE: ONLY WHERE EVERY SCALE PLAYS (CANTOR'S DUST)", 4,
+     KP(K("SEED", 1, 15, 5, F_NUM), K("CELLS", 2, 4, 3, F_NUM), K("DEPTH", 1, 4, 3, F_NUM), KL("MODE", 1, 1, FRAC_NAME))},
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
@@ -256,6 +283,21 @@ const mod_info_t PI_INFO[P_NTYPES] = {
               "BACKWARDS. BARS: PASSES A LETTER", 5,
      KP(K("LENGTH", 2, 8, 4, F_NUM), KL("SHAPE", 4, 0, MOTIF_NAME), K("MOVE", -4, 4, 2, F_SIGNED), K("BARS", 1, 4, 1, F_NUM),
       KL("CONTRAST", 2, 0, CONTRAST_NAME))},
+    {"SHEPARD", "A RISE (OR FALL) THAT NEVER ENDS: A STEP ON EACH NOTE (EVERY), IN OCTAVES, THE TOP ONE FADING OUT AS THE "
+                "BOTTOM ONE FADES IN (SHEPARD'S TONES)", 5,
+     KP(KL("DIRECTION", 2, 0, SDIR_NAME), KL("STEP", 4, 0, SSTEP_NAME), K("OCTAVES", 2, 4, 3, F_NUM), K("CENTRE", 24, 108, 60, F_NOTE),
+      K("EVERY", 1, 8, 1, F_NUM))},
+    {"TENSION", "A PHRASE THAT WANDERS FROM HOME, FURTHER AND FURTHER (REACH: KEY NOTES), AND COMES HOME BY ITS END. "
+                "QUESTION: THE FIRST ENDS ON THE FIFTH, THE NEXT AT HOME. SURPRISE: EVERY OTHER ON THE SIXTH", 5,
+     KP(KL("PHRASE", 2, 1, LENGTH_NAME), KR("REACH", 2, 12, 7, F_NUM, ROLE_WILD), KL("ENDING", 2, 1, ENDING_NAME), KL("HOME", 1, 0, HOME_NAME),
+      K("OCTAVE", 1, 6, 3, F_NUM))},
+    {"GRAVITY", "NOTES THROWN UP FROM FLOOR, FALLING BACK AND BOUNCING, EACH BOUNCE LOWER AND QUICKER; SETTLED, THROWN "
+                "AGAIN. HEIGHT: KEY NOTES. TIME: THE FIRST ARC, IN STEPS", 4,
+     KP(K("FLOOR", 0, 127, 48, F_NOTE), K("HEIGHT", 1, 14, 7, F_NUM), KR("BOUNCY", 30, 95, 65, F_PCT, ROLE_WILD), K("TIME", 2, 32, 8, F_NUM))},
+    {"TWELVE", "A TWELVE-TONE ROW: ALL TWELVE NOTES ONCE EACH, THEN AGAIN: FORWARDS, BACKWARDS, UPSIDE DOWN. MOVE: SEMITONES "
+               "ON EACH TIME ROUND. ITS TRACK'S KEY GOES FREE", 5,
+     KP(KL("FORMS", 3, 0, FORMS_NAME), K("MOVE", 0, 11, 0, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("SPREAD", 1, 3, 1, F_NUM),
+      KL("NEW ROW", 3, 0, NEWROW_NAME))},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
@@ -328,6 +370,19 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      KP(K("TRACK", 0, 7, 0, F_TRACKN), K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM))},
     {"GROOVE", "SWING AND FEEL FOR THIS TRACK: EACH SECOND 16TH LATER (54% TO 71%, TRIPLETS), LAID BACK, OR LOOSE", 2,
      KP(KL("STYLE", 7, 0, GROOVE_NAME), K("AMOUNT", 0, 100, 100, F_PCT))},
+    {"REPEAT", "BEAT REPEAT: AT START, A SLICE OF WHAT PLAYS, AGAIN AND AGAIN FOR LENGTH BEATS; SHRINK: EACH TIME HALF AS "
+               "LONG. PITCH, FADE: EACH TIME. WHEN EVERY 4: A FILL", 6,
+     KP(KL("SLICE", 4, 1, SLICE_NAME), KL("START", 4, 2, START_NAME), K("LENGTH", 1, 16, 2, F_NUM), K("SHRINK", 0, 1, 0, F_OFFON),
+      K("PITCH", -12, 12, 0, F_SIGNED), K("FADE", 0, 100, 0, F_PCT))},
+    {"HOCKET", "TRACKS TAKE TURNS AT TRACK'S LINE: SPLIT INTO OF PARTS, THIS ONE PLAYS PART. ON TRACK ITSELF: THE OTHER "
+               "TURNS ARE HEARD, NOT PLAYED", 4,
+     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("PART", 1, 4, 1, F_NUM), K("OF", 2, 4, 2, F_NUM), KL("TURNS", 4, 0, TURNS_NAME))},
+    {"ACCENTS", "ACCENTS OF ITS OWN: PULSES SPREAD OVER LENGTH STEPS, COUNTED ON AND ON, SO 3 OR 5 PULL AGAINST THE BAR. "
+                "THE REST SOFTER BY DEPTH", 4,
+     KP(K("LENGTH", 2, 16, 3, F_NUM), K("PULSES", 1, 16, 1, F_NUM), K("DEPTH", 0, 100, 50, F_PCT), K("SHIFT", 0, 15, 0, F_NUM))},
+    {"SPEED", "THE TRACK AT ANOTHER SPEED, STILL IN TIME WITH THE REST: HALF, DOUBLE, DOTTED, TRIPLETS, QUARTER. WHEN: "
+              "SOMETIMES, EVERY NTH PASS, OR A FILL", 1,
+     KP(KL("SPEED", 4, 0, SPEED_NAME))},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -417,6 +472,7 @@ void mods_reset(void)
     for (t = 0; t < NROWS; t++) { mut_n[t] = 0; mut_back[t] = 0; form_has[t][0] = form_has[t][1] = form_has[t][2] = 0; form_mode[t] = 0; }
     for (t = 0; t < NSEQ; t++) rule_yes[t] = 0;
     for (t = 0; t < NLROW; t++) mut_lane[t] = form_lane[t] = 0xFFu;
+    play_reset();
 }
 
 static uint32_t reg16b(const slot_t *s) { return (uint32_t)s->bits[2] | (uint32_t)s->bits[3] << 8; }
@@ -427,7 +483,7 @@ int mod_hears(uint32_t kind, uint32_t type)
 {
     if (kind == KIND_RH) return type == R_FOLLOW || type == R_CANON || type == R_REPLY;
     if (kind == KIND_PI) return type == P_FOLLOW || type == P_CANON || type == P_REPLY || type == P_COUNTER;
-    return type == F_MERGE || type == F_TIDES || type == F_KEYED || type == F_DUCK;
+    return type == F_MERGE || type == F_TIDES || type == F_KEYED || type == F_DUCK || type == F_HOCKET;
 }
 
 static int is_hit(const disp_t *d) { return d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED; }
@@ -779,7 +835,7 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
 }
 
 /* ---- FX ---- */
-int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_ARP; }
+int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_ARP || type == F_REPEAT || type == F_HOCKET; }
 int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE || type == F_XY; }
 
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }

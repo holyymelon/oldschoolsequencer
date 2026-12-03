@@ -12,6 +12,9 @@
  *   WAVETABLE ANALOG with both oscillators reading a table of 4 frames (oss_tables.h), between them by POSITION
  *   RESONATOR six two-pole modes of a body, struck, plucked, bowed or breathed into; ringing on, RELEASE damping
  *   TEXTURE  noise through three resonant bands on the note (or a chord on it), wandering, in gusts
+ *   CHIP     a Game Boy's channel: a pulse (12, 25, 50 %), a 4-bit wave of 32 steps, or noise from a 15- or 7-bit
+ *            shift register; its loudness in 16 steps, falling or rising (FADE); the pitch running off (SWEEP);
+ *            ARP: a chord on the one voice, flickering through its notes 10 to 60 times a second
  *   every    DRIFT (each note a little out, wandering) and TAPE (its track's wow and flutter) on the pitch
  *   DRUMS    kick and tom (a sine falling in pitch, a click), snare (a body and filtered noise), hat (six squares
  *            and noise, high-passed; open, it rings, and a closed one in the same kit cuts it), clap (bursts of
@@ -77,6 +80,9 @@ typedef struct {
     float exc, pk[3], tl[2];                            /* RESONATOR: the strike's time, the exciter's filter; TEXTURE: the
                                                          * gust, pink noise's states, TONE's (mid, side) */
     float last_y, dk_y, loud;                           /* its last sample out; a stolen note's tail; how loud it is now */
+    float cph;                                          /* CHIP: where its flicker is; its notes (a chord's), how many */
+    uint16_t lfsr;
+    uint8_t cn[4], cnn;
 } voice_t;
 static voice_t VO[NVO];
 static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
@@ -98,7 +104,7 @@ static float bus0[NSEQ][BLK], bus1[NSEQ][BLK];         /* (8-15: the lanes) */
 static uint8_t Q[NSEQ][NS];                              /* each track's (and lane's) sound, as played this block */
 static uint8_t q_ok[NSEQ];
 static uint32_t job_n;
-static float mixl[BLK], mixr[BLK], snd_d[BLK], snd_r[BLK], snd_c[BLK];
+static float mixl[BLK], mixr[BLK], snd_d[BLK], snd_r[BLK], snd_c[BLK], snd_g[BLK];
 static float ins_hold[NSEQ];                            /* LO-FI: the sample it holds, and for how long more */
 static uint32_t ins_cnt[NSEQ];
 
@@ -676,6 +682,65 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
     }
 }
 
+/* ---- CHIP ---- */
+static const uint8_t ORGAN4[32] = {8, 10, 12, 13, 14, 15, 15, 14, 13, 12, 11, 10, 9, 8, 8, 8, 8, 7, 7, 7, 6, 5, 4, 3, 2, 1, 0, 0, 1, 2, 3, 5};
+static const int8_t CHIP_ARP[7][3] = {{0, 0, 0}, {0, 0, 0}, {0, 12, 12}, {0, 7, 7}, {0, 4, 7}, {0, 3, 7}, {0, 5, 7}};
+static const uint8_t CHIP_ARPN[7] = {1, 1, 2, 2, 3, 3, 3}, CHIP_HZ[8] = {60, 50, 30, 25, 20, 15, 12, 10};
+static void run_chip(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus)
+{
+    uint32_t i, w = q[CP_WAVE] % CW_N, arp = q[CP_ARP] % 7u, cnt, k;
+    float fade = ((float)q[CP_FADE] - 64.0f) * (1.0f / 63.0f), dt = (float)n * (1.0f / 44100.0f), sw = ((float)q[CP_SWEEP] - 64.0f) * (1.0f / 63.0f);
+    float p, inc, g, vib = (float)q[CP_VIB] * (1.0f / 127.0f), rate = 0.6f + 6.0f * fade * fade;
+    if (v->fresh) {
+        if (!v->slide || v->fresh == 2u) { v->astage = 1u; v->aenv = fade > 0.02f ? 0.0f : 1.0f; v->penv = 0.0f; v->cph = 0.0f; v->clock = 0.0f; }
+        if (!v->lfsr) v->lfsr = 0x7FFFu;
+        v->fresh = 0;
+    }
+    if (!v->astage && !gate) { v->pitch = target; return; }
+    glide(v, q, target);
+    if (gate) {                                         /* FADE: down (or up) while held; let go: RELEASE */
+        if (fade < -0.02f) v->aenv -= dt * rate; else if (fade > 0.02f) v->aenv += dt * rate;
+        v->aenv = v->aenv < 0.0f ? 0.0f : v->aenv > 1.0f ? 1.0f : v->aenv;
+    } else {
+        v->astage = 3u;
+        v->aenv -= dt / (env_time(q[CP_RELEASE]) + 0.001f);
+        if (v->aenv <= 0.0f) { v->aenv = 0.0f; v->astage = 0; }
+    }
+    cnt = arp && v->cnn >= 2u ? v->cnn : CHIP_ARPN[arp];   /* ARP: the chord it was given, else its shape on the note */
+    v->cph += (float)CHIP_HZ[q[CP_SPEED] % 8u] * dt;
+    while (v->cph >= (float)cnt) v->cph -= (float)cnt;
+    k = (uint32_t)v->cph % cnt;
+    p = arp && v->cnn >= 2u ? v->pitch + (float)v->cn[k] - (float)v->note : v->pitch + (float)CHIP_ARP[arp][k];
+    v->penv += sw * (sw < 0.0f ? -sw : sw) * 60.0f * dt;   /* SWEEP: semitones a second, up to 60 */
+    v->penv = v->penv < -48.0f ? -48.0f : v->penv > 48.0f ? 48.0f : v->penv;
+    v->clock += dt;
+    v->lfo1 += 5.5f * dt; if (v->lfo1 >= 1.0f) v->lfo1 -= 1.0f;
+    p += semis(q[S_TUNE]) + cents(q[S_FINE]) + v->penv + v->pofs + sine(v->lfo1) * vib * 0.6f * (v->clock < 0.25f ? v->clock * 4.0f : 1.0f);
+    inc = inc_of(p);
+    g = level_of(v, q) * 0.35f * (float)(uint32_t)(v->aenv * 15.0f + 0.5f) * (1.0f / 15.0f);   /* (16 steps) */
+    for (i = 0; i < n; i++) {
+        float y;
+        if (w <= CW_SQUARE) y = wave(1, v->ph[0], inc, w == CW_P12 ? 0.8333f : w == CW_P25 ? 0.5556f : 0.0f);
+        else if (w >= CW_NOISE) {                       /* the shift register, clocked 32 times a cycle */
+            uint32_t s;
+            v->ph[1] += inc * 32.0f;
+            for (s = 0; s < 16u && v->ph[1] >= 1.0f; s++) {
+                uint32_t b = (v->lfsr ^ (v->lfsr >> 1)) & 1u;
+                v->lfsr = (uint16_t)((v->lfsr >> 1) | (b << 14));
+                if (w == CW_METAL) v->lfsr = (uint16_t)((v->lfsr & ~0x40u) | (b << 6));   /* (7 bits: it rings) */
+                v->ph[1] -= 1.0f;
+            }
+            if (v->ph[1] >= 1.0f) v->ph[1] = 0.0f;
+            y = v->lfsr & 1u ? -0.7f : 0.7f;
+        } else {                                        /* the wave: 32 steps of 4 bits */
+            uint32_t s = (uint32_t)(v->ph[0] * 32.0f) & 31u, lv = w == CW_TRI ? (s < 16u ? s : 31u - s) : w == CW_SAW ? s >> 1 : ORGAN4[s];
+            y = (float)lv * (2.0f / 15.0f) - 1.0f;
+        }
+        v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+        bus[i] += y * g;
+    }
+}
+
 /* ---- DRUMS: a KIT's note, its drum and how much higher (semitones); an open hat rings longer ---- */
 static const uint8_t KIT_DRUM[12] = {DR_KICK, DR_KICK, DR_SNARE, DR_CLAP, DR_SNARE, DR_TOM, DR_HAT, DR_TOM, DR_HAT, DR_TOM,
                                      DR_HAT, DR_CLAP};
@@ -862,6 +927,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
             if (engine == E_FM) q[F_AD] = d;
             else if (engine == E_DRUMS) q[D_DECAY] = d;
             else if (engine == E_RESON) q[R_DECAY] = d;
+            else if (engine == E_CHIP) q[CP_RELEASE] = d;
             else q[A_AD] = q[A_FD] = d;
         }
     }
@@ -879,6 +945,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     case E_DRUMS: run_drums(v, n, q, bus[t]); break;
     case E_RESON: run_reson(v, n, q, gate, target, bus[t], sd); break;
     case E_TEXTURE: run_texture(v, n, q, gate, target, bus[t], sd); break;
+    case E_CHIP: run_chip(v, n, q, gate, target, bus[t]); break;
     default: run_sub(v, n, q, gate, target, bus[t], sd, engine); break;
     }
     v->last_y = bus[t][n - 1u] - before;
@@ -927,7 +994,7 @@ static void cut_tail(void)                              /* the quietest voice le
     }
 }
 
-static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
+static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxi_g[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
 static uint32_t fx_n;
 static void job(uint32_t arg)                           /* (the second core) voices 0..SPLIT-1, and the effects */
 {
@@ -938,7 +1005,7 @@ static void job(uint32_t arg)                           /* (the second core) voi
     for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1, side1);
     for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1, side1);
     for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
-    if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fx_n);   /* (a block behind: 0.36 ms) */
+    if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
 }
 
 void voice_block(int32_t *out, uint32_t n)
@@ -998,10 +1065,10 @@ void voice_block(int32_t *out, uint32_t n)
     for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0, side0);
     for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0, side0);
     if (on1 && H->c1_wait() != 0) job(0);               /* (core 1 did not finish: done here, from the start) */
-    for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = 0.0f;
+    for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = snd_g[i] = 0.0f;
     for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi, tape; pan; sends */
         const uint8_t *q;
-        float gl, gr, dr, sd, sr, sc, qn = 0.0f, tp = 0.0f, tpc = 1.0f;
+        float gl, gr, dr, sd, sr, sc, sg, qn = 0.0f, tp = 0.0f, tpc = 1.0f;
         uint32_t hold, extra;
         static float tlp[NTRACK][2];
         if (!q_ok[t]) { ins_cnt[t] = 0; continue; }
@@ -1014,6 +1081,7 @@ void voice_block(int32_t *out, uint32_t n)
         gl = q[S_PAN] <= 64u ? 1.0f : (float)(127u - q[S_PAN]) * (1.0f / 63.0f);
         gr = q[S_PAN] >= 64u ? 1.0f : (float)q[S_PAN] * (1.0f / 64.0f);
         sd = (float)q[S_DELAY] * (1.0f / 127.0f); sr = (float)q[S_REVERB] * (1.0f / 127.0f); sc = (float)q[S_CHORUS] * (1.0f / 127.0f);
+        sg = (float)q[S_GRAINS] * (1.0f / 127.0f);
         for (i = 0; i < n; i++) {
             float x = bus0[t][i] + bus1[t][i];
             if (q[S_DRIVE]) x = softclip(x * dr) * (1.0f / (0.7f + 0.3f * dr)) * 1.4f;
@@ -1034,12 +1102,13 @@ void voice_block(int32_t *out, uint32_t n)
             }
             mixl[i] += x * gl;
             mixr[i] += x * gr;
-            snd_d[i] += x * sd; snd_r[i] += x * sr; snd_c[i] += x * sc;
+            snd_d[i] += x * sd; snd_r[i] += x * sr; snd_c[i] += x * sc; snd_g[i] += x * sg;
         }
     }
     for (i = 0; i < n && i < fx_n; i++) { mixl[i] += fxo_l[i]; mixr[i] += fxo_r[i]; }   /* the shared effects (oss_fx.c) */
-    for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; }
+    for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; fxi_g[i] = snd_g[i]; }
     fx_n = n;
+    stutter_block(mixl, mixr, n);                       /* PERFORM's STUTTER, REVERSE, HALF: the mix, held */
     for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
         float a = softclip(mixl[i]) * 32767.0f, b = softclip(mixr[i]) * 32767.0f;   /* (Q15, rounded: truncating */
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */
@@ -1108,8 +1177,13 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     snd = tracks[t].snd;
     if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */
     i = main_of[t];
+    if (snd[S_ENGINE] == E_CHIP && snd[CP_ARP] % 7u) {   /* CHIP flickering: one voice a track, as a Game Boy's channel */
+        if (i < NPOOL && VO[i].trk == t && VO[i].fresh && VO[i].cnn < 4u) { VO[i].cn[VO[i].cnn++] = (uint8_t)pitch; return; }
+        flags &= ~N_POLY;                               /* (a chord's notes, as they start: into the one) */
+    }
     if (!(flags & N_POLY) && i < NPOOL && VO[i].trk == t && (flags & N_SLIDE) && VO[i].gate_left > 0) {
         VO[i].note = (uint8_t)pitch; VO[i].slide = 1u; VO[i].gate_left = gate;   /* SLIDE: on, without starting again */
+        VO[i].cn[0] = (uint8_t)pitch; VO[i].cnn = 1u;
         return;
     }
     if (flags & N_POLY || i >= NPOOL || VO[i].trk != t) i = take_voice();
@@ -1124,6 +1198,7 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
     v->age = ++ages;
     v->fresh = 1u;
+    v->cn[0] = (uint8_t)pitch; v->cnn = 1u;
     played[t] = 1u;
     voice_count[t] = voice_count[t] + 1u;
 }

@@ -13,6 +13,10 @@
 #include <math.h>
 #include <stddef.h>
 #include "../src/oss.h"
+uint32_t stutter_len(void);
+uint32_t degree_move(uint32_t p, int32_t k);
+void fx_setup(void);
+void fx_clear(void);
 
 extern const hb_module_t hb_module;
 #define M hb_module
@@ -167,6 +171,10 @@ static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
 static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 #define LK(k) leds[14 + (k)]
 static void tap(uint32_t k) { key(k, 1); run_ms(10, 0); key(k, 0); run_ms(10, 0); }
+static float cap_l[44100 * 6], cap_r[44100 * 6];
+static uint32_t run_cap(double ms);
+static double rms(const float *x, uint32_t from, uint32_t to);
+static double loop_diff(uint32_t n, uint32_t P);
 static void down(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); run_ms(10, 0); }
 static void up(uint32_t id) { M.ui(HB_EV_BTN_UP | id, 0); run_ms(10, 0); }
 
@@ -658,14 +666,24 @@ static void m9_test(void)                               /* HOME > PERFORM and OR
     fx8(0);                                             /* the keys' actions, on track 8 */
     btn(HB_BTN_PLAY);
     run_ms(300, 0);
-    key(WK[PF_REVERSE], 1);
-    { uint32_t got = 0, last = pos[7]; while (got < 4) { run_ms(5, 0); if (pos[7] != last) { last = pos[7]; seq[got++] = (uint8_t)last; } } }
-    key(WK[PF_REVERSE], 0);
-    CHECK((seq[0] + 15u) % 16u == seq[1] && (seq[1] + 15u) % 16u == seq[2], "2 REVERSE held: backwards (%u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1);
-    key(WK[PF_STUTTER], 1);
-    { uint32_t got = 0, last = pos[7]; while (got < 8) { run_ms(5, 0); if (pos[7] != last) { last = pos[7]; seq[got++] = (uint8_t)last; } } }
-    key(WK[PF_STUTTER], 0);
-    CHECK(seq[0] / 4u == seq[7] / 4u && seq[4] == seq[0], "1 STUTTER held: its beat, round (%u %u %u %u %u)", seq[0] + 1, seq[1] + 1, seq[2] + 1, seq[3] + 1, seq[4] + 1);
+    {                                                   /* 1-3 on the sound: the mix, held; the steps run on underneath */
+        uint32_t P = 2u * (uint32_t)(seq_sixteenth() * 2.0f), n, p0, R;
+        double live, held, rev, half, half1;
+        fxs[X_SLICE] = 0;
+        n = run_cap(1500); live = loop_diff(n, P);
+        p0 = pos[7];
+        key(WK[PF_STUTTER], 1); n = run_cap(1500); held = loop_diff(n, P); key(WK[PF_STUTTER], 0);
+        CHECK(pos[7] != p0, "1 STUTTER held: the steps go on underneath (%u %u)", p0 + 1, pos[7] + 1);
+        CHECK(held < 0.02 && live > 0.2, "1 STUTTER held: the mix's beat, round and round (%.3f; playing: %.3f)", held, live);
+        run_ms(500, 0);
+        key(WK[PF_REVERSE], 1); n = run_cap(1500); R = 2u * stutter_len(); rev = loop_diff(n, R); key(WK[PF_REVERSE], 0);
+        CHECK(rev < 0.02 && R + 8u >= P / 2u && R <= P, "2 REVERSE held: the beat before (or its half), backwards, round and round (%.3f)", rev);
+        run_ms(500, 0);
+        key(WK[PF_HALF], 1); n = run_cap(2500); half = loop_diff(n, 2u * P); half1 = loop_diff(n, P); key(WK[PF_HALF], 0);
+        CHECK(half < 0.02 && half1 > 0.1, "3 HALF held: the beat at half speed, twice as long (%.3f, %.3f)", half, half1);
+        n = run_cap(600);
+        CHECK(rms(cap_l, n / 2u, n) > 50.0, "let go: the mix again (%.0f)", rms(cap_l, n / 2u, n));
+    }
     tap(WK[PF_JUMP]);
     run_ms(140, 0);
     CHECK(pos[7] <= 1u, "4 JUMP: back to the first step (%u)", pos[7] + 1);
@@ -882,7 +900,6 @@ static void write_test(void)                            /* writing a line: tap, 
     home();
 }
 
-static float cap_l[44100 * 6], cap_r[44100 * 6];
 static uint32_t run_cap(double ms)                      /* render, and keep both channels (up to 6 s) */
 {
     uint32_t n = 0;
@@ -904,6 +921,13 @@ static double rms(const float *x, uint32_t from, uint32_t to)
     uint32_t i;
     for (i = from; i < to; i++) e += (double)x[i] * x[i];
     return to > from ? sqrt(e / (to - from)) : 0.0;
+}
+static double loop_diff(uint32_t n, uint32_t P)        /* the capture's last stretch against itself P earlier: 0, it repeats */
+{
+    double e = 0.0, a = 0.0;
+    uint32_t i, from = n > 2u * P ? n - 2u * P : 0u;
+    for (i = from; i + P < n; i++) { double d = (double)cap_l[i + P] - cap_l[i]; e += d * d; a += (double)cap_l[i] * cap_l[i]; }
+    return a > 0.0 ? sqrt(e / a) : 1.0;
 }
 static void hit(uint32_t t)                             /* one note on track t, now (a twentieth of a second) */
 {
@@ -1001,10 +1025,19 @@ static void fx_test(void)                               /* the shared effects: t
     btn(HB_BTN_GLO); shot("glo-shimmer");
     CHECK(ui_where() == (6u << 8 | 6u), "then SHIMMER (%04X)", ui_where());
     btn(HB_BTN_GLO); shot("glo-chorus");
+    btn(HB_BTN_GLO); shot("glo-grains");
+    CHECK(ui_where() == (6u << 8 | 8u), "then GRAINS (%04X)", ui_where());
+    btn(HB_BTN_GLO); shot("glo-grain-pitch");
+    btn(HB_BTN_GLO); shot("glo-stutter");
+    CHECK(ui_where() == (6u << 8 | 10u), "then STUTTER (%04X)", ui_where());
+    enc(HB_ENC_KNOB1, 4);
+    CHECK(fxs[X_SLICE] == 4, "STUTTER's SLICE: to SHRINK (%u)", fxs[X_SLICE]);
+    shot("glo-stutter-shrink");
+    enc(HB_ENC_KNOB1, -4);
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 8u), "then SKIN (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 11u), "then SKIN (%04X)", ui_where());
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 9u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 12u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     home();
@@ -1753,7 +1786,7 @@ static void kit_test(void)
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 4);
     CHECK(ui_track() == 4, "ALGO: track 5");
     btn(HB_BTN_ENV);
-    for (i = 0; i < 40u && kit_track() != 4u; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 80u && kit_track() != 4u; i++) enc(HB_ENC_PRESETS, 1);
     CHECK(kit_track() == 4 && lanes[0].snd[D_DRUM] == DR_KICK && lanes[3].snd[D_DRUM] == DR_HAT && lanes[4].snd[D_DRUM] == DR_OHAT,
           "ENV, PRESETS past the sounds: a kit, the drum machine on track 5 (%u)", kit_track());
     CHECK(kit_used() == NLANE && slot_of(NTRACK, KIND_RH, 0)->type == R_STEPS && lanes[0].note[0] == 48 && lanes[0].note[4] == 48
@@ -2484,8 +2517,8 @@ static void skin_test(void)
     CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "GREEN: the ground as ever (%04X)", row_ground(120));
 
     /* GLO > SKIN */
-    for (k = 0; k < 9u; k++) btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 8u), "GLO, eight times again: SKIN (%04X)", ui_where());
+    for (k = 0; k < 12u; k++) btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 11u), "GLO, eleven times again: SKIN (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 9);
     CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
     CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
@@ -2739,8 +2772,8 @@ static void ambient_test(void)
         enc(HB_ENC_PRESETS, 1);
         if (q[S_PRESET] < 1u || q[S_PRESET] > NPRESET_MAX || sound_kind(q[S_PRESET] - 1u) < was_k) k = 0;
     }
-    CHECK(k && sound_kind(sound_order(0)) == PK_BASS && sound_kind(sound_order(sound_npresets() - 1u)) == PK_DRUMS,
-          "PRESETS: BASS first, then each kind in turn, DRUMS last");
+    CHECK(k && sound_kind(sound_order(0)) == PK_BASS && sound_kind(sound_order(sound_npresets() - 1u)) == PK_CHIP,
+          "PRESETS: BASS first, then each kind in turn, CHIP last");
     sound_preset(q, sound_preset_of("HALO"));
     enc(HB_ENC_PRESETS, 1);
     CHECK(sound_kind(q[S_PRESET] - 1u) == PK_AMBIENT, "the next after HALO: ambient still (%s)", sound_preset_name(q[S_PRESET] - 1u));
@@ -2763,7 +2796,7 @@ static void ambient_test(void)
     CHECK(!(ui_where() & 0x10000u) && mine_used(s0 + 2u) && q[S_PRESET] == 64u + s0 + 2u && mine_from(s0 + 2u) == sound_preset_of("BOWL") + 1u,
           "PRESETS twice, SAVE: in slot %u, named after BOWL", s0 + 3u);
     sound_preset(q, sound_preset_of("BASS"));
-    for (i = 0; i < 80u && q[S_PRESET] != 64u + s0 + 2u; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 120u && q[S_PRESET] != 64u + s0 + 2u; i++) enc(HB_ENC_PRESETS, 1);
     CHECK(q[S_PRESET] == 64u + s0 + 2u && q[R_DECAY] == 77 && q[S_LEVEL] == 99 && q[S_ENGINE] == E_RESON,
           "PRESETS: past the factory sounds, yours, as saved");
     seq_save(); mine_scan();
@@ -3070,6 +3103,271 @@ static uint32_t pcs_heard(uint32_t from_pass_hs)        /* the notes hs holds, a
     return m;
 }
 static void choose(uint32_t t) { home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, (int32_t)t); }
+
+/* ---- the third lot: off the grid, endless, turns ---- */
+static void every_step(uint32_t pi)                     /* track 8: a hit on every step, pitch module pi */
+{
+    t8(R_EUCLID, pi, 0);
+    slot_set(&tracks[7].rh[0], KIND_RH, 0, 16);
+    tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+}
+static void play_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    slot_t *f;
+    uint32_t n, i, k, st, bad, total;
+    double six;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    for (k = 0; k < NTRACK; k++) { tracks[k].mute = 1; trk_lock[k] = KY_FREE; }
+    set.walk = 0; set.key_root = 0; set.mood = 2;       /* C minor */
+    six = seq_sixteenth();
+
+    /* BOUNCE: 8, 4, 2, 1, then within the last step a half and a quarter; softer each time */
+    t8(R_BOUNCE, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 0, 8); slot_set(f, KIND_RH, 1, 50); slot_set(f, KIND_RH, 2, 1); slot_set(f, KIND_RH, 3, 100);
+    total = listen(7);
+    for (st = 0, bad = 0; st < 16u; st++) bad += hs[st].n != (st == 0u || st == 8u || st == 12u || st == 14u ? 1u : st == 15u ? 3u : 0u);
+    CHECK(!bad && total == 7u, "BOUNCE: hits on 1, 9, 13, 15, and three in 16 (%u; %u %u %u %u)", total, hs[0].n, hs[8].n, hs[12].n, hs[15].n);
+    CHECK(hs[0].v[0] > hs[8].v[0] && hs[8].v[0] > hs[12].v[0] && hs[12].v[0] > hs[14].v[0], "BOUNCE: each softer (%u %u %u %u)", hs[0].v[0], hs[8].v[0], hs[12].v[0], hs[14].v[0]);
+    if (hs[15].n == 3u) {
+        double a = (double)(hs[15].at[1] - hs[15].at[0]) / six, b = (double)(hs[15].at[2] - hs[15].at[1]) / six;
+        CHECK(a > 0.4 && a < 0.6 && b > 0.15 && b < 0.35, "BOUNCE: off the grid, half a step then a quarter (%.2f %.2f)", a, b);
+    }
+
+    /* TUPLET: 3 over 2 steps, 24 a bar, two in the first step of each pair (at 0 and 2/3) */
+    t8(R_TUPLET, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 0, 3); slot_set(f, KIND_RH, 1, 2);
+    total = listen(7);
+    CHECK(total == 24u && hs[0].n == 2u && hs[1].n == 1u, "TUPLET 3 over 2: 24 a bar (%u; %u %u)", total, hs[0].n, hs[1].n);
+    if (hs[0].n == 2u && hs[1].n) {
+        double a = (double)(hs[0].at[1] - hs[0].at[0]) / six, b = (double)(hs[1].at[0] - hs[0].at[1]) / six;
+        CHECK(a > 0.55 && a < 0.8 && b > 0.55 && b < 0.8, "TUPLET: evenly, two thirds of a step apart (%.2f %.2f)", a, b);
+    }
+
+    /* SIEVE: by 3 or by 4: 1 4 5 7 9 10 13 16; AND: 1 and 13 */
+    t8(R_SIEVE, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 0, 3); slot_set(f, KIND_RH, 2, 4); slot_set(f, KIND_RH, 5, 0);
+    total = listen(7);
+    CHECK(total == 8u && hs[0].n && hs[3].n && hs[4].n && hs[15].n && !hs[1].n && hs[0].v[0] > hs[3].v[0],
+          "SIEVE 3 OR 4: eight, both louder (%u)", total);
+    slot_set(f, KIND_RH, 4, 1);
+    total = listen(7);
+    CHECK(total == 2u && hs[0].n && hs[12].n, "SIEVE 3 AND 4: 1 and 13 (%u)", total);
+
+    /* FRACTAL: 101 in three cells, two deep, nine steps: 1 3 7 9 (SPARSE); ACCENTS: six, louder where both */
+    t8(R_FRACTAL, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0; tracks[7].len = 9;
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 0, 5); slot_set(f, KIND_RH, 1, 3); slot_set(f, KIND_RH, 2, 2); slot_set(f, KIND_RH, 3, 0);
+    total = listen(7);
+    CHECK(total == 4u && hs[0].n && hs[2].n && hs[6].n && hs[8].n, "FRACTAL SPARSE: Cantor's 1 3 7 9 of 9 (%u)", total);
+    slot_set(f, KIND_RH, 3, 1);
+    total = listen(7);
+    CHECK(total == 6u && hs[0].v[0] > hs[3].v[0], "FRACTAL ACCENTS: six of nine, louder where both scales play (%u)", total);
+    tracks[7].len = 16;
+
+    /* SHEPARD: three octaves at once, a semitone up each note; twelve on, the same again */
+    every_step(P_SHEPARD);
+    f = &tracks[7].pi[0];
+    total = listen(7);
+    for (st = 0, bad = 0; st < 16u; st++) {
+        uint32_t lo = 127, hi = 0, vmin = 127, vmax = 0;
+        for (i = 0; i < hs[st].n; i++) {
+            if (hs[st].p[i] < lo) lo = hs[st].p[i];
+            if (hs[st].p[i] > hi) hi = hs[st].p[i];
+            if (hs[st].v[i] < vmin) vmin = hs[st].v[i];
+            if (hs[st].v[i] > vmax) vmax = hs[st].v[i];
+        }
+        if (hs[st].n != 3u || hi - lo != 24u || vmin == vmax) bad++;
+        if (st && hs[st].n && hs[st - 1u].n && (hs[st].p[0] + 12u - hs[st - 1u].p[0]) % 12u != 1u) bad++;
+    }
+    CHECK(!bad, "SHEPARD: three octaves each note, not as loud, a semitone up each time (%u wrong)", bad);
+    if (hs[0].n == 3u && hs[12].n == 3u) {
+        uint32_t a0 = hs[0].p[0] + hs[0].p[1] + hs[0].p[2], a12 = hs[12].p[0] + hs[12].p[1] + hs[12].p[2];
+        CHECK(a0 == a12, "SHEPARD: twelve semitones on, where it began: it never ends (%u %u)", a0, a12);
+    }
+
+    /* TENSION: home at the end of the phrase; QUESTION: the fifth, then home */
+    every_step(P_TENSION);
+    f = &tracks[7].pi[0];
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 2, 0);   /* (a phrase a bar) */
+    total = listen(7);
+    {
+        uint32_t home = 48u, far = 0;
+        for (st = 0; st < 12u; st++) if (hs[st].n) { uint32_t d = hs[st].p[0] > home ? hs[st].p[0] - home : home - hs[st].p[0]; if (d > far) far = d; }
+        CHECK(hs[15].n && hs[15].p[0] == home && hs[12].p[0] == home && far >= 5u, "TENSION: away (%u semitones), and home by its end (%u)", far, hs[15].p[0]);
+        slot_set(f, KIND_PI, 2, 1);
+        listen(7); k = hs[15].p[0];
+        listen_at(7, 1); n = hs[15].p[0];
+        CHECK((k == 55u && n == home) || (n == 55u && k == home), "TENSION QUESTION: the fifth, then home (%u %u)", k, n);
+    }
+
+    /* GRAVITY: the floor, up 7 key notes at the top of the first arc, back down; the second arc lower */
+    every_step(P_GRAVITY);
+    f = &tracks[7].pi[0];
+    slot_set(f, KIND_PI, 0, 48); slot_set(f, KIND_PI, 1, 7); slot_set(f, KIND_PI, 2, 50); slot_set(f, KIND_PI, 3, 8);
+    listen(7);
+    CHECK(hs[0].p[0] == 48u && hs[8].p[0] == 48u && hs[4].p[0] == degree_move(48, 7) && hs[10].p[0] > 48u && hs[10].p[0] < hs[4].p[0],
+          "GRAVITY: thrown up from the floor, falling back, the next bounce lower (%u %u %u %u)", hs[0].p[0], hs[4].p[0], hs[8].p[0], hs[10].p[0]);
+
+    /* TWELVE: its track's KEY goes free; all twelve, then (IN TURN) backwards */
+    t8(R_EUCLID, 0, 0); slot_set(&tracks[7].rh[0], KIND_RH, 0, 12); slot_set(&tracks[7].rh[0], KIND_RH, 1, 12);
+    tracks[7].len = 12; tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    trk_lock[7] = KY_KEY;
+    slot_add(7, KIND_PI);
+    CHECK(slot_type(7, KIND_PI, 0, P_TWELVE) == 1 && trk_lock[7] == KY_FREE, "TWELVE: its track's KEY, free");
+    slot_set(&tracks[7].pi[0], KIND_PI, 0, 1);          /* THERE AND BACK */
+    if (running) btn(HB_BTN_PLAY);                      /* (from PLAY: its first note, the row's first) */
+    listen(7);
+    for (st = 0, k = 0; st < 12u; st++) if (hs[st].n) k |= 1u << hs[st].p[0] % 12u;
+    {
+        uint8_t row[12];
+        for (st = 0; st < 12u; st++) row[st] = hs[st].p[0];
+        listen_at(7, 1);
+        for (st = 0, bad = 0; st < 12u; st++) bad += hs[st].p[0] % 12u != row[11u - st] % 12u;
+        CHECK(k == 0xFFFu, "TWELVE: all twelve notes, once each (%03x)", k);
+        CHECK(!bad, "TWELVE THERE AND BACK: the next time round, backwards (%u wrong)", bad);
+    }
+    tracks[7].len = 16;
+
+    /* REPEAT: a 1/8 at beat 3, for 2 beats: step 9's note again on 11, 13, 15; PITCH +1 each time */
+    f = fx8(F_REPEAT); tracks[7].mute = 0;
+    slot_set(f, KIND_FX, 0, 2); slot_set(f, KIND_FX, 1, 2); slot_set(f, KIND_FX, 2, 2);
+    listen(7);
+    CHECK(hs[6].p[0] == 66u && hs[8].p[0] == 68u && hs[10].p[0] == 68u && hs[12].p[0] == 68u && hs[14].p[0] == 68u,
+          "REPEAT: beat 3's 1/8, again and again (%u %u %u %u)", hs[8].p[0], hs[10].p[0], hs[12].p[0], hs[14].p[0]);
+    slot_set(f, KIND_FX, 4, 1);
+    listen(7);
+    CHECK(hs[10].p[0] == 69u && hs[12].p[0] == 70u && hs[14].p[0] == 71u, "REPEAT PITCH +1: up each time (%u %u %u)", hs[10].p[0], hs[12].p[0], hs[14].p[0]);
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 3, 1);
+    listen(7);
+    CHECK(hs[10].n == 1u && hs[12].n == 1u && hs[13].n >= 2u && hs[15].n > hs[13].n, "REPEAT SHRINK: faster and faster (%u %u %u %u)", hs[10].n, hs[12].n, hs[13].n, hs[15].n);
+
+    /* HOCKET: track 1's line, beat by beat: track 1 the odd beats, track 2 the even, the same notes */
+    for (k = 0; k < 2u; k++) {
+        clear_track(k);
+        slot_add(k, KIND_RH); slot_type(k, KIND_RH, 0, R_EUCLID); slot_set(&tracks[k].rh[0], KIND_RH, 0, 16);
+        if (!k) { slot_add(k, KIND_PI); slot_type(k, KIND_PI, 0, P_STEPS); }
+        slot_add(k, KIND_FX); slot_type(k, KIND_FX, 0, F_HOCKET);
+        f = &tracks[k].fx[0];
+        slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, (int32_t)k + 1); slot_set(f, KIND_FX, 2, 2); slot_set(f, KIND_FX, 3, 2);
+        tracks[k].dest = DEST_VOICE; tracks[k].mute = 0;
+    }
+    for (st = 0; st < 16u; st++) tracks[0].note[st] = (uint8_t)(60u + st);
+    listen(0);
+    for (st = 0, bad = 0; st < 16u; st++) bad += hs[st].n != (st / 4u % 2u == 0u ? 1u : 0u) || (hs[st].n && hs[st].p[0] != 60u + st);
+    CHECK(!bad, "HOCKET: track 1 its own line on the odd beats (%u wrong)", bad);
+    listen(1);
+    for (st = 0, bad = 0; st < 16u; st++) bad += hs[st].n != (st / 4u % 2u ? 1u : 0u) || (hs[st].n && hs[st].p[0] != 60u + st);
+    CHECK(!bad, "HOCKET: track 2 the same line, the even beats (%u wrong)", bad);
+    tracks[0].mute = tracks[1].mute = 1;
+
+    /* ACCENTS: one in three, the rest at half */
+    f = fx8(F_ACCENTS); tracks[7].mute = 0;
+    listen(7);
+    for (st = 0, k = 0, n = 0; st < 16u; st++) if (hs[st].n) { if (hs[st].v[0] >= 90u) k++; else n++; }
+    CHECK(k >= 2u && n >= 4u, "ACCENTS 1 IN 3: some as loud, the rest softer (%u, %u)", k, n);
+
+    /* SPEED: HALF: the first half of the steps, twice as long; DOUBLE: twice round; TRIPLETS: one and a half */
+    f = fx8(F_SPEED); tracks[7].mute = 0;
+    total = listen(7);
+    CHECK(total == 4u, "SPEED HALF: four of the eight a bar (%u)", total);
+    slot_set(f, KIND_FX, 0, 1);
+    total = listen(7);
+    CHECK(total == 16u, "SPEED DOUBLE: the eight twice a bar (%u)", total);
+    slot_set(f, KIND_FX, 0, 3);
+    total = listen(7);
+    CHECK(total == 12u, "SPEED TRIPLETS: twelve a bar (%u)", total);
+    f->when = W_EVERY; f->every = 2;
+    k = listen(7); n = listen_at(7, 1);
+    CHECK((k == 8u && n == 12u) || (k == 12u && n == 8u), "SPEED, WHEN EVERY 2: every other bar (%u %u)", k, n);
+
+    btn(HB_BTN_PLAY);
+    memcpy(tracks, was, sizeof was);
+    set = set0;
+    for (k = 0; k < NTRACK; k++) trk_lock[k] = KY_FREE;
+    seq_preview();
+}
+
+/* GRAINS: what a track sends, in pieces; FREEZE keeps it. CHIP: a Game Boy's voice, its chords flickering */
+static void grains_chip_test(void)
+{
+    static track_t was[NTRACK];
+    uint8_t *q = tracks[7].snd;
+    uint32_t k, n, busy;
+    double a, b, hz;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = k != 7u;
+    clear_track(7);
+    tracks[7].dest = DEST_VOICE;
+    sound_preset(q, sound_preset_of("CHIP LEAD"));
+    q[S_DELAY] = q[S_REVERB] = q[S_CHORUS] = 0; q[CP_VIB] = 0; q[CP_FADE] = 64; q[CP_ARP] = 0;
+    CHECK(q[S_ENGINE] == E_CHIP, "CHIP LEAD: the CHIP engine");
+    choose(7); btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 1); shot("env-chip"); enc(HB_ENC_SELECT, 1); shot("env-chip-loudness");
+    q[CP_ARP] = 4; q[CP_WAVE] = CW_NOISE; enc(HB_ENC_SELECT, -1); shot("env-chip-noise"); home();
+    q[CP_ARP] = 0; q[CP_WAVE] = CW_P25;
+
+    voice_note(7, 57, 110, 44100 * 2, 0, 0, 0);         /* an A3: 220 Hz */
+    n = run_cap(400);
+    hz = peak_hz(n / 4u, n);
+    CHECK(hz > 215.0 && hz < 225.0, "CHIP: an A3 at 220 Hz (%.1f)", hz);
+    voice_hush(); run_ms(50, 0);
+
+    q[CP_FADE] = 10;                                    /* FADE down: quieter, step by step */
+    voice_note(7, 57, 110, 44100 * 2, 0, 0, 0);
+    n = run_cap(800);
+    a = rms(cap_l, 0, 4410); b = rms(cap_l, n - 4410u, n);
+    CHECK(a > 3.0 * b, "CHIP FADE: down while held (%.0f, %.0f)", a, b);
+    voice_hush(); run_ms(50, 0);
+    q[CP_FADE] = 64;
+
+    q[CP_ARP] = 1;                                      /* a chord: one voice, flickering */
+    voice_note(7, 60, 110, 44100, 0, 0, 0); voice_note(7, 64, 110, 44100, N_POLY, 0, 0); voice_note(7, 67, 110, 44100, N_POLY, 0, 0);
+    run_ms(100, 0); busy = voice_busy();
+    CHECK(busy == 1u, "CHIP, ARP THE CHORD: a chord on one voice (%u)", busy);
+    voice_hush(); run_ms(50, 0);
+    q[CP_ARP] = 0;
+    voice_note(7, 60, 110, 44100, 0, 0, 0); voice_note(7, 64, 110, 44100, N_POLY, 0, 0); voice_note(7, 67, 110, 44100, N_POLY, 0, 0);
+    run_ms(100, 0); busy = voice_busy();
+    CHECK(busy == 3u, "CHIP, ARP OFF: a chord, three voices (%u)", busy);
+    voice_hush(); run_ms(50, 0);
+
+    q[CP_WAVE] = CW_NOISE;
+    voice_note(7, 60, 110, 44100, 0, 0, 0);
+    n = run_cap(200);
+    CHECK(rms(cap_l, 0, n) > 300.0, "CHIP NOISE: it hisses (%.0f)", rms(cap_l, 0, n));
+    voice_hush(); run_ms(50, 0);
+
+    /* GRAINS: a note sent to it; let go, FREEZE: still there a second later; not frozen: gone */
+    q[CP_WAVE] = CW_TRI; q[S_GRAINS] = 127;
+    fxs[X_GLEVEL] = 100; fxs[X_GDENS] = 70; fxs[X_GSIZE] = 45; fxs[X_GSCAT] = 20; fxs[X_GWASH] = 0; fxs[X_GPITCH] = 5; fxs[X_GFREEZE] = 0;
+    fx_setup();
+    voice_note(7, 57, 110, 44100, 0, 0, 0);
+    run_ms(900, 0);
+    fxs[X_GFREEZE] = 1; fx_setup();
+    voice_hush();
+    n = run_cap(1500);
+    a = rms(cap_l, n - 22050u, n);
+    hz = peak_hz(n - 22050u, n);
+    CHECK(a > 100.0, "GRAINS FREEZE: the note, a second after it stopped (%.0f)", a);
+    CHECK(hz > 430.0 && hz < 450.0, "GRAINS OCTAVE UP: at 440 Hz (%.1f)", hz);
+    fxs[X_GFREEZE] = 0; fx_setup();
+    n = run_cap(1500);
+    a = rms(cap_l, n - 22050u, n);
+    CHECK(a < 5.0, "GRAINS, not frozen: gone once it's had only silence (%.1f)", a);
+    shot("glo-grains-playing");
+    q[S_GRAINS] = 0;
+    fx_defaults(); fx_setup();
+    memcpy(tracks, was, sizeof was);
+}
+
 static void chord_test(void)
 {
     static track_t was[NTRACK];
@@ -3555,6 +3853,8 @@ int main(int argc, char **argv)
     ambient_test();
     dice_morph_test();
     chord_test();
+    play_test();
+    grains_chip_test();
     steady_key_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");

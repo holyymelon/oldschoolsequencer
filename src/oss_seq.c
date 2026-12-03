@@ -92,6 +92,7 @@ static void key_now_set(void)                           /* the key now: GLO's, w
     }
 }
 uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];
+uint32_t heard_cnt[NTRACK];
 
 /* ---- slots ---- */
 const mod_info_t *slot_info(uint32_t kind, uint32_t type)
@@ -253,6 +254,11 @@ int slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
         listen_default(s, kind, t);
         s->link = link; s->cross = cross; s->amount = amount ? amount : 50u;
         s->when = when; s->every = every ? every : 4u; s->chance = ch ? ch : 50u;
+        if (kind == KIND_PI && type == P_TWELVE && t < NTRACK && trk_lock[t] != KY_FREE) {   /* all twelve: its KEY goes free */
+            trk_lock[t] = KY_FREE;
+            seq_preview();
+            return 1;
+        }
     } else {                                            /* emptied: the others stay where they are; its shared knobs, as new */
         uint8_t *x = TR(t)->xtra[slot_index(kind, i)];
         s->type = 0;
@@ -643,7 +649,8 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     o->n.n = 0; o->hit = 0; o->st = posn % track_len(t);
     o->d.written = REST; o->d.played = REST; o->d.kind = K_NONE; o->d.by = 0;
     c.t = t; c.pos = posn; c.h = h; c.pass = pass; c.preview = (uint32_t)preview; c.tr = tr; c.len = track_len(t);
-    c.dropped = REST; c.last = last_pitch[t]; c.nextra = 0; c.extra_of = REST;
+    c.dropped = REST; c.last = last_pitch[t]; c.nextra = 0; c.extra_of = REST; c.pvel = 0;
+    for (k = 0; k < 4u; k++) c.xvel[k] = 0;
     if (!running) { key_now = (uint8_t)(set.key_root % 12u); mood_now = (uint8_t)(set.mood % NSCALE); }
     fx_active(FX, t, pass, preview, on);
     for (k = 0; k < NFX; k++)                           /* each FX's STEPS and AMOUNT */
@@ -692,7 +699,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
             if (!preview && s->cross && was && chance(slot_u8_live(s, DP_AMOUNT, s->amount, 0, 100))) flip(s, st);
             break;
         }
-        if (r && !was) { add_by = BY(KIND_RH, s->type); if (b.hit) { a.vel = b.vel; a.gate = b.gate; nudge = tr->xtra[k][XR_NUDGE]; rnote = b.note; } }
+        if (r && !was) { add_by = BY(KIND_RH, s->type); if (b.hit) { uint8_t h0 = a.hit; a = b; a.hit = h0; nudge = tr->xtra[k][XR_NUDGE]; rnote = b.note; } }
         if (!r && was) drop_by = BY(KIND_RH, s->type);
         prev = k;
     }
@@ -748,12 +755,27 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
     if (first && !r) c.dropped = written;
     if (r) {                                            /* the note, with its step's own */
         note_t nt;
+        uint32_t at0 = (tr->late[st] > 24u ? 24u : tr->late[st]) + (nudge > 24u ? 24u : nudge), v0;
         nt.pitch = (uint8_t)p; nt.vel = a.vel; nt.gate = (uint8_t)(a.gate * 3u);
         nt.flags = (uint8_t)((tr->flags[st] & ST_ACCENT ? N_ACCENT : 0u) | (tr->flags[st] & ST_SLIDE ? N_SLIDE : 0u));
-        nt.at = (uint16_t)((tr->late[st] > 24u ? 24u : tr->late[st]) + (nudge > 24u ? 24u : nudge));
+        nt.at = (uint16_t)(at0 + (a.late > 47u ? 47u : a.late));
         nt.lockc = tr->lockc[st]; nt.lockd = tr->lockd[st];
+        v0 = nt.vel;
+        if (c.pvel) nt.vel = (uint8_t)(1u + v0 * c.pvel / 101u);   /* (SHEPARD: its own note, as loud as its place) */
         o->n.n = 1; o->n.nt[0] = nt;
-        for (k = 0; k < c.nextra && k < 4u; k++) { nt.pitch = c.extra[k]; nt.flags = (uint8_t)(nt.flags | N_POLY); o->n.nt[o->n.n++] = nt; }
+        for (k = 0; k < c.nextra && k < 4u; k++) {
+            nt.pitch = c.extra[k]; nt.flags = (uint8_t)(nt.flags | N_POLY);
+            nt.vel = c.xvel[k] ? (uint8_t)(1u + v0 * c.xvel[k] / 101u) : o->n.nt[0].vel;
+            o->n.nt[o->n.n++] = nt;
+        }
+        for (k = 0; k < a.nmore && k < 3u && o->n.n < MAXN; k++) {   /* BOUNCE, TUPLET: more hits in the step */
+            note_t m = o->n.nt[0];
+            m.at = (uint16_t)(at0 + (a.more_at[k] > 47u ? 47u : a.more_at[k]));
+            m.vel = a.more_vel[k] ? a.more_vel[k] : m.vel;
+            m.flags = (uint8_t)(m.flags & ~(N_SLIDE | N_ACCENT));
+            if (m.gate > 12u) m.gate = 12u;
+            o->n.nt[o->n.n++] = m;
+        }
     }
 
     /* FX, in their order (the order FX have acted) */
@@ -890,7 +912,6 @@ static void events(uint32_t n)
 static float acc, since, step_n = 5512.5f, mclk;
 static uint32_t tick_n, hits_of[NSEQ];
 static uint32_t stp[NSEQ], pass_of[NSEQ];              /* the step each track (and lane) is at, and its pass */
-static uint8_t stut_at[NSEQ];                           /* STUTTER: its beat's first step (0xFF: none; restart sets) */
 static uint32_t jump_seen;
 static uint8_t cur_len[NSEQ], cur_div[NSEQ], set_len[NSEQ];   /* length and divider for this pass */
 static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's requests, counted */
@@ -913,6 +934,7 @@ static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
 }
 static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tempo, 40, 240) / 4.0f; }
 float seq_sixteenth(void) { return base_len(); }
+float seq_since(void) { return running ? since : 0.0f; }
 uint32_t seq_pass(uint32_t t) { return pass_of[t % NSEQ]; }
 uint32_t seq_bar(void) { return eng_tick / 16u; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
@@ -969,6 +991,17 @@ static void pass_begins(uint32_t t, uint32_t pass)      /* a track's pass begins
         }
 }
 
+static void speed_now(uint32_t t, uint32_t pass, uint32_t *num, uint32_t *den)   /* its SPEED this pass (1/1: none) */
+{
+    slot_t *FX[NFX];
+    int on[NFX];
+    uint32_t k;
+    *num = *den = 1u;
+    for (k = 0; k < NFX; k++) FX[k] = slot_of(t, KIND_FX, k);
+    fx_active(FX, t, pass, 0, on);
+    for (k = 0; k < NFX; k++) if (FX[k]->type == F_SPEED && on[k] && speed_ratio(FX[k], num, den)) return;
+}
+
 static int listens(uint32_t t)                          /* a module of it hears another track (FOLLOW...) */
 {
     uint32_t kind, i;
@@ -988,38 +1021,39 @@ static void track_tick(uint32_t t, float last)
         if (stp[t] >= cur_len[t]) stp[t] = 0;
     }
     div = cur_div[t] < 1u ? 1u : cur_div[t];
-    if (perf & 1u << PF_HALF) div *= 2u;                 /* HALF: half speed, while held */
     if (!stack_used(t, KIND_RH) || tick_n % div) return;
     {
+        uint32_t num = 1u, den = 1u, k, k1, len = cur_len[t] ? cur_len[t] : 1u, said = 0;
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
         if (st == 0u) pass_begins(t, pass);
-        run_step(t, st, hits_of[t], pass, 0, &o);
-        pos[t] = (uint8_t)o.st;                         /* (PATH...: the step that plays, where it is) */
-        disp[t][o.st] = o.d;
-        hits_of[t] += o.hit;
-        if (perf & 1u << PF_STUTTER) {                  /* STUTTER: the beat it was in, round and round */
-            if (stut_at[t] == 0xFFu) stut_at[t] = (uint8_t)(st & ~3u);
-            stp[t] = stut_at[t] + (st + 1u - stut_at[t]) % 4u;
-            if (stp[t] >= cur_len[t]) stp[t] = stut_at[t];
-        } else if (perf & 1u << PF_REVERSE) {           /* REVERSE: backwards, while held */
-            stut_at[t] = 0xFFu;
-            if (stp[t] == 0u) { stp[t] = cur_len[t] - 1u; pass_of[t]++; } else stp[t]--;
-        } else {
-            stut_at[t] = 0xFFu;
-            if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
+        speed_now(t, pass, &num, &den);                 /* SPEED: this step plays steps k..k1-1, each at its place */
+        k = (st * num + den - 1u) / den; k1 = ((st + 1u) * num + den - 1u) / den;
+        for (; k < k1; k++) {
+            uint32_t off = 48u * (k * den - st * num) / den;   /* (in 48ths of a played step: den/num of a step) */
+            run_step(t, k % len, hits_of[t], pass, 0, &o);
+            pos[t] = (uint8_t)o.st;                     /* (PATH...: the step that plays, where it is) */
+            disp[t][o.st] = o.d;
+            hits_of[t] += o.hit;
+            if (!o.n.n) continue;
+            last_pitch[t] = o.n.nt[0].pitch;
+            if (t < NTRACK && !said) {
+                heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;   /* (muted or not: others may follow it) */
+                heard_vel[t] = o.n.nt[0].vel;
+                heard_cnt[t]++; said = 1u;
+            }
+            mod_hit(t < NTRACK ? t : kit, o.n.nt[0].vel);   /* (a lane's hit: the drum machine's track played) */
+            if (!(out = out_of(t)) || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) continue;   /* (a lane: its machine's OUTPUT too) */
+            if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) continue;
+            sched_pass = pass;
+            for (i = 0; i < o.n.n; i++)
+                if (!(o.n.nt[i].flags & N_MUTE)) {     /* (HOCKET: not its turn, heard but not played) */
+                    note_t nt = o.n.nt[i];
+                    nt.at = (uint16_t)(nt.at + off);
+                    schedule(t, &nt, last * (float)div * (float)den / (float)num, out);
+                }
         }
-        if (!o.n.n) return;
-        last_pitch[t] = o.n.nt[0].pitch;
-        if (t < NTRACK) {
-            heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;   /* (muted or not: others may follow it) */
-            heard_vel[t] = o.n.nt[0].vel;
-        }
-        mod_hit(t < NTRACK ? t : kit, o.n.nt[0].vel);   /* (a lane's hit: the drum machine's track played) */
-        if (!(out = out_of(t)) || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) return;   /* (a lane: its machine's OUTPUT too) */
-        if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) return;
-        sched_pass = pass;
-        for (i = 0; i < o.n.n; i++) schedule(t, &o.n.nt[i], last * (float)div, out);
+        if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
     }
 }
 
@@ -1074,8 +1108,8 @@ static void restart(void)
     tick_n = 0;
     for (t = 0; t < NSEQ; t++) {
         uint32_t i;
-        stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; stut_at[t] = 0xFFu; take_len(t);
-        if (t < NTRACK) for (i = 0; i < NHEARD; i++) heard[t][i] = REST;
+        stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t);
+        if (t < NTRACK) { for (i = 0; i < NHEARD; i++) heard[t][i] = REST; heard_cnt[t] = 0; }
     }
     mods_reset();
     walk_off = 0; walk_mood = 0xFFu; was_on = 0;
@@ -1225,7 +1259,7 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
 typedef struct {
     uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
     scene_t scenes[NSCENE]; song_t song[NSONG];
-    uint8_t fx[32];                                     /* the shared effects' settings; fx[31] FX_MARK: there */
+    uint8_t fx[32];                                     /* the shared effects' settings; fx[30] how many; fx[31] FX_MARK: there */
     uint8_t gen[32];                                    /* GENERATE and FREE; gen[31] FX_MARK: there */
     uint8_t midi[16];                                   /* GLO > MIDI: the channels, the drums', CLOCK OUT; [15] FX_MARK: there */
     uint8_t sver[16];                                   /* the sounds' format: [15] FX_MARK, envelopes to 30 s (else: to 8) */
@@ -1310,7 +1344,7 @@ int seq_save(void)
     }
     head.h.keys[63] = FX_MARK;
     for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
-    head.h.fx[31] = FX_MARK;
+    head.h.fx[30] = X_N; head.h.fx[31] = FX_MARK;
     copy(head.h.gen, &gen, sizeof gen);
     for (i = sizeof gen; i < sizeof head.h.gen; i++) head.h.gen[i] = 0;
     head.h.gen[31] = FX_MARK;
@@ -1466,8 +1500,8 @@ int seq_load(void)
         midi_cfg.drums &= 15u; midi_cfg.clock_out = midi_cfg.clock_out != 0;
     }
     fx_defaults();                                      /* the effects: as saved, else as new */
-    if (head.h.fx[31] == FX_MARK)
-        for (i = 0; i < X_N; i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
+    if (head.h.fx[31] == FX_MARK)                       /* (saved before GRAINS: 19 of them; the rest as new) */
+        for (i = 0; i < X_N && i < (head.h.fx[30] ? head.h.fx[30] : 19u); i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
     copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song);
     if (ver < 8) kscene_init();
     keys = ver >= 8 && head.h.keys[63] == FX_MARK;      /* each track's KEY: as saved; a set from before it: FREE */
