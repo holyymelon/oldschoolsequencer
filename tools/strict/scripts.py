@@ -38,3 +38,28 @@ def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
 
 
 KIT_HEAVY, KIT_HEAVY_T = kit_heavy()
+
+
+def generated(style, complexity=100, density=70, endless=0, tracks=8):
+    """the demo playing; GLO: TRACKS 8; HOME > GENERATE in a STYLE (0 RANDOM, 1 AMBIENT, 2 IDM, 3 TECHNO, 4 ACID),
+    COMPLEX and DENSITY as given, ENDLESS (0 off, 1: every 4 bars...); SEL builds all of them; it plays on"""
+    s = S(1500)
+    s.press(GLO); s.enc(0, -9); s.enc(4, tracks - 4, 600)      # (GLO's first page) TRACKS
+    s.press(HOME, 800); s.enc(0, -9); s.enc(0, 5, 600)          # GENERATE
+    s.enc(2, -9, 600); s.enc(2, style, 600)
+    s.enc(3, 100, 600)
+    if complexity != 100:
+        s.enc(3, complexity - 100, 1500)
+    s.enc(4, 100, 1500); s.enc(4, density - 100, 1500)
+    if endless:
+        s.enc(5, endless, 1500)
+    s.press(SEL, 1500)
+    return RUN + s.k, s.t
+
+
+GEN_IDM, GEN_IDM_T = generated(2)
+GEN_TECHNO, GEN_TECHNO_T = generated(3)
+GEN_ACID, GEN_ACID_T = generated(4)
+GEN_AMBIENT, GEN_AMBIENT_T = generated(1)
+GEN_RANDOM, GEN_RANDOM_T = generated(0)
+GEN_ENDLESS, GEN_ENDLESS_T = generated(2, endless=1)

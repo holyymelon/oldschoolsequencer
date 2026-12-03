@@ -76,7 +76,7 @@ static const char *by_name(uint32_t by) { return by == BY_KEY ? "KEY" : by ? slo
  * The screen is four colours, so it is kept at 2 bits a pixel (14 KB, not 115): a band of 16 rows is turned into
  * RGB565 only when it changed, as it goes to the display. */
 static uint8_t fb[240 * 240 / 4];                       /* pixel i: bits 2 * (i & 3) of byte i / 4 */
-static uint16_t line[240 * 16];                         /* the band on its way out */
+static uint16_t line[240 * 8];                          /* half a band on its way out (two blits a band: RAM for the render) */
 static uint32_t band_hash[15];
 
 static uint32_t cidx(uint16_t c) { return c == C0 ? 0u : c == C1 ? 1u : c == C2 ? 2u : 3u; }
@@ -313,7 +313,7 @@ static void flush(uint32_t all)
         for (y = 0; y < 16u; y++) {
             int32_t yy = (int32_t)(b * 16u + y);
             const uint8_t *q = p + y * 60u;
-            uint16_t *o = line + y * 240u;
+            uint16_t *o = line + (y & 7u) * 240u;
             if (!flat) row_shades(skin, (uint32_t)yy, 240u, flash, sh);
             for (x = 0; x < 240u; x++) o[x] = sh[(q[x >> 2] >> (2u * (x & 3u))) & 3u];
             for (z = 0; z < nzone; z++) {
@@ -322,8 +322,8 @@ static void flush(uint32_t all)
                 row_shades(zn->s, (uint32_t)(yy - zn->y), (uint32_t)zn->h, 0, zs);
                 for (x = (uint32_t)zn->x; x < (uint32_t)(zn->x + zn->w); x++) o[x] = zs[(q[x >> 2] >> (2u * (x & 3u))) & 3u];
             }
+            if ((y & 7u) == 7u) H->blit(0, (int32_t)(b * 16u + y - 7u), 240, 8, line);
         }
-        H->blit(0, (int32_t)b * 16, 240, 16, line);
         midi_flush();                                   /* (a dock without midi_out: what render queued, between bands) */
     }
 }
