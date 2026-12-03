@@ -176,6 +176,7 @@ static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 static void tap(uint32_t k) { key(k, 1); run_ms(10, 0); key(k, 0); run_ms(10, 0); }
 static float cap_l[44100 * 6], cap_r[44100 * 6];
 static uint32_t run_cap(double ms);
+extern volatile uint8_t oss_split;
 static double rms(const float *x, uint32_t from, uint32_t to);
 static double loop_diff(uint32_t n, uint32_t P);
 static void down(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); run_ms(10, 0); }
@@ -2896,9 +2897,9 @@ static void steady_key_test(void)                       /* the load guard, the c
         tq[0] = g; tq[1] = g + bt * 5u / 2u;            /* a render 2.5 blocks long */
         tq[2] = g + bt * 5u / 2u + 100u; tq[3] = tq[2] + 100u;   /* the next right after it: one block was lost */
         tq[4] = g + 3u * bt; tq[5] = g + 3u * bt;       /* then on its block again */
-        tq_n = 6; tq_i = 0;
+        tq_n = 6; tq_i = 0; oss_split = 0;              /* (the cores' sharing reads the counter too: not now) */
         for (i = 0; i < 3u; i++) { memset(buf, 0, sizeof buf); M.render(buf, 256); sim_ms += 256.0 * 1000.0 / FS; }
-        tq_n = tq_i = 0;
+        tq_n = tq_i = 0; oss_split = 1;
         CHECK(seq_samples - before == 4u * 256u, "a lost block: the sequencer passes it too (%u samples for 4 blocks)", seq_samples - before);
         run_ms(30, 0);
         g = (uint32_t)(sim_ms * 24000.0);
@@ -2906,9 +2907,9 @@ static void steady_key_test(void)                       /* the load guard, the c
         tq[0] = g; tq[1] = g + bt * 7u / 5u;            /* 1.4 blocks: late, nothing lost */
         tq[2] = g + bt * 7u / 5u + 100u; tq[3] = tq[2] + 100u;
         tq[4] = g + 2u * bt; tq[5] = g + 2u * bt;
-        tq_n = 6; tq_i = 0;
+        tq_n = 6; tq_i = 0; oss_split = 0;              /* (the cores' sharing reads the counter too: not now) */
         for (i = 0; i < 3u; i++) { memset(buf, 0, sizeof buf); M.render(buf, 256); sim_ms += 256.0 * 1000.0 / FS; }
-        tq_n = tq_i = 0;
+        tq_n = tq_i = 0; oss_split = 1;
         CHECK(seq_samples - before == 3u * 256u, "late but nothing lost: nothing caught up (%u)", seq_samples - before);
         hush();
     }

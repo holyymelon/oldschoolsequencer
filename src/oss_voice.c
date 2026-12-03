@@ -45,8 +45,6 @@ static uint8_t held[NHELD], n_held;                     /* the keys held, oldest
 #define KEYV NPOOL                                       /* the keys' voice */
 #define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
 #define NVO (LV0 + NLANE)
-#define SPLIT 5u                                         /* voices 0..4 on the second core, when there is one */
-#define LSPLIT 4u                                        /* (and lanes 0..3) */
 typedef struct {
     /* the keys (KEYV only): main loop writes (the pitch before the strike), render reads */
     volatile uint8_t k_note, k_gate;
@@ -996,16 +994,57 @@ static void cut_tail(void)                              /* the quietest voice le
 
 static float fxi_d[BLK], fxi_r[BLK], fxi_c[BLK], fxi_g[BLK], fxo_l[BLK], fxo_r[BLK];   /* the effects: the last block's sends, out */
 static uint32_t fx_n;
-static void job(uint32_t arg)                           /* (the second core) voices 0..SPLIT-1, and the effects */
+/* The two cores share the work evenly, block by block: each voice that sounds (and the effects) goes to the core with
+ * less to do so far, the costliest first, by what each took the last time (measured: an engine, a lane full of hits
+ * and the effects' tails cost what they cost here, not what a fixed split guessed). A voice that's silent isn't run. */
+static uint8_t run_on[NVO + 1u];                        /* this block: 0 not run, 1 the second core, 2 this one (NVO: the effects) */
+static uint32_t vcost[NVO + 1u];                        /* (ticks, the last times it ran: a running average) */
+volatile uint8_t oss_split = 1u;                        /* (0: the fixed split as before, for comparing in the emulator) */
+static uint32_t sounding(uint32_t i)
+{
+    const voice_t *v = &VO[i];
+    return v->astage || v->fresh || v->gate_left > 0 || v->dk_n || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen));
+}
+static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float (*side)[BLK])
+{
+    uint32_t t0;
+    if (run_on[i] != core) return;
+    t0 = oss_split ? H->ticks() : 0u;
+    if (i == NVO) {
+        for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
+        if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
+        i = NVO;
+    } else voice_run(i, job_n, bus, side);
+    if (oss_split) vcost[i] = (vcost[i] * 3u + (H->ticks() - t0)) / 4u;
+}
+static void job(uint32_t arg)                           /* (the second core) its voices, maybe the effects */
 {
     uint32_t i, t;
     (void)arg;
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f;   /* (only the ones sounding: */
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  no other is written or read) */
-    for (i = 0; i < SPLIT; i++) voice_run(i, job_n, bus1, side1);
-    for (i = 0; i < LSPLIT; i++) voice_run(LV0 + i, job_n, bus1, side1);
-    for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
-    if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
+    for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
+}
+static void share(void)                                 /* (before the second core starts) who runs what */
+{
+    uint32_t idx[NVO + 1u], c[NVO + 1u], na = 0, i, j, load[3] = {0, 0, 0};
+    if (!oss_split) {                                   /* (as before: voices 0-4, lanes 0-3 and the effects there) */
+        for (i = 0; i <= NVO; i++) run_on[i] = (uint8_t)(i < 5u || (i >= LV0 && i < LV0 + 4u) || i == NVO ? 1u : 2u);
+        return;
+    }
+    for (i = 0; i <= NVO; i++) {
+        run_on[i] = 0;
+        if (i == NVO || sounding(i)) {
+            uint32_t w = vcost[i] ? vcost[i] : 1u;
+            for (j = na; j > 0u && c[j - 1u] < w; j--) { c[j] = c[j - 1u]; idx[j] = idx[j - 1u]; }   /* (the costliest first) */
+            c[j] = w; idx[j] = i; na++;
+        } else if (i == KEYV) run_on[i] = 2u;           /* (the keys' voice, silent: it follows the key still) */
+    }
+    for (j = 0; j < na; j++) {
+        uint32_t k = load[1] <= load[2] ? 1u : 2u;
+        run_on[idx[j]] = (uint8_t)k;
+        load[k] += c[j];
+    }
 }
 
 void voice_block(int32_t *out, uint32_t n)
@@ -1058,12 +1097,12 @@ void voice_block(int32_t *out, uint32_t n)
     }
     job_n = n;
     fx_setup();                                         /* (the tempo, the knobs: read here, on this core) */
+    share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
     for (t = 0; t < NSEQ; t++) if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f;
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
-    for (i = SPLIT; i <= NPOOL; i++) voice_run(i, n, bus0, side0);
-    for (i = LSPLIT; i < NLANE; i++) voice_run(LV0 + i, n, bus0, side0);
+    for (i = 0; i <= NVO; i++) run_one(i, 2u, bus0, side0);
     if (on1 && H->c1_wait() != 0) job(0);               /* (core 1 did not finish: done here, from the start) */
     for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = snd_g[i] = 0.0f;
     for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi, tape; pan; sends */
