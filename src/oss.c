@@ -75,8 +75,8 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from
 {
     if (st >= 0xF8u) { seq_midi_rt(st); return; }       /* clock, start, continue, stop */
     switch (st & 0xF0u) {
-    case 0x90u: note(st & 15u, d1, d2); break;
-    case 0x80u: note(st & 15u, d1, 0); break;
+    case 0x90u: if (!listen_midi(st & 15u, d1, d2)) note(st & 15u, d1, d2); break;   /* (a LISTEN's channel: its chord) */
+    case 0x80u: if (!listen_midi(st & 15u, d1, 0)) note(st & 15u, d1, 0); break;
     case 0xB0u: cc(st & 15u, d1, d2); break;
     default: break;
     }

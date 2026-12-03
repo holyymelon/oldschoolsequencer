@@ -2794,6 +2794,11 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
         else if (l < NLANE) play_lane(l, 0, 0);
         return;
     }
+    if (sel < NTRACK) listen_key(sel, key, vel);        /* (a LISTEN on THE KEYS: the chord) */
+    if ((!vel || !rec_on) && arp_key(sel, key, vel)) {  /* an ARP, playing: its notes, in time */
+        if (vel) shadow_add(key);
+        return;
+    }
     {                                                   /* LIVE KEYS LOCKED: into the track's KEY (its note off: the same) */
         static uint8_t live_map[128], live_set[128];
         uint32_t k = key & 127u;

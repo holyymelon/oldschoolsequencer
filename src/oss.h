@@ -148,10 +148,12 @@ void midi_live(uint32_t t, uint32_t key, uint32_t vel); /* main loop: a key on t
 enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY,
        R_LIFE, R_CELLS, R_ANT, R_MAPS, R_BYTES, R_TOMBOLA, R_EVOLVE, R_SHADOW, R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
-       P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_NTYPES };
+       P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
+       P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
-       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY, F_NTYPES };
+       F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY,
+       F_DUCK, F_GROOVE, F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -389,6 +391,16 @@ extern uint8_t trk_lock[NTRACK], trk_spice[NTRACK], trk_live[NTRACK];
 extern uint8_t scene_lock[NSCENE][NTRACK];              /* each scene's KEYs */   /* KEY, SPICE (%), LIVE KEYS (0 locked, 1 free) */
 extern uint8_t mood_now;                                /* the key's mood now (a walk may change it) */
 extern uint16_t chord_mask;                             /* the chord now: bit pc */
+extern uint8_t chord_root;                              /* its root (pc) */
+extern uint8_t voicing[4];                              /* the chord as four voices, led smoothly from the last (VOICE) */
+/* the chord modules (oss_chord.c): LISTEN takes the chord from the keys, MIDI or the tracks; the ARP plays held keys */
+int listen_midi(uint32_t ch, uint32_t key, uint32_t vel);   /* main loop: MIDI in on a LISTEN's channel: 1 taken */
+void listen_key(uint32_t t, uint32_t key, uint32_t vel);    /* main loop: a key on track t (its LISTEN: THE KEYS) */
+int arp_key(uint32_t t, uint32_t key, uint32_t vel);        /* main loop: a key on track t, playing, with an ARP: 1 taken */
+uint32_t arp_held(uint32_t t);                          /* the keys its ARP holds (latched or held) */
+const char *chord_name(uint32_t root, uint32_t mask, char *b);   /* "C MINOR", "G SEVENTH" */
+int listen_of(const slot_t *s, uint32_t *root, uint32_t *mask);   /* a LISTEN's chord: 1 it has one */
+uint32_t groove_late(uint32_t style, uint32_t st);      /* GROOVE: how late step st plays, in 48ths of a step */
 uint32_t lock_pcs(uint32_t t);                          /* the notes track t is pulled into now (bit pc); 0: free */
 uint32_t lock_note(uint32_t p, uint32_t pcs, uint32_t was);   /* p into pcs: the nearest, a tie leaning off was */
 uint32_t lock_move(uint32_t p, int32_t k, uint32_t pcs);      /* k notes of pcs up (or down) from p */

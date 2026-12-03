@@ -1,7 +1,7 @@
 # oldschoolsequencer
 
 A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock):
-up to 8 tracks of stacked rhythm, pitch and FX modules (62 of them) that mutate each other, a generator that builds
+up to 8 tracks of stacked rhythm, pitch and FX modules (67 of them) that mutate each other, a generator that builds
 tracks from them in a style (and keeps doing so), 8 modulators routed to any knob, a key that walks, scenes and a
 song, a performance page, a drum machine (8 synthesized drums, each lane with its own steps and modules), and a
 sound for every track on seven engines (analog, FM, drums, and for ambient: a swarm, a resonator, textures, wavetables),
@@ -83,7 +83,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | EVOLVE | a pattern evolving toward a TARGET (the steps, offbeat, steady, sparse, busy) |
 | SHADOW | what you played on the keys, a bar (or two, or four) ago |
 
-**Pitch** (17): which note each hit gets
+**Pitch** (21): which note each hit gets
 
 | Module | What it does |
 | --- | --- |
@@ -101,18 +101,31 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | CHAOS | the Lorenz attractor, one axis between LOW and HIGH |
 | BYTES | bytebeat, its byte as a note |
 | EVOLVE | a line evolving toward a TARGET (the notes, rising, falling, an arch, calm) |
+| LISTEN | the chord from what you play: the keys on its track, MIDI on its CHANNEL, ALL TRACKS or one; it stays till a new one, and beats CHORDS and TONNETZ; its hits play its tones as CHORDS does |
+| VOICE | one voice of the chord now (LOWEST, SECOND, THIRD, HIGHEST), each new chord reached by the nearest notes: on four tracks, a choir; PASSING: a neighbour off the beat |
+| BASSIST | a bassline from the chord now: ROOT, ROOT FIFTH, OCTAVES or WALKING, and a LEAD-IN to the next chord (a half step under its root, or a step of the key over) |
+| COUNTER | a second melody against another track, by counterpoint: a consonance on each beat, no parallel fifths or octaves; AGAINST: how much it moves the other way |
+| MOTIF | the first notes you wrote (LENGTH), developed over a phrase: A, A' (MOVE notes along the key), B (CONTRAST: upside down, backwards or both), in a SHAPE (A A' B A, A A' A'' B...) |
 
-**FX** (30): what happens to the notes on the way out, in their order (and last, the track's KEY: The key, below)
+**FX** (31): what happens to the notes on the way out, in their order (and last, the track's KEY: The key, below)
 
 | Kind | Modules |
 | --- | --- |
 | notes | CHANCE (each plays with a chance), SHIFT (semitones, every Nth step), SCALE (a scale, THE KEY or THE CHORD now), MUTATE (changes that stick and build up; FREEZE, HISTORY plays a past pass), WEIGHTS (how likely each note name is), CLIMB (each pass up by an interval to a limit: wrap, fold, hold), MIRROR (upside down, or backwards with the rhythm kept), HARMONY (a third, fifth, triad, seventh or the chord, in the key), KEYED (follows another track's key) |
 | rules | RULES (a note plays only when its rule says: A:B, FIRST, FILL, AFTER YES / NO, on the steps WHERE chooses), ERODE (notes fall away pass by pass, always the same first, and BLOOM back), FORM (AABA, ABAB...: each letter's first time kept and played again when it comes back) |
 | order | PATH (backward, pingpong, random, wander), ROTATE (later or earlier, moving on every N passes), SHUFFLE (pairs, beats, halves, a new random order), XY (the steps as a grid: columns, snake, diagonals, spiral) |
-| more notes | RATCHET (2-8 in a step, even, faster, slower, fading), ECHO (comes back quieter, on voices of its own), ARP (the step's notes over octaves; the ARP button opens or adds it), GRACE (flam, drag, a note above or below), STRUM (a chord's notes one after another), CONNECT (rests filled leading to the next note), GHOSTS (quiet notes in the rests), MERGE (another track's notes, with this track's sound) |
-| feel | HUMAN (a little late, a little uneven), DYNAMIC (louder and softer: rise, fall, arch, wave, beats), TIDES (louder while another track is busy), PHASE (drifts later and back over many passes, Steve Reich), WARP (a worn tape: wow, flutter, dropout) |
+| more notes | RATCHET (2-8 in a step, even, faster, slower, fading), ECHO (comes back quieter, on voices of its own), ARP (below; the ARP button opens or adds it), GRACE (flam, drag, a note above or below), STRUM (a chord's notes one after another), CONNECT (rests filled leading to the next note), GHOSTS (quiet notes in the rests), MERGE (another track's notes, with this track's sound) |
+| feel | HUMAN (a little late, a little uneven), DYNAMIC (louder and softer: rise, fall, arch, wave, beats), TIDES (louder while another track is busy), DUCK (softer, or gone, where another track hits, back over LENGTH 16ths: a sidechain on the notes), GROOVE (swing for one track: each second 16th later, 54% to 71% or TRIPLETS; LAID BACK; LOOSE), PHASE (drifts later and back over many passes, Steve Reich), WARP (a worn tape: wow, flutter, dropout) |
 
 Every FX has a **WHEN**: ON, SOMETIMES (a pass at random), EVERY (Nth pass), FILL (while SEL + ARP is held), ALTERNATE.
+
+**The ARP** plays its notes over OCTAVES, one after another in its MODE: UP, DOWN, UP DOWN, RANDOM, AS PLAYED,
+CONVERGE (outside in), THUMB (the lowest between each of the others) or WALK (a neighbour, either way). **RATE**: 1 to
+4 A HIT (on the track's rhythm: EUCLID or RANDOM shape the arp), or at its own speed, 1/32 to 1/2 with triplets, through
+the rests too. **SOURCE**: THE STEP (its notes; at its own speed, kept until the next), THE CHORD (the chord now), THE
+KEYS, or a TRACK (what it played the last bar). **Hold keys on its track while it plays** and it plays them, in time
+(on a track with nothing written, a 16th each); let go and it plays its SOURCE again, or with **LATCH** on they stay
+until you play a new chord. Stopped, the keys play as keys. Sets saved before: 2 A HIT, as they were.
 
 **Writing a line** (SEQ, on the 16 white keys):
 
@@ -239,6 +252,12 @@ too, REC records what it played) or FREE. When the key changes, a note it no lon
 key's own (C to G major: F to F#; C major to minor: E to E flat). On a track with a KEY, MUTATE moves notes by the
 key's notes, not semitones, so every change lands. Drum tracks are never pulled. New tracks start on THE KEY; sets
 saved before it play FREE, as they did. Scenes keep each track's KEY.
+
+**The chord now** (what THE CHORD, VOICE, BASSIST, SCALE and HARMONY's THE CHORD follow): a LISTEN's, if one has a
+chord; else the first CHORDS or TONNETZ; else the key's own first chord. **LISTEN** takes it from the keys on its
+track (one key: its chord in the key; two or more: the likeliest chord they make, sevenths and suspensions too), from
+MIDI on its CHANNEL (those notes only set the chord; other channels play as before), or from the tracks (the last two
+beats' notes; a new chord only when it's clear). It stays till you play a new one, and is saved with the set.
 
 **HOME again** turns HOME's pages:
 
@@ -424,10 +443,10 @@ tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/old
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
-The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 62 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, an old save loading...), every link, FLIP evolving, WHEN, 128-step tracks, the drum machine (a kit from ENV, each lane's beat on its own voice, its modules and the shared pool, polymeter, mutes, the hats' choke, every drum sounding, MIDI's drum notes, REC, GENERATE, saving it), an audit of every module (the notes the voice is given match what
+The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 67 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, an old save loading...), every link, FLIP evolving, WHEN, 128-step tracks, the drum machine (a kit from ENV, each lane's beat on its own voice, its modules and the shared pool, polymeter, mutes, the hats' choke, every drum sounding, MIDI's drum notes, REC, GENERATE, saving it), an audit of every module (the notes the voice is given match what
 the screen shows, step by step, and what the module says it does: SHIFT +7 is a fifth up, SCALE lands every note in
 its scale, PATH BACKWARD plays from the end, ECHO's repeats come later and quieter, CHORDS plays the chord's notes,
-MARKOV only moves as the written line does...), removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB; a block lost to a long render caught up, a late one not; MIDI clock read in bunches, the steps still even), the load (the quietest tail cut when short of time, then easing step by step to 6 voices, and back at ease; a quiet tail ending sooner), the key (the four new moods, PENTATONIC's five notes, RELATIVE and PARALLEL there and back, BRIGHTER and DARKER a note at a time and round the keys, MEDIANTS, NEAR HOME never more than a sharp or flat away, a walk while playing), each track's KEY (RANDOM's notes FREE and then in the key, PENTATONIC, BRIGHTER, THE CHORD, SPICE off the beats only, MUTATE moving in the key's notes, a walk to G major turning F to F#, drums never pulled, scenes keeping it and the crossfader switching it halfway, saved, an old set FREE with its SCALE's THE KEY kept, LIVE KEYS locked and free, the panel), the skins (each readable, the screen in its colours, a gradient, every swatch in its own, PULSE on the beat and harder on the bar, kept on the FM-1), DICE (only the page's knobs, within limits, 8 back and as it was, an edit kept, 12 rolls of three engines all playing) and MORPH (an OTHER picked of the same engine, taken, rolled as a relative and back; blended, the lists switching halfway, heard; kept with the set and in a slot, and back with it; none across engines), the ambient engines (a swarm wide and mono, ten at once, thinned and whole; a bowl ringing on and RELEASE damping it, a bow sustaining, the bell's hum; a texture's bands singing the note, wide wind; a wavetable brighter as it moves), envelopes to 30 s and an old set's times kept, DRIFT, TAPE's wow and flutter, SHIMMER an octave up and never running away, ALL SOUND OFF, PRESETS kind by kind, your own sounds saved, found, kept by a set's save and emptied, MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, the drums' General MIDI notes and the machine's OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
+MARKOV only moves as the written line does...), the chord modules (LISTEN from the keys, one key's chord in the key, a seventh, MIDI on its channel only, a track's notes once clear; VOICE in the chord, led by a few semitones, never crossing; BASSIST's roots and LEAD-IN; COUNTER sweet on the beats, no parallel fifths; MOTIF's A, A', B and A again), the ARP (as saved before, 1 A HIT, 1/16, 1/8 and triplets through the rests, held keys in time, LATCH, stopped as keys, THUMB on THE CHORD), DUCK and GROOVE, removing steps, clearing, undo, the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time, the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB; a block lost to a long render caught up, a late one not; MIDI clock read in bunches, the steps still even), the load (the quietest tail cut when short of time, then easing step by step to 6 voices, and back at ease; a quiet tail ending sooner), the key (the four new moods, PENTATONIC's five notes, RELATIVE and PARALLEL there and back, BRIGHTER and DARKER a note at a time and round the keys, MEDIANTS, NEAR HOME never more than a sharp or flat away, a walk while playing), each track's KEY (RANDOM's notes FREE and then in the key, PENTATONIC, BRIGHTER, THE CHORD, SPICE off the beats only, MUTATE moving in the key's notes, a walk to G major turning F to F#, drums never pulled, scenes keeping it and the crossfader switching it halfway, saved, an old set FREE with its SCALE's THE KEY kept, LIVE KEYS locked and free, the panel), the skins (each readable, the screen in its colours, a gradient, every swatch in its own, PULSE on the beat and harder on the bar, kept on the FM-1), DICE (only the page's knobs, within limits, 8 back and as it was, an edit kept, 12 rolls of three engines all playing) and MORPH (an OTHER picked of the same engine, taken, rolled as a relative and back; blended, the lists switching halfway, heard; kept with the set and in a slot, and back with it; none across engines), the ambient engines (a swarm wide and mono, ten at once, thinned and whole; a bowl ringing on and RELEASE damping it, a bow sustaining, the bell's hum; a texture's bands singing the note, wide wind; a wavetable brighter as it moves), envelopes to 30 s and an old set's times kept, DRIFT, TAPE's wow and flutter, SHIMMER an octave up and never running away, ALL SOUND OFF, PRESETS kind by kind, your own sounds saved, found, kept by a set's save and emptied, MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, the drums' General MIDI notes and the machine's OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
 [docs/RULES.md](https://github.com/holyymelon/fm1-dock/blob/main/docs/RULES.md).

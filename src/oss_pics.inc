@@ -513,10 +513,10 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         roll(t, mine, rx, y, rw, h, lo, hi, C0, s->type == P_DRUNK || s->type == P_CHAOS);
         break;
     }
-    case P_FOLLOW: case P_CANON: case P_REPLY: {        /* the other track's notes, and its own, moved */
+    case P_FOLLOW: case P_CANON: case P_REPLY: case P_COUNTER: {   /* the other track's notes, and its own, moved */
         static const uint8_t BACK[4] = {4, 8, 16, 32};
         uint32_t o = (uint32_t)slot_get(s, KIND_PI, 0) % NTRACK, lo2 = track_len(o), back = 0;
-        int32_t semi = s->type == P_FOLLOW ? slot_get(s, KIND_PI, 1) : slot_get(s, KIND_PI, 2);
+        int32_t semi = s->type == P_FOLLOW ? slot_get(s, KIND_PI, 1) : s->type == P_COUNTER ? 0 : slot_get(s, KIND_PI, 2);
         if (s->type == P_CANON) back = (uint32_t)slot_get(s, KIND_PI, 1);
         if (s->type == P_REPLY) back = BACK[(uint32_t)slot_get(s, KIND_PI, 1) % 4u];
         for (i = 0; i < 16u; i++) other[i] = disp[o][(w0 + i + lo2 * 8u - back) % (lo2 ? lo2 : 1u)].played;
@@ -525,8 +525,9 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         keys_v(x, y + 10, h - 10, lo, hi);
         roll(t, other, rx, y + 10, rw, h - 10, lo, hi, ink(0, C1), 0);
         roll(t, mine, rx, y + 10, rw, h - 10, lo, hi, C0, 0);
-        { char *q = num(cat(b, "TRACK "), o + 1u, 0); q = cat(q, semi > 0 ? ", +" : semi < 0 ? ", -" : ", ");
-          q = num(q, (uint32_t)(semi < 0 ? -semi : semi), 0); cat(q, " SEMITONES"); }
+        if (s->type == P_COUNTER) cat(num(cat(b, "AGAINST TRACK "), o + 1u, 0), slot_get(s, KIND_PI, 1) ? ", BELOW IT" : ", ABOVE IT");
+        else { char *q = num(cat(b, "TRACK "), o + 1u, 0); q = cat(q, semi > 0 ? ", +" : semi < 0 ? ", -" : ", ");
+               q = num(q, (uint32_t)(semi < 0 ? -semi : semi), 0); cat(q, " SEMITONES"); }
         if (back) { char *q = b; while (*q) q++; cat(num(cat(q, ", "), back, 0), " 16THS BACK"); }
         say(x, y, b, ink(0, C1));
         break;
@@ -598,6 +599,29 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
                 if (on) box(kx + j2 * wk + wk, ky + kh * 3 / 5 - 6, 2, 3, C3);
             }
             (void)kw;
+        }
+        break;
+    }
+    case P_LISTEN: {                                    /* its chord: where from, its name, its notes on an octave */
+        static const char *const FROM[3] = {"FROM THE KEYS ON THIS TRACK", "FROM MIDI, CHANNEL ", "FROM ALL THE TRACKS"};
+        uint32_t src = (uint32_t)slot_get(s, KIND_PI, 0), root, mask;
+        int32_t kw = w / 12, ky = y + 40, j;
+        if (src >= 3u) num(cat(b, "FROM TRACK "), src - 2u, 0);
+        else if (src == 1u) num(cat(b, FROM[1]), (uint32_t)slot_get(s, KIND_PI, 1), 0);
+        else cat(b, FROM[src]);
+        say(x, y, b, ink(0, C1));
+        if (!listen_of(s, &root, &mask)) {
+            say(x, y + 18, src == 0u ? "PLAY A CHORD ON THE KEYS" : src == 1u ? "PLAY A CHORD ON THAT CHANNEL" : "IT WAITS FOR A CLEAR CHORD", C0);
+            root = chord_root % 12u; mask = chord_mask;
+        } else {
+            chord_name(root, mask, b);
+            if (width(b) * 2 <= w) glyphs(x, y + 14, b, C0, 2); else say(x, y + 18, b, C0);
+        }
+        for (j = 0; j < 12; j++) {                      /* an octave from C: its notes lit, the root marked */
+            int blk = j == 1 || j == 3 || j == 6 || j == 8 || j == 10;
+            if (mask >> j & 1u) { box(x + j * kw + 1, ky, kw - 2, h - 40, C0); if ((uint32_t)j == root) box(x + j * kw + kw / 2 - 2, ky + h - 48, 4, 4, C3); }
+            else frame(x + j * kw + 1, ky, kw - 2, h - 40, blk ? C1 : C2);
+            say(x + j * kw + kw / 2 - width(ROOT_NAME[j]) / 2, ky - 9, ROOT_NAME[j], mask >> j & 1u ? C0 : C2);
         }
         break;
     }
@@ -861,8 +885,10 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
             }
         } else {                                        /* ARP: the chord's notes, over octaves, in its order */
             int32_t md = slot_get(s, KIND_FX, 0), oc = slot_get(s, KIND_FX, 2), n = 3 * oc, j, step = (tw - 8) / (n > 1 ? n : 1);
+            if (t < NTRACK && arp_held(t)) { num(b, arp_held(t), 0); cat(b, arp_held(t) == 1u ? " KEY HELD" : " KEYS HELD"); tag(x + w, ry, b, C0); }
             for (j = 0; j < n; j++) {
-                int32_t up = md == 1 ? n - 1 - j : md == 2 ? (j < (n + 1) / 2 ? j * 2 : (n - 1 - j) * 2) : md == 3 ? (j * 7) % n : j;
+                int32_t up = md == 1 ? n - 1 - j : md == 2 || md == 7 ? (j < (n + 1) / 2 ? j * 2 : (n - 1 - j) * 2) : md == 3 ? (j * 7) % n
+                           : md == 5 ? (j % 2 ? n - 1 - j / 2 : j / 2) : md == 6 ? (j % 2 ? 1 + j / 2 : 0) : j;
                 if (up >= n) up = n - 1;
                 blob(x + 4 + j * step, ly - 6 - up * (rh - 24) / (n > 1 ? n - 1 : 1), 2, ink(0, C0));
             }
@@ -878,6 +904,16 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
             box(gx + off - 1, ry + hh - vv * hh / 100, 3, vv * hh / 100, j % 4 == 0 ? ink(1, C0) : ink(0, C0));
         }
         say(x, ry + rh - 8, "LATER, EARLIER, LOUDER, SOFTER", C1);
+        break;
+    }
+    case F_GROOVE: {                                    /* each 16th of a bar: where it was, how late it plays */
+        int32_t cw = w / 16, j, hh = rh - 14;
+        for (j = 0; j < 16; j++) {
+            int32_t gx = x + j * cw + cw / 2, off = (int32_t)groove_late((uint32_t)slot_get(s, KIND_FX, 0), (uint32_t)j) * slot_get(s, KIND_FX, 1) / 100;
+            box(gx, ry + hh, 1, 3, C1);
+            box(gx + off * cw / 48 - 1, ry + (j % 4 == 0 ? 0 : hh / 3), 3, j % 4 == 0 ? hh : hh * 2 / 3, ink(0, C0));
+        }
+        say(x, ry + rh - 8, "LATER, AND HOW MUCH", C1);
         break;
     }
     case F_PHASE: case F_WARP: {                        /* the timing, wandering */
@@ -899,9 +935,9 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         say(x, ry + rh - 8, s->type == F_PHASE ? "LATER, AND BACK, OVER THE PASSES" : "THE TAPE'S SPEED", C1);
         break;
     }
-    case F_DYNAMIC: case F_TIDES: {                     /* how loud, step by step */
+    case F_DYNAMIC: case F_TIDES: case F_DUCK: {        /* how loud, step by step */
         uint32_t w0 = win_start(t, 16), len = track_len(t), j;
-        int32_t cw = w / 16, hh = rh - 4, depth = slot_get(s, KIND_FX, s->type == F_DYNAMIC ? 1u : 2u), shp = slot_get(s, KIND_FX, 0);
+        int32_t cw = w / 16, hh = rh - 4, depth = slot_get(s, KIND_FX, s->type == F_TIDES ? 2u : 1u), shp = slot_get(s, KIND_FX, 0);
         for (j = 0; j < 16u && w0 + j < len; j++) {
             uint32_t st = w0 + j, g;
             if (s->type == F_DYNAMIC) {
@@ -912,6 +948,9 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
                 case 3: { uint32_t bb = st % 16u; g = bb < 8u ? bb * 100u / 8u : (16u - bb) * 100u / 8u; break; }
                 default: g = st % 4u == 0u ? 100u : st % 2u == 0u ? 60u : 25u; break;
                 }
+            } else if (s->type == F_DUCK) {           /* (the other's hit: quiet, then back) */
+                uint32_t o = (uint32_t)slot_get(s, KIND_FX, 0) % NTRACK, dl = (uint32_t)slot_get(s, KIND_FX, 3), q, lo2 = track_len(o);
+                for (q = 0, g = 100u; q < dl; q++) if (played_at(o, (st + lo2 * 8u - q) % lo2)) { g = q * 100u / dl; break; }
             } else {
                 uint32_t o = (uint32_t)slot_get(s, KIND_FX, 0) % NTRACK, busy = 0, q;
                 for (q = 0; q < 4u; q++) busy += (uint32_t)played_at(o, (st + track_len(o) * 4u - q) % (track_len(o) ? track_len(o) : 1u));

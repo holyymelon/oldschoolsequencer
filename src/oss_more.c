@@ -345,7 +345,7 @@ uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of thes
         if (lo > hi) { uint32_t t2 = lo; lo = hi; hi = t2; }
         return p < lo ? lo : p > hi ? hi : p;
     }
-    default: return REST;
+    default: return pi_chord(c, s);
     }
 }
 

@@ -83,4 +83,16 @@ uint32_t degree_move(uint32_t p, int32_t k);            /* k notes of the key up
 void chords_tick(uint32_t tick);                        /* render: the chord at this 16th (oss_mods.c) */
 uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask);
 extern uint8_t fx_pass_on[NSEQ][NFX];
+/* oss_mods.c, for the chord modules: another track's note (REST: none; _note: never a rest), the chord's root at a 16th */
+uint32_t mod_heard(const ctx_t *c, uint32_t x, uint32_t back);
+uint32_t mod_heard_note(const ctx_t *c, uint32_t x);
+uint32_t chord_root_at(uint32_t tick);
+/* oss_chord.c: LISTEN, VOICE, BASSIST, COUNTER, MOTIF; the ARP; DUCK, GROOVE */
+int chord_listen(uint32_t *mask, uint32_t *root);       /* the first LISTEN with a chord: 1 */
+void listen_tracks(uint32_t tick);                      /* render, each beat: LISTEN on the tracks */
+void listen_rtfs(const slot_t *s, int32_t base, int32_t *q);
+void voice_lead(void);                                  /* the voices, to the chord now */
+uint32_t pi_chord(ctx_t *c, slot_t *s);
+void fx_arp(ctx_t *c, slot_t *s, notes_t *n);
+void fx_chord(ctx_t *c, slot_t *s, notes_t *n);
 #endif

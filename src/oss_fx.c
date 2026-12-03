@@ -345,5 +345,6 @@ void fx_clear(void)                                     /* every tail, gone */
     dlp[0] = dlp[1] = dhp[0] = dhp[1] = 0.0f;
     for (i = 0; i < 64u; i++) hx[0][i] = hx[1][i] = hu[0][i] = hu[1][i] = 0.0f;
     cfb = 0.0f;
-    quiet = QUIET;
+    cph = rph = 0.0f; sd1 = SWIN * 0.5f;                /* (the chorus's and the reverb's motion, the shimmer's heads: */
+    quiet = QUIET;                                      /*  as at power-up, so a fresh start sounds the same) */
 }

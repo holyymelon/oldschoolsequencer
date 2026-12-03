@@ -113,8 +113,18 @@ static const char *const MIRROR_NAME[3] = {"INVERT", "BACKWARDS", "BOTH"};
 static const char *const CURVE_NAME[4] = {"EVEN", "FASTER", "SLOWER", "FADING"};
 static const char *const TIME_NAME[6] = {"1/4 STEP", "1/2 STEP", "1 STEP", "2 STEPS", "3 STEPS", "4 STEPS"};
 static const uint16_t TIME_TICKS[6] = {12, 24, 48, 96, 144, 192};
-static const char *const ARP_NAME[5] = {"UP", "DOWN", "UP DOWN", "RANDOM", "AS PLAYED"};
-static const char *const RATE_NAME[4] = {"1 A STEP", "2 A STEP", "3 A STEP", "4 A STEP"};
+static const char *const ARP_NAME[8] = {"UP", "DOWN", "UP DOWN", "RANDOM", "AS PLAYED", "CONVERGE", "THUMB", "WALK"};
+static const char *const RATE_NAME[11] = {"1 A HIT", "2 A HIT", "3 A HIT", "4 A HIT", "1/32", "1/16 TRIPLET", "1/16",
+                                          "1/8 TRIPLET", "1/8", "1/4", "1/2"};
+static const char *const ARPSRC_NAME[11] = {"THE STEP", "THE CHORD", "THE KEYS", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4",
+                                            "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8"};
+static const char *const LISSRC_NAME[11] = {"THE KEYS", "MIDI", "ALL TRACKS", "TRACK 1", "TRACK 2", "TRACK 3", "TRACK 4",
+                                            "TRACK 5", "TRACK 6", "TRACK 7", "TRACK 8"};
+static const char *const VOICE_NAME[4] = {"LOWEST", "SECOND", "THIRD", "HIGHEST"};
+static const char *const BASS_NAME[4] = {"ROOT", "ROOT FIFTH", "OCTAVES", "WALKING"};
+static const char *const MOTIF_NAME[5] = {"A A' B A", "A A' A'' B", "A B A B", "A A B A'", "A B A' B'"};
+static const char *const CONTRAST_NAME[3] = {"UPSIDE DOWN", "BACKWARDS", "BOTH"};
+static const char *const GROOVE_NAME[8] = {"54%", "58%", "62%", "66%", "71%", "TRIPLETS", "LAID BACK", "LOOSE"};
 static const char *const GRACE_NAME[4] = {"FLAM", "DRAG", "ABOVE", "BELOW"};
 static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
 static const char *const SHUFFLE_NAME[4] = {"PAIRS", "BEATS", "HALVES", "RANDOM"};
@@ -230,6 +240,21 @@ const mod_info_t PI_INFO[P_NTYPES] = {
       K("HIGH", 0, 127, 72, F_NOTE)}},
     {"EVOLVE", "A LINE THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET, BETWEEN LOW AND HIGH", 4,
      {KL("TARGET", 4, 4, TARGET_P), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE)}},
+    {"LISTEN", "THE CHORD FROM WHAT YOU PLAY: THE KEYS ON ITS TRACK, MIDI ON ITS CHANNEL, OR THE OTHER TRACKS. IT STAYS TILL "
+               "A NEW ONE, AND EVERY TRACK THAT FOLLOWS THE CHORD FOLLOWS IT; ITS HITS PLAY ITS TONES", 4,
+     {KL("SOURCE", 10, 0, LISSRC_NAME), K("CHANNEL", 1, 16, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM)}},
+    {"VOICE", "ONE VOICE OF THE CHORD NOW, MOVING TO THE NEAREST NOTE OF EACH NEW ONE: ON THREE TRACKS (LOWEST, SECOND, "
+              "THIRD), A CHOIR. PASSING: A NOTE EITHER SIDE, OFF THE BEAT", 2,
+     {KL("VOICE", 3, 0, VOICE_NAME), KR("PASSING", 0, 100, 0, F_PCT, ROLE_WILD)}},
+    {"BASSIST", "A BASSLINE FROM THE CHORD NOW: THE ROOT, FIFTHS, OCTAVES OR A WALK, AND A NOTE LEADING INTO THE NEXT CHORD", 3,
+     {KL("STYLE", 3, 1, BASS_NAME), KR("LEAD-IN", 0, 100, 50, F_PCT, ROLE_WILD), K("OCTAVE", 1, 4, 2, F_NUM)}},
+    {"COUNTER", "A SECOND MELODY AGAINST ANOTHER TRACK, BY COUNTERPOINT: SWEET ON THE BEAT, NO PARALLEL FIFTHS. AGAINST: "
+                "HOW MUCH IT MOVES THE OTHER WAY", 3,
+     {K("TRACK", 0, 7, 0, F_TRACKN), KL("WHERE", 1, 0, BELOW_NAME), K("AGAINST", 0, 100, 70, F_PCT)}},
+    {"MOTIF", "THE FIRST NOTES YOU WROTE, DEVELOPED OVER A PHRASE: A AS WRITTEN, A' MOVED ALONG THE KEY, B UPSIDE DOWN OR "
+              "BACKWARDS. BARS: PASSES A LETTER", 5,
+     {K("LENGTH", 2, 8, 4, F_NUM), KL("SHAPE", 4, 0, MOTIF_NAME), K("MOVE", -4, 4, 2, F_SIGNED), K("BARS", 1, 4, 1, F_NUM),
+      KL("CONTRAST", 2, 0, CONTRAST_NAME)}},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, {K(0, 0, 0, 0, 0)}},
@@ -261,8 +286,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {K("COUNT", 2, 8, 2, F_NUM), KR("CHANCE", 0, 100, 50, F_PCT, ROLE_WILD), KL("CURVE", 3, 0, CURVE_NAME)}},
     {"ECHO", "A NOTE COMES BACK, QUIETER EACH TIME; PITCH MOVES EACH ONE. ITS ECHOES RING ON THEIR OWN VOICES", 4,
      {KL("TIME", 5, 2, TIME_NAME), K("REPEATS", 1, 6, 3, F_NUM), K("FADE", 0, 100, 40, F_PCT), K("PITCH", -12, 12, 0, F_SIGNED)}},
-    {"ARP", "THE STEP'S NOTES, OVER OCTAVES, ONE AFTER ANOTHER AT RATE (A CHORD FROM HARMONY BEFORE IT; ARP: HERE)", 3,
-     {KL("MODE", 4, 0, ARP_NAME), KL("RATE", 3, 1, RATE_NAME), K("OCTAVES", 1, 4, 2, F_NUM)}},
+    {"ARP", "THE STEP'S NOTES (OR THE CHORD, THE KEYS, A TRACK'S) OVER OCTAVES, ONE AFTER ANOTHER: RATE A HIT, OR AT ITS "
+            "OWN SPEED. HOLD KEYS ON ITS TRACK: IT PLAYS THEM; LATCH KEEPS THEM", 5,
+     {KL("MODE", 7, 0, ARP_NAME), KL("RATE", 10, 0, RATE_NAME), K("OCTAVES", 1, 4, 2, F_NUM), KL("SOURCE", 10, 0, ARPSRC_NAME),
+      K("LATCH", 0, 1, 0, F_OFFON)}},
     {"HUMAN", "A LITTLE LATE AND A LITTLE UNEVEN, NOTE BY NOTE, AS A PLAYER WOULD", 2,
      {KR("TIME", 0, 100, 30, F_PCT, ROLE_WILD), K("VELOCITY", 0, 100, 30, F_PCT)}},
     {"GRACE", "A QUICK NOTE JUST BEFORE THE NOTE: THE SAME ONE (FLAM, DRAG: TWO) OR ONE ABOVE OR BELOW", 2,
@@ -296,6 +323,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      {KR("WOW", 0, 100, 40, F_PCT, ROLE_WILD), K("FLUTTER", 0, 100, 30, F_PCT), K("DROPOUT", 0, 100, 10, F_PCT)}},
     {"XY", "THE STEPS AS A GRID, WIDTH WIDE: PLAYED DOWN ITS COLUMNS, AS A SNAKE, BY DIAGONALS OR ROUND A SPIRAL", 2,
      {K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 3, 0, XY_NAME)}},
+    {"DUCK", "SOFTER (OR GONE) WHEN ANOTHER TRACK HITS, BACK OVER LENGTH 16THS: A SIDECHAIN, ON THE NOTES", 4,
+     {K("TRACK", 0, 7, 0, F_TRACKN), K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM)}},
+    {"GROOVE", "SWING AND FEEL FOR THIS TRACK: EACH SECOND 16TH LATER (54% TO 71%, TRIPLETS), LAID BACK, OR LOOSE", 2,
+     {KL("STYLE", 7, 0, GROOVE_NAME), K("AMOUNT", 0, 100, 100, F_PCT)}},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -394,8 +425,8 @@ static void put16b(slot_t *s, uint32_t v) { s->bits[2] = (uint8_t)v; s->bits[3] 
 int mod_hears(uint32_t kind, uint32_t type)
 {
     if (kind == KIND_RH) return type == R_FOLLOW || type == R_CANON || type == R_REPLY;
-    if (kind == KIND_PI) return type == P_FOLLOW || type == P_CANON || type == P_REPLY;
-    return type == F_MERGE || type == F_TIDES || type == F_KEYED;
+    if (kind == KIND_PI) return type == P_FOLLOW || type == P_CANON || type == P_REPLY || type == P_COUNTER;
+    return type == F_MERGE || type == F_TIDES || type == F_KEYED || type == F_DUCK;
 }
 
 static int is_hit(const disp_t *d) { return d->kind == K_WRITTEN || d->kind == K_CHANGED || d->kind == K_ADDED; }
@@ -418,6 +449,8 @@ static uint32_t heard_note(const ctx_t *c, uint32_t x, uint32_t back, int32_t by
     if (p > 127u) p = last_pitch[x % NTRACK];
     return clamp_note((int32_t)p + by);
 }
+uint32_t mod_heard(const ctx_t *c, uint32_t x, uint32_t back) { return heard_at(c, x, back); }
+uint32_t mod_heard_note(const ctx_t *c, uint32_t x) { return heard_note(c, x, 0, 0); }
 
 /* ---- chords: CHORDS (a progression in the key), TONNETZ (Riemann's moves) ---- */
 typedef struct { int32_t r, t, f, s; } chord_t;         /* root, third, fifth, seventh: semitones above C-1 */
@@ -481,13 +514,18 @@ static uint16_t chord_bits(const chord_t *ch, int seventh)
     return seventh ? (uint16_t)(b | 1u << ((uint32_t)(ch->s + 120) % 12u)) : b;
 }
 
+static const uint8_t MOVES[5][3] = {{0, 1, 2}, {1, 2, 2}, {0, 2, 2}, {2, 1, 0}, {0, 0, 0}};
+static const uint8_t MLEN[5] = {3, 2, 2, 3, 1};
+static uint16_t led_mask;                               /* (the chord the voices were led to) */
+static uint8_t led_root = 0xFFu;
 void chords_tick(uint32_t tick)
 {
-    static const uint8_t MOVES[5][3] = {{0, 1, 2}, {1, 2, 2}, {0, 2, 2}, {2, 1, 0}, {0, 0, 0}};
-    static const uint8_t MLEN[5] = {3, 2, 2, 3, 1};
-    uint32_t t, i, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, found = 0, kit = kit_track();
+    uint32_t t, i, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, found = 0, kit = kit_track(), lm, lr;
+    int lis;
     ctx_t c;
     c.preview = 0;
+    if (tick % 4u == 0u) listen_tracks(tick);           /* LISTEN: the tracks, each beat; its chord beats the others */
+    lis = chord_listen(&lm, &lr);
     for (t = 0; t < NSEQ; t++)
         for (i = 0; i < NPI; i++) {
             slot_t *s = slot_of(t, KIND_PI, i);
@@ -504,15 +542,44 @@ void chords_tick(uint32_t tick)
                 tonnetz_at(&c, s, &ch);
             } else if (s->type == P_CHORDS) chords_at(&c, s, tick, &ch);
             else continue;
-            if (!found && t < NTRACK) { chord_mask = chord_bits(&ch, KN(&c, s, KIND_PI, 2) == 5); found = 1; }
+            if (!found && t < NTRACK) {
+                if (!lis) { chord_mask = chord_bits(&ch, KN(&c, s, KIND_PI, 2) == 5); chord_root = (uint8_t)((uint32_t)(ch.r + 120) % 12u); }
+                found = 1;
+            }
         }
-    if (!found) {                                       /* no chords: the key's own first chord */
+    if (lis) { chord_mask = (uint16_t)lm; chord_root = (uint8_t)lr; }
+    else if (!found) {                                  /* no chords: the key's own first chord */
         uint8_t deg[12];
         uint32_t m = key_degrees(deg);
         chord_t ch;
         ch.r = 60 + key_now + key_off(deg, m, 0); ch.t = 60 + key_now + key_off(deg, m, 2); ch.f = 60 + key_now + key_off(deg, m, 4); ch.s = ch.r;
         chord_mask = chord_bits(&ch, 0);
+        chord_root = (uint8_t)((uint32_t)ch.r % 12u);
     }
+    if (chord_mask != led_mask || chord_root != led_root) { led_mask = chord_mask; led_root = chord_root; voice_lead(); }
+}
+
+uint32_t chord_root_at(uint32_t tick)                   /* the chord's root at a 16th to come (BASSIST's LEAD-IN) */
+{
+    uint32_t t, i, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, kit = kit_track(), lm, lr;
+    ctx_t c;
+    if (chord_listen(&lm, &lr)) return lr;
+    c.preview = 0;
+    for (t = 0; t < n; t++) {
+        if (t == kit) continue;
+        c.t = t; c.tr = TR(t);
+        for (i = 0; i < NPI; i++) {
+            const slot_t *s = &tracks[t].pi[i];
+            if (s->type == P_CHORDS) { chord_t ch; chords_at(&c, s, tick, &ch); return (uint32_t)(ch.r + 120) % 12u; }
+            if (s->type == P_TONNETZ) {                 /* where its moves will have taken it (RANDOM: as P) */
+                slot_t cp = *s;
+                uint32_t mv = (uint32_t)KN(&c, s, KIND_PI, 0) % 5u, m = tick / (16u * (uint32_t)KN(&c, s, KIND_PI, 1)), done = reg16b(s), k;
+                for (k = 0; done < m && k < 8u; done++, k++) tonnetz_move(&cp, mv == 4u ? 0u : MOVES[mv][done % MLEN[mv]]);
+                return cp.bits[0] % 12u;
+            }
+        }
+    }
+    return key_now % 12u;
 }
 
 static uint32_t chord_pitch(ctx_t *c, const slot_t *s, const chord_t *ch, uint32_t tones)   /* the line's note; ALL: the rest too */
@@ -696,6 +763,13 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
     }
     case P_CHORDS: { chord_t ch; chords_at(c, s, c->preview ? c->st : eng_tick, &ch); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
     case P_TONNETZ: { chord_t ch; tonnetz_at(c, s, &ch); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
+    case P_LISTEN: {
+        chord_t ch;
+        int32_t q[4];
+        listen_rtfs(s, 12 * (KN(c, s, KIND_PI, 3) + 1), q);
+        ch.r = q[0]; ch.t = q[1]; ch.f = q[2]; ch.s = q[3];
+        return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2));
+    }
     case P_FOLLOW: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), 0, KN(c, s, KIND_PI, 1));
     case P_CANON: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), (uint32_t)KN(c, s, KIND_PI, 1), KN(c, s, KIND_PI, 2));
     case P_REPLY: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), BACK_16[(uint32_t)KN(c, s, KIND_PI, 1) % 4u], KN(c, s, KIND_PI, 2));
@@ -704,7 +778,7 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
 }
 
 /* ---- FX ---- */
-int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM; }
+int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_ARP; }
 int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE || type == F_XY; }
 
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }
@@ -1006,41 +1080,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
             }
         break;
     }
-    case F_ARP: {
-        uint8_t pool[16];
-        uint32_t np = 0, oct = (uint32_t)KN(c, s, KIND_FX, 2), rate = (uint32_t)KN(c, s, KIND_FX, 1) + 1u, mode = (uint32_t)KN(c, s, KIND_FX, 0);
-        uint32_t j, o2, idx, len2;
-        note_t base;
-        if (!n->n) break;
-        base = n->nt[0];
-        if (mode != 4u) sort_notes(n, 0);
-        for (o2 = 0; o2 < oct; o2++)
-            for (i = 0; i < n->n && np < 16u; i++) {
-                uint32_t q = n->nt[i].pitch + 12u * o2;
-                if (q <= 127u) pool[np++] = (uint8_t)q;
-            }
-        if (!np) break;
-        len2 = mode == 2u && np > 1u ? 2u * np - 2u : np;
-        idx = c->preview ? c->h * rate : reg16(s);
-        n->n = 0;
-        for (j = 0; j < rate; j++, idx++) {
-            note_t nt = base;
-            uint32_t k2 = idx % len2;
-            switch (mode) {
-            case 1: k2 = np - 1u - k2; break;
-            case 2: if (k2 >= np) k2 = 2u * np - 2u - k2; break;
-            case 3: k2 = c->preview ? k2 : rnd() % np; break;
-            default: break;
-            }
-            nt.pitch = pool[k2 % np];
-            nt.at = (uint16_t)(base.at + j * TICKS / rate);
-            nt.gate = (uint8_t)(TICKS / rate * 3u / 4u);
-            if (j) nt.flags &= (uint8_t)~N_SLIDE;
-            n->nt[n->n++] = nt;
-        }
-        if (!c->preview) put16(s, idx);
-        break;
-    }
+    case F_ARP: fx_arp(c, s, n); break;
     case F_HUMAN:
         if (c->preview) break;
         for (i = 0; i < n->n; i++) {
@@ -1227,7 +1267,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         }
         break;
     }
-    default: break;
+    default: fx_chord(c, s, n); break;
     }
 }
 
