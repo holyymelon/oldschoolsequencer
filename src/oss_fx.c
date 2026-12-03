@@ -286,7 +286,7 @@ static float cread(float d)
 #define GLEN 12288u                                     /* (0.56 s at 22 kHz) */
 #define NGR 8u
 static int16_t gbuf[GLEN];
-static uint32_t gw_, gnext, grnd = 0x2468ACE1u, gfrz, gon;
+static uint32_t gw_, gnext, grnd = 0x2468ACE1u, gfrz, gidle = 0xFFFFFFFFu;   /* gidle: samples since anything was sent */
 static struct { float pos, inc, gl, gr; uint32_t age, len; } grn[NGR];
 static float gsize, gint, gscat, gback, gwash, glev;
 static const float GRATIO[9] = {0.25f, 0.5f, 0.66742f, 1.0f, 1.49831f, 2.0f, 4.0f, 1.0f, 1.0f};
@@ -319,11 +319,10 @@ static void grain_new(void)
     if (grn[k].inc < 0.0f) { grn[k].pos += len * r; if (grn[k].pos >= (float)GLEN) grn[k].pos -= (float)GLEN; }   /* (backwards: from its end) */
     grn[k].len = (uint32_t)len; grn[k].age = 0;
     grn[k].gl = 0.55f * (1.0f - p); grn[k].gr = 0.55f * (1.0f + p);
-    gon = 1u;
 }
 static void grains_step(float x, float *ol, float *or_)
 {
-    uint32_t k, live = 0;
+    uint32_t k;
     float l = 0.0f, r = 0.0f;
     if (!gfrz) { gbuf[gw_] = q16(sat(x)); if (++gw_ >= GLEN) gw_ = 0; }
     if (gnext) gnext--;
@@ -332,7 +331,6 @@ static void grains_step(float x, float *ol, float *or_)
         float w, fr, y, pos = grn[k].pos;
         uint32_t i0, i1;
         if (grn[k].age >= grn[k].len) continue;
-        live = 1u;
         w = psin((float)grn[k].age * 0.5f / (float)grn[k].len);   /* (a sine's first half: in and out softly) */
         i0 = (uint32_t)pos; fr = pos - (float)i0; if (i0 >= GLEN) i0 = 0; i1 = i0 + 1u < GLEN ? i0 + 1u : 0u;
         y = ((float)gbuf[i0] + (float)(gbuf[i1] - gbuf[i0]) * fr) * (w / 32768.0f);
@@ -341,7 +339,6 @@ static void grains_step(float x, float *ol, float *or_)
         if (pos >= (float)GLEN) pos -= (float)GLEN; else if (pos < 0.0f) pos += (float)GLEN;
         grn[k].pos = pos; grn[k].age++;
     }
-    gon = live;
     *ol = l; *or_ = r;
 }
 
@@ -377,19 +374,22 @@ void fx_setup(void)                                     /* render, before fx_blo
 }
 void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gs, uint32_t n)
 {
-    uint32_t i, in = 0, out = 0;
+    uint32_t i, in = 0, out = 0, grun;
     float dl = (float)fxs[X_DLEVEL] * 0.01f, rl = (float)fxs[X_RLEVEL] * 0.012f, cl = (float)fxs[X_CLEVEL] * 0.01f,
           wash = (float)fxs[X_WASH] * 0.01f;
+    for (i = 0; i < n; i++) if (gs[i] != 0.0f) { gidle = 0; break; }
+    if (i == n && gidle < 0x40000000u) gidle += n;
+    grun = glev > 0.0f && (gidle < 6u * GLEN || gfrz);    /* (nothing sent for a while, not held: nothing to play) */
     for (i = 0; i < n; i++) if (d[i] != 0.0f || rv[i] != 0.0f || ch[i] != 0.0f || gs[i] != 0.0f) { in = 1u; break; }
     if (quiet >= QUIET) { dcur = dtgt; rsz = rszt; }    /* (silent: no glide to a new time or size) */
-    if (!in && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;
+    if (!in && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;   /* (GRAINS held: on) */
     for (i = 0; i < n; i++) {
         float ol, or_, cy[2];
         hxp = (hxp + 1u) & 63u;
         hx[0][hxp] = d[i]; hx[1][hxp] = rv[i]; hx[2][hxp] = gs[i];
         if (ph) {                                       /* the second of a pair: the half-rate effects */
             float yl, yr, el, er, gl = 0.0f, gr = 0.0f;
-            if (glev > 0.0f || gon) grains_step(down2(hx[2], hxp), &gl, &gr);
+            if (grun) grains_step(down2(hx[2], hxp), &gl, &gr);
             delay_step(down2(hx[0], hxp), &yl, &yr);
             reverb_step(down2(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
             hup = (hup + 1u) & 63u;
@@ -499,7 +499,7 @@ void fx_clear(void)                                     /* every tail, gone */
     for (i = 0; i < 64u; i++) hx[0][i] = hx[1][i] = hx[2][i] = hu[0][i] = hu[1][i] = 0.0f;
     for (i = 0; i < GLEN; i++) gbuf[i] = 0;
     for (i = 0; i < NGR; i++) grn[i].age = grn[i].len = 0;
-    gw_ = 0; gnext = 0; gon = 0; grnd = 0x2468ACE1u;
+    gw_ = 0; gnext = 0; grnd = 0x2468ACE1u; gidle = 0xFFFFFFFFu;
     stutter_clear();
     cfb = 0.0f;
     cph = rph = 0.0f; sd1 = SWIN * 0.5f;                /* (the chorus's and the reverb's motion, the shimmer's heads: */
