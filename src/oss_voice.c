@@ -1197,6 +1197,15 @@ volatile uint8_t oss_split = 1u;                        /* (0: the fixed split a
 static float mg[NSEQ][6];                               /* (this block: each track's left, right, and four sends) */
 static uint8_t lin[NSEQ], wrote[3][NSEQ];               /* (a sum; which core's bus it got something on) */
 static float mix1[6][BLK];                              /* (the second core's: left, right, the sends) */
+#ifdef RECESS
+/* RECESS: a lane not a sum (its own drive, crush, lo-fi), heard from its own voice only, is mixed by the core that ran
+ * that voice, as soon as it has: own_c 1 or 2 (0: after, on this core, from both cores' buses) */
+static uint8_t own_c[NSEQ];
+static const float zeros[BLK];
+static float *const mo1[6] = {mix1[0], mix1[1], mix1[2], mix1[3], mix1[4], mix1[5]};
+static float *const mo2[6] = {mixl, mixr, snd_d, snd_r, snd_c, snd_g};
+RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[6], const float *b0, const float *b1);
+#endif
 static inline __attribute__((always_inline)) uint32_t sounding(uint32_t i)
 {
     const voice_t *v = &VO[i];
@@ -1219,6 +1228,9 @@ RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float 
         if (v->dk_n) wrote[core][v->dk_t % NSEQ] = 1u;
         FAR(voice_run)(i, job_n, bus, side);
         if (v->dk_n) wrote[core][v->dk_t % NSEQ] = 1u;  /* (a tail that began: on its own track's bus) */
+#ifdef RECESS
+        if (i >= LV0 && own_c[NTRACK + i - LV0] == core) own_mix(NTRACK + i - LV0, job_n, core == 1u ? mo1 : mo2, bus[NTRACK + i - LV0], zeros);
+#endif
     }
     if (oss_split) vcost[i] = (vcost[i] * 3u + (H->ticks() - t0)) / 4u;
 }
@@ -1226,7 +1238,9 @@ RAMCODE static void mix_sums(uint32_t core, float (*bus)[BLK], float (*side)[BLK
                              float *c, float *g)        /* (a core's buses, the tracks that are sums: into its own mix) */
 {
     uint32_t t, i, n = job_n;
+#ifndef RECESS
     for (i = 0; i < n; i++) l[i] = r[i] = d[i] = rv[i] = c[i] = g[i] = 0.0f;
+#endif
     for (t = 0; t < NSEQ; t++) {
         const float *b = bus[t];
         float gl, gr, sd, sr, sc, sg;
@@ -1245,6 +1259,9 @@ RAMCODE static void job(uint32_t arg)                   /* (the second core) its
 {
     uint32_t i, t, t0;
     (void)arg;
+#ifdef RECESS
+    for (i = 0; i < job_n; i++) mix1[0][i] = mix1[1][i] = mix1[2][i] = mix1[3][i] = mix1[4][i] = mix1[5][i] = 0.0f;
+#endif
     for (t = 0; t < NSEQ; t++) { wrote[1][t] = 0; if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f; }   /* (only the */
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  sounding: no other is read) */
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
@@ -1255,7 +1272,7 @@ RAMCODE static void job(uint32_t arg)                   /* (the second core) its
     if (oss_split) xcost = (xcost * 3u + (H->ticks() - t0)) / 4u;
 }
 static float tlp[NTRACK][2];                            /* (TAPE's dulling, each track's) */
-RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[6])   /* (a track not a sum: its drive, crush, lo-fi, tape) */
+RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[6], const float *b0, const float *b1)   /* (a track not a sum) */
 {
     const uint8_t *q;
     float gl, gr, dr, sd, sr, sc, sg, qn = 0.0f, tp = 0.0f, tpc = 1.0f;
@@ -1284,7 +1301,7 @@ RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[6])   /* (a t
     float hx = ins_hold[t];
     uint32_t hc = ins_cnt[t];
     for (i = 0; i < n; i++) {
-        float x = bus0[t][i] + bus1[t][i];
+        float x = b0[i] + b1[i];
         if (drv) x = softclip(x * dr) * dg * 1.4f;
         if (qn > 0.0f) x = (float)(int32_t)(x * qn + (x < 0.0f ? -0.5f : 0.5f)) * iqn;
         if (hold > 1u) {                            /* LO-FI: a sample held for several */
@@ -1309,17 +1326,6 @@ RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[6])   /* (a t
     ins_hold[t] = hx; ins_cnt[t] = hc;
     }
 }
-#ifdef RECESS
-static uint8_t own_t[NSEQ], own_k;                      /* (this block: the lanes not sums the second core mixes) */
-RAMCODE static void own_job(uint32_t arg)
-{
-    float *const o[6] = {mix1[0], mix1[1], mix1[2], mix1[3], mix1[4], mix1[5]};
-    uint32_t i, k;
-    (void)arg;
-    for (i = 0; i < job_n; i++) mix1[0][i] = mix1[1][i] = mix1[2][i] = mix1[3][i] = mix1[4][i] = mix1[5][i] = 0.0f;
-    for (k = 0; k < own_k; k++) own_mix(own_t[k], job_n, o);
-}
-#endif
 RAMCODE static void share(void)                         /* (before the second core starts) who runs what */
 {
     uint32_t idx[NVO + 1u], c[NVO + 1u], na = 0, i, j, load[3] = {0, xcost, 0};   /* (the second core's own work first) */
@@ -1345,9 +1351,6 @@ RAMCODE static void share(void)                         /* (before the second co
 RAMCODE void voice_block(int32_t *out, uint32_t n)
 {
     uint32_t i, t, on1 = 0, swarms = 0;
-#ifdef RECESS
-    uint32_t own_n = 0;
-#endif
     if (n > BLK) n = BLK;
     if (hush_req != hush_seen) {                        /* ALL SOUND OFF: every voice, its tail too, now */
         hush_seen = hush_req;
@@ -1415,6 +1418,17 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     }
 #endif
     share();
+#ifdef RECESS
+    for (t = 0; t < NSEQ; t++) {                        /* (which lanes not sums one core mixes, as it runs their voice) */
+        uint32_t v = LV0 + t - NTRACK, j, ok;
+        own_c[t] = 0;
+        if (t < NTRACK || lin[t] || !q_ok[t] || !run_on[v] || VO[v].trk != t || (VO[v].dk_n && VO[v].dk_t != t)) continue;
+        for (ok = 1u, j = 0; j < NVO && ok; j++)
+            if (j != v && (run_on[j] || sounding(j)) && (VO[j].trk == t || (VO[j].dk_n && VO[j].dk_t == t))) ok = 0;
+        own_c[t] = (uint8_t)(ok ? run_on[v] : 0u);
+    }
+    for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = snd_g[i] = 0.0f;
+#endif
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
     for (t = 0; t < NSEQ; t++) { wrote[2][t] = 0; if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f; }
@@ -1423,35 +1437,23 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (this core's sums, while the other finishes) */
     if (on1 && H->c1_wait() != 0) {                     /* (core 1 did not finish: done here, from the start) */
         job(0);
-        mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);
+#ifndef RECESS
+        mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (RECESS: this core's sums stand, not zeroed) */
+#endif
     }
     for (i = 0; i < n; i++) {                           /* the second core's sums */
         mixl[i] += mix1[0][i]; mixr[i] += mix1[1][i];
         snd_d[i] += mix1[2][i]; snd_r[i] += mix1[3][i]; snd_c[i] += mix1[4][i]; snd_g[i] += mix1[5][i];
     }
-#ifdef RECESS
-    own_k = 0;
-#endif
     for (t = 0; t < NSEQ; t++) {                        /* each track (and lane): its own drive, crush, lo-fi, tape; pan; sends */
         float *const mo[6] = {mixl, mixr, snd_d, snd_r, snd_c, snd_g};
         if (!q_ok[t]) { ins_cnt[t] = 0; continue; }
         if (lin[t]) continue;                           /* (summed already, by each core) */
 #ifdef RECESS
-        if (on1 && (own_n++ & 1u)) { own_t[own_k++] = (uint8_t)t; continue; }   /* (every other one: the second core's) */
+        if (own_c[t]) continue;                         /* (mixed already, by the core that ran its voice) */
 #endif
-        own_mix(t, n, mo);
+        own_mix(t, n, mo, bus0[t], bus1[t]);
     }
-#ifdef RECESS
-    if (own_k) {                                        /* (the second core's lanes, while this core does its own) */
-        uint32_t on = H->c1_run(own_job, 0) ? 1u : 0u;  /* (on1: the second core runs) */
-        if (!on) own_job(0);
-        if (on && H->c1_wait() != 0) own_job(0);
-        for (i = 0; i < n; i++) {
-            mixl[i] += mix1[0][i]; mixr[i] += mix1[1][i];
-            snd_d[i] += mix1[2][i]; snd_r[i] += mix1[3][i]; snd_c[i] += mix1[4][i]; snd_g[i] += mix1[5][i];
-        }
-    }
-#endif
 #ifdef RECESS
     FAR(bus_block)(mixl, mixr, n);                      /* the drum bus: the lanes' sum, before the effects come back */
 #endif

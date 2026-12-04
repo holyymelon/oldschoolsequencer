@@ -651,6 +651,19 @@ int main(int argc, char **argv)
     btn(HB_BTN_PLAY); btn(HB_BTN_REC);
     CHECK(lock_val(0, 0, S_CRUSH) == (int32_t)(lanes[0].snd[S_CRUSH] + 60u) && lock_val(0, 8, S_CRUSH) < 0, "REC, playing: CRUSH +60 locked on the kick's step 1 (only)");
     enc(HB_ENC_KNOB4, -100);
+    {                                                   /* CRUSH: every lane not a sum, still heard (each core mixes its own) */
+        double e0, e1;
+        uint32_t keep[NLANE];
+        for (l = 0; l < NLANE; l++) { keep[l] = lanes[l].len; lanes[l].note[0] = lanes[l].note[8] = REST; }
+        seq_preview(); run_ms(2000.0);
+        esum = 0.0; for (l = 0; l < 8u; l++) voice_lane_hit(l, 48, 110); run_ms(400.0); e0 = esum;
+        run_ms(2000.0);
+        rcs.mcrush = 80;
+        esum = 0.0; for (l = 0; l < 8u; l++) voice_lane_hit(l, 48, 110); run_ms(400.0); e1 = esum;
+        rcs.mcrush = 0;
+        CHECK(e1 > e0 * 0.6 && e1 < e0 * 1.6, "CRUSH 80 %% on 8 lanes at once: as loud, near enough (%.2f x)", e1 / e0);
+        (void)keep;
+    }
 
     /* 22. throws: FX + a white key, held: the lane to the delay; GLO > THROWS: where to */
     bdown(HB_BTN_FX); kdown(WK[0], 100); run_ms(10.0);
