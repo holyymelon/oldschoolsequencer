@@ -56,7 +56,7 @@ static const uint8_t *rcs_locked(uint32_t l, const uint8_t *own, uint8_t *b);
 static void rcs_glo_bus(void);
 static void rcs_glo_pump(void);
 static void rcs_glo_later(void);
-static void rcs_free(void);
+static void rcs_macros(void);
 static void rcs_gen_page(void);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
@@ -678,7 +678,11 @@ static void paint_scenes(void)
 }
 
 static uint32_t song_cur;
-static const char *const PF_NAME[PF_N] = {"STUTTER", "REVERSE", "HALF", "JUMP", "RE-ROLL", "FREEZE", "BURST", "INVERT", "FILL"};
+static const char *const PF_NAME[PF_N] = {"STUTTER", "REVERSE", "HALF", "JUMP", "RE-ROLL", "FREEZE", "BURST", "INVERT", "FILL",
+#ifdef RECESS
+                                          "RESLICE",
+#endif
+};
 
 static void perform_keys(int32_t y)                     /* the white keys' actions, and the black keys' mutes */
 {
@@ -692,6 +696,14 @@ static void perform_keys(int32_t y)                     /* the white keys' actio
         if (on) box(x - 2, yy - 2, 76, 11, C0);
         say(x, yy, b, on ? C3 : C0);
     }
+#ifdef RECESS
+    say(4, y + 67, "BLACK KEYS: MUTE", C1);                 /* (RECESS: 4 rows of white keys; the 16 lanes, sounding or not) */
+    for (i = 0; i < NLANE; i++) {
+        int32_t x = 104 + (int32_t)i * 8 + (int32_t)(i / 4u) * 2;
+        if (!lanes[i].mute) box(x, y + 66, 6, 7, C0); else frame(x, y + 66, 6, 7, C1);
+    }
+    return;
+#endif
     say(4, y + 54, "BLACK KEYS: MUTE", C1);
     for (i = 0; i < NTRACK; i++) {
         int32_t x = 104 + (int32_t)i * 17;
@@ -909,7 +921,7 @@ static void paint_home(void)
     else if (page == HP_PERFORM) paint_perform();
     else if (page == HP_SCENES) paint_scenes();
     else if (page == HP_GENERATE) rcs_gen_page();
-    else rcs_free();
+    else rcs_macros();
     return;
 #endif
     if (page == HP_PERFORM) paint_perform();
@@ -2554,7 +2566,7 @@ static void paint_glo(void)
 #ifdef RECESS
     if (page == GP_KEY) { rcs_glo_bus(); return; }      /* (RECESS: the drum bus and PUMP in the KEY's and SHIMMER's places) */
     if (page == GP_SHIMMER) { rcs_glo_pump(); return; }
-    if (page == GP_GRAINS || page == GP_GPITCH) { rcs_glo_later(); return; }   /* (GRAINS' places: the throws, RESLICE) */
+    if (page == GP_GRAINS || page == GP_GPITCH) { rcs_glo_later(); return; }   /* (GRAINS' places: THROWS, RESLICE) */
 #endif
     if (page == 0u) {
         static const char *const F[] = {"GLO", "NEXT PAGE", "SAVE HELD", "SAVE THE SET"};

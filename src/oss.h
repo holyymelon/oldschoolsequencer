@@ -339,7 +339,9 @@ uint32_t seq_rec_step(uint32_t t, uint32_t *ahead);     /* main loop: the step o
 typedef struct {
     uint8_t comp, drive, attack, mix;                   /* the bus: COMPRESS, DRIVE, ATTACK, MIX (%) */
     uint8_t psrc, pdepth, prel;                         /* PUMP: SOURCE (a lane; NLANE: a steady quarter), DEPTH %, RELEASE */
-    uint8_t throw_to, order, spare[7];                  /* (step 7) */
+    uint8_t throw_to, order, spare[7];                  /* THROW: DELAY, REVERB, BOTH; RESLICE's ORDER; (GENERATE's) */
+    int8_t mdecay, mtone;                               /* MACROS: DECAY, TONE (-100..100), SPACE, CRUSH (0..100) */
+    uint8_t mspace, mcrush;
 } rcs_set_t;
 extern rcs_set_t rcs;
 void rcs_defaults(void);
@@ -352,6 +354,9 @@ void bus_block(float *l, float *r, uint32_t n);         /* render: the lanes' su
 void pump_block(uint32_t n);                            /* render: each lane's PUMP for this block (oss_voice.c) */
 extern float pumpg[NSEQ];
 extern volatile uint32_t rcs_tick;                      /* render: 16ths since PLAY */
+extern volatile uint16_t throw_mask;                    /* the lanes thrown now (FX + their white key held) */
+void macro_apply(void);                                 /* render: MACROS on the lanes' sounds this block (oss_voice.c) */
+void reslice_block(float *l, float *r, uint32_t n);     /* render: RESLICE held, or the mix kept (recess/rcs_fx.c) */
 /* a step's condition: as Elektron's machines have them; A:B from CD_AB, B 2-8, A 1-B (1:2, 2:2, 1:3 ... 8:8) */
 enum { CD_NONE, CD_FILL, CD_NOTFILL, CD_FIRST, CD_NOTFIRST, CD_PREV, CD_NOTPREV, CD_NEIGH, CD_NOTNEIGH, CD_AB };
 #define CD_N (CD_AB + 35u)
@@ -494,7 +499,11 @@ extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI C
 extern volatile uint8_t key_pressure;
 
 /* HOME > PERFORM: what the white keys do while held (the main loop sets, the engine plays) */
-enum { PF_STUTTER, PF_REVERSE, PF_HALF, PF_JUMP, PF_REROLL, PF_FREEZE, PF_BURST, PF_INVERT, PF_FILL, PF_N };
+enum { PF_STUTTER, PF_REVERSE, PF_HALF, PF_JUMP, PF_REROLL, PF_FREEZE, PF_BURST, PF_INVERT, PF_FILL,
+#ifdef RECESS
+       PF_RESLICE,                                      /* (RECESS: the last bar, sliced and replayed re-ordered) */
+#endif
+       PF_N };
 extern volatile uint32_t perf;                          /* bit PF_*: held now */
 extern volatile uint32_t perf_jump;                     /* JUMP: counted presses */
 extern int32_t weather_now;                             /* WEATHER's drift now, -100..100 (render) */

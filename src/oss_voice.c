@@ -1110,6 +1110,24 @@ void voice_load(uint32_t pct)                           /* render: the last bloc
 }
 
 #ifdef RECESS
+/* MACROS: DECAY, TONE (down: the low-pass lanes darker and every drum's TONE; up: TONE brighter), SPACE (the sends),
+ * CRUSH (CRUSH and a little LO-FI), on every lane whose MACROS is ON; as offsets, so the knobs' own values stay */
+volatile uint16_t throw_mask;
+static uint8_t c7(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
+void macro_apply(void)
+{
+    uint32_t t;
+    if (!rcs.mdecay && !rcs.mtone && !rcs.mspace && !rcs.mcrush) return;
+    for (t = NTRACK; t < NSEQ; t++) {
+        uint8_t *q = Q[t];
+        if (!q_ok[t] || !q[D_MACRO]) continue;
+        if (rcs.mdecay) q[D_DECAY] = c7((int32_t)q[D_DECAY] + rcs.mdecay * 64 / 100);
+        if (rcs.mtone < 0 && q[D_FTYPE] == 0u) q[D_CUTOFF] = c7((int32_t)q[D_CUTOFF] + rcs.mtone * 127 / 100);
+        if (rcs.mtone) q[D_TONE] = c7((int32_t)q[D_TONE] + rcs.mtone * 64 / 100);
+        if (rcs.mspace) { q[S_DELAY] = c7((int32_t)q[S_DELAY] + rcs.mspace * 64 / 100); q[S_REVERB] = c7((int32_t)q[S_REVERB] + rcs.mspace); }
+        if (rcs.mcrush) { q[S_CRUSH] = c7((int32_t)q[S_CRUSH] + rcs.mcrush); q[S_LOFI] = c7((int32_t)q[S_LOFI] + rcs.mcrush / 3); }
+    }
+}
 /* PUMP: a lane's hits (SOURCE), or each quarter, duck the other lanes by their PUMP amount, DEPTH deep, back over RELEASE */
 float pumpg[NSEQ];
 static float p_env;
@@ -1282,6 +1300,9 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         }
         if (v->dk_n && !q_ok[v->dk_t % NSEQ]) { voice_live_all(v->dk_t % NSEQ, Q[v->dk_t % NSEQ]); q_ok[v->dk_t % NSEQ] = 1u; }
     }
+#ifdef RECESS
+    FAR(macro_apply)();                                 /* MACROS: on the sounds of the lanes that sound */
+#endif
     for (t = 0; t < NTRACK; t++) {                      /* TAPE: each track's wow (0.55 Hz) and flutter (6.3 Hz), as pitch */
         static float tw[NTRACK], tf[NTRACK];
         uint32_t e = Q[t][S_ENGINE];
@@ -1319,7 +1340,10 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     }
 #ifdef RECESS
     FAR(pump_block)(n);                                 /* PUMP: each lane's share of the duck, this block */
-    for (t = NTRACK; t < NSEQ; t++) if (pumpg[t] < 1.0f) for (i = 0; i < 6u; i++) mg[t][i] *= pumpg[t];
+    for (t = NTRACK; t < NSEQ; t++) {
+        if (pumpg[t] < 1.0f) for (i = 0; i < 6u; i++) mg[t][i] *= pumpg[t];
+        if (throw_mask >> (t - NTRACK) & 1u) { if (rcs.throw_to != 1u) mg[t][2] = 1.0f; if (rcs.throw_to != 0u) mg[t][3] = 1.0f; }   /* a throw */
+    }
 #endif
     share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
@@ -1354,7 +1378,10 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         sd = (float)q[S_DELAY] * (1.0f / 127.0f); sr = (float)q[S_REVERB] * (1.0f / 127.0f); sc = (float)q[S_CHORUS] * (1.0f / 127.0f);
         sg = (float)q[S_GRAINS] * (1.0f / 127.0f);
 #ifdef RECESS
-        if (t >= NTRACK) { gl *= pumpg[t]; gr *= pumpg[t]; sd *= pumpg[t]; sr *= pumpg[t]; sc *= pumpg[t]; }
+        if (t >= NTRACK) {
+            gl *= pumpg[t]; gr *= pumpg[t]; sd *= pumpg[t]; sr *= pumpg[t]; sc *= pumpg[t];
+            if (throw_mask >> (t - NTRACK) & 1u) { if (rcs.throw_to != 1u) sd = 1.0f; if (rcs.throw_to != 0u) sr = 1.0f; }
+        }
 #endif
         for (i = 0; i < n; i++) {
             float x = bus0[t][i] + bus1[t][i];
@@ -1386,6 +1413,9 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; fxi_g[i] = snd_g[i]; }
     fx_n = n;
     FAR(stutter_block)(mixl, mixr, n);                       /* PERFORM's STUTTER, REVERSE, HALF: the mix, held */
+#ifdef RECESS
+    FAR(reslice_block)(mixl, mixr, n);                  /* RESLICE: the last bar, re-ordered (or the mix, kept) */
+#endif
     for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
         float a = softclip(mixl[i]) * 32767.0f, b = softclip(mixr[i]) * 32767.0f;   /* (Q15, rounded: truncating */
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */

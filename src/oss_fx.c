@@ -256,7 +256,11 @@ static inline __attribute__((always_inline)) void reverb_step(float x, float *ol
     }
     *ol = (a[0] - a[2] + a[4] - a[6]) * 0.6f;
     *or_ = (a[1] - a[3] + a[5] - a[7]) * 0.6f;
+#ifdef RECESS
+    sfb = 0.0f;                                         /* (RECESS: no SHIMMER) */
+#else
     if (samt > 0.0f) shimmer_step((*ol + *or_) * 0.5f); else sfb = 0.0f;
+#endif
     s *= 2.0f / (float)RN;                              /* Householder: each line, less twice the mean */
     for (i = 0; i < RN; i++) {
         rbuf[rbase[i] + rpos[i]] = q16(a[i] - s + ((i & 1u) ? -x : x));
@@ -401,6 +405,9 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
     for (i = 0; i < n; i++) if (gs[i] != 0.0f) { gidle = 0; break; }
     if (i == n && gidle < 0x40000000u) gidle += n;
     grun = glev > 0.0f && (gidle < 6u * GLEN || gfrz);    /* (nothing sent for a while, not held: nothing to play) */
+#ifdef RECESS
+    (void)grun;
+#endif
     for (i = 0; i < n; i++) if (d[i] != 0.0f || rv[i] != 0.0f || ch[i] != 0.0f || gs[i] != 0.0f) { in = 1u; break; }
     if (quiet >= QUIET) { dcur = dtgt; rsz = rszt; }    /* (silent: no glide to a new time or size) */
     if (!in && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;   /* (GRAINS held: on) */
@@ -410,7 +417,9 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
         hx[0][hxp] = hx[0][hxp + 64u] = d[i]; hx[1][hxp] = hx[1][hxp + 64u] = rv[i]; hx[2][hxp] = hx[2][hxp + 64u] = gs[i];
         if (ph) {                                       /* the second of a pair: the half-rate effects */
             float yl, yr, el, er, gl = 0.0f, gr = 0.0f;
-            if (grun) grains_step(down2r(hx[2], hxp), &gl, &gr);
+#ifndef RECESS
+            if (grun) grains_step(down2r(hx[2], hxp), &gl, &gr);   /* (RECESS: no GRAINS) */
+#endif
             delay_step(down2r(hx[0], hxp), &yl, &yr);
             reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
             hup = (hup + 1u) & 63u;
@@ -543,12 +552,16 @@ void fx_clear(void)                                     /* every tail, gone */
     for (i = 0; i < sizeof rbuf / sizeof rbuf[0]; i++) rbuf[i] = 0;
     for (i = 0; i < sizeof abuf / sizeof abuf[0]; i++) abuf[i] = 0.0f;
     for (i = 0; i < CLEN; i++) cbuf[i] = 0;
+#ifndef RECESS
     for (i = 0; i < SLEN; i++) sbuf[i] = 0;
+#endif
     slp = sfb = 0.0f;
     for (i = 0; i < RN; i++) rlp[i] = 0.0f;
     dlp[0] = dlp[1] = dhp[0] = dhp[1] = 0.0f;
     for (i = 0; i < 128u; i++) hx[0][i] = hx[1][i] = hx[2][i] = hu[0][i] = hu[1][i] = 0.0f;
+#ifndef RECESS
     for (i = 0; i < GLEN; i++) gbuf[i] = 0;
+#endif
     for (i = 0; i < NGR; i++) grn[i].age = grn[i].len = 0;
     gw_ = 0; gnext = 0; grnd = 0x2468ACE1u; gidle = 0xFFFFFFFFu;
     stutter_clear();

@@ -429,7 +429,8 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
         pat_off[p] = (uint16_t)pool_used; pat_len[p] = (uint16_t)n;
         pool_used += n;
     }
-    if (s_getsec(&rcs, sizeof rcs)) rcs_defaults();
+    rcs_defaults();                                     /* (an older set's shorter settings: the rest as new) */
+    (void)s_getsec(&rcs, sizeof rcs);
     pat_cur = (uint8_t)(head[4] % NPAT);
     dec(pat_cur, 0u);
     rset_cur = (uint8_t)s;

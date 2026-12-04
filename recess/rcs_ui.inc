@@ -18,6 +18,8 @@ static uint8_t rfx_held, rfx_used, rfill_k = 0xFFu, rsolo_on, rsolo_now, rkey_la
 static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg);
 static void rcs_lock_knob(uint32_t k, int32_t arg);
 static void rcs_glo_knob(uint32_t k, int32_t arg);
+static void rcs_macro_knob(uint32_t k, int32_t arg);
+static uint8_t rkey_throw[27];
 static int rcs_key3(uint32_t k, int w);
 static uint32_t rcs_led3(uint32_t k);
 static uint32_t rsolo_was;
@@ -146,6 +148,16 @@ static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
         rcs_glo_knob(id - HB_ENC_KNOB1, arg);
         return 1;
     }
+    if (kind == HB_EV_ENC && id == HB_ENC_KNOB1 && sec == S_GLO && (page == GP_GRAINS || page == GP_GPITCH) && !sel_held && !lfo_held) {
+        if (page == GP_GRAINS) rcs.throw_to = (uint8_t)clampi((int32_t)rcs.throw_to + arg, 0, 2);
+        else rcs.order = (uint8_t)clampi((int32_t)rcs.order + arg, 0, 3);
+        dirty = 1u;
+        return 1;
+    }
+    if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_HOME && page == HP_FREE && !sel_held && !lfo_held) {
+        rcs_macro_knob(id - HB_ENC_KNOB1, arg);
+        return 1;
+    }
     if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_ENV && held_steps && !sel_held && !lfo_held) {
         rcs_lock_knob(id - HB_ENC_KNOB1, arg);
         return 1;
@@ -194,7 +206,12 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
         return 1;
     }
     if (rcs_key3(k, w)) return 1;
-    if (w >= 0 && rfx_held) { rfx_used = 1u; key_role[k] = KR_PICK; return 1; }   /* (FX + a white key: a throw, later) */
+    if (w >= 0 && rfx_held) {                           /* FX + a white key: that lane thrown, while held */
+        rfx_used = 1u; key_role[k] = KR_PICK;
+        throw_mask = (uint16_t)(throw_mask | 1u << w); rkey_throw[k] = (uint8_t)(w + 1);
+        dirty = 1u;
+        return 1;
+    }
     if (w >= 0 && rpads) {                              /* PADS: lane w, chosen, heard; REC keeps it */
         kit_hit((uint32_t)w, vel ? vel : 100u);
         rkey_lane[k] = (uint8_t)(w + 1);
@@ -215,6 +232,7 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
 
 static int rcs_key_up(uint32_t k)
 {
+    if (k < 27u && rkey_throw[k]) { throw_mask = (uint16_t)(throw_mask & ~(1u << (rkey_throw[k] - 1u))); rkey_throw[k] = 0; key_role[k] = KR_NONE; dirty = 1u; return 1; }
     if (k == rfill_k) { rfill_k = 0xFFu; fill_on = 0; dirty = 1u; }
     if (k < 27u && rkey_lane[k]) { play_lane(rkey_lane[k] - 1u, 0, 0); rkey_lane[k] = 0; key_role[k] = KR_NONE; dirty = 1u; return 1; }
     return 0;
@@ -541,18 +559,69 @@ static void rcs_glo_knob(uint32_t k, int32_t arg)
     dirty = 1u;
 }
 
-/* (pages whose RECESS content comes with step 7) */
-static void rcs_glo_later(void)
+/* ---- step 7: GLO > THROWS, GLO > RESLICE, HOME > MACROS; FX + a white key: a throw ---- */
+static const char *const THROW_NAME[3] = {"DELAY", "REVERB", "BOTH"};
+static const char *const ORDER_NAME[4] = {"SHUFFLE", "BACKWARDS", "STEPS", "DICE"};
+
+static void rcs_glo_later(void)                         /* THROWS (GRAINS' page), RESLICE (its pitch's) */
 {
+    static const char *const F[] = {"GLO", "NEXT PAGE"};
+    static const char *const NT[4] = {"THROW TO", "", "", ""}, *const NR[4] = {"ORDER", "", "", ""};
+    char vals[4][16];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     header(page == GP_GRAINS ? "GLO > THROWS" : "GLO > RESLICE");
     pagedots(14, GP_N, page);
-    say_wrap(4, 30, "COMING WITH STEP 7.", C1, 38);
+    if (page == GP_GRAINS) {
+        say_wrap(4, 30, "A THROW: FX HELD, A WHITE KEY HELD: THAT LANE GOES WHOLLY TO THE DELAY (OR THE REVERB, OR BOTH) WHILE "
+                        "HELD, ITS ECHOES RINGING ON AFTER. FX TAPPED ALONE STILL OPENS FX.", C1, 38);
+        cat(vals[0], THROW_NAME[rcs.throw_to % 3u]);
+    } else {
+        say_wrap(4, 30, "RESLICE: HOLD ITS WHITE KEY ON HOME > PERFORM. THE LAST BAR (2 SECONDS KEPT, AT 8 BITS) PLAYS IN "
+                        "16THS, RE-ORDERED: SHUFFLED, BACKWARDS, EACH TWICE (STEPS) OR A DIE FOR EACH (DICE). LET GO: AS IT WAS.", C1, 38);
+        cat(vals[0], ORDER_NAME[rcs.order % 4u]);
+    }
+    vals[1][0] = vals[2][0] = vals[3][0] = 0;
+    knob_row(KNOB_Y, page == GP_GRAINS ? NT : NR, values);
+    footer(F, 2);
 }
-static void rcs_free(void)
+
+static void rcs_signed(char *b, int32_t v) { char *p = b; if (v > 0) *p++ = '+'; else if (v < 0) *p++ = '-'; cat(num(p, (uint32_t)(v < 0 ? -v : v), 0), "%"); }
+
+static void rcs_macros(void)
 {
+    static const char *const F[] = {"REC", "WRITES THEM", "ENV > GROUP", "WHICH LANES"};
+    static const char *const N[4] = {"DECAY", "TONE", "SPACE", "CRUSH"};
+    char vals[4][16];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     header("HOME > MACROS");
     pagedots(14, HP_N, page);
-    say_wrap(4, 30, "COMING WITH STEP 7.", C1, 38);
+    say_wrap(4, 30, "EVERY LANE AT ONCE (ITS MACROS ON, ENV > GROUP): DECAY SHORTER OR LONGER; TONE DARKER OR BRIGHTER; "
+                    "SPACE: MORE TO THE DELAY AND REVERB; CRUSH: FEWER BITS. THE LANES' OWN KNOBS STAY AS SET. REC ON, "
+                    "PLAYING: THE MOVES ARE WRITTEN AS LOCKS ON THE STEPS THEY PASS.", C1, 38);
+    rcs_signed(vals[0], rcs.mdecay); rcs_signed(vals[1], rcs.mtone);
+    cat(num(vals[2], rcs.mspace, 0), "%"); cat(num(vals[3], rcs.mcrush, 0), "%");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
+static void rcs_macro_knob(uint32_t k, int32_t arg)
+{
+    uint32_t l;
+    if (k == 0u) rcs.mdecay = (int8_t)clampi(rcs.mdecay + arg, -100, 100);
+    else if (k == 1u) rcs.mtone = (int8_t)clampi(rcs.mtone + arg, -100, 100);
+    else if (k == 2u) rcs.mspace = (uint8_t)clampi((int32_t)rcs.mspace + arg, 0, 100);
+    else rcs.mcrush = (uint8_t)clampi((int32_t)rcs.mcrush + arg, 0, 100);
+    if (rec_on && running)                              /* REC: the moves as locks, on the steps playing */
+        for (l = 0; l < NLANE; l++) {
+            const lane_t *ln = &lanes[l];
+            uint32_t st = pos[NTRACK + l] % MAXSTEP;
+            if (!ln->snd[D_MACRO] || ln->note[st] > 127u) continue;
+            if (k == 0u) lock_set(l, st, D_DECAY, ln->snd[D_DECAY] + rcs.mdecay * 64 / 100);
+            else if (k == 1u) lock_set(l, st, D_TONE, clampi(ln->snd[D_TONE] + rcs.mtone * 64 / 100, 0, 127));
+            else if (k == 2u) lock_set(l, st, S_REVERB, clampi(ln->snd[S_REVERB] + rcs.mspace, 0, 127));
+            else lock_set(l, st, S_CRUSH, clampi(ln->snd[S_CRUSH] + rcs.mcrush, 0, 127));
+        }
+    dirty = 1u;
 }
 
 /* ---- step 6: HOME > GENERATE ---- */

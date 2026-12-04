@@ -623,6 +623,85 @@ int main(int argc, char **argv)
     }
     M.draw(1); shot("generated");
 
+    /* 21. MACROS: every lane (MACROS on) at once; REC writes them; a lane with MACROS off untouched */
+    while (ui_where() != 6u) btn(HB_BTN_HOME);
+    CHECK(ui_where() == 6u, "HOME > MACROS (%x)", ui_where());
+    for (l = 0; l < NLANE; l++) { lanes[l].len = 16u; for (s = 0; s < MAXSTEP; s++) { lanes[l].note[s] = REST; lanes[l].cond[s] = lanes[l].rtrig[s] = 0; } lock_drop_lane(l); }
+    for (l = 0; l < NLANE; l++) while (stack_used(LN(l), KIND_FX)) slot_type(LN(l), KIND_FX, 0, 0);
+    seq_preview();
+    {
+        double e0, e1, e2;
+        run_ms(2000.0);
+        esum = 0.0; voice_lane_hit(5, 48, 110); run_ms(600.0); e0 = esum;   /* the open hat, as set */
+        run_ms(2000.0);
+        enc(HB_ENC_KNOB1, 100);
+        esum = 0.0; voice_lane_hit(5, 48, 110); run_ms(600.0); e1 = esum;
+        run_ms(3000.0);
+        lanes[5].snd[D_MACRO] = 0;
+        esum = 0.0; voice_lane_hit(5, 48, 110); run_ms(600.0); e2 = esum;
+        CHECK(rcs.mdecay == 100 && e1 > e0 * 1.5 && e2 < e1 * 0.8, "DECAY +100: the open hat rings longer (%.2f x); MACROS off: as set (%.2f x)", e1 / e0, e2 / e0);
+        lanes[5].snd[D_MACRO] = 1u;
+        enc(HB_ENC_KNOB1, -100);
+        M.draw(1); shot("macros");
+    }
+    lanes[0].note[0] = lanes[0].note[8] = 48u; seq_preview();
+    btn(HB_BTN_REC); btn(HB_BTN_PLAY);
+    until_step(LN(0), 0); run_ms(5.0);
+    enc(HB_ENC_KNOB4, 60);
+    btn(HB_BTN_PLAY); btn(HB_BTN_REC);
+    CHECK(lock_val(0, 0, S_CRUSH) == (int32_t)(lanes[0].snd[S_CRUSH] + 60u) && lock_val(0, 8, S_CRUSH) < 0, "REC, playing: CRUSH +60 locked on the kick's step 1 (only)");
+    enc(HB_ENC_KNOB4, -100);
+
+    /* 22. throws: FX + a white key, held: the lane to the delay; GLO > THROWS: where to */
+    bdown(HB_BTN_FX); kdown(WK[0], 100); run_ms(10.0);
+    CHECK(throw_mask == 1u, "FX + white key 1 held: lane 1 thrown");
+    {
+        double dry, thrown;
+        run_ms(3000.0); kup(WK[0]); bup(HB_BTN_FX); run_ms(3000.0);
+        CHECK(!throw_mask && ui_where() >> 8 == 0u, "let go: none; FX not opened");
+        esum = 0.0; voice_lane_hit(1, 48, 120); run_ms(150.0); esum = 0.0; run_ms(900.0); dry = esum;
+        run_ms(4000.0);
+        bdown(HB_BTN_FX); kdown(WK[1], 100); run_ms(5.0);
+        esum = 0.0; voice_lane_hit(1, 48, 120); run_ms(150.0); kup(WK[1]); bup(HB_BTN_FX); esum = 0.0; run_ms(900.0); thrown = esum;
+        CHECK(thrown > dry * 2.0, "a snare thrown: its echoes ring on (%.1f x)", thrown / (dry + 1.0));
+    }
+    btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 8u)) btn(HB_BTN_GLO);
+    enc(HB_ENC_KNOB1, 2);
+    CHECK(rcs.throw_to == 2u, "GLO > THROWS: BOTH");
+    M.draw(1); shot("throws");
+    btn(HB_BTN_GLO); enc(HB_ENC_KNOB1, 1);
+    CHECK(ui_where() == (6u << 8 | 9u) && rcs.order == 1u, "GLO > RESLICE: ORDER BACKWARDS");
+
+    /* 23. RESLICE: held on PERFORM, the last bar plays on in slices after the lanes stop */
+    while (ui_where() != 1u) btn(HB_BTN_HOME);
+    for (s = 0; s < 16u; s += 2u) lanes[4].note[s] = 48u;
+    seq_preview();
+    {
+        double still, held;
+        btn(HB_BTN_PLAY); run_ms(2500.0); btn(HB_BTN_PLAY);
+        run_ms(1500.0); esum = 0.0; run_ms(500.0); still = esum;
+        btn(HB_BTN_PLAY); run_ms(2500.0);
+        kdown(WK[9], 100); run_ms(30.0);
+        CHECK(perf >> PF_RESLICE & 1u, "white key 10 on PERFORM: RESLICE held");
+        btn(HB_BTN_PLAY); run_ms(1500.0); esum = 0.0; run_ms(500.0); held = esum;
+        kup(WK[9]); run_ms(30.0);
+        CHECK(held > still * 10.0 + 1e6, "stopped, RESLICE held: the kept bar plays on (%.0f against %.0f)", held, still);
+        M.draw(1); shot("perform");
+    }
+
+    /* 24. SCENES: kept with a lane's level, faded between */
+    while (ui_where() != 3u) btn(HB_BTN_HOME);
+    lanes[0].snd[S_LEVEL] = 20u;
+    bdown(HB_BTN_SEL); tap(BK[0]); bup(HB_BTN_SEL);
+    lanes[0].snd[S_LEVEL] = 120u;
+    bdown(HB_BTN_SEL); tap(BK[1]); bup(HB_BTN_SEL);
+    enc(HB_ENC_KNOB1, -4); enc(HB_ENC_KNOB2, -4); enc(HB_ENC_KNOB2, 1);
+    enc(HB_ENC_KNOB3, -100); run_ms(50.0);
+    s = lanes[0].snd[S_LEVEL];
+    enc(HB_ENC_KNOB3, 50); run_ms(50.0);
+    CHECK(s == 20u && lanes[0].snd[S_LEVEL] > 60u && lanes[0].snd[S_LEVEL] < 80u, "SCENES: FADE from A (level %u) halfway to B: %u", s, lanes[0].snd[S_LEVEL]);
+    M.draw(1); shot("scenes");
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

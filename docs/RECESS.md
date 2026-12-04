@@ -164,6 +164,11 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 6 | SHUFFLE's CHOP: two-step slices, the first kept, the rest re-picked every EVERY passes (repeats allowed, as chopped breaks have). GROOVE's new feels: 8TH SWING, LAZY, DRAG, BROKEN |
 | 6 | OLDSCHOOL's modules that hear another (FOLLOW, CANON, REPLY, SHADOW, MERGE, TIDES, DUCK, HOCKET) hear a LANE in RECESS |
 | 6 | GENERATE writes the playing pattern only (all 16 lanes; sounds, modules and other patterns stay): STYLE, DENSITY, WILD; SEL builds. HIP HOP / LO-FI darkens the hats and lays the off-beats back; IDM / GLITCH adds retrigs, conditions and TUNE locks, and at WILD over 50 lanes of 10, 12 and 15 steps |
+| 7 | MACROS replaces HOME's free page: DECAY and TONE -100 to +100 %, SPACE and CRUSH 0-100 %. They add to each lane's own knobs as it plays (the knobs stay as set); TONE down also closes the low-pass lanes' CUTOFF. REC on, playing: a turn locks the move on the step each lane is on |
+| 7 | The MACROS settings belong to the set, not to the scenes; the scenes keep sounds, filter, mix, mutes and module knobs, and a lock still wins over a faded knob |
+| 7 | A throw sends the lane's whole sound into the delay, the reverb or both (GLO > THROWS, in GRAINS' place) while held, on top of its dry sound; the echoes ring on after |
+| 7 | RESLICE is PERFORM's white key 10. It keeps the last 2 s of the mix at 22 kHz, 8 bits (43 KB, in the RAM GRAINS and SHIMMER used: they are not in RECESS); held, the last bar's 16ths replay re-ordered by ORDER (GLO > RESLICE): SHUFFLE, BACKWARDS, STEPS (each twice), DICE. The lanes play on underneath, unheard; let go and they are back, in time |
+| 7 | PERFORM's black-keys line shows the 16 lanes (filled: sounding) |
 
 ## Build order
 
@@ -177,5 +182,5 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 4. Done. Locks, conditions, retrigs.
 5. Done. Drum models, filter, chokes, bus, PUMP.
 6. Done. Drum modules and GENERATE.
-7. MACROS, SCENES, throws, RESLICE.
+7. Done. MACROS, SCENES, throws, RESLICE.
 8. Guide and polish.
