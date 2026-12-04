@@ -1506,9 +1506,10 @@ static uint32_t take_voice(void)                         /* a free voice; else t
 
 
 #ifdef RECESS
-/* RECESS: at most LANE_CAP lanes sound at once. A hit past that takes the quietest's place (its last sample fading);
- * if every other one only just began, the softest of them and this one gives way: 0, this one is not played */
-#define LANE_CAP 12u
+/* RECESS: at most 12 lanes sound at once (10, then 8, while the load guard eases: a block nearly over, or short of time
+ * for a while). A hit past that takes the quietest's place (its last sample fading); if every other one only just
+ * began, the softest of them and this one gives way: 0, this one is not played */
+static const uint8_t LANE_CAP[4] = {12, 12, 10, 8};
 static int lane_room(const voice_t *nv, float vel)
 {
     uint32_t i, on = 0, q = NVO, f = NVO;
@@ -1520,7 +1521,7 @@ static int lane_room(const voice_t *nv, float vel)
         if (v->fresh) { if (v->vel < soft) { soft = v->vel; f = i; } }
         else if (v->loud < lo) { lo = v->loud; q = i; }
     }
-    if (on < LANE_CAP) return 1;
+    if (on < LANE_CAP[guard_lvl & 3u]) return 1;
     if (q == NVO) { if (f == NVO || vel <= soft) return 0; q = f; }
     steal(&VO[q]);
     VO[q].astage = VO[q].fstage = 0; VO[q].aenv = VO[q].fenv = 0.0f; VO[q].fresh = 0; VO[q].gate_left = 0;
