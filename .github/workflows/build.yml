@@ -77,7 +77,7 @@ jobs:
           cp fm1-dock/build/modules/oldschool.dock out/
           cp fm1-dock/build/recess.fwsc fm1-dock/build/recess.syms fm1-dock/build/modules/recess.dock out/
           # the room each takes (the app slot; the module's code, data, bss, RAM code): README.md on "builds"
-          grep -hE "^app |^module " fm1-dock/oldschool-build.txt fm1-dock/recess-build.txt | awk '!seen[$0]++' > out/room.txt || true
+          grep -hE "^app |^module " fm1-dock/oldschool-build.txt fm1-dock/recess-build.txt | sed -E 's/, crc [0-9a-f]+//; s|/[^ ]*/build/|build/|' | awk '!seen[$0]++' > out/room.txt || true
           cat out/room.txt
           cp oss/build/host/oldschool.wav out/host-test.wav
           # the module's symbols (each link of it), for profiles in the emulator

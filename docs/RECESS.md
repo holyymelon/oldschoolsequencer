@@ -89,11 +89,43 @@ Every lane has a stack, as OLDSCHOOL's tracks.
 
 ## Room (fm1-dock's limits)
 
-| | OLDSCHOOL | RECESS |
-| --- | --- | --- |
-| Flash (the app slot, 581,564 B) | 577 KB | measured in step 1 (docs below) |
-| Module RAM (278,528 B) | about 4 KB free | frees the 8 synth tracks, GRAINS, SHIMMER; RESLICE takes 44 KB of that |
-| RAM code (16 KiB) | nearly full | the synth engines' share goes to the drum voices |
+Measured by CI (`room.txt` on the builds branch), step 1:
+
+| | Limit | OLDSCHOOL | RECESS now | Free |
+| --- | --- | --- | --- | --- |
+| Flash (the app slot, with fm1-dock) | 581,564 B | 577,248 B | 577,248 B | 4,316 B |
+| Module code | | 345,600 B | 346,256 B (the grid: +656 B) | |
+| Module RAM (data + bss) | 278,528 B | 274,564 B | 274,580 B | about 4 KB |
+| RAM code | 16,384 B | 15,604 B | 15,604 B | 780 B |
+
+RECESS still holds all of OLDSCHOOL; what it can drop, from the symbol map (sizes measured unless marked *about*):
+
+| RAM it frees | | RAM it needs | |
+| --- | --- | --- | --- |
+| GRAINS' buffer | 24,576 B | RESLICE's own buffer | 44,100 B |
+| The 8 synth tracks | 21,776 B | 8 more lanes | about 9 KB |
+| Track-sized scratch and undo | up to about 13 KB | The next pattern, queued | about 9 KB |
+| The tracks' scenes | 4,644 B | Locks | about 4 KB |
+| SHIMMER's buffer | 4,096 B | Scenes for 16 lanes | about 2 KB |
+| 64 steps, not 128 (the step display) | 4,096 B | RECALL, the new modules | about 5 KB |
+| SHADOW's memory | 2,048 B | | |
+| Free now | about 4 KB | | |
+| **In all** | **about 66-78 KB** | **In all** | **about 73 KB** |
+
+Tight: RESLICE's own buffer fits only if the scratch shrinks as hoped; if not, the fallback above (sharing
+STUTTER's) frees 28 KB.
+
+| Flash it frees | | Flash it needs | |
+| --- | --- | --- | --- |
+| Wavetables | 20,480 B | 16-lane screens: grid, patterns, song, locks, conditions | about 25 KB |
+| 7 synth engines, 49 sounds | about 23 KB | 14 drum models | about 15 KB |
+| The chord modules (oss_chord.c) | about 12 KB | 9 new modules and their pictures | about 20 KB |
+| 26 dropped modules and their pictures | about 30 KB | Filter, bus, PUMP, MACROS, RESLICE, throws | about 6 KB |
+| The KEY, GRAINS, SHIMMER | about 9 KB | GENERATE's 4 styles | about 5 KB |
+| Free now | 4,316 B | | |
+| **In all** | **about 98 KB** | **In all** | **about 71 KB** |
+
+RAM code: 780 B free; the per-lane filter and PUMP run from flash unless the engines' share frees room there.
 
 ## Build order
 
