@@ -3751,7 +3751,11 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         uint32_t np = sound_npresets(), nk = kit_count(), n;
         char b[48];
         if (on_kit()) {                                 /* the kits, then none: the track plays its own sound again */
+#ifdef RECESS
+            int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk - 1);   /* (RECESS: the kits only, always a machine) */
+#else
             int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk);
+#endif
             if ((uint32_t)nx >= nk) { kit_park(); cat(num(cat(b, "NO DRUM MACHINE: TRACK "), sel + 1u, 0), " AS IT WAS"); }
             else { kit_load(sel, (uint32_t)nx); cat(cat(b, "KIT: "), kit_name((uint32_t)nx)); }
         } else if (picking) {                           /* SAVE held: the slots, PRESETS picks one */
