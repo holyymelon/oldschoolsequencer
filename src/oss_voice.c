@@ -56,6 +56,9 @@ typedef struct {
     uint32_t k_seen;
     /* a note (render only) */
     uint8_t note, trk, accent, slide, lockc, lockd, fresh;
+#ifdef RECESS
+    uint8_t lkn, lkp[6], lkv[6];                        /* (RECESS: its step's locks, knob and value) */
+#endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */
     uint32_t age;                                       /* when it began (to steal the oldest) */
@@ -934,6 +937,9 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
             else q[A_AD] = q[A_FD] = d;
         }
     }
+#ifdef RECESS
+    for (i = 0; i < v->lkn; i++) q[v->lkp[i] % NS] = v->lkv[i];   /* its step's locks */
+#endif
     if (q[S_DRIFT] && engine != E_DRUMS) {             /* DRIFT: each note a little out, wandering slowly */
         float d = (float)q[S_DRIFT] * (1.0f / 127.0f), depth = d * d * 0.35f;
         if (v->fresh) { v->dr = v->drt = rnd_f(v) * depth; v->drn = 0; }
@@ -976,6 +982,13 @@ void voice_load(uint32_t pct)                           /* render: the last bloc
 }
 
 #if defined RECESS && defined OSS_TEST
+uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v)   /* (the tests: a lane's voice's locks) */
+{
+    uint32_t i;
+    const voice_t *vo = &VO[LV0 + l % NLANE];
+    for (i = 0; i < vo->lkn; i++) { p[i] = vo->lkp[i]; v[i] = vo->lkv[i]; }
+    return vo->lkn;
+}
 uint32_t voice_lanes_on(void)                           /* (the tests: lanes sounding now) */
 {
     uint32_t i, n = 0;
@@ -1302,6 +1315,9 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
         v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
         v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
         v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = 0;
+#ifdef RECESS
+        v->lkn = (uint8_t)(rcs_ev_step < MAXSTEP ? lock_take(l, rcs_ev_step, v->lkp, v->lkv, 6u) : 0u);
+#endif
         v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
         v->age = ++ages;
         v->fresh = 1u;

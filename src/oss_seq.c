@@ -521,6 +521,9 @@ static void step_blank(track_t *tr, uint32_t s)
 {
     tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u; tr->flags[s] = 0;
     tr->miss[s] = 0; tr->late[s] = 0; tr->lockc[s] = 0; tr->lockd[s] = 0;
+#ifdef RECESS
+    tr->cond[s] = 0; tr->rtrig[s] = 0; tr->rfade[s] = 0;
+#endif
 }
 static int bits_by_step(uint32_t kind, uint32_t type)  /* a module whose bits[] are one a step */
 {
@@ -540,6 +543,9 @@ void seq_clear_steps(uint32_t t)
     tr = TR(t);
     keep_undo(t);
     for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
+#ifdef RECESS
+    if (t >= NTRACK) lock_drop_lane(t - NTRACK);        /* (its locks with them) */
+#endif
     for (k = 0; k < NRH; k++) {
         slot_t *sl = slot_of(t, KIND_RH, k);
         if (sl->type == R_STEPS || sl->type == R_EUCLID) for (s = 0; s < MAXSTEP / 8u; s++) sl->bits[s] = 0;   /* (their flips) */
@@ -927,7 +933,13 @@ static void events(uint32_t n)
         if (e->due > 0) { i++; continue; }
         if (e->out & DEST_MIDI) midi_note(e->t, e->pitch, e->vel, e->gate, e->flags);
         if (!(e->out & DEST_VOICE)) { evq[i] = evq[--nev]; continue; }
+#ifdef RECESS
+        rcs_ev_step = e->st;                            /* (its step's locks) */
         voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
+        rcs_ev_step = 0xFFu;
+#else
+        voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
+#endif
 #ifdef OSS_TEST
         {   /* what each voice was given, and when */
             heard_t *g = &heard_log[heard_n % NHEARD_LOG];
@@ -1041,6 +1053,55 @@ static int listens(uint32_t t)                          /* a module of it hears 
     return 0;
 }
 
+#ifdef RECESS
+/* a step's condition, as it plays: FILL, FIRST (the lane's first pass since PLAY or its pattern came in), PREVIOUS
+ * (the last condition this lane met or not), NEIGHBOUR (the lane above's; lane 1's: lane 16's), A:B (pass A of B) */
+static uint8_t lcond[NSEQ];
+static int cond_ok(uint32_t t, uint32_t c, uint32_t pass)
+{
+    uint32_t r;
+    if (c == CD_PREV || c == CD_NOTPREV) return (lcond[t] != 0) == (c == CD_PREV);
+    if (c == CD_NEIGH || c == CD_NOTNEIGH) return (lcond[t > NTRACK ? t - 1u : NSEQ - 1u] != 0) == (c == CD_NEIGH);
+    if (c >= CD_AB) {
+        uint32_t k = c - CD_AB, b = 2u;
+        while (k >= b) { k -= b; b++; }
+        r = pass % b == k;
+    } else r = c == CD_FILL ? FILLING != 0 : c == CD_NOTFILL ? !FILLING : c == CD_FIRST ? pass == 0u : c == CD_NOTFIRST ? pass != 0u : 1u;
+    lcond[t] = (uint8_t)r;
+    return (int)r;
+}
+const uint8_t RT_RATE[8] = {96, 64, 48, 32, 24, 16, 12, 8};
+const char *const RT_NAME[8] = {"1/8", "1/12", "1/16", "1/24", "1/32", "1/48", "1/64", "1/96"};
+static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out);
+static void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, float step_samples, uint32_t out)   /* a step's retrigs */
+{
+    const lane_t *ln = &lanes[(t - NTRACK) % NLANE];
+    uint32_t rt = ln->rtrig[st % MAXSTEP], n = rt & 7u, j;
+    int32_t fade = (int8_t)ln->rfade[st % MAXSTEP];
+    for (j = 1; j <= n; j++) {
+        note_t r = *nt;
+        int32_t v = (int32_t)nt->vel * (100 + fade * (int32_t)j / (int32_t)n) / 100;
+        r.at = (uint16_t)(nt->at + j * RT_RATE[(rt >> 3) & 7u] / (div ? div : 1u));
+        r.vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
+        r.gate = 2u;
+        schedule(t, &r, step_samples, out);
+    }
+}
+char *cond_name(uint32_t c, char *b)
+{
+    static const char *const N[CD_AB] = {"NONE", "FILL", "NOT FILL", "FIRST", "NOT FIRST", "PREVIOUS", "NOT PREVIOUS",
+                                         "NEIGHBOUR", "NOT NEIGHBOUR"};
+    char *p = b;
+    if (c < CD_AB) { const char *s = N[c]; while (*s) *p++ = *s++; *p = 0; return p; }
+    {
+        uint32_t k = (c - CD_AB) % 35u, n = 2u;
+        while (k >= n) { k -= n; n++; }
+        *p++ = (char)('1' + k); *p++ = ':'; *p++ = (char)('0' + n); *p = 0;
+    }
+    return p;
+}
+#endif
+
 static void track_tick(uint32_t t, float last)
 {
     track_t *tr = TR(t);
@@ -1063,6 +1124,11 @@ static void track_tick(uint32_t t, float last)
         for (; k < k1; k++) {
             uint32_t off = 48u * (k * den - st * num) / den;   /* (in 48ths of a played step: den/num of a step) */
             run_step(t, k % len, hits_of[t], pass, 0, &o);
+#ifdef RECESS
+            if (t >= NTRACK && o.n.n && lanes[t - NTRACK].cond[o.st % MAXSTEP] && !cond_ok(t, lanes[t - NTRACK].cond[o.st % MAXSTEP], pass)) {
+                o.n.n = 0; o.hit = 0; o.d.kind = K_DROPPED;   /* (its condition not met: not this time) */
+            }
+#endif
             pos[t] = (uint8_t)o.st;                     /* (PATH...: the step that plays, where it is) */
             disp[t][o.st] = o.d;
             hits_of[t] += o.hit;
@@ -1085,6 +1151,9 @@ static void track_tick(uint32_t t, float last)
                     note_t nt = o.n.nt[i];
                     nt.at = (uint16_t)(nt.at + off);
                     schedule(t, &nt, last * (float)div * (float)den / (float)num, out);
+#ifdef RECESS
+                    if (t >= NTRACK) retrig(t, o.st, &nt, div, last * (float)div * (float)den / (float)num, out);
+#endif
                 }
         }
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
@@ -1371,7 +1440,9 @@ static int sound_ok(const uint8_t *snd);
 static modl_t lmods[NMOD];
 static route_t lroutes[NROUTE];
 static struct oss_set lset;
+#ifndef RECESS                                          /* (RECESS keeps its sets its own way: recess/rcs_pat.c) */
 typedef char track_sizes_differ[sizeof(track7_t) == sizeof(track_t) && sizeof(bank10_t) <= HB_BANK_MAX ? 1 : -1];
+#endif
 
 static void copy(void *d, const void *s, uint32_t n)
 {

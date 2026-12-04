@@ -144,6 +144,12 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 3 | The song: up to 32 entries, each a pattern for 1-64 bars, round and round; PATTERN turned below 1 removes an entry; queuing by hand waits while the song plays |
 | 3 | The patterns share 14 KB, kept as hits only (a full pattern, 1024 hits, takes 9 KB); a set takes up to 3 of the 9 flash banks |
 | 3 | Your own sound slots (OLDSCHOOL's 48) are not in RECESS: the banks hold the 3 sets |
+| 4 | Locks are set on ENV: its white keys become the chosen lane's steps (OCT: pages); hold steps, turn a knob; turned back to the lane's value, the lock goes. Up to 256 locks a pattern, kept with it |
+| 4 | Held, ENV shows the step's sound as it will play; the drum model itself is never locked |
+| 4 | Conditions and retrigs are on SEQ's new TRIG page: CONDITION, COUNT (2-8 hits), RATE (1/8 to 1/96, first 1/32), FADE (-100 to +100 %) |
+| 4 | NOT PREVIOUS and NOT NEIGHBOUR were added beside PREVIOUS and NEIGHBOUR; lane 1's neighbour is lane 16; A:B runs 1:2 to 8:8 |
+| 4 | FIRST: the lane's first pass since PLAY or since its pattern came in |
+| 4 | The grid marks a hit's condition (a line under), retrig (a corner) and locks (a dot) |
 
 ## Build order
 
@@ -154,7 +160,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
    HIGH TOM, KICK 2, SNARE 2 (a ghost), BLIP, METAL, a spare for hand percussion. A fresh start: that kit, no steps.
    On the grid each row shows its playhead's 16 steps; with PADS off the white keys are the chosen lane's steps.
 3. Done. Patterns, the queue, SONG, 3 sets (see "Decided while building").
-4. Locks, conditions, retrigs.
+4. Done. Locks, conditions, retrigs.
 5. Drum models, filter, chokes, bus, PUMP.
 6. Drum modules and GENERATE.
 7. MACROS, SCENES, throws, RESLICE.

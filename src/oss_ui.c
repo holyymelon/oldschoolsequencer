@@ -32,7 +32,11 @@ enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER
        GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
+#ifdef RECESS
+enum { KP_STEP, KP_MORE, KP_TRIG, KP_LANE, KP_N };                      /* (RECESS: TRIG, a step's condition and retrig) */
+#else
 enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
+#endif
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF, KR_DRUM };   /* what a key held is doing (DRUM: a lane's hit) */
 #ifdef RECESS                                           /* RECESS's screens and keys: recess/rcs_ui.inc, at this file's end */
 static uint8_t rpads;                                   /* PADS: the white keys hit the lanes */
@@ -48,6 +52,7 @@ static void rcs_patterns(void);
 static void rcs_song(void);
 static void rcs_save(void);
 static void rcs_poll(void);
+static const uint8_t *rcs_locked(uint32_t l, const uint8_t *own, uint8_t *b);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -159,9 +164,11 @@ static void header(const char *left)
     if (rec_on) p = cat(p, "REC ");
 #ifdef RECESS
     if (FILLING) p = cat(p, "FILL ");
-    p = num(cat(p, "PATTERN "), pat_cur + 1u, 0);
-    if (pat_queued() < NPAT) p = num(cat(p, ">"), pat_queued() + 1u, 0);
-    p = cat(p, " ");
+    if (sec == S_HOME) {                                /* (HOME: the pattern; elsewhere the header is the page's) */
+        p = num(cat(p, "PATTERN "), pat_cur + 1u, 0);
+        if (pat_queued() < NPAT) p = num(cat(p, ">"), pat_queued() + 1u, 0);
+        p = cat(p, " ");
+    }
 #else
     if (fill_on) p = cat(p, "FILL ");
 #endif
@@ -1072,7 +1079,10 @@ static void kit_rows(int32_t y0, int32_t rh, uint32_t first)   /* the lanes: nam
         int ch = l == lane, mu = tr->mute != 0;
         char b[24], d[16];
         cat(cat(num(b, l + 1u, 0), " "), drum_of(l, d));
-        if (ch) { box(2, y - 1, 73, rh - 2, C0); say(4, y + 2, b, C3); }
+        if (rh < 12) {                                  /* (16 lanes: rows of 9) */
+            if (ch) { box(2, y - 1, 73, rh, C0); say(4, y + 1, b, C3); }
+            else say(4, y + 1, b, mu ? C2 : C0);
+        } else if (ch) { box(2, y - 1, 73, rh - 2, C0); say(4, y + 2, b, C3); }
         else say(4, y + 2, b, mu ? C2 : C0);
         if (now_gate[t] && running) box(ch ? 70 : 70, y + 1, 3, rh - 6, ch ? C3 : C0);   /* (it sounds) */
         for (i = 0; i < 16u; i++) {
@@ -1103,7 +1113,7 @@ static void paint_kit_seq(void)
     static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
     const track_t *tr = TR(ed());
     uint32_t len = track_len(ed()), st;
-    char t[56], vals[4][12], b[48], *p;
+    char t[56], vals[4][16], b[48], *p;
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int h;
     if (page >= KP_N) page = KP_STEP;                   /* (from a synth track's later pages) */
@@ -1115,7 +1125,11 @@ static void paint_kit_seq(void)
     header(t);
     step_map();
     pagedots(14, KP_N, page);
+#ifdef RECESS
+    kit_rows(26, 9, step_page * 16u);
+#else
     kit_rows(26, 18, step_page * 16u);
+#endif
     p = num(cat(b, "STEP "), st + 1u, 0);              /* the chosen lane's step, under the rows */
     if (tr->note[st] > 127u) cat(p, ": EMPTY");
     else { char v[12]; tune_str(v, tr->note[st]); p = cat(cat(p, ": TUNE "), v); cat(num(cat(p, ", VELOCITY "), tr->vel[st], 0), ""); }
@@ -1135,6 +1149,17 @@ static void paint_kit_seq(void)
         cat(num(vals[0], (uint32_t)tr->late[st] * 100u / 48u, 0), "%");
         if (tr->lockc[st]) num(vals[1], tr->lockc[st] - 1u, 0); else cat(vals[1], "AS SET");
         if (tr->lockd[st]) num(vals[2], tr->lockd[st] - 1u, 0); else cat(vals[2], "AS SET");
+#ifdef RECESS
+    } else if (page == KP_TRIG) {                       /* the step's condition and retrig */
+        uint32_t rt = tr->rtrig[st];
+        int32_t f = (int8_t)tr->rfade[st];
+        names[0] = "CONDITION"; names[1] = "COUNT"; names[2] = "RATE"; names[3] = "FADE";
+        cond_name(tr->cond[st] % CD_N, vals[0]);
+        if (rt & 7u) num(vals[1], (rt & 7u) + 1u, 0); else cat(vals[1], "OFF");
+        cat(vals[2], RT_NAME[(rt >> 3) & 7u]);
+        p = vals[3]; if (f > 0) *p++ = '+'; else if (f < 0) *p++ = '-';
+        cat(num(p, (uint32_t)(f < 0 ? -f : f), 0), "%");
+#endif
     } else {
         names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
         num(vals[0], len, 0);
@@ -2057,6 +2082,9 @@ static void paint_slots_mine(void)                     /* ENV, SAVE held: your 4
 static const uint8_t *heard(uint32_t t, const uint8_t *own, uint8_t *b)   /* the sound as MORPH makes it (the pictures) */
 {
     uint32_t i, e = own[S_ENGINE], m = own[S_MORPH];
+#ifdef RECESS
+    if (t >= NTRACK && t < NSEQ && sec == S_ENV && held_steps) return rcs_locked(t - NTRACK, own, b);   /* (a held step's locks) */
+#endif
     if (t >= NTRACK || !other_how[t] || other_snd[t][S_ENGINE] != e || !m) return own;
     for (i = 0; i < NS; i++)
         b[i] = (uint8_t)(i == S_ENGINE || i == S_PRESET || i == S_MORPH ? own[i]
@@ -3099,7 +3127,7 @@ static void step_down(uint32_t w)                       /* SEQ: a white key */
         if (on_kit()) ensure_steps(ed());
         seq_preview();
     }
-    if (on_kit() ? page >= KP_LANE : page >= SP_TRACK) page = SP_STEP;   /* a step chosen: its knobs */
+    if (sec == S_SEQ && (on_kit() ? page >= KP_LANE : page >= SP_TRACK)) page = SP_STEP;   /* a step chosen: its knobs */
     if (!running) pv_on(w, tr->note[st], tr->vel[st]);   /* stopped: hear it */
 }
 
@@ -3314,6 +3342,16 @@ static void kit_knob(uint32_t k, int32_t arg)          /* SEQ on the drum machin
                 else if (k == 1u) tr->vel[q] = (uint8_t)clampi((int32_t)tr->vel[q] + arg, 1, 127);
                 else if (k == 2u) tr->flags[q] = (uint8_t)(arg > 0 ? tr->flags[q] | ST_ACCENT : tr->flags[q] & ~ST_ACCENT);
                 else tr->miss[q] = (uint8_t)(100 - clampi(100 - (int32_t)tr->miss[q] + arg, 0, 100));
+#ifdef RECESS
+            } else if (page == KP_TRIG) {
+                if (k == 0u) tr->cond[q] = (uint8_t)clampi((int32_t)tr->cond[q] + arg, 0, CD_N - 1);
+                else if (k == 1u) {                     /* (the first retrig: at 1/32) */
+                    if (!tr->rtrig[q] && arg > 0) tr->rtrig[q] = 4u << 3;
+                    tr->rtrig[q] = (uint8_t)((tr->rtrig[q] & 0x38u) | (uint32_t)clampi((int32_t)(tr->rtrig[q] & 7u) + arg, 0, 7));
+                }
+                else if (k == 2u) tr->rtrig[q] = (uint8_t)((tr->rtrig[q] & 7u) | (uint32_t)clampi((int32_t)((tr->rtrig[q] >> 3) & 7u) + arg, 0, 7) << 3);
+                else tr->rfade[q] = (uint8_t)(int8_t)clampi((int32_t)(int8_t)tr->rfade[q] + arg, -100, 100);
+#endif
             } else {
                 if (k == 0u) tr->late[q] = (uint8_t)clampi((int32_t)tr->late[q] + arg, 0, 24);
                 else if (k == 1u) tr->lockc[q] = (uint8_t)clampi((int32_t)tr->lockc[q] + arg, 0, 128);   /* 0: as set */

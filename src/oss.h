@@ -129,6 +129,7 @@ void voice_load(uint32_t pct);                          /* render: the last bloc
 uint32_t voice_busy(void);                              /* how many of the 10 voices sound now */
 #if defined RECESS && defined OSS_TEST
 uint32_t voice_lanes_on(void);
+uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v);
 #endif
 extern volatile uint8_t load_pct, load_top, guard_lvl;  /* (for GLO: now, the most of late, how far it has eased) */
 float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
@@ -224,6 +225,11 @@ typedef struct {
 
 /* a track, and a drum lane: what both have, in this order (a lane is a track without its slots: its modules are the
  * kit's, from a shared pool) */
+#ifdef RECESS                                           /* RECESS: a step's condition (CD_*), retrig (count - 1, rate << 3), fade */
+#define SEQ_RECESS uint8_t cond[MAXSTEP], rtrig[MAXSTEP], rfade[MAXSTEP];
+#else
+#define SEQ_RECESS
+#endif
 #define SEQ_PART                                                                                                        \
     uint8_t len, div, dest, mute;                       /* steps 1..128, divider 1..8, DEST_*, muted */                 \
     uint8_t snd[NS];                                    /* its sound: the engine and its knobs (S_*, A_*, F_*, D_*) */  \
@@ -232,6 +238,7 @@ typedef struct {
     uint8_t miss[MAXSTEP];                              /* the chance (%) it does not play; 0: it always does */        \
     uint8_t late[MAXSTEP];                              /* how late it plays: 0..24 (1/48 of a step) */                 \
     uint8_t lockc[MAXSTEP], lockd[MAXSTEP];             /* its voice's cutoff and decay for that note: 0 none, v + 1 */ \
+    SEQ_RECESS                                                                                                          \
     uint8_t xtra[NRH + NPI + NFX][4];                   /* each slot's shared knobs (XR_, XP_, XF_); 0: as before */
 typedef struct { SEQ_PART } lane_t;
 typedef struct {
@@ -309,6 +316,22 @@ extern volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, 
 extern volatile uint8_t rec_skip[NSEQ];                 /* a step just recorded ahead of the playhead: not played again (+ 1) */
 uint32_t seq_rec_step(uint32_t t, uint32_t *ahead);     /* main loop: the step of t nearest now (ahead: not played yet) */
 #define FILLING (fill_on | fill_bar)
+/* a step's condition: as Elektron's machines have them; A:B from CD_AB, B 2-8, A 1-B (1:2, 2:2, 1:3 ... 8:8) */
+enum { CD_NONE, CD_FILL, CD_NOTFILL, CD_FIRST, CD_NOTFIRST, CD_PREV, CD_NOTPREV, CD_NEIGH, CD_NOTNEIGH, CD_AB };
+#define CD_N (CD_AB + 35u)
+char *cond_name(uint32_t c, char *b);
+extern const uint8_t RT_RATE[8];                        /* a retrig's rate: 48ths of a 16th */
+extern const char *const RT_NAME[8];
+/* a lock: a lane's step plays a knob of its sound at its own value (the playing pattern's; recess/rcs_pat.c) */
+#define NLOCK 256u
+typedef struct { uint8_t lane, step, p, v; } lock_t;
+int lock_set(uint32_t lane, uint32_t step, uint32_t p, int32_t v);   /* main loop: v < 0 removes it; -1 full */
+int32_t lock_val(uint32_t lane, uint32_t step, uint32_t p);         /* -1: none */
+uint32_t lock_any(uint32_t lane, uint32_t step);
+void lock_drop_lane(uint32_t lane);
+uint32_t lock_take(uint32_t lane, uint32_t step, uint8_t *p, uint8_t *v, uint32_t max);   /* render */
+uint32_t lock_count(void);
+extern volatile uint8_t rcs_ev_step;                    /* render: the step of the note being started (0xFF: a key's) */
 /* ---- RECESS's patterns, song and sets (recess/rcs_pat.c) ---- */
 #define NPAT 16u                                        /* patterns in a set */
 #define NSET 3u

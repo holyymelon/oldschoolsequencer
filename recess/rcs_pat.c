@@ -27,7 +27,11 @@ static uint8_t nx_steps[NLANE][STEPB] __attribute__((aligned(4)));   /* the queu
 static uint8_t nx_len[NLANE], nx_div[NLANE];
 typedef char stage_fits[sizeof nx_steps >= HB_BANK_MAX ? 1 : -1];
 
-volatile uint8_t pat_cur, pat_next, pat_prev, pat_go, pat_now, pat_swaps;
+volatile uint8_t pat_cur, pat_next, pat_prev, pat_go, pat_now, pat_swaps, rcs_ev_step = 0xFFu;
+static lock_t plk[NLOCK] __attribute__((aligned(4))), nx_lk[NLOCK] __attribute__((aligned(4)));   /* the locks: playing, queued */
+static volatile uint16_t plk_n;
+static uint16_t nx_lk_n;
+typedef char lock_words[sizeof(lock_t) == 4u ? 1 : -1];
 static uint8_t swaps_seen, want = NPAT, want_now;
 rsong_t rsong[RSONG];
 uint8_t rsong_n, rset_cur;
@@ -37,6 +41,9 @@ volatile uint8_t rsong_at, rsong_left;
 static uint8_t *blk(uint32_t w, uint32_t l) { return w ? nx_steps[l] : lanes[l].note; }
 static uint8_t *blen(uint32_t w, uint32_t l) { return w ? &nx_len[l] : &lanes[l].len; }
 static uint8_t *bdiv(uint32_t w, uint32_t l) { return w ? &nx_div[l] : &lanes[l].div; }
+static lock_t *blk_lk(uint32_t w) { return w ? nx_lk : plk; }
+static uint32_t blk_lkn(uint32_t w) { return w ? nx_lk_n : plk_n; }
+static void set_lkn(uint32_t w, uint32_t n) { if (w) nx_lk_n = (uint16_t)n; else plk_n = (uint16_t)n; }
 
 static void blank(uint32_t w)                           /* every lane 16 steps at 1, none on (as kit_blank has them) */
 {
@@ -47,6 +54,7 @@ static void blank(uint32_t w)                           /* every lane 16 steps a
         for (s = 0; s < MAXSTEP; s++) { b[s] = REST; b[MAXSTEP + s] = 100u; b[2u * MAXSTEP + s] = 8u; }   /* note, vel, gate */
         *blen(w, l) = 16u; *bdiv(w, l) = 1u;
     }
+    set_lkn(w, 0);
 }
 
 static uint32_t enc_size(uint32_t w)                    /* its bytes kept; 0: as a blank one */
@@ -58,6 +66,8 @@ static uint32_t enc_size(uint32_t w)                    /* its bytes kept; 0: as
         if (*blen(w, l) != 16u || *bdiv(w, l) != 1u) any = 1u;
         for (s = 0; s < MAXSTEP; s++) if (b[s] <= 127u) { n += 1u + STEPF; any = 1u; }
     }
+    n += 2u + 4u * blk_lkn(w);                          /* its locks */
+    if (blk_lkn(w)) any = 1u;
     return any ? n : 0u;
 }
 
@@ -74,6 +84,12 @@ static void enc(uint32_t w, uint8_t *o)
             for (f = 0; f < STEPF; f++) *o++ = b[f * MAXSTEP + s];
             (*cnt)++;
         }
+    }
+    {
+        const lock_t *k = blk_lk(w);
+        uint32_t i, n = blk_lkn(w);
+        *o++ = (uint8_t)n; *o++ = (uint8_t)(n >> 8);
+        for (i = 0; i < n; i++) { *o++ = k[i].lane; *o++ = k[i].step; *o++ = k[i].p; *o++ = k[i].v; }
     }
 }
 
@@ -93,6 +109,14 @@ static void dec(uint32_t p, uint32_t w)                 /* pattern p from the po
             for (f = 0; f < STEPF; f++) b[f * MAXSTEP + s] = o[f];
             o += STEPF;
         }
+    }
+    {
+        lock_t *k = blk_lk(w);
+        uint32_t i, m = 0;
+        n = (uint32_t)o[0] | (uint32_t)o[1] << 8; o += 2;
+        for (i = 0; i < n; i++, o += 4)
+            if (m < NLOCK && o[0] < NLANE && o[1] < MAXSTEP && o[2] < NS) { k[m].lane = o[0]; k[m].step = o[1]; k[m].p = o[2]; k[m].v = o[3]; m++; }
+        set_lkn(w, m);
     }
 }
 
@@ -129,6 +153,12 @@ static void swap(uint32_t top)                          /* nx playing, lanes[]' 
         for (i = 0; i < STEPB / 4u; i++) { uint32_t x = a[i]; a[i] = b[i]; b[i] = x; }
         q = lanes[l].len; lanes[l].len = nx_len[l]; nx_len[l] = q;
         q = lanes[l].div; lanes[l].div = nx_div[l]; nx_div[l] = q;
+    }
+    {
+        uint32_t *a = (uint32_t *)(void *)plk, *b = (uint32_t *)(void *)nx_lk;
+        uint16_t n = plk_n;
+        for (i = 0; i < NLOCK; i++) { uint32_t x = a[i]; a[i] = b[i]; b[i] = x; }
+        plk_n = nx_lk_n; nx_lk_n = n;
     }
     pat_prev = pat_cur; pat_cur = pat_next;
     pat_swaps = (uint8_t)(pat_swaps + 1u);
@@ -195,6 +225,47 @@ uint32_t pat_hits(uint32_t p)
     return n;
 }
 
+/* ---- the playing pattern's locks ---- */
+int lock_set(uint32_t lane, uint32_t step, uint32_t p, int32_t v)
+{
+    uint32_t i, n = plk_n;
+    for (i = 0; i < n; i++)
+        if (plk[i].lane == lane && plk[i].step == step && plk[i].p == p) {
+            if (v < 0) { plk[i] = plk[n - 1u]; plk_n = (uint16_t)(n - 1u); }
+            else plk[i].v = (uint8_t)(v > 127 ? 127 : v);
+            return 0;
+        }
+    if (v < 0) return 0;
+    if (n >= NLOCK || lane >= NLANE || step >= MAXSTEP || p >= NS) return -1;
+    plk[n].lane = (uint8_t)lane; plk[n].step = (uint8_t)step; plk[n].p = (uint8_t)p; plk[n].v = (uint8_t)(v > 127 ? 127 : v);
+    plk_n = (uint16_t)(n + 1u);                         /* (last: render sees it whole) */
+    return 0;
+}
+int32_t lock_val(uint32_t lane, uint32_t step, uint32_t p)
+{
+    uint32_t i;
+    for (i = 0; i < plk_n; i++) if (plk[i].lane == lane && plk[i].step == step && plk[i].p == p) return plk[i].v;
+    return -1;
+}
+uint32_t lock_any(uint32_t lane, uint32_t step)
+{
+    uint32_t i;
+    for (i = 0; i < plk_n; i++) if (plk[i].lane == lane && plk[i].step == step) return 1u;
+    return 0;
+}
+void lock_drop_lane(uint32_t lane)
+{
+    uint32_t i = 0;
+    while (i < plk_n) { if (plk[i].lane == lane) { plk[i] = plk[plk_n - 1u]; plk_n = (uint16_t)(plk_n - 1u); } else i++; }
+}
+uint32_t lock_count(void) { return plk_n; }
+uint32_t lock_take(uint32_t lane, uint32_t step, uint8_t *p, uint8_t *v, uint32_t max)   /* render: a note's */
+{
+    uint32_t i, n = 0, m = plk_n;
+    for (i = 0; i < m && n < max; i++) if (plk[i].lane == lane && plk[i].step == step) { p[n] = plk[i].p; v[n] = plk[i].v; n++; }
+    return n;
+}
+
 uint32_t pat_room(void) { return (POOL - pool_used) * 100u / POOL; }   /* the pool's room left, % */
 
 int pat_copy(uint32_t from, uint32_t to)                /* (the playing one as it is now) */
@@ -236,7 +307,7 @@ void song_start(void)                                   /* PLAY, the song on: it
 }
 
 /* ---- sets: a stream of sections in 3 banks (set s: banks 3s + 1..3), nx its stage ---- */
-#define SET_MAGIC_R 0x31534352u                         /* "RCS1" */
+/* (a set: "RCS2", then its sections) */
 static uint8_t *const stg = &nx_steps[0][0];
 static uint32_t s_set, s_n, s_bank, s_tot, s_count, s_fail, s_have;
 
@@ -283,7 +354,7 @@ static int s_getsec(void *p, uint32_t size)             /* a section: as much of
 static void stream(void)                                /* the set, out (s_count: only its length) */
 {
     uint32_t l, p, n = 0;
-    uint8_t head[8] = {0x52, 0x43, 0x53, 0x31, 0, 0, 0, 0}, lane[NLANE][NS + 2u];
+    uint8_t head[8] = {0x52, 0x43, 0x53, 0x32, 0, 0, 0, 0}, lane[NLANE][NS + 2u];
     head[4] = pat_cur;
     s_put(head, sizeof head);
     s_sec(&set, sizeof set);
@@ -330,7 +401,7 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
     uint8_t head[8], lane[NLANE][NS + 2u];
     if (!HB_HOST_HAS(H, bank_load_n) || s >= NSET) return -1;
     s_set = s; s_n = 0; s_have = 0; s_bank = 0;
-    if (s_get(head, sizeof head) || head[0] != 0x52 || head[1] != 0x43 || head[2] != 0x53 || head[3] != 0x31) return -1;
+    if (s_get(head, sizeof head) || head[0] != 0x52 || head[1] != 0x43 || head[2] != 0x53 || head[3] != 0x32) return -1;
     seq_fresh(0);                                       /* (everything as new first: what the set lacks stays so) */
     if (s_getsec(&set, sizeof set) || s_getsec(lane, sizeof lane)) goto bad;
     for (l = 0; l < NLANE; l++) {
@@ -372,6 +443,6 @@ uint32_t set_used(uint32_t s)                           /* a set is kept there *
 {
     uint8_t head[4];
     return HB_HOST_HAS(H, bank_load_n) && s < NSET && H->bank_load_n(s * 3u + 1u, head, sizeof head) >= 4
-           && head[0] == 0x52 && head[1] == 0x43 && head[2] == 0x53 && head[3] == 0x31;
+           && head[0] == 0x52 && head[1] == 0x43 && head[2] == 0x53 && head[3] == 0x32;
 }
 #endif

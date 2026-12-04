@@ -16,6 +16,7 @@
 
 static uint8_t rfx_held, rfx_used, rfill_k = 0xFFu, rsolo_on, rsolo_now, rkey_lane[27];
 static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg);
+static void rcs_lock_knob(uint32_t k, int32_t arg);
 static int rcs_key3(uint32_t k, int w);
 static uint32_t rcs_led3(uint32_t k);
 static uint32_t rsolo_was;
@@ -89,7 +90,12 @@ static void rcs_grid(void)
             int32_t x = 82 + (int32_t)s * 8 + (int32_t)(s / 4u) * 2;
             if (st >= len) continue;
             k = disp[t][st].kind;
-            if (k == K_WRITTEN || k == K_CHANGED || k == K_ADDED) box(x, y + 1, 7, 6, muted ? C1 : C0);
+            if (k == K_WRITTEN || k == K_CHANGED || k == K_ADDED) {
+                box(x, y + 1, 7, 6, muted ? C1 : C0);
+                if (lanes[l].cond[st]) box(x + 1, y + 5, 5, 1, C2);       /* (a condition: a line under) */
+                if (lanes[l].rtrig[st] & 7u) box(x + 1, y + 2, 1, 1, C3);  /* (a retrig: a corner) */
+                if (lock_any(l, st)) box(x + 3, y + 3, 1, 1, C3);         /* (locks: a dot) */
+            }
             else if (k == K_DROPPED) frame(x, y + 1, 7, 6, C1);
             else { box(x, y + 1, 7, 6, C2); if (!(s & 3u)) box(x + 2, y + 3, 3, 2, C1); }
             if (running && pos[t] == st) box(x, y + 8, 7, 1, C0);   /* the playhead */
@@ -135,7 +141,11 @@ static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
         rcs_knob(id - HB_ENC_KNOB1, arg);
         return 1;
     }
-    if ((kind == HB_EV_BTN_DOWN || kind == HB_EV_BTN_UP) && (id == HB_BTN_OCT_DOWN || id == HB_BTN_OCT_UP) && grid && !sel_held) {
+    if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_ENV && held_steps && !sel_held && !lfo_held) {
+        rcs_lock_knob(id - HB_ENC_KNOB1, arg);
+        return 1;
+    }
+    if ((kind == HB_EV_BTN_DOWN || kind == HB_EV_BTN_UP) && (id == HB_BTN_OCT_DOWN || id == HB_BTN_OCT_UP) && (grid || sec == S_ENV) && !sel_held) {
         if (kind == HB_EV_BTN_DOWN) {                   /* the grid's step pages */
             int32_t p = (int32_t)step_page + (id == HB_BTN_OCT_UP ? 1 : -1);
             step_page = (uint32_t)clampi(p, 0, (int32_t)((rcs_maxlen() - 1u) / 16u));
@@ -188,6 +198,7 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
     }
     if (w >= 0 && sec == S_HOME && page == HP_TRACKS) { step_down((uint32_t)w); key_role[k] = KR_STEP; dirty = 1u; return 1; }
     if (w >= 0 && sec == S_HOME && page != HP_PERFORM) { key_role[k] = KR_PICK; return 1; }   /* (HOME's other pages: none) */
+    if (w >= 0 && sec == S_ENV) { step_down((uint32_t)w); key_role[k] = KR_STEP; dirty = 1u; return 1; }   /* (held: its locks) */
     if (w >= 0 && sec != S_HOME && sec != S_SEQ && sec != S_GLO) {   /* the chosen lane's drum */
         play_lane(lane, 48u, vel ? vel : 100u);
         rkey_lane[k] = (uint8_t)(lane + 1u);
@@ -218,7 +229,7 @@ static uint32_t rcs_led(uint32_t k)                     /* a key's light; 0xFF: 
     }
     if (w >= 0 && rpads) return now_gate[NTRACK + (uint32_t)w] ? 1u : (uint32_t)w == lane ? 2u : 0u;
     if (rcs_led3(k) != 0xFFu) return rcs_led3(k);
-    if (w >= 0 && sec == S_HOME && page == HP_TRACKS) {
+    if (w >= 0 && ((sec == S_HOME && page == HP_TRACKS) || sec == S_ENV)) {
         uint32_t st = step_page * 16u + (uint32_t)w;
         if (st >= track_len(ed())) return 0;
         return (held_steps >> w) & 1u || (running && pos[ed()] == st) ? 1u : TR(ed())->note[st] <= 127u ? 2u : 0u;
@@ -424,4 +435,37 @@ static uint32_t rcs_led3(uint32_t k)                    /* a white key on PATTER
     if (w < 0 || rpads || !(sec == S_HOME && page == HP_ORACLE)) return 0xFFu;
     if ((uint32_t)w == pat_queued()) return (H->ms() / 250u) & 1u;
     return (uint32_t)w == pat_cur ? 1u : pat_hits((uint32_t)w) ? 2u : 0u;
+}
+
+/* ---- step 4: locks. On ENV the white keys are the chosen lane's steps (OCT: their pages); a step held and a knob
+ * turned: that knob locked for it (and every step held), from the lane's own value; turned back to it, unlocked.
+ * Held, ENV shows the step's sound as it will play. The drum itself is never locked. ---- */
+static const uint8_t *rcs_locked(uint32_t l, const uint8_t *own, uint8_t *b)
+{
+    uint32_t i, w, st = 0;
+    for (w = 0; w < 16u; w++) if (held_steps >> w & 1u) { st = held_st[w]; break; }
+    for (i = 0; i < NS; i++) { int32_t v = lock_val(l, st, i); b[i] = (uint8_t)(v >= 0 ? v : own[i]); }
+    return b;
+}
+
+static void rcs_lock_knob(uint32_t k, int32_t arg)
+{
+    uint32_t n, p = env_page(&n)->p[k & 3u], w, l = lane % NLANE, done = 0, last = 0;
+    char b[48], v[16], *q;
+    if (p >= NS || p == S_ENGINE || p == D_DRUM || p == S_PRESET) { toast("THE DRUM ITSELF CAN'T BE LOCKED"); return; }
+    for (w = 0; w < 16u; w++) {
+        uint32_t st = held_st[w];
+        int32_t old, nv;
+        if (!(held_steps >> w & 1u)) continue;
+        old = lock_val(l, st, p);
+        nv = clampi((old >= 0 ? old : (int32_t)lanes[l].snd[p]) + arg, 0, sound_param(E_DRUMS, p)->hi);
+        if (lock_set(l, st, p, nv == (int32_t)lanes[l].snd[p] ? -1 : nv) < 0) { toast("ALL 256 LOCKS OF THIS PATTERN ARE IN USE"); return; }
+        done++; last = (uint32_t)nv;
+    }
+    held_turned |= held_steps;
+    q = cat(cat(b, sound_param(E_DRUMS, p)->name), " ");
+    q = cat(q, sound_value(E_DRUMS, p, (uint8_t)last, v));
+    cat(q, (uint32_t)last == lanes[l].snd[p] ? ": AS THE LANE" : done > 1u ? ": LOCKED, THOSE STEPS" : ": LOCKED");
+    toast(b);
+    dirty = 1u;
 }

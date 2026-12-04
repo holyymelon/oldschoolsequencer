@@ -359,6 +359,81 @@ int main(int argc, char **argv)
     CHECK(ok && pat_hits(pat_cur) == 1024u, "a full pattern (1024 hits): no room for a copy of it (%u)", pat_hits(pat_cur));
     pat_clear(pat_cur);
 
+    /* 16. locks: on ENV a step held and a knob turned; played with its note; gone turned back; with its pattern */
+    for (l = 0; l < NLANE; l++) { lanes[l].len = 16u; for (s = 0; s < MAXSTEP; s++) lanes[l].note[s] = REST; lanes[l].mute = 0; }
+    lanes[0].note[0] = lanes[0].note[4] = 48u; lanes[0].vel[0] = lanes[0].vel[4] = 100u;
+    seq_preview();
+    enc(HB_ENC_ALGORITHM, -20);
+    btn(HB_BTN_ENV);
+    kdown(WK[0], 100); run_ms(20.0); enc(HB_ENC_KNOB2, 20); kup(WK[0]); run_ms(20.0);
+    {
+        uint8_t lp[6], lv[6];
+        uint32_t n = lock_take(0, 0, lp, lv, 6);
+        CHECK(n == 1u && lv[0] == (uint8_t)(lanes[0].snd[lp[0]] + 20u) && lanes[0].note[0] <= 127u && lock_count() == 1u,
+              "ENV, step 1 held, KNOB 2 +20: locked (%u locks), the step still on", n);
+        M.draw(1); shot("env-lock");
+        btn(HB_BTN_PLAY);
+        until_step(LN(0), 0); run_ms(20.0);
+        n = voice_lane_locks(0, lp, lv);
+        CHECK(n == 1u && lv[0] == (uint8_t)(lanes[0].snd[lp[0]] + 20u), "step 1 plays the kick with it (%u)", n);
+        until_step(LN(0), 4); run_ms(20.0);
+        CHECK(voice_lane_locks(0, lp, lv) == 0u, "step 5 plays it as the lane has it");
+        btn(HB_BTN_PLAY);
+        kdown(WK[0], 100); run_ms(20.0); enc(HB_ENC_KNOB2, -20); kup(WK[0]); run_ms(20.0);
+        CHECK(lock_count() == 0u && lanes[0].note[0] <= 127u, "turned back: unlocked");
+        kdown(WK[4], 100); run_ms(20.0); enc(HB_ENC_KNOB2, -10); kup(WK[4]); run_ms(20.0);
+        h = pat_cur;
+        btn(HB_BTN_ARP); tap(WK[(h + 1u) % 16u]);
+        CHECK(lock_count() == 0u, "another pattern: its own locks (none)");
+        tap(WK[h]);
+        CHECK(lock_count() == 1u && lock_val(0, 4, lp[0]) >= 0, "back: the lock kept with its pattern");
+    }
+
+    /* 17. conditions and retrigs, on SEQ's TRIG page */
+    while (ui_where() >> 8 != 1u) btn(HB_BTN_SEQ);
+    while ((ui_where() & 0xFFu) != 2u) btn(HB_BTN_SEQ);
+    kdown(WK[0], 100); run_ms(20.0); enc(HB_ENC_KNOB1, CD_FIRST); kup(WK[0]); run_ms(20.0);
+    CHECK(lanes[0].cond[0] == CD_FIRST && lanes[0].note[0] <= 127u, "SEQ > TRIG, step 1 held, CONDITION: FIRST (%u)", lanes[0].cond[0]);
+    M.draw(1); shot("trig");
+    lanes[1].note[4] = 48u; lanes[1].cond[4] = CD_FILL;                 /* the snare: in fills only */
+    lanes[2].note[2] = 48u; lanes[2].cond[2] = CD_AB;                   /* the clap: 1:2 */
+    lanes[2].note[6] = 48u; lanes[2].cond[6] = CD_PREV;                 /* and with it */
+    lanes[3].note[8] = 48u; lanes[3].cond[8] = CD_NEIGH;                /* the rim: as the clap above it */
+    lanes[4].note[2] = 48u; lanes[4].vel[2] = 120u;                     /* the hat: 4 hits, 1/32 apart, softer */
+    kdown(WK[2], 100); run_ms(20.0); kup(WK[2]); run_ms(20.0);         /* (on the clap's lane: chosen below) */
+    lanes[4].rtrig[2] = (uint8_t)(3u | 4u << 3); lanes[4].rfade[2] = (uint8_t)(int8_t)-50;
+    seq_preview();
+    h = heard_n;
+    btn(HB_BTN_PLAY);
+    run_ms(4 * 2000.0 + 50.0);
+    btn(HB_BTN_PLAY);
+    {
+        uint32_t k1 = 0, sn = 0, cl[2] = {0, 0}, rim = 0, hat = 0, at[8], vv[8];
+        for (i = h; i < heard_n; i++) {
+            const heard_t *g = &heard_log[i % NHEARD_LOG];
+            if (g->t == LN(0) && g->st == 0u) k1++;
+            if (g->t == LN(1)) sn++;
+            if (g->t == LN(2)) cl[g->st == 6u]++;
+            if (g->t == LN(3)) rim++;
+            if (g->t == LN(4) && hat < 8u) { at[hat] = g->at; vv[hat] = g->vel; hat++; }
+        }
+        CHECK(k1 == 1u, "FIRST: the kick's step 1 in the first bar only (%u)", k1);
+        CHECK(sn == 0u, "FILL: the snare not without one (%u)", sn);
+        CHECK(cl[0] == 2u && cl[1] == 2u && rim == 2u, "1:2 twice in 4 bars, PREVIOUS and NEIGHBOUR with it (%u %u %u)", cl[0], cl[1], rim);
+        CHECK(hat == 8u && at[1] > at[0] && at[1] - at[0] > 2500u && at[1] - at[0] < 3000u && vv[0] == 120u && vv[3] < vv[2] && vv[3] == 60u,
+              "a retrig: 4 hits 1/32 apart (%u samples), from 120 down to %u", hat > 1u ? at[1] - at[0] : 0u, hat > 3u ? vv[3] : 0u);
+    }
+    kdown(BK[8], 100);
+    h = heard_n;
+    btn(HB_BTN_PLAY); run_ms(500.0); btn(HB_BTN_PLAY);
+    kup(BK[8]);
+    for (i = h, s = 0; i < heard_n; i++) s += heard_log[i % NHEARD_LOG].t == LN(1);
+    CHECK(s == 1u, "FILL held: the snare (%u)", s);
+    bdown(HB_BTN_SAVE); run_ms(900.0); bup(HB_BTN_SAVE);
+    lanes[0].cond[0] = 0; lock_drop_lane(0);
+    btn(HB_BTN_ARP); btn(HB_BTN_SEL);
+    CHECK(lanes[0].cond[0] == CD_FIRST && lanes[4].rtrig[2] == (3u | 4u << 3) && lock_count() == 1u, "kept with the set, and back");
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;
