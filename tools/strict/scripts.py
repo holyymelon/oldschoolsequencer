@@ -14,6 +14,7 @@ class S:
 
 # the FX picker's places (FX_ORDER in oss_mods.c), clicked one at a time (a quick turn jumps a group)
 FXPOS = {"RATCHET": 18, "ECHO": 19, "ARP": 20, "GRACE": 21, "STRUM": 22, "CONNECT": 23, "GHOSTS": 24, "HUMAN": 28}
+RFXPOS = {"RATCHET": 14, "ECHO": 15, "GRACE": 16, "STRUM": 17, "GHOSTS": 18, "HUMAN": 22}   # (RECESS's FX picker, oss_mods.c)
 
 
 def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
@@ -87,7 +88,7 @@ def recess_busy(fx_lanes=0, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
         s.press(FX)
         for j, name in enumerate(fx):
             s.press(BLACK[j])
-            for _ in range(FXPOS[name]):
+            for _ in range(RFXPOS[name]):
                 s.enc(6, 1, 200)
         s.press(HOME)
     s.press(PLAY, 400)

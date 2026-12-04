@@ -1383,14 +1383,20 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
             if (throw_mask >> (t - NTRACK) & 1u) { if (rcs.throw_to != 1u) sd = 1.0f; if (rcs.throw_to != 0u) sr = 1.0f; }
         }
 #endif
+        {
+        const uint32_t drv = q[S_DRIVE] != 0u;          /* (all held here: a store to the mix may not change them) */
+        const float dg = 1.0f / (0.7f + 0.3f * dr), iqn = qn > 0.0f ? 1.0f / qn : 0.0f;   /* (qn: 2 to a power: exact) */
+        const uint32_t cg = sc != 0.0f || sg != 0.0f;   /* (the chorus and grains sends: mostly none) */
+        float hx = ins_hold[t];
+        uint32_t hc = ins_cnt[t];
         for (i = 0; i < n; i++) {
             float x = bus0[t][i] + bus1[t][i];
-            if (q[S_DRIVE]) x = softclip(x * dr) * (1.0f / (0.7f + 0.3f * dr)) * 1.4f;
-            if (qn > 0.0f) x = (float)(int32_t)(x * qn + (x < 0.0f ? -0.5f : 0.5f)) / qn;
+            if (drv) x = softclip(x * dr) * dg * 1.4f;
+            if (qn > 0.0f) x = (float)(int32_t)(x * qn + (x < 0.0f ? -0.5f : 0.5f)) * iqn;
             if (hold > 1u) {                            /* LO-FI: a sample held for several */
-                if (ins_cnt[t] == 0u) { ins_hold[t] = x; ins_cnt[t] = hold; }
-                ins_cnt[t]--;
-                x = ins_hold[t];
+                if (hc == 0u) { hx = x; hc = hold; }
+                hc--;
+                x = hx;
             }
             if (extra) {                                /* the side (SWARM, RESONATOR, TEXTURE wide); TAPE: warm and dull */
                 float s = side_on[t] ? side0[t][i] + side1[t][i] : 0.0f;
@@ -1403,7 +1409,10 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
             }
             mixl[i] += x * gl;
             mixr[i] += x * gr;
-            snd_d[i] += x * sd; snd_r[i] += x * sr; snd_c[i] += x * sc; snd_g[i] += x * sg;
+            snd_d[i] += x * sd; snd_r[i] += x * sr;
+            if (cg) { snd_c[i] += x * sc; snd_g[i] += x * sg; }
+        }
+        ins_hold[t] = hx; ins_cnt[t] = hc;
         }
     }
 #ifdef RECESS
