@@ -87,6 +87,18 @@ void reslice_block(float *l, float *r, uint32_t n)
     uint32_t i, want = perf >> PF_RESLICE & 1u;
     if (want && !rs_held) rs_start();
     rs_held = want;
+    if (!want && rs_g < 0.001f) {                       /* (keeping only: the quick way) */
+        for (i = 0; i < n; i++) {
+            rs_acc += 0.5f * (l[i] + r[i]);
+            if ((rs_half ^= 1u) == 0u) {
+                float a = rs_acc * 0.5f * 127.0f;
+                rsb[rs_w] = (int8_t)(a > 127.0f ? 127 : a < -127.0f ? -127 : (int32_t)a);
+                if (++rs_w >= RSLEN) rs_w = 0;
+                rs_acc = 0.0f;
+            }
+        }
+        return;
+    }
     for (i = 0; i < n; i++) {
         float m = 0.5f * (l[i] + r[i]), y;
         rs_g += ((want ? 1.0f : 0.0f) - rs_g) * 0.008f;

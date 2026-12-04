@@ -1419,13 +1419,19 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
 #endif
     share();
 #ifdef RECESS
-    for (t = 0; t < NSEQ; t++) {                        /* (which lanes not sums one core mixes, as it runs their voice) */
-        uint32_t v = LV0 + t - NTRACK, j, ok;
-        own_c[t] = 0;
-        if (t < NTRACK || lin[t] || !q_ok[t] || !run_on[v] || VO[v].trk != t || (VO[v].dk_n && VO[v].dk_t != t)) continue;
-        for (ok = 1u, j = 0; j < NVO && ok; j++)
-            if (j != v && (run_on[j] || sounding(j)) && (VO[j].trk == t || (VO[j].dk_n && VO[j].dk_t == t))) ok = 0;
-        own_c[t] = (uint8_t)(ok ? run_on[v] : 0u);
+    {                                                   /* (which lanes not sums one core mixes, as it runs their voice: */
+        uint8_t w[NSEQ];                                /*  the ones only their own voice is heard on) */
+        for (t = 0; t < NSEQ; t++) w[t] = 0;
+        for (i = 0; i < NVO; i++) {
+            const voice_t *v = &VO[i];
+            if (!run_on[i] && !sounding(i)) continue;
+            w[v->trk % NSEQ]++;
+            if (v->dk_n && v->dk_t % NSEQ != v->trk % NSEQ) w[v->dk_t % NSEQ] = 2u;
+        }
+        for (t = 0; t < NSEQ; t++) {
+            uint32_t v = LV0 + t - NTRACK;
+            own_c[t] = (uint8_t)(t >= NTRACK && !lin[t] && q_ok[t] && w[t] == 1u && run_on[v] && VO[v].trk == t ? run_on[v] : 0u);
+        }
     }
     for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = snd_g[i] = 0.0f;
 #endif
