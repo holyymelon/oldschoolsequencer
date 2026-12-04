@@ -13,6 +13,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dock_ref:
+        description: "fm1-dock's branch to build against (holyymelon/fm1-dock)"
+        required: false
+        default: main
 
 permissions:
   contents: write                 # the build also lands on the branch "builds"
@@ -27,6 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: holyymelon/fm1-dock
+          ref: ${{ inputs.dock_ref || 'main' }}
           path: fm1-dock
       - uses: actions/setup-python@v5
         with:
