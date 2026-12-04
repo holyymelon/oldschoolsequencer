@@ -59,6 +59,7 @@ typedef struct {
 #ifdef RECESS
     uint8_t lkn, lkp[6], lkv[6];                        /* (RECESS: its step's locks, knob and value) */
     float lf1, lf2;                                     /* (its lane's filter) */
+    float ms[8], ly[6];                                 /* (a drum machine's own; the LAYER's: phase, level, fall, filter) */
 #endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */
@@ -758,6 +759,9 @@ static int tuned_by_note(uint32_t drum)                /* on a track: the note t
 {
     return drum != DR_HAT && drum != DR_OHAT && drum != DR_CLAP && drum != DR_CYMBAL;
 }
+#ifdef RECESS
+#include "rcs_drum.inc"                                 /* (RECESS's drum machines and the LAYER) */
+#endif
 static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
     uint32_t i, k, drum = q[D_DRUM] < DR_N ? q[D_DRUM] : DR_KICK, dk = q[D_DECAY];
@@ -767,6 +771,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 #ifdef RECESS
     float fg = 0.0f, fk = 1.0f, fbp, att = 1.0f, hold = 0.0f;
     uint32_t fon = 0, fty = 0;
+    if (IS_MACH(q[D_DRUM])) { run_machine(v, n, q, bus); return; }
 #endif
     if (drum == DR_KIT) {
         uint32_t pc = v->note % 12u;
@@ -783,6 +788,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         v->fb1 = v->fb2 = 0.0f;
 #ifdef RECESS
         v->lf1 = v->lf2 = 0.0f;
+        ly_start(v, q);
 #endif
     }
     if (!v->astage) return;
@@ -1005,6 +1011,11 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
             bus[i] += y * level;
         }
     }
+#ifdef RECESS
+    run_layer(v, n, q, bus, level);                     /* (the LAYER, under any drum) */
+    if (v->ly[1] >= 0.0004f) { /* (still sounding) */ }
+    else
+#endif
     if (v->aenv < 0.0005f && (drum != DR_SNARE || v->nenv < 0.0005f) && (drum != DR_CLAP || v->clock >= 1323.0f)) v->astage = 0;
     if (!(v->f[0] < 50.0f && v->f[0] > -50.0f) || !(v->f[1] < 50.0f && v->f[1] > -50.0f)) v->f[0] = v->f[1] = 0.0f;
     if (!(v->f[2] < 50.0f && v->f[2] > -50.0f) || !(v->f[3] < 50.0f && v->f[3] > -50.0f)) v->f[2] = v->f[3] = 0.0f;
@@ -1157,6 +1168,12 @@ uint32_t voice_lanes_on(void)                           /* (the tests: lanes sou
 {
     uint32_t i, n = 0;
     for (i = LV0; i < NVO; i++) n += VO[i].astage || VO[i].fresh;
+    return n;
+}
+uint32_t voice_lanes_weight(void)                       /* (the tests: the room they take) */
+{
+    uint32_t i, n = 0;
+    for (i = LV0; i < NVO; i++) if (VO[i].astage || VO[i].fresh) n += drum_weight(lanes[i - LV0].snd);
     return n;
 }
 #endif
@@ -1514,26 +1531,36 @@ static uint32_t take_voice(void)                         /* a free voice; else t
 
 
 #ifdef RECESS
-/* RECESS: at most 12 lanes sound at once (10, then 8, while the load guard eases: a block nearly over, or short of time
- * for a while). A hit past that takes the quietest's place (its last sample fading); if every other one only just
- * began, the softest of them and this one gives way: 0, this one is not played */
+/* RECESS: room for 12 classic drums at once (10, then 8, while the load guard eases: a block nearly over, or short of
+ * time for a while), each sound weighing what it costs (drum_weight: a classic 2, a SHAKER 1, CYMBALS 3, a LAYER 1
+ * more). A hit past that takes the quietest's place (its last sample fading); if every other one only just began,
+ * the softest of them and this one gives way: 0, this one is not played */
 static const uint8_t LANE_CAP[4] = {12, 12, 10, 8};
 static int lane_room(const voice_t *nv, float vel)
 {
-    uint32_t i, on = 0, q = NVO, f = NVO;
-    float lo = 1e9f, soft = 2.0f;
-    for (i = LV0; i < NVO; i++) {
+    uint32_t i, k, m = 0, on = 0, freed = 0, budget = LANE_CAP[guard_lvl & 3u] * 2u;
+    uint32_t need = drum_weight(lanes[(uint32_t)(nv - &VO[LV0]) % NLANE].snd), who[NLANE], w[NLANE];
+    float key[NLANE];
+    for (i = LV0; i < NVO; i++) {                       /* the others sounding: what they take; which could give way */
         const voice_t *v = &VO[i];
+        uint32_t wt;
         if (v == nv || !(v->astage || v->fresh)) continue;
-        on++;
-        if (v->fresh) { if (v->vel < soft) { soft = v->vel; f = i; } }
-        else if (v->loud < lo) { lo = v->loud; q = i; }
+        wt = drum_weight(lanes[i - LV0].snd);
+        on += wt;
+        if (v->fresh && v->vel >= vel) continue;        /* (one just begun, as hard or harder: it stays) */
+        for (k = m; k > 0u && key[k - 1u] > (v->fresh ? 10.0f + v->vel : v->loud); k--) { key[k] = key[k - 1u]; who[k] = who[k - 1u]; w[k] = w[k - 1u]; }
+        key[k] = v->fresh ? 10.0f + v->vel : v->loud; who[k] = i; w[k] = wt; m++;   /* (tails first, the quietest first) */
     }
-    if (on < LANE_CAP[guard_lvl & 3u]) return 1;
-    if (q == NVO) { if (f == NVO || vel <= soft) return 0; q = f; }
-    steal(&VO[q]);
-    VO[q].astage = VO[q].fstage = 0; VO[q].aenv = VO[q].fenv = 0.0f; VO[q].fresh = 0; VO[q].gate_left = 0;
-    for (i = 0; i < 6u; i++) VO[q].m1[i] = VO[q].m2[i] = 0.0f;
+    if (on + need <= budget) return 1;
+    for (k = 0; k < m && on + need > budget + freed; k++) freed += w[k];
+    if (on + need > budget + freed) return 0;           /* (no room to be made: this one gives way) */
+    for (i = 0; i < k; i++) {
+        voice_t *v = &VO[who[i]];
+        uint32_t j;
+        steal(v);
+        v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f; v->fresh = 0; v->gate_left = 0; v->ly[1] = 0.0f;
+        for (j = 0; j < 6u; j++) v->m1[j] = v->m2[j] = 0.0f;
+    }
     return 1;
 }
 #endif

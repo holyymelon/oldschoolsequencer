@@ -27,13 +27,19 @@ static const char *const RATIO_NAME[18] = {"0.5", "1", "1.41", "2", "2.76", "3",
                                            "11", "12", "14", "16"};
 const float FM_RATIO[18] = {0.5f, 1.0f, 1.41421f, 2.0f, 2.76f, 3.0f, 3.5f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f,
                             11.0f, 12.0f, 14.0f, 16.0f};
+#ifdef RECESS                                           /* (RECESS: the drum machines first on the knob; these after, CLASSIC) */
+static const char *const DRUM_NAME[DR_N] = {"CLASSIC KICK", "CLASSIC SNARE", "CLASSIC CLOSED HAT", "CLASSIC CLAP", "CLASSIC TOM",
+                                            "KIT", "CLASSIC OPEN HAT", "CLASSIC RIM", "CLASSIC COWBELL", "CLASSIC CYMBAL",
+                                            "CLASSIC FM BLIP", "CLASSIC METAL", "CLASSIC SHAKER", "CLASSIC CONGA", "CLASSIC BONGO",
+                                            "CLASSIC CLAVE", "CLASSIC TAMBOURINE", "CLASSIC 909 HAT", "CLASSIC 909 RIDE",
+                                            "CLASSIC 808 BOOM", "CLASSIC 80S SNARE", "CLASSIC BRUSH", "CLASSIC FELT KICK",
+                                            "CLASSIC RIDE BELL", "CLASSIC SKIN TOM",
+                                            "HATS", "SHAKER", "CYMBALS", "SNARE", "KICK", "CLAP", "TOM", "PERC"};
+static const char *const LAYER_NAME[LK_N] = {"NONE", "BODY", "NOISE", "CLICK", "METAL"};
+#else
 static const char *const DRUM_NAME[DR_N] = {"KICK", "SNARE", "CLOSED HAT", "CLAP", "TOM", "KIT", "OPEN HAT", "RIM", "COWBELL",
-                                            "CYMBAL", "FM BLIP", "METAL",
-#ifdef RECESS
-                                            "SHAKER", "CONGA", "BONGO", "CLAVE", "TAMBOURINE", "909 HAT", "909 RIDE", "808 BOOM",
-                                            "80S SNARE", "BRUSH", "FELT KICK", "RIDE BELL", "SKIN TOM",
+                                            "CYMBAL", "FM BLIP", "METAL"};
 #endif
-};
 #ifdef RECESS
 static const char *const LFILT_NAME[3] = {"LOW", "HIGH", "BAND"};
 static const char *const CHOKE_NAME[5] = {"NONE", "A", "B", "C", "D"};
@@ -115,6 +121,8 @@ static const sp_t SP_DRUMS[48] = {
 #ifdef RECESS
     L("FILTER", LFILT_NAME, 3), P("CUTOFF", SF_NUM), P("RESONANCE", SF_PCT), L("CHOKE", CHOKE_NAME, 5),
     P("PUMP", SF_PCT), {"MACROS", SF_ONOFF, 1, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},   /* (the machines' own: rcs_mach.c) */
+    L("LAYER", LAYER_NAME, LK_N), P("LEVEL", SF_PCT), P("TUNE", SF_NUM), P("DECAY", SF_NUM),
 #endif
 };
 
@@ -235,7 +243,11 @@ const sp_t *sound_param(uint32_t engine, uint32_t i)
     if (i >= NS) return &NONE;
     switch (engine) {
     case E_FM: p = &SP_FM[i - 16u]; break;
-    case E_DRUMS: p = &SP_DRUMS[i - 16u]; break;
+    case E_DRUMS:
+#ifdef RECESS
+        if ((p = mach_param(drum_ctx_now(), i)) != 0) return p;   /* (a machine lane on screen: its own knobs) */
+#endif
+        p = &SP_DRUMS[i - 16u]; break;
     case E_SWARM: p = &SP_SWARM[i - 16u]; break;
     case E_RESON: p = &SP_RESON[i - 16u]; break;
     case E_TEXTURE: p = &SP_TEXTURE[i - 16u]; break;
@@ -402,6 +414,8 @@ static const spage_t PG_LANE[] = {
     {"HIT", "SNAP: THE CLICK, THE NOISE, THE FM'S DEPTH. PUNCH: THE PITCH FALLING AT THE START. VELOCITY: HOW MUCH "
             "HARDER HITS ARE LOUDER", {D_SNAP, D_PUNCH, S_VELO, N_}, PIC_HIT},
 #ifdef RECESS
+    {"LAYER", "ONE MORE SOUND UNDER IT: BODY (A LOW THUMP), NOISE, CLICK OR METAL; ITS LEVEL, TUNE (PITCH, OR COLOUR) "
+              "AND DECAY", {D_LKIND, D_LLEVEL, D_LTUNE, D_LDECAY}, PIC_HIT},
     {"FILTER", "THE LANE'S FILTER: LOW (DARKER AS CUTOFF FALLS), HIGH (THINNER AS IT RISES) OR BAND; RESONANCE: A RING AT "
                "THE CUTOFF. FULLY OPEN IT COSTS NOTHING", {D_FTYPE, D_CUTOFF, D_RESO, N_}, PIC_HIT},
 #endif
@@ -414,7 +428,23 @@ static const spage_t PG_LANE[] = {
               "PUMP. MACROS: WHETHER HOME > MACROS MOVE IT", {D_CHOKE, D_PUMP, D_MACRO, N_}, PIC_SENDS},
 #endif
 };
-const spage_t *lane_pages(uint32_t *n) { *n = sizeof PG_LANE / sizeof PG_LANE[0]; return PG_LANE; }
+const spage_t *lane_pages(uint32_t *n)
+{
+#ifdef RECESS
+    if (IS_MACH(drum_ctx_now())) return mach_pages(drum_ctx_now(), n);   /* (a machine: its own three pages first) */
+#endif
+    *n = sizeof PG_LANE / sizeof PG_LANE[0];
+    return PG_LANE;
+}
+#ifdef RECESS
+const sp_t *drum_param(uint32_t drum, uint32_t i)       /* a lane's knob i, whichever lane is on screen */
+{
+    uint32_t was = drum_ctx_now();
+    const sp_t *p;
+    drum_ctx(drum); p = sound_param(E_DRUMS, i); drum_ctx(was);
+    return p;
+}
+#endif
 
 const spage_t *sound_pages(uint32_t engine, uint32_t *n)
 {
@@ -480,7 +510,8 @@ static const uint8_t DEF_FM[48] = {
     0, 80, 60, 50,   50, 0, 0, 0,
 };
 #ifdef RECESS
-static const uint8_t DEF_DRUMS[48] = {DR_KICK, 64, 60, 40, 40, 70, 0, 127, 0, 0, 127, 1};   /* (open, no choke, PUMP all, MACROS on) */
+static const uint8_t DEF_DRUMS[48] = {DR_KICK, 64, 60, 40, 40, 70, 0, 127, 0, 0, 127, 1,   /* (open, no choke, PUMP all, MACROS on) */
+                                      0, 0, 0, 0, 0, 0, LK_NONE, 0, 64, 40};   /* (a machine's knobs; no LAYER) */
 #else
 static const uint8_t DEF_DRUMS[48] = {DR_KICK, 64, 60, 40, 40, 70};
 #endif
@@ -678,8 +709,13 @@ static const kit_t KITS[] = {
                    {DR_COWBELL, 64, 50, 50, 0, 0, 74, 80, 10, 16, 0, 60, 40}, {DR_CYMBAL, 64, 90, 50, 50, 0, 66, 48, 0, 30, 0, 90, 70}}},
 };
 #define NKITS (sizeof KITS / sizeof KITS[0])
+#ifdef RECESS
+uint32_t kit_count(void) { return NKITS + mach_nkits(); }   /* (the 4 classic kits, then the machines') */
+const char *kit_name(uint32_t k) { return k < NKITS ? KITS[k].name : mach_kit_name(k - NKITS); }
+#else
 uint32_t kit_count(void) { return NKITS; }
 const char *kit_name(uint32_t k) { return KITS[k % NKITS].name; }
+#endif
 #ifdef RECESS
 /* RECESS's 16 lanes, most played first (black keys 1-8 mute them without SEL): each lane's drum from the kit's lane
  * of that drum, else a plain one (with the kit's CRUSH and LO-FI), and a little apart where it's a second of one */
@@ -720,6 +756,13 @@ void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)
     uint8_t row[KL_N];
     const uint8_t *l = row;
     uint32_t i;
+    if (k >= NKITS) {                                   /* a machines' kit */
+        for (i = 0; i < 16u; i++) snd[i] = DEF_COMMON[i];
+        snd[S_GRAINS] = 0;
+        sound_engine(snd, E_DRUMS);
+        mach_kit_sound(k - NKITS, lane, snd);
+        return;
+    }
     lane_row(k, lane, row);
 #else
     const uint8_t *l = KITS[k % NKITS].lane[lane % NLANE];

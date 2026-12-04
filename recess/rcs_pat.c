@@ -397,6 +397,25 @@ int set_save(uint32_t s)                                /* 0 kept; -1 the flash 
     return 0;
 }
 
+static int kscenes_get(void)                            /* the scenes' drum machine: as kept, or kept before the machines */
+{
+    uint8_t h[2];
+    uint32_t n, sc, t, k;
+    if (s_get(h, 2)) return -1;
+    n = (uint32_t)h[0] | (uint32_t)h[1] << 8;
+    if (n == sizeof kscenes) return s_get(kscenes, n);
+    if (n != NSCENE * (NLANE + NLANE * KSND_OLD + NKIT * 8u)) { kscene_init(); return s_get(0, n); }
+    for (sc = 0; sc < NSCENE; sc++) {                   /* (each lane's first 28 knobs; the rest as the lane has them) */
+        if (s_get(kscenes[sc].mute, NLANE)) return -1;
+        for (t = 0; t < NLANE; t++) {
+            if (s_get(kscenes[sc].snd[t], KSND_OLD)) return -1;
+            for (k = KSND_OLD; k < KSND; k++) kscenes[sc].snd[t][k] = k == D_LTUNE ? 64u : k == D_LDECAY ? 40u : 0u;
+        }
+        if (s_get(kscenes[sc].p, sizeof kscenes[sc].p)) return -1;
+    }
+    return 0;
+}
+
 int set_load(uint32_t s)                                /* 0 loaded; -1 none there (nothing changed) */
 {
     uint32_t l, p, n;
@@ -418,7 +437,7 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
         if (s_get(&i, 1) || i >= NKIT || s_get(&kit_slot[i], sizeof kit_slot[i])) goto bad;
     }
     for (p = 0; p < NKIT; p++) if (kit_own[p] == 0xFFu) kit_slot[p].type = 0;
-    if (s_getsec(mods, sizeof mods) || s_getsec(routes, sizeof routes) || s_getsec(kscenes, sizeof kscenes)) goto bad;
+    if (s_getsec(mods, sizeof mods) || s_getsec(routes, sizeof routes) || kscenes_get()) goto bad;
     if (s_get(&rsong_n, 1) || s_getsec(rsong, sizeof rsong)) goto bad;
     if (rsong_n > RSONG) rsong_n = RSONG;
     pool_used = 0;

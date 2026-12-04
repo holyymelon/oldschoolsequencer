@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "../src/oss.h"
 
 extern const hb_module_t hb_module;
@@ -115,8 +116,8 @@ static void until_step(uint32_t t, uint32_t st)         /* play on until sequenc
 
 int main(int argc, char **argv)
 {
-    static const uint8_t WANT[16] = {DR_KICK, DR_SNARE, DR_CLAP, DR_RIM, DR_HAT, DR_OHAT, DR_CYMBAL, DR_COWBELL,
-                                     DR_TOM, DR_TOM, DR_TOM, DR_KICK, DR_SNARE, DR_BLIP, DR_METAL, DR_SHAKER};
+    static const uint8_t WANT[16] = {DR_MKICK, DR_MSNARE, DR_MCLAP, DR_MPERC, DR_MHATS, DR_MHATS, DR_MCYMBAL, DR_MPERC,
+                                     DR_MTOM, DR_MTOM, DR_MTOM, DR_MKICK, DR_MSNARE, DR_MPERC, DR_MHATS, DR_MSHAKER};
     uint32_t l, s, h, ok, b0, i, most;
     if (argc > 1) outdir = argv[1];
     host.abi = HB_ABI; host.size = sizeof host;
@@ -134,7 +135,7 @@ int main(int argc, char **argv)
         ok &= lanes[l].snd[S_ENGINE] == E_DRUMS && lanes[l].snd[D_DRUM] == WANT[l] && stack_used(LN(l), KIND_RH) == 1u;
         for (s = 0; s < MAXSTEP; s++) ok &= lanes[l].note[s] > 127u;
     }
-    CHECK(ok, "16 lanes: KICK, SNARE, CLAP, RIM, HATS, CYMBAL, COWBELL, 3 TOMS, KICK, SNARE, BLIP, METAL, SHAKER; no steps");
+    CHECK(ok, "16 lanes, MICRO's drum machines: KICK, SNARE, CLAP, RIM, HATS, CYMBAL, WOOD, 3 TOMS, KICK, SNARE, BLIP, METAL, SHAKER; no steps");
     CHECK(lanes[8].snd[D_TUNE] < lanes[9].snd[D_TUNE] && lanes[9].snd[D_TUNE] < lanes[10].snd[D_TUNE], "the toms: low, mid, high");
     CHECK(lanes[12].snd[S_LEVEL] < lanes[1].snd[S_LEVEL], "SNARE 2 softer: a ghost");
     M.draw(1);
@@ -269,8 +270,8 @@ int main(int argc, char **argv)
     for (l = 0; l < NLANE; l++) { lanes[l].note[0] = 48u; lanes[l].vel[0] = (uint8_t)(60u + l * 4u); lanes[l].gate[0] = 4u; lanes[l].mute = 0; }
     seq_preview();
     btn(HB_BTN_PLAY);
-    for (i = 0, most = 0; i < 400u; i++) { run_ms(5.0); if (voice_lanes_on() > most) most = voice_lanes_on(); }
-    CHECK(most == 12u, "16 lanes hit together: 12 sound at most (%u)", most);
+    for (i = 0, most = 0, b0 = 0; i < 400u; i++) { run_ms(5.0); if (voice_lanes_weight() > most) most = voice_lanes_weight(); if (voice_lanes_on() > b0) b0 = voice_lanes_on(); }
+    CHECK(most <= 24u && b0 >= 12u, "16 lanes hit together: their room (24) never over (%u, %u of them)", most, b0);
     btn(HB_BTN_PLAY);
 
     /* 11. 64 steps: STEPS, OCT's pages, the keys there */
@@ -452,6 +453,7 @@ int main(int argc, char **argv)
             uint32_t r;
             if (d == DR_KIT) continue;
             lanes[8].snd[D_DRUM] = (uint8_t)d;
+            if (IS_MACH(d)) mach_defaults(lanes[8].snd, d);   /* (a machine: its first sound) */
             run_ms(d >= DR_SHAKER ? 300.0 : 100.0);
             esum = 0.0; dsum = 0.0; peak = 0;
             for (r = 0; r < 4u; r++) { voice_lane_hit(8, 48, r & 1u ? 70u : 120u); run_ms(r == 3u ? 1000.0 : 250.0); }
@@ -502,6 +504,8 @@ int main(int argc, char **argv)
     run_ms(3000.0);
     {
         int32_t dry, bus;
+        kit_load(0, 0);                                 /* (the 808 kit from here: these were written for it) */
+        run_ms(500.0);
         peak = 0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); dry = peak;
         run_ms(2500.0);
         btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 3u)) btn(HB_BTN_GLO);   /* (GLO > BUS: the KEY's place) */
@@ -714,6 +718,49 @@ int main(int argc, char **argv)
     enc(HB_ENC_KNOB3, 50); run_ms(50.0);
     CHECK(s == 20u && lanes[0].snd[S_LEVEL] > 60u && lanes[0].snd[S_LEVEL] < 80u, "SCENES: FADE from A (level %u) halfway to B: %u", s, lanes[0].snd[S_LEVEL]);
     M.draw(1); shot("scenes");
+
+    /* 25. the drum machines: every sound of theirs, soft and hard, sounds, stays clear of clipping and stops */
+    {
+        uint32_t i, loud = 0, quiet = 0, on = 0, bright = 0;
+        char path[512], nm[16];
+        FILE *f;
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        for (l = 0; l < NLANE; l++) lock_drop_lane(l);
+        cap_max = 44100u * 2u * 120u; cap = malloc(cap_max * sizeof *cap); cap_n = 0;
+        for (i = 0; i < mach_npresets(); i++) {
+            double ehard, esoft, bh, bs;
+            int32_t ph, ps;
+            uint32_t k;
+            lanes[15].snd[S_LEVEL] = 100u; lanes[15].snd[S_PAN] = 64u; lanes[15].snd[S_VELO] = 80u;
+            lanes[15].snd[S_DELAY] = lanes[15].snd[S_REVERB] = lanes[15].snd[S_CHORUS] = 0;
+            lanes[15].snd[S_DRIVE] = lanes[15].snd[S_CRUSH] = lanes[15].snd[S_LOFI] = 0;
+            lanes[15].snd[D_FTYPE] = 0; lanes[15].snd[D_CUTOFF] = 127u; lanes[15].snd[D_CHOKE] = 0; lanes[15].mute = 0;
+            mach_preset(lanes[15].snd, i);
+            run_ms(50.0);
+            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 64); run_ms(600.0); esoft = esum; bs = dsum; ps = peak;
+            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 127); run_ms(900.0); ehard = esum; bh = dsum; ph = peak;
+            for (k = 0; k < 2000u && voice_lane_on(15); k++) { uint32_t was = cap_n; run_ms(5.0); if (cap_n > was) cap_n = was; }
+            printf("  %-12s %-8s peak %5d / %5d, about %5.0f Hz soft, %5.0f hard%s\n", mach_preset_name(i),
+                   sound_value(E_DRUMS, D_DRUM, mach_preset_drum(i), nm), ps, ph,
+                   sqrt(bs / (esoft * 0.5 + 1.0)) * 44100.0 / 6.2832, sqrt(bh / (ehard * 0.5 + 1.0)) * 44100.0 / 6.2832,
+                   voice_lane_on(15) ? " STILL ON" : "");
+            if (ph > 32000) loud++;
+            if (ph < 1500 || esoft < 1e7) quiet++;
+            if (voice_lane_on(15)) on++;
+            if (!(ehard > esoft * 1.3 && bh / (ehard + 1.0) >= bs / (esoft + 1.0) * 0.75)) { bright++; printf("  (%s: energy x%.2f, brightness x%.2f)\n", mach_preset_name(i), ehard / (esoft + 1.0), (bh / (ehard + 1.0)) / (bs / (esoft + 1.0) + 1e-12)); }
+        }
+        snprintf(path, sizeof path, "%s/recess-machines.wav", outdir);
+        if ((f = fopen(path, "wb"))) {
+            uint32_t bytes = cap_n * 2u, v;
+            fwrite("RIFF", 1, 4, f); v = 36u + bytes; fwrite(&v, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f);
+            v = 16u; fwrite(&v, 4, 1, f); v = 1u | 2u << 16; fwrite(&v, 4, 1, f); v = 44100u; fwrite(&v, 4, 1, f);
+            v = 44100u * 4u; fwrite(&v, 4, 1, f); v = 4u | 16u << 16; fwrite(&v, 4, 1, f); fwrite("data", 1, 4, f); fwrite(&bytes, 4, 1, f);
+            fwrite(cap, 2, cap_n, f); fclose(f);
+        }
+        free(cap); cap = 0;
+        CHECK(!loud && !quiet && !on, "every drum machine sound: heard, clear of clipping, and over (%u loud, %u quiet, %u on)", loud, quiet, on);
+        CHECK(!bright, "harder hits louder and no duller (%u not)", bright);
+    }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");

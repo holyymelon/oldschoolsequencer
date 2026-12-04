@@ -79,7 +79,12 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
         for (t = 0; t < NLANE; t++) {
             lanes[t].mute = f <= 50u ? ka->mute[t] : kb->mute[t];
             for (k = 1; k < KSND; k++)                  /* (the engine stays DRUMS) */
+#ifdef RECESS
+                lanes[t].snd[k] = k == D_DRUM || k == S_PRESET || drum_param(f <= 50u ? ka->snd[t][D_DRUM] : kb->snd[t][D_DRUM], k)->fmt == SF_LIST
+                                ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])   /* (a machine's lists by its own knobs) */
+#else
                 lanes[t].snd[k] = k == D_DRUM || sound_param(E_DRUMS, k)->fmt == SF_LIST ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])
+#endif
                                 : (uint8_t)((ka->snd[t][k] * (100u - f) + kb->snd[t][k] * f + 50u) / 100u);
         }
         for (j = 0; j < NKIT; j++) {

@@ -374,7 +374,12 @@ static void pv_off(uint32_t i);
 static int env_is_morph(void);
 static uint32_t ed(void) { return on_kit() ? NTRACK + lane % NLANE : sel; }   /* what SEQ, EDIT, FX, ENV show: the track, or the lane */
 uint32_t ui_edit(void) { return ed(); }
+#ifdef RECESS
+static const char *drum_of(uint32_t l, char *b) { return lane_label(l, b); }   /* (its sound's name: TIGHT HAT, or the drum's) */
+static void lane_ctx(void) { drum_ctx(lanes[lane % NLANE].snd[D_DRUM]); }   /* (the knobs named as the lane on show has them) */
+#else
 static const char *drum_of(uint32_t l, char *b) { return sound_value(E_DRUMS, D_DRUM, lanes[l % NLANE].snd[D_DRUM], b); }
+#endif
 static char *who(char *p)                               /* "TRACK 3", or "LANE 2 SNARE" */
 {
     char b[16];
@@ -1594,8 +1599,16 @@ static uint32_t filled(uint32_t t) { return stack_used(t, KIND_RH) + stack_used(
 static uint32_t snd_pages(uint32_t t, const spage_t **pg)   /* a track's sound's pages */
 {
     uint32_t n, e = TR(t)->snd[S_ENGINE];
+#ifdef RECESS
+    uint32_t was = drum_ctx_now();
+    if (t >= NTRACK) drum_ctx(lanes[(t - NTRACK) % NLANE].snd[D_DRUM]);
+    *pg = t >= NTRACK ? lane_pages(&n) : sound_pages(e < E_N ? e : 0u, &n);
+    drum_ctx(was);
+    return n;
+#else
     *pg = t >= NTRACK ? lane_pages(&n) : sound_pages(e < E_N ? e : 0u, &n);
     return n;
+#endif
 }
 static uint32_t part_modules(uint32_t part)            /* a track: its steps, its modules, its sound's pages */
 {
@@ -2936,6 +2949,9 @@ static void tap_tempo(void)
 void ui_draw(uint32_t full)
 {
     uint32_t now = H->ms();
+#ifdef RECESS
+    lane_ctx();
+#endif
     if (sel < NTRACK && pic_track != sel) { pic_track = (uint8_t)sel; seq_preview(); }   /* (another track on show: its pictures) */
     if (now - scope_ms >= 55u) {                        /* the modulators, for their pictures */
         uint32_t m;
@@ -3581,6 +3597,17 @@ static void knob(uint32_t k, int32_t arg)
         uint32_t n, i = env_page(&n)->p[k & 3u], e = env_engine();
         int32_t v;
         if (i >= NS) break;
+#ifdef RECESS
+        if (i == D_DRUM) {                              /* (the machines first, then the classics; a machine: its first sound) */
+            uint32_t was = tr->snd[D_DRUM], nd = drum_step(was, arg);
+            if (nd != was) {
+                tr->snd[D_DRUM] = (uint8_t)nd;
+                if (IS_MACH(nd)) mach_defaults(tr->snd, nd); else tr->snd[S_PRESET] = 0;
+                drum_ctx(nd);
+            }
+            break;
+        }
+#endif
         v = clampi((int32_t)tr->snd[i] + arg, 0, sound_param(e, i)->hi);
         if (on_kit() && i == D_DRUM && v == DR_KIT) v = clampi(v + (arg > 0 ? 1 : -1), 0, DR_N - 1);   /* (a lane: one drum, never KIT) */
         if (on_kit() && i == D_DRUM && v == DR_KIT) v = (int32_t)tr->snd[i];
@@ -3750,9 +3777,29 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     case S_ENV: {                                       /* a factory sound for the chosen track, or a kit (the drum machine, here) */
         uint32_t np = sound_npresets(), nk = kit_count(), n;
         char b[48];
+#ifdef RECESS
+        if (on_kit() && !sel_held) {                    /* RECESS: the lane's sound, machine by machine */
+            uint8_t *snd = lanes[lane % NLANE].snd;
+            uint32_t npre = mach_npresets(), cur = snd[S_PRESET] >= MP_BASE && snd[S_PRESET] < MP_BASE + npre ? snd[S_PRESET] - MP_BASE : npre, nx;
+            if (cur == npre) {                          /* (not one of them now: from its machine's first, or the first) */
+                for (cur = 0; cur < npre && mach_preset_drum(cur) != snd[D_DRUM]; cur++) ;
+                nx = cur < npre ? cur : 0u;
+            } else nx = (uint32_t)clampi((int32_t)cur + arg, 0, (int32_t)npre - 1);
+            mach_preset(snd, nx);
+            drum_ctx(snd[D_DRUM]);
+            {
+                char d[16];
+                cat(cat(cat(cat(num(cat(b, "LANE "), lane % NLANE + 1u, 0), ": "), mach_preset_name(nx)), " / "),
+                    sound_value(E_DRUMS, D_DRUM, snd[D_DRUM], d));
+                toast(b);
+            }
+            break;
+        }
+#endif
         if (on_kit()) {                                 /* the kits, then none: the track plays its own sound again */
 #ifdef RECESS
-            int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk - 1);   /* (RECESS: the kits only, always a machine) */
+            int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk - 1);   /* (RECESS: SEL + PRESETS, the kits only) */
+            sel_used = 1u;
 #else
             int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk);
 #endif
@@ -4086,7 +4133,8 @@ void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
 #ifdef RECESS
-    if (rcs_event(ev, arg)) return;
+    lane_ctx();
+    if (rcs_event(ev, arg)) { lane_ctx(); return; }
 #endif
     switch (HB_EV_KIND(ev)) {
     case HB_EV_ENC: if (sel_held) sel_used = 1u; encoder(id, arg); break;

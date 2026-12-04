@@ -56,15 +56,36 @@ for later.
 
 | | |
 | --- | --- |
-| Voices | 12 at once; past that the quietest is cut |
-| Drum models | OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
+| Voices | Weighed: room for 12 classic drums at once (24 units); a classic drum takes 2, the machines their own (KICK, SHAKER, CLAP, PERC 1; HATS, SNARE, TOM 2; CYMBALS 3), a LAYER 1 more. Past that, the quietest tails are cut, then softer fresh hits |
+| Drum machines | 8 synthesised machines, each with 8 knobs of its own and 58 sounds between them (below) |
+| Drum models | The classics: OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
 | Filter | Per lane: TYPE (LOW, HIGH, BAND), CUTOFF, RESO; skipped when fully open; lockable |
 | Chokes | Groups A-D |
-| Layering | None |
+| Layering | One LAYER per lane, under any drum: BODY, NOISE, CLICK or METAL, with LEVEL, TUNE, DECAY |
 | Drum bus | COMPRESS, DRIVE, ATTACK, MIX |
 | PUMP | GLO > BUS: SOURCE (a lane, or a steady quarter pulse), DEPTH, RELEASE; each lane its own PUMP amount |
 | Effects | DELAY, REVERB, CHORUS; PERFORM's held STUTTER, REVERSE, HALF and RESLICE. No GRAINS, no SHIMMER |
 | RESLICE | Its own buffer: 2 s at 22 kHz, 8-bit (44 KB): a whole bar at 120 BPM and up, two beats slower. Held on PERFORM: the slices replay re-ordered in time (GLO > ORDER: SHUFFLE, BACKWARDS, STEPS, DICE); let go, it snaps back. If RAM runs short it shares STUTTER's buffer instead |
+
+### The drum machines
+
+DRUM's list starts with them; the older drums follow, named CLASSIC (CLASSIC KICK, CLASSIC 808 BOOM, ...). Each
+machine's 8 knobs: page 1 DRUM and the first three, page 2 the next four, page 3 the last and VELOCITY (how much a
+harder hit changes the sound: brighter, snappier, a little longer). Then LAYER, FILTER, MIX, FX and GROUP, as every lane.
+
+| Machine | Knobs | Sounds |
+| --- | --- | --- |
+| HATS | TUNE, DECAY, COLOUR, TYPE (METAL, NOISE, RING, FM), METAL, NOISE, RESONANCE, ATTACK | TIGHT HAT, CRISP HAT, DUST HAT, FM TICK, SOFT HAT, PEDAL HAT, OPEN HAT, WASHY OPEN, SIZZLE, CHIP HAT |
+| SHAKER | LENGTH, GRAINS, COLOUR, SHAKES (1-4), SPACING, ACCENT, SHELL, RESONANCE | SHAKER, TINY SHAKE, MARACA, SAND, BEADS, CABASA, GOURD, RATTLE |
+| CYMBALS | TUNE, DECAY, COLOUR, TYPE (SPLASH, BELL, CHINA, RIDE), SIZE, BELL, WASH, SHIMMER | TINY SPLASH, SPLASH, BELL TINK, RIDE BELL, CHINA, RIDE, MICRO CRASH, DARK WASH |
+| SNARE | TUNE, DECAY, SNARES, SNAP, TENSION, RATTLE, COLOUR, RING | SNAPPY, TIGHT SNARE, FAT SNARE, RIMMY, BRUSHED, PICCOLO, GHOST, ROOM SNARE |
+| KICK | TUNE, DECAY, DROP, SPEED, CLICK, SHAPE, BOOM, TIGHT | ROUND KICK, PUNCH KICK, SUB KICK, CLICKY, SOFT KICK, DIST KICK |
+| CLAP | DECAY, COLOUR, CLAPS (1-6), SPREAD, TAIL, RESONANCE, TUNE, ROOM | CLAP, TIGHT CLAP, BIG CLAP, FINGER SNAP, CROWD |
+| TOM | TUNE, DECAY, DROP, SPEED, SKIN, SHAPE, RING, CLICK | LOW TOM, MID TOM, HIGH TOM, SYNTH TOM, FLOOR TOM |
+| PERC | TUNE, DECAY, RATIO (0.5-11), DEPTH, DROP, SPEED, NOISE, SHAPE | RIM, WOOD, COWBELL, BLIP, CLAVE, BELL, ZAP, KNOCK |
+
+On a lane's ENV, PRESETS steps through the 58 sounds (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
+kit for all 16 lanes: the 4 classic kits (808, 909, IDM, LO-FI), then 4 of machines: MICRO, DUB, GLITCH, WOOD.
 
 ## Performing
 
@@ -169,6 +190,13 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 7 | A throw sends the lane's whole sound into the delay, the reverb or both (GLO > THROWS, in GRAINS' place) while held, on top of its dry sound; the echoes ring on after |
 | 7 | RESLICE is PERFORM's white key 10. It keeps the last 2 s of the mix at 22 kHz, 8 bits (43 KB, in the RAM GRAINS and SHIMMER used: they are not in RECESS); held, the last bar's 16ths replay re-ordered by ORDER (GLO > RESLICE): SHUFFLE, BACKWARDS, STEPS (each twice), DICE. The lanes play on underneath, unheard; let go and they are back, in time |
 | 7 | PERFORM's black-keys line shows the 16 lanes (filled: sounding) |
+| DRUMS | The drum machines replace nothing: the 24 older drums stay, as CLASSIC, after the machines in DRUM's list; sets made before keep theirs |
+| DRUMS | A fresh start (and a new set) is the MICRO kit: ROUND KICK, TIGHT SNARE, FINGER SNAP, RIM, TIGHT HAT, OPEN HAT, TINY SPLASH, WOOD; LOW, MID, HIGH TOM, CLICKY, GHOST, BLIP, FM TICK, TINY SHAKE (the lane order as before) |
+| DRUMS | PRESETS on ENV without SEL is the lane's sound now, not the kit; from a sound that is none of the 58, it starts at its machine's first |
+| DRUMS | VELOCITY (page 3) is the knob every lane had (how much velocity changes the loudness); on a machine it also reaches into the sound. At 0 every hit is the same |
+| DRUMS | A LAYER goes through the lane's filter, mix and FX with the drum and is choked with it; its TUNE is its own (not the lane's TUNE or the step's note) |
+| DRUMS | The machines' 8 knobs share the lane's sound slots (TUNE, DECAY, COLOUR and SNAP where a machine has them, so MACROS, scenes, locks and GENERATE's TUNE locks reach them); scenes fade them too |
+| DRUMS | The host test plays every machine sound soft and hard and checks each is heard, stays clear of clipping, stops, and that harder is louder and no duller; it writes `recess-machines.wav` locally only (not to the builds branch) |
 | 7 | At most 12 lanes sound at once; while the load guard eases (a block nearly over, or short of time for a while) 10, then 8. CPU after step 7, in fm1-emu's strict mode: 16 busy lanes 87-89 %, with FX 88-91 %; with everything on at once (every lane filtered and sent, the bus, PUMP, all four MACROS, every lane thrown, RESLICE held) 91-100 %, at most one block over, as PLAY starts (tools/strict/README.md) |
 
 ## Build order

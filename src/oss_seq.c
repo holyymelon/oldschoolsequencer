@@ -1898,7 +1898,7 @@ void seq_fresh(uint32_t beat)
     rcs_defaults();
     mod_defaults();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
-    kit_load(0, 0);
+    kit_load(0, kit_count() - mach_nkits());            /* (the drum machines' first kit, MICRO) */
     for (s = 0; s < 16u && beat; s++) {
         static const struct { uint8_t lane, vel; uint16_t on; } BEAT[] = {
             {0, 112, 0x1111u}, {1, 104, 0x1010u}, {4, 84, 0x5555u}, {4, 56, 0x2222u}, {5, 80, 0x8000u}, {12, 40, 0x0480u}};

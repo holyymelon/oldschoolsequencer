@@ -62,14 +62,22 @@ enum { FO_RATIO, FO_FINE, FO_LEVEL, FO_DECAY };
 enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH,   /* DRUMS */
 #ifdef RECESS                                           /* RECESS: a lane's filter, choke group, PUMP amount, MACROS on */
        D_FTYPE, D_CUTOFF, D_RESO, D_CHOKE, D_PUMP, D_MACRO,
+       D_M0, D_M1, D_M2, D_M3, D_M4, D_M5,              /* a drum machine's own knobs (recess/rcs_mach.c: each its meaning) */
+       D_LKIND, D_LLEVEL, D_LTUNE, D_LDECAY,            /* the LAYER: what, how loud, its pitch or colour, how long */
 #endif
 };
 enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL,   /* (HAT: closed) */
 #ifdef RECESS                                           /* RECESS: hand percussion, machine classics, acoustic-ish */
        DR_SHAKER, DR_CONGA, DR_BONGO, DR_CLAVE, DR_TAMB, DR_909HAT, DR_909RIDE, DR_BOOM, DR_80SNARE, DR_BRUSH, DR_FELT,
        DR_BELL, DR_SKIN,
+       DR_MHATS, DR_MSHAKER, DR_MCYMBAL, DR_MSNARE, DR_MKICK, DR_MCLAP, DR_MTOM, DR_MPERC,   /* the drum machines */
 #endif
        DR_N };
+#ifdef RECESS
+#define NMACH 8u                                        /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
+#define IS_MACH(d) ((d) >= DR_MHATS && (d) < DR_MHATS + NMACH)
+enum { LK_NONE, LK_BODY, LK_NOISE, LK_CLICK, LK_METAL, LK_N };   /* the LAYER's kinds */
+#endif
 enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_TIME };   /* TIME: an envelope's, 1 MS .. 30 S */
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
@@ -138,6 +146,7 @@ void voice_load(uint32_t pct);                          /* render: the last bloc
 uint32_t voice_busy(void);                              /* how many of the 10 voices sound now */
 #if defined RECESS && defined OSS_TEST
 uint32_t voice_lanes_on(void);
+uint32_t voice_lanes_weight(void);
 uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v);
 uint32_t voice_lane_on(uint32_t l);
 #endif
@@ -434,6 +443,25 @@ uint32_t kit_used(void);                                /* pool slots in use */
 int kit_load(uint32_t t, uint32_t kit);                 /* main loop: a kit's sounds on the lanes, the machine on track t */
 void kit_park(void);                                    /* main loop: no track is the machine (its lanes kept) */
 uint32_t kit_count(void);                               /* the factory kits (oss_sound.c) */
+#ifdef RECESS
+/* the drum machines (recess/rcs_mach.c): their knobs, pages, sounds and kits */
+const sp_t *mach_param(uint32_t drum, uint32_t i);      /* a machine's knob i, or 0 when it is the drums' own */
+const spage_t *mach_pages(uint32_t drum, uint32_t *n);  /* a machine lane's ENV pages */
+void drum_ctx(uint32_t drum);                           /* whose knobs sound_param names (the lane on screen) */
+uint32_t drum_ctx_now(void);
+uint32_t drum_step(uint32_t drum, int32_t arg);         /* the DRUM knob: the machines first, then the classics */
+void mach_defaults(uint8_t *snd, uint32_t drum);        /* a machine's first sound (its knobs and LAYER) */
+uint32_t mach_npresets(void);
+const char *mach_preset_name(uint32_t i);
+uint32_t mach_preset_drum(uint32_t i);
+void mach_preset(uint8_t *snd, uint32_t i);             /* a sound: the drum, its knobs, its LAYER (the mix kept) */
+uint32_t mach_nkits(void);
+const char *mach_kit_name(uint32_t k);
+void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd);
+const char *lane_label(uint32_t l, char *b);            /* a lane's name on the grid: its sound's, short */
+const sp_t *drum_param(uint32_t drum, uint32_t i);      /* (oss_sound.c) a knob of that drum's, whatever is on screen */
+#define MP_BASE 128u                                    /* S_PRESET of a machine sound: MP_BASE + its index */
+#endif
 const char *kit_name(uint32_t k);
 void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd); /* kit k's sound for a lane */
 uint32_t lane_of_note(uint32_t note);                   /* a General MIDI drum note's lane; NLANE: none */
@@ -543,7 +571,8 @@ typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END:
 #define SONG_END 4u
 extern scene_t scenes[NSCENE];
 #ifdef RECESS
-#define KSND 28u                                        /* (RECESS: with its filter, choke, PUMP, MACROS) */
+#define KSND 38u                                        /* (RECESS: with its filter, choke, PUMP, MACROS, machine, LAYER) */
+#define KSND_OLD 28u                                    /* (sets kept before the machines) */
 #else
 #define KSND 24u                                        /* a lane's sound in a scene: its first knobs (the common ones, the drum's) */
 #endif
