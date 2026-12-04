@@ -135,6 +135,13 @@ jobs:
           grep -E "render:|last crash|strikes" out/emu-log.txt || true
           grep -E "render:|last crash|strikes" out/emu-stress-log.txt || true
           python3 oss/tools/screens.py --boot fm1-dock/build/recess.fwsc out/recess-start.png
+      - name: The BLUETOOTH add-on in the emulator (sent in over the DIN jack; does RECESS's fm1-dock take it?)
+        if: steps.emu.outcome == 'success'
+        continue-on-error: true
+        working-directory: fm1-dock
+        run: |
+          python3 tools/dock.py emu --fwsc build/recess.fwsc --deploy build/modules/ble.dock --ms 40000 --out "$GITHUB_WORKSPACE/out/emu-ble"
+          grep -iE "ble|bluetooth|add|deploy|commit" "$GITHUB_WORKSPACE/out/emu-ble/log.txt" | head -30 || true
       - uses: actions/upload-artifact@v4
         with:
           name: screens
