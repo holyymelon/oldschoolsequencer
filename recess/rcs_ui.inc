@@ -524,3 +524,17 @@ static void rcs_glo_knob(uint32_t k, int32_t arg)
     }
     dirty = 1u;
 }
+
+/* (pages whose RECESS content comes with step 7) */
+static void rcs_glo_later(void)
+{
+    header(page == GP_GRAINS ? "GLO > THROWS" : "GLO > RESLICE");
+    pagedots(14, GP_N, page);
+    say_wrap(4, 30, "COMING WITH STEP 7.", C1, 38);
+}
+static void rcs_free(void)
+{
+    header("HOME > MACROS");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 30, "COMING WITH STEP 7.", C1, 38);
+}

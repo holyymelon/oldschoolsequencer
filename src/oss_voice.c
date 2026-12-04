@@ -1072,6 +1072,10 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     } else v->dr = 0.0f;
     v->pofs = v->dr + (t < NTRACK ? tape_p[t] : 0.0f);
     before = bus[t][n - 1u];
+#ifdef RECESS
+    (void)gate; (void)target; (void)sd;
+    run_drums(v, n, q, bus[t]);                         /* (RECESS: drums only; the synth engines are not in it) */
+#else
     switch (engine) {
     case E_FM: run_fm(v, n, q, gate, target, bus[t]); break;
     case E_DRUMS: run_drums(v, n, q, bus[t]); break;
@@ -1080,6 +1084,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     case E_CHIP: run_chip(v, n, q, gate, target, bus[t]); break;
     default: run_sub(v, n, q, gate, target, bus[t], sd, engine); break;
     }
+#endif
     v->last_y = bus[t][n - 1u] - before;
     if (engine != E_RESON) v->loud = v->aenv;
     if (v->astage == 3u && engine != E_FM && engine != E_DRUMS && engine != E_RESON && v->aenv * v->vel < 0.002f) {

@@ -55,6 +55,8 @@ static void rcs_poll(void);
 static const uint8_t *rcs_locked(uint32_t l, const uint8_t *own, uint8_t *b);
 static void rcs_glo_bus(void);
 static void rcs_glo_pump(void);
+static void rcs_glo_later(void);
+static void rcs_free(void);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -361,7 +363,11 @@ static void flush(uint32_t all)
 
 static uint32_t sel;
 static uint32_t lane;                                   /* the drum machine's lane chosen (SEQ: PRESETS; elsewhere: its key) */
+#ifdef RECESS
+static int on_kit(void) { return 1; }                   /* (RECESS: always the drum machine: the synth tracks' paths gone) */
+#else
 static int on_kit(void) { return sel == kit_track(); }
+#endif
 static void play_key(uint32_t t, uint32_t key, uint32_t vel);
 static void pv_off(uint32_t i);
 static int env_is_morph(void);
@@ -896,9 +902,14 @@ uint32_t ui_where(void) { return sec << 8 | page | (picking ? 1u << 16 : 0u); } 
 static void paint_home(void)
 {
 #ifdef RECESS
-    if (page == HP_TRACKS) { rcs_grid(); return; }
-    if (page == HP_ORACLE) { rcs_patterns(); return; }   /* (RECESS: PATTERNS in ORACLE's place) */
-    if (page == HP_SONG) { rcs_song(); return; }
+    if (page == HP_TRACKS) rcs_grid();
+    else if (page == HP_ORACLE) rcs_patterns();         /* (RECESS: PATTERNS in ORACLE's place) */
+    else if (page == HP_SONG) rcs_song();
+    else if (page == HP_PERFORM) paint_perform();
+    else if (page == HP_SCENES) paint_scenes();
+    else if (page == HP_GENERATE) paint_generate();
+    else rcs_free();
+    return;
 #endif
     if (page == HP_PERFORM) paint_perform();
     else if (page == HP_ORACLE) paint_oracle();
@@ -1183,7 +1194,7 @@ static void paint_seq(void)
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int h;
     uint32_t st;
-    if (on_kit()) { paint_kit_seq(); return; }
+    if (on_kit()) { paint_kit_seq(); return; }          /* (RECESS: always) */
     if (cursor >= len) cursor = len - 1u;
     h = first_held();
     st = h >= 0 ? (uint32_t)h : cursor;
@@ -2225,6 +2236,7 @@ static void paint_env(void)
         }
         break;
     }
+#ifndef RECESS
     case PIC_WAVE1: pic_wave(snd[A_WAVE1] & 3u, (float)snd[A_SHAPE1] / 127.0f, 0, 0.0f, 0.0f, 1.0f); break;
     case PIC_WAVE2: pic_wave(snd[A_WAVE2] & 3u, (float)snd[A_SHAPE2] / 127.0f, 0, 0.0f, 0.0f, 1.0f); break;
     case PIC_MIX: {
@@ -2250,15 +2262,18 @@ static void paint_env(void)
         say_r(PX + PW, PY + 16, (ALG_C[alg] >> k) & 1u ? "HEARD" : "MOVES ANOTHER", C1);
         break;
     }
+#endif
     case PIC_DRUM: case PIC_HIT: pic_decay(snd[D_DECAY], snd[D_DRUM] == DR_KICK || snd[D_DRUM] == DR_TOM || snd[D_DRUM] == DR_KIT, snd[D_PUNCH]); break;
     case PIC_FX: pic_fx(snd[S_DRIVE], snd[S_CRUSH]); break;
     case PIC_SENDS: pic_sends(snd); break;
+#ifndef RECESS
     case PIC_SWARM: pic_swarm(snd); break;
     case PIC_MODES: pic_modes(snd); break;
     case PIC_BANDS: pic_bands(snd); break;
     case PIC_TABLE: pic_table(snd); break;
     case PIC_MORPH: pic_morph(ed(), own); break;
     case PIC_CHIP: pic_chip(snd); break;
+#endif
     default: {
         char b[16];
         say(PX, PY + 10, "NOTE", C1);
@@ -2538,6 +2553,7 @@ static void paint_glo(void)
 #ifdef RECESS
     if (page == GP_KEY) { rcs_glo_bus(); return; }      /* (RECESS: the drum bus and PUMP in the KEY's and SHIMMER's places) */
     if (page == GP_SHIMMER) { rcs_glo_pump(); return; }
+    if (page == GP_GRAINS || page == GP_GPITCH) { rcs_glo_later(); return; }   /* (GRAINS' places: the throws, RESLICE) */
 #endif
     if (page == 0u) {
         static const char *const F[] = {"GLO", "NEXT PAGE", "SAVE HELD", "SAVE THE SET"};
@@ -3970,7 +3986,11 @@ static void button(uint32_t id, int down)
                 picking = 0;
             } else toast("COULD NOT SAVE IT");
             save_held = 1u; save_ms = H->ms(); save_done = 1u;   /* (let go: nothing more) */
+#ifdef RECESS
+        } else if (sel_held) toast(set_load(rset_cur) == 0 ? "BACK TO THE SET AS KEPT" : "NOTHING KEPT YET");
+#else
         } else if (sel_held) toast(seq_load() == 0 ? "BACK TO THE SAVED SET" : "NOTHING SAVED YET");
+#endif
         else { save_held = 1u; save_ms = H->ms(); save_done = 0; }
         break;
     case HB_BTN_ARP:
