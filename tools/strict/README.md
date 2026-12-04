@@ -17,6 +17,10 @@ Then, with the firmware and its symbols from `builds` (`oldschool.fwsc`, `oldsch
     OSS_SERIES=4000 tools/strict/run.py KIT_HEAVY 92000 strict          # the drum machine, four busy lanes (~4 min)
     OSS_PROF=prof.txt OSS_PROF_FROM=15500 tools/strict/run.py STRESS 19000 strict
     FW_SYMS=oldschool.syms tools/strict/prof.py prof.txt oldschool-module_02200000.syms 25
+    OSS_HEAVY=95 OSS_PROF=prof.txt OSS_PROF_FROM=69000 tools/strict/run.py RECESS_FX 81000 strict recess.fwsc
+    BASE=... FW_SYMS=recess.syms tools/strict/prof.py prof.txt.heavy recess-module_02200000.syms 25
+        # OSS_HEAVY: both cores while core 0 renders, prof.txt.render every block, prof.txt.heavy the blocks over 95 %
+        # (BASE: as run.py prints it; the module's code: recess-module.dis.gz)
     OSS_SERIES=2000 tools/strict/run.py RECESS_BUSY 32000 strict recess.fwsc   # RECESS: 16 busy lanes
     OSS_SERIES=4000 tools/strict/run.py RECESS_FX 88000 strict recess.fwsc     # and FX (PLAY at 67 s: read from 68 s)
     OSS_POKE=... (the same, with everything on: each lane's FILTER BAND at 60, RESONANCE 100, DELAY and REVERB 60; the bus's

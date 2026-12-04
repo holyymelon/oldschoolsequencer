@@ -102,6 +102,7 @@ jobs:
           for e in fm1-dock/build/modules/recess/*.elf; do
             [ -f "$e" ] && "$HOME/.jieli/toolchain/common/bin/objdump" -t "$e" > "out/recess-$(basename "$e" .elf).syms" || true
           done
+          gzip -c fm1-dock/build/modules/recess/module.dis > out/recess-module.dis.gz || true
           ls fm1-dock/build/modules/oldschool/ || true
           ls -la out
 

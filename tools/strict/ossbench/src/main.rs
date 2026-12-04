@@ -22,6 +22,14 @@ fn main() {
     let pfrom: u64 = std::env::var("OSS_PROF_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
     let mut h0: std::collections::HashMap<u32, u64> = Default::default();
     let mut h1: std::collections::HashMap<u32, u64> = Default::default();
+    // OSS_HEAVY=PCT (with OSS_PROF): the render blocks apart, both cores while core 0 renders: FILE.render every
+    // block, FILE.heavy the blocks over PCT % of their time. OSS_INRENDER=ADDR: the dock's in_render (run.py finds it)
+    let heavy: Option<u64> = std::env::var("OSS_HEAVY").ok().and_then(|v| v.parse().ok());
+    let inr_at: u32 = std::env::var("OSS_INRENDER").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
+    type H = std::collections::HashMap<u32, u64>;
+    let (mut b0, mut b1, mut r0, mut r1, mut k0, mut k1): (H, H, H, H, H, H) = Default::default();
+    let (mut nblk, mut nheavy, mut cyc_all, mut cyc_heavy, mut cyc_blk) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut lastb = m.soc.read32(st_at + 12);
     // OSS_POKE=ADDR:BYTE,...: bytes written once the module runs (1.5 s in)
     let mut pokes: Vec<(u32, u8)> = std::env::var("OSS_POKE").ok().map(|v| v.split(',').filter(|x| !x.is_empty()).map(|x| {
         let (a, b) = x.split_once(':').unwrap(); (u32::from_str_radix(a.trim_start_matches("0x"), 16).unwrap(), b.parse().unwrap()) }).collect()).unwrap_or_default();
@@ -35,6 +43,25 @@ fn main() {
             let d = m.soc.periph.cycles - c0;
             *h0.entry(m.cpu.pc).or_insert(0) += d;
             if let Some(c1) = &m.cpu1 { *h1.entry(c1.pc).or_insert(0) += d; }
+            if let Some(thr) = heavy {
+                if inr_at != 0 && (m.soc.read32(inr_at & !3) >> ((inr_at & 3) * 8)) & 0xff != 0 {
+                    *b0.entry(m.cpu.pc).or_insert(0) += d;
+                    if let Some(c1) = &m.cpu1 { *b1.entry(c1.pc).or_insert(0) += d; }
+                    cyc_blk += d;
+                }
+                let b = m.soc.read32(st_at + 12);
+                if b != lastb {
+                    lastb = b;
+                    nblk += 1;
+                    let hv = m.soc.read32(st_at + 4) as u64 * 100 >= thr * 139296;
+                    for (src, all, hvy) in [(&mut b0, &mut r0, &mut k0), (&mut b1, &mut r1, &mut k1)] {
+                        for (pc, w) in src.drain() { *all.entry(pc).or_insert(0) += w; if hv { *hvy.entry(pc).or_insert(0) += w; } }
+                    }
+                    cyc_all += cyc_blk;
+                    if hv { nheavy += 1; cyc_heavy += cyc_blk; }
+                    cyc_blk = 0;
+                }
+            }
         } else if let Err(e) = m.run(20_000) { eprintln!("halt: {e}"); break; }
         if every > 0 && m.soc.periph.ms() >= next {
             let worst = m.soc.read32(st_at + 8);
@@ -54,6 +81,15 @@ fn main() {
         let mut out = String::new();
         for (core, h) in [(0, &h0), (1, &h1)] { for (pc, w) in h.iter() { out += &format!("{core} {pc:08x} {w}\n"); } }
         std::fs::write(p, out).unwrap();
+        if heavy.is_some() {
+            for (ext, a, b) in [("render", &r0, &r1), ("heavy", &k0, &k1)] {
+                let mut out = String::new();
+                for (core, h) in [(0, a), (1, b)] { for (pc, w) in h.iter() { out += &format!("{core} {pc:08x} {w}\n"); } }
+                std::fs::write(format!("{p}.{ext}"), out).unwrap();
+            }
+            eprintln!("render blocks: {nblk}, {nheavy} over {}% of their time; core 0 in render, cycles a block: {} on average, {} in those",
+                      heavy.unwrap(), cyc_all / nblk.max(1), cyc_heavy / nheavy.max(1));
+        }
     }
     let bytes: Vec<u8> = (0..RAM_SIZE as u32 / 4).flat_map(|i| m.soc.read32(RAM_BASE + 4 * i).to_le_bytes()).collect();
     std::fs::write(&a[4], bytes).unwrap();
