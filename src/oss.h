@@ -204,14 +204,22 @@ void midi_live(uint32_t t, uint32_t key, uint32_t vel); /* main loop: a key on t
 
 /* module types, by kind (0: empty); new ones only ever go at the end (a saved set keeps the numbers) */
 enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY,
-       R_LIFE, R_CELLS, R_ANT, R_MAPS, R_BYTES, R_TOMBOLA, R_EVOLVE, R_SHADOW, R_BOUNCE, R_TUPLET, R_SIEVE, R_FRACTAL, R_NTYPES };
+       R_LIFE, R_CELLS, R_ANT, R_MAPS, R_BYTES, R_TOMBOLA, R_EVOLVE, R_SHADOW, R_BOUNCE, R_TUPLET, R_SIEVE, R_FRACTAL,
+#ifdef RECESS                                           /* RECESS's own (recess/rcs_mods.c) */
+       R_BREED, R_SPROUT, R_WANDER, R_STYLE,
+#endif
+       R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
        P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE, P_NTYPES };   /* (TWELVE last: passing it frees a KEY) */
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
        F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY,
-       F_DUCK, F_GROOVE, F_REPEAT, F_HOCKET, F_ACCENTS, F_SPEED, F_NTYPES };
+       F_DUCK, F_GROOVE, F_REPEAT, F_HOCKET, F_ACCENTS, F_SPEED,
+#ifdef RECESS
+       F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY,
+#endif
+       F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
 enum { L_OR, L_AND, L_XOR, L_NOT, L_FLIP, L_RN };       /* rhythm */
@@ -307,6 +315,7 @@ enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];
 uint32_t mod_pos(uint32_t kind, uint32_t type);         /* the pickers: in groups */
 uint32_t mod_at(uint32_t kind, uint32_t pos);
+uint32_t npick(uint32_t kind);                          /* the picker's places (RECESS: fewer than the types) */
 const char *mod_group(uint32_t kind, uint32_t pos, uint32_t *start, uint32_t *next);
 extern const char *const RLINK_NAME[L_RN], *const PLINK_NAME[L_PN], *const WHEN_NAME[W_N];
 extern track_t tracks[NTRACK];
@@ -334,6 +343,11 @@ typedef struct {
 } rcs_set_t;
 extern rcs_set_t rcs;
 void rcs_defaults(void);
+void rcs_generate(uint32_t style, uint32_t density, uint32_t wild);   /* main loop: the playing pattern anew (recess/rcs_gen.c) */
+extern const char *const GEN_STYLE[4];
+#define GEN_ST rcs.spare[0]                             /* (GENERATE's STYLE, DENSITY, WILD: kept with the set) */
+#define GEN_DEN rcs.spare[1]
+#define GEN_WILD rcs.spare[2]
 void bus_block(float *l, float *r, uint32_t n);         /* render: the lanes' sum, the drum bus (recess/rcs_fx.c) */
 void pump_block(uint32_t n);                            /* render: each lane's PUMP for this block (oss_voice.c) */
 extern float pumpg[NSEQ];

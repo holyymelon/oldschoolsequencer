@@ -17,6 +17,7 @@ void rcs_defaults(void)
     rcs.psrc = 0; rcs.pdepth = 0; rcs.prel = 40;
     rcs.throw_to = 0; rcs.order = 0;
     for (i = 0; i < sizeof rcs.spare; i++) rcs.spare[i] = 0;
+    GEN_DEN = 50; GEN_WILD = 20;
 }
 
 static float env, att_c, rel_c = 1.0f / (0.12f * 44100.0f);

@@ -124,10 +124,23 @@ static const char *const VOICE_NAME[4] = {"LOWEST", "SECOND", "THIRD", "HIGHEST"
 static const char *const BASS_NAME[4] = {"ROOT", "ROOT FIFTH", "OCTAVES", "WALKING"};
 static const char *const MOTIF_NAME[5] = {"A A' B A", "A A' A'' B", "A B A B", "A A B A'", "A B A' B'"};
 static const char *const CONTRAST_NAME[3] = {"UPSIDE DOWN", "BACKWARDS", "BOTH"};
+#ifdef RECESS
+static const char *const GROOVE_NAME[12] = {"54%", "58%", "62%", "66%", "71%", "TRIPLETS", "LAID BACK", "LOOSE",
+                                            "8TH SWING", "LAZY", "DRAG", "BROKEN"};
+#define GROOVE_HI 11
+#else
 static const char *const GROOVE_NAME[8] = {"54%", "58%", "62%", "66%", "71%", "TRIPLETS", "LAID BACK", "LOOSE"};
+#define GROOVE_HI 7
+#endif
 static const char *const GRACE_NAME[4] = {"FLAM", "DRAG", "ABOVE", "BELOW"};
 static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
+#ifdef RECESS
+static const char *const SHUFFLE_NAME[5] = {"PAIRS", "BEATS", "HALVES", "RANDOM", "CHOP"};
+#define SHUFFLE_HI 4
+#else
 static const char *const SHUFFLE_NAME[4] = {"PAIRS", "BEATS", "HALVES", "RANDOM"};
+#define SHUFFLE_HI 3
+#endif
 static const char *const CONNECT_NAME[4] = {"LINE", "FROM BELOW", "FROM ABOVE", "REPEAT"};
 static const char *const SHAPE_NAME[5] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS"};
 static const char *const ROOTKEY_NAME[13] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "THE KEY"};
@@ -163,6 +176,21 @@ static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"}
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
 /* the pickers' order: in groups (EMPTY first; TWELVE last, as passing it frees a KEY). A group starts where its
  * first type is; the names are the screen's */
+#ifdef RECESS                                           /* RECESS: its modules (docs/RECESS.md), its own last */
+static const uint8_t RH_ORDER[] = {R_NONE, R_STEPS,
+    R_EUCLID, R_TUPLET, R_SIEVE, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,  R_FOLLOW, R_CANON, R_REPLY, R_SHADOW,
+    R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA,  R_BREED, R_SPROUT, R_WANDER, R_STYLE};
+static const uint8_t PI_ORDER[] = {P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW};
+static const uint8_t FX_ORDER[] = {F_NONE,
+    F_CHANCE, F_SHIFT, F_MUTATE, F_CLIMB, F_MIRROR,  F_RULES, F_ERODE, F_FORM,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
+    F_RATCHET, F_ECHO, F_GRACE, F_STRUM, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
+    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY};
+static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {7, "CHANCE"},
+    {10, "FOLLOWING"}, {14, "GROWING"}, {18, "BOUNCING"}, {20, "LIVING"}},
+  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {5, "FOLLOWING"}},
+  FX_GROUP[] = {{1, "NOTES"}, {6, "RULES"}, {9, "ORDER"}, {14, "MORE NOTES"}, {22, "FEEL"}, {30, "DRUMS"}};
+#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 3u : 6u)
+#else
 static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
     R_EUCLID, R_TUPLET, R_SIEVE, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,  R_FOLLOW, R_CANON, R_REPLY, R_SHADOW,
     R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA};
@@ -179,9 +207,11 @@ static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN
     {10, "FOLLOWING"}, {14, "GROWING"}, {18, "BOUNCING"}},
   PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {7, "FOLLOWING"}, {13, "CHORDS"}, {17, "GROWING"}, {22, "SHAPES"}},
   FX_GROUP[] = {{1, "NOTES"}, {10, "RULES"}, {13, "ORDER"}, {18, "MORE NOTES"}, {28, "FEEL"}};
+#define NGROUP(kind) ((kind) == KIND_RH ? 6u : (kind) == KIND_PI ? 6u : 5u)
+#endif
 static const uint8_t *order_of(uint32_t kind, uint32_t *n)
 {
-    *n = kind == KIND_RH ? R_NTYPES : kind == KIND_PI ? P_NTYPES : F_NTYPES;
+    *n = kind == KIND_RH ? sizeof RH_ORDER : kind == KIND_PI ? sizeof PI_ORDER : sizeof FX_ORDER;
     return kind == KIND_RH ? RH_ORDER : kind == KIND_PI ? PI_ORDER : FX_ORDER;
 }
 uint32_t mod_pos(uint32_t kind, uint32_t type)          /* where a type is in its picker */
@@ -191,6 +221,7 @@ uint32_t mod_pos(uint32_t kind, uint32_t type)          /* where a type is in it
     for (i = 0; i < n; i++) if (o[i] == type) return i;
     return 0;
 }
+uint32_t npick(uint32_t kind) { uint32_t n; order_of(kind, &n); return n; }   /* the picker's places */
 uint32_t mod_at(uint32_t kind, uint32_t pos)            /* the type at a place in the picker */
 {
     uint32_t n;
@@ -199,7 +230,7 @@ uint32_t mod_at(uint32_t kind, uint32_t pos)            /* the type at a place i
 }
 const char *mod_group(uint32_t kind, uint32_t pos, uint32_t *start, uint32_t *next)   /* its group: name, first, the next's first */
 {
-    uint32_t n = kind == KIND_RH ? 6u : kind == KIND_PI ? 6u : 5u, g, tot;
+    uint32_t n = NGROUP(kind), g, tot;
     const uint8_t *o = order_of(kind, &tot);
     (void)o;
     for (g = n; g-- > 0u;) {
@@ -236,6 +267,14 @@ static const char *const HISTORY_NAME[9] = {"NOW", "1 PASS AGO", "2 PASSES", "3 
 #define K(n, lo, hi, def, fmt) {n, lo, hi, def, fmt, ROLE_NONE, 0}
 #define KR(n, lo, hi, def, fmt, role) {n, lo, hi, def, fmt, role, 0}
 #define KL(n, hi, def, list) {n, 0, hi, def, F_LIST, ROLE_NONE, list}
+#ifdef RECESS
+#define KTRK K("LANE", 0, 15, 0, F_TRACKN)              /* (the one it hears: RECESS's lanes) */
+static const char *const SPROUT_NAME[3] = {"BEATS", "OFFBEATS", "ANYWHERE"}, *const SPSEED_NAME[2] = {"ITS STEPS", "ONE HIT"};
+static const char *const FILL_NAME[4] = {"ROLL", "BUILD", "SCATTER", "RAMP"}, *const FEVERY_NAME[5] = {"FILL ONLY", "2 BARS", "4 BARS", "8 BARS", "16 BARS"};
+static const char *const WITHL_NAME[18] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "ALL", "ITS HALF"};
+#else
+#define KTRK K("TRACK", 0, 7, 0, F_TRACKN)
+#endif
 
 const mod_info_t RH_INFO[R_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
@@ -248,11 +287,11 @@ const mod_info_t RH_INFO[R_NTYPES] = {
                "ITS LENGTH IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK", 3,
      KP(K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY))},
     {"FOLLOW", "PLAYS WHEN ANOTHER TRACK PLAYS (WITH IT), OR ONLY WHEN IT DOESN'T (AGAINST)", 2,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), KL("MODE", 1, 0, WITH_NAME))},
+     KP(KTRK, KL("MODE", 1, 0, WITH_NAME))},
     {"CANON", "ANOTHER TRACK'S RHYTHM, DELAY 16THS LATER", 2,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("DELAY", 1, 64, 8, F_NUM))},
+     KP(KTRK, K("DELAY", 1, 64, 8, F_NUM))},
     {"REPLY", "ANSWERS ANOTHER TRACK: WHAT IT PLAYED A WHILE BACK, ONLY WHERE IT IS QUIET NOW", 2,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), KL("BACK", 3, 2, BACK_NAME))},
+     KP(KTRK, KL("BACK", 3, 2, BACK_NAME))},
     {"LIFE", "CONWAY'S GAME OF LIFE ON 8 ROWS OF 16, A GENERATION EACH PASS: ROW PLAYS. DIED OUT OR STUCK: SEEDED AGAIN", 3,
      KP(KL("RULE", 3, 0, LIFE_NAME), K("ROW", 1, 8, 4, F_NUM), KR("SEED", 5, 95, 35, F_PCT, ROLE_DENSITY))},
     {"CELLS", "A LINE OF CELLS, EACH PASS THE NEXT BY WOLFRAM'S RULE (90, 30, 110...): A CELL ALIVE PLAYS", 2,
@@ -283,6 +322,16 @@ const mod_info_t RH_INFO[R_NTYPES] = {
     {"FRACTAL", "A SMALL RHYTHM (SEED, ITS CELLS) MADE OF ITSELF AT EVERY SCALE. ACCENTS: IT PLAYS, LOUDER WHERE THE BIGGER "
                 "ONES AGREE. SPARSE: ONLY WHERE EVERY SCALE PLAYS (CANTOR'S DUST)", 4,
      KP(K("SEED", 1, 15, 5, F_NUM), K("CELLS", 2, 4, 3, F_NUM), K("DEPTH", 1, 4, 3, F_NUM), KL("MODE", 1, 1, FRAC_NAME))},
+#ifdef RECESS
+    {"BREED", "A CHILD OF ITS STEPS AND THE LANE WITH, EVERY N PASSES, A LITTLE MUTATED. LIKE (PAGE 2): THIS CHILD BREEDS ON", 4,
+     KP(KTRK, KR("MUTATE", 0, 100, 10, F_PCT, ROLE_WILD), K("EVERY", 1, 16, 2, F_NUM), K("LIKE", 0, 1, 0, F_OFFON))},
+    {"SPROUT", "FROM ITS STEPS (OR ONE HIT) A HIT MORE EVERY N PASSES, TO MOST; THEN PRUNED BACK, AND AGAIN", 4,
+     KP(K("EVERY", 1, 16, 1, F_NUM), KR("MOST", 10, 100, 50, F_PCT, ROLE_DENSITY), KL("WHERE", 2, 0, SPROUT_NAME), KL("SEED", 1, 0, SPSEED_NAME))},
+    {"WANDER", "ITS STEPS' HITS WANDER A STEP AT A TIME, NEVER FAR FROM HOME; PULL BRINGS THEM BACK", 4,
+     KP(KR("MOVES", 1, 4, 1, F_NUM, ROLE_WILD), KR("PULL", 0, 100, 30, F_PCT, ROLE_LOCK), K("RANGE", 1, 4, 2, F_NUM), K("EVERY", 1, 16, 1, F_NUM))},
+    {"STYLE", "LEARNS THE LANE'S STEPS (WHAT FOLLOWS WHAT) AND PLAYS NEW BARS IN THEIR STYLE, EVERY N PASSES", 3,
+     KP(K("MEMORY", 1, 4, 2, F_NUM), KR("WILD", 0, 100, 10, F_PCT, ROLE_WILD), K("EVERY", 1, 16, 2, F_NUM))},
+#endif
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
@@ -296,11 +345,11 @@ const mod_info_t PI_INFO[P_NTYPES] = {
     {"DRUNK", "EACH NOTE WANDERS A LITTLE UP OR DOWN FROM THE LAST, BETWEEN LOW AND HIGH", 4,
      KP(K("STEP", 1, 12, 2, F_NUM), KR("CHANCE", 0, 100, 80, F_PCT, ROLE_WILD), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE))},
     {"FOLLOW", "THE NOTE ANOTHER TRACK PLAYS NOW (OR LAST PLAYED), MOVED BY INTERVAL", 2,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("INTERVAL", -24, 24, -12, F_SIGNED))},
+     KP(KTRK, K("INTERVAL", -24, 24, -12, F_SIGNED))},
     {"CANON", "ANOTHER TRACK'S NOTES, DELAY 16THS LATER, MOVED BY SEMITONES", 3,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("DELAY", 1, 64, 8, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED))},
+     KP(KTRK, K("DELAY", 1, 64, 8, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED))},
     {"REPLY", "THE NOTES ANOTHER TRACK PLAYED A WHILE BACK, MOVED BY SEMITONES", 3,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), KL("BACK", 3, 2, BACK_NAME), K("SEMITONES", -24, 24, 0, F_SIGNED))},
+     KP(KTRK, KL("BACK", 3, 2, BACK_NAME), K("SEMITONES", -24, 24, 0, F_SIGNED))},
     {"CHORDS", "A CHORD PROGRESSION IN THE KEY (GLO), A CHORD EVERY BARS: ITS ROOT, THIRD, FIFTH, ONE AFTER ANOTHER, OR ALL", 5,
      KP(KL("PROGRESS", 7, 0, PROG_NAME), K("BARS", 1, 4, 1, F_NUM), KL("TONES", 5, 0, TONES_NAME), KL("VOICING", 2, 0, VOICING_NAME),
       K("OCTAVE", 1, 6, 3, F_NUM))},
@@ -332,7 +381,7 @@ const mod_info_t PI_INFO[P_NTYPES] = {
      KP(KL("STYLE", 3, 1, BASS_NAME), KR("LEAD-IN", 0, 100, 50, F_PCT, ROLE_WILD), K("OCTAVE", 1, 4, 2, F_NUM))},
     {"COUNTER", "A SECOND MELODY AGAINST ANOTHER TRACK, BY COUNTERPOINT: SWEET ON THE BEAT, NO PARALLEL FIFTHS. AGAINST: "
                 "HOW MUCH IT MOVES THE OTHER WAY", 3,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), KL("WHERE", 1, 0, BELOW_NAME), K("AGAINST", 0, 100, 70, F_PCT))},
+     KP(KTRK, KL("WHERE", 1, 0, BELOW_NAME), K("AGAINST", 0, 100, 70, F_PCT))},
     {"MOTIF", "THE FIRST NOTES YOU WROTE, DEVELOPED OVER A PHRASE: A AS WRITTEN, A' MOVED ALONG THE KEY, B UPSIDE DOWN OR "
               "BACKWARDS. BARS: PASSES A LETTER", 5,
      KP(K("LENGTH", 2, 8, 4, F_NUM), KL("SHAPE", 4, 0, MOTIF_NAME), K("MOVE", -4, 4, 2, F_SIGNED), K("BARS", 1, 4, 1, F_NUM),
@@ -394,19 +443,19 @@ const mod_info_t FX_INFO[F_NTYPES] = {
     {"STRUM", "A CHORD'S NOTES ONE AFTER ANOTHER, SPEED 48THS OF A STEP APART", 2,
      KP(K("SPEED", 1, 12, 3, F_NUM), KL("DIRECTION", 3, 0, STRUM_NAME))},
     {"SHUFFLE", "THE STEPS TRADE PLACES: IN PAIRS, BY BEATS, BY HALVES, OR AT RANDOM (A NEW ORDER EVERY N PASSES)", 2,
-     KP(KL("MODE", 3, 0, SHUFFLE_NAME), K("EVERY", 1, 16, 4, F_NUM))},
+     KP(KL("MODE", SHUFFLE_HI, 0, SHUFFLE_NAME), K("EVERY", 1, 16, 4, F_NUM))},
     {"CONNECT", "FILLS RESTS WITH NOTES LEADING TO THE NEXT ONE: A LINE, OR A STEP BELOW OR ABOVE IT", 2,
      KP(KR("AMOUNT", 0, 100, 50, F_PCT, ROLE_DENSITY), KL("STYLE", 3, 0, CONNECT_NAME))},
     {"DYNAMIC", "LOUDER AND SOFTER OVER THE PASS: RISING, FALLING, AN ARCH, A WAVE EACH BAR, OR THE BEATS", 2,
      KP(KL("SHAPE", 4, 2, SHAPE_NAME), K("DEPTH", 0, 100, 50, F_PCT))},
     {"MERGE", "ANOTHER TRACK'S NOTES PLAY HERE TOO, WITH THIS TRACK'S SOUND", 3,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("SEMITONES", -24, 24, 0, F_SIGNED), KR("CHANCE", 0, 100, 100, F_PCT, ROLE_DENSITY))},
+     KP(KTRK, K("SEMITONES", -24, 24, 0, F_SIGNED), KR("CHANCE", 0, 100, 100, F_PCT, ROLE_DENSITY))},
     {"TIDES", "LOUDER WHEN ANOTHER TRACK HAS BEEN BUSY (OVER THE LAST 16THS), SOFTER WHEN IT HAS BEEN QUIET", 3,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("OVER", 4, 64, 16, F_NUM), K("DEPTH", 0, 100, 60, F_PCT))},
+     KP(KTRK, K("OVER", 4, 64, 16, F_NUM), K("DEPTH", 0, 100, 60, F_PCT))},
     {"GHOSTS", "QUIET NOTES IN THE RESTS: THE LAST NOTE AGAIN, SOFT AND SHORT", 3,
      KP(KR("CHANCE", 0, 100, 30, F_PCT, ROLE_DENSITY), K("VELOCITY", 5, 80, 30, F_NUM), K("OCTAVE", -2, 2, 0, F_SIGNED))},
     {"KEYED", "FOLLOWS ANOTHER TRACK'S KEY: WRITTEN AROUND ROOT, MOVED TO WHERE ITS LAST NOTE IS", 2,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("ROOT", 0, 11, 0, F_ROOT))},
+     KP(KTRK, K("ROOT", 0, 11, 0, F_ROOT))},
     {"PHASE", "THE TIMING DRIFTS SLOWLY LATER AND BACK, OVER DRIFT PASSES (STEVE REICH)", 2,
      KP(K("DRIFT", 1, 64, 8, F_NUM), K("DEPTH", 0, 24, 12, F_STEP48))},
     {"HARMONY", "ADDS NOTES IN THE KEY (GLO) ABOVE OR BELOW EACH NOTE: A THIRD, A FIFTH, A CHORD...", 3,
@@ -421,22 +470,34 @@ const mod_info_t FX_INFO[F_NTYPES] = {
     {"XY", "THE STEPS AS A GRID, WIDTH WIDE: PLAYED DOWN ITS COLUMNS, AS A SNAKE, BY DIAGONALS OR ROUND A SPIRAL", 2,
      KP(K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 3, 0, XY_NAME))},
     {"DUCK", "SOFTER (OR GONE) WHEN ANOTHER TRACK HITS, BACK OVER LENGTH 16THS: A SIDECHAIN, ON THE NOTES", 4,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM))},
+     KP(KTRK, K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM))},
     {"GROOVE", "SWING AND FEEL FOR THIS TRACK: EACH SECOND 16TH LATER (54% TO 71%, TRIPLETS), LAID BACK, OR LOOSE", 2,
-     KP(KL("STYLE", 7, 0, GROOVE_NAME), K("AMOUNT", 0, 100, 100, F_PCT))},
+     KP(KL("STYLE", GROOVE_HI, 0, GROOVE_NAME), K("AMOUNT", 0, 100, 100, F_PCT))},
     {"REPEAT", "BEAT REPEAT: AT START, A SLICE OF WHAT PLAYS, AGAIN AND AGAIN FOR LENGTH BEATS; SHRINK: EACH TIME HALF AS "
                "LONG. PITCH, FADE: EACH TIME. WHEN EVERY 4: A FILL", 6,
      KP(KL("SLICE", 4, 1, SLICE_NAME), KL("START", 4, 2, START_NAME), K("LENGTH", 1, 16, 2, F_NUM), K("SHRINK", 0, 1, 0, F_OFFON),
       K("PITCH", -12, 12, 0, F_SIGNED), K("FADE", 0, 100, 0, F_PCT))},
     {"HOCKET", "TRACKS TAKE TURNS AT TRACK'S LINE: SPLIT INTO OF PARTS, THIS ONE PLAYS PART. ON TRACK ITSELF: THE OTHER "
                "TURNS ARE HEARD, NOT PLAYED", 4,
-     KP(K("TRACK", 0, 7, 0, F_TRACKN), K("PART", 1, 4, 1, F_NUM), K("OF", 2, 4, 2, F_NUM), KL("TURNS", 4, 0, TURNS_NAME))},
+     KP(KTRK, K("PART", 1, 4, 1, F_NUM), K("OF", 2, 4, 2, F_NUM), KL("TURNS", 4, 0, TURNS_NAME))},
     {"ACCENTS", "ACCENTS OF ITS OWN: PULSES SPREAD OVER LENGTH STEPS, COUNTED ON AND ON, SO 3 OR 5 PULL AGAINST THE BAR. "
                 "THE REST SOFTER BY DEPTH", 4,
      KP(K("LENGTH", 2, 16, 3, F_NUM), K("PULSES", 1, 16, 1, F_NUM), K("DEPTH", 0, 100, 50, F_PCT), K("SHIFT", 0, 15, 0, F_NUM))},
     {"SPEED", "THE TRACK AT ANOTHER SPEED, STILL IN TIME WITH THE REST: HALF, DOUBLE, DOTTED, TRIPLETS, QUARTER. WHEN: "
               "SOMETIMES, EVERY NTH PASS, OR A FILL", 1,
      KP(KL("SPEED", 4, 0, SPEED_NAME))},
+#ifdef RECESS
+    {"FILL", "A FILL AT THE END OF EVERY N BARS (AND WHILE FILL): A ROLL, A BUILD, SCATTERED, OR A RAMP OF DOUBLES", 4,
+     KP(KL("KIND", 3, 0, FILL_NAME), KL("EVERY", 4, 2, FEVERY_NAME), K("STEPS", 2, 16, 4, F_NUM), KR("AMOUNT", 0, 100, 70, F_PCT, ROLE_DENSITY))},
+    {"RECALL", "REMEMBERS ITS LAST PASSES; NOW AND THEN ONE COMES BACK FOR A WHILE", 3,
+     KP(KR("CHANCE", 0, 100, 25, F_PCT, ROLE_WILD), K("MEMORY", 2, 8, 4, F_NUM), K("HOLD", 1, 4, 1, F_NUM))},
+    {"PREY", "CHASES THE LANE WITH: PLAYS A FEW STEPS AFTER IT, AND GETS OUT OF ITS WAY", 3,
+     KP(KL("WITH", 17, 0, WITHL_NAME), K("DELAY", 1, 4, 1, F_NUM), KR("CHANCE", 0, 100, 60, F_PCT, ROLE_DENSITY))},
+    {"FLOCK", "MOVES WITH THE FLOCK: A LONE HIT SLIDES TO WHERE THE OTHERS PLAY; SPACE: NOT INTO A CROWD", 3,
+     KP(KL("WITH", 17, 16, WITHL_NAME), KR("PULL", 0, 100, 40, F_PCT, ROLE_WILD), K("SPACE", 0, 100, 20, F_PCT))},
+    {"TERRITORY", "KEEPS OUT OF THE OTHERS' STEPS, AND CLAIMS EMPTY GROUND", 3,
+     KP(KL("WITH", 17, 16, WITHL_NAME), K("KEEP OUT", 0, 100, 70, F_PCT), KR("CLAIM", 0, 100, 15, F_PCT, ROLE_DENSITY))},
+#endif
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -544,7 +605,7 @@ static int is_hit(const disp_t *d) { return d->kind == K_WRITTEN || d->kind == K
 
 static uint32_t heard_at(const ctx_t *c, uint32_t x, uint32_t back)   /* what track x played back 16ths ago */
 {
-    x %= NTRACK;
+    x = HX(x);
     if (c->preview) {                                   /* not playing: its last pass, as the screens show it */
         uint32_t lx = track_len(x);
         const disp_t *d = &disp[x][(c->st + lx * (back / lx + 1u) - back) % lx];
@@ -557,7 +618,7 @@ static uint32_t heard_at(const ctx_t *c, uint32_t x, uint32_t back)   /* what tr
 static uint32_t heard_note(const ctx_t *c, uint32_t x, uint32_t back, int32_t by)   /* a note, never a rest */
 {
     uint32_t p = heard_at(c, x, back);
-    if (p > 127u) p = last_pitch[x % NTRACK];
+    if (p > 127u) p = last_pitch[HX(x)];
     return clamp_note((int32_t)p + by);
 }
 uint32_t mod_heard(const ctx_t *c, uint32_t x, uint32_t back) { return heard_at(c, x, back); }
@@ -784,7 +845,7 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
     case R_FOLLOW: {
         uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0);
         o.hit = (uint8_t)((heard_at(c, x, 0) <= 127u) ^ (KN(c, s, KIND_RH, 1) != 0));
-        o.vel = c->preview ? 100u : heard_vel[x % NTRACK];
+        o.vel = c->preview ? 100u : heard_vel[HX(x)];
         break;
     }
     case R_CANON: o.hit = (uint8_t)(heard_at(c, (uint32_t)KN(c, s, KIND_RH, 0), (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u); break;
@@ -793,7 +854,11 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
         o.hit = (uint8_t)(heard_at(c, x, BACK_16[(uint32_t)KN(c, s, KIND_RH, 1) % 4u]) <= 127u && heard_at(c, x, 0) > 127u);
         break;
     }
+#ifdef RECESS
+    default: if (!rcs_rh(c, s, &o)) rh_more(c, s, &o); break;
+#else
     default: rh_more(c, s, &o); break;
+#endif
     }
     return o;
 }
@@ -889,7 +954,12 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
 }
 
 /* ---- FX ---- */
+#ifdef RECESS
+int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_REPEAT || type == F_HOCKET
+                                        || type == F_FILL || type == F_RECALL || type == F_PREY || type == F_FLOCK || type == F_TERRITORY; }
+#else
 int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_ARP || type == F_REPEAT || type == F_HOCKET; }
+#endif
 int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE || type == F_XY; }
 
 static uint32_t reg16(const slot_t *s) { return (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8; }
@@ -1006,6 +1076,9 @@ void slot_pass(ctx_t *c, uint32_t kind, slot_t *s)
         for (i = 0; i < len; i++) s->notes[i] = (uint8_t)i;
         for (i = len - 1u; i > 0u; i--) { uint32_t j = rnd() % (i + 1u); uint8_t x = s->notes[i]; s->notes[i] = s->notes[j]; s->notes[j] = x; }
     }
+#ifdef RECESS
+    rcs_pass(c, kind, s);                               /* (RECESS's modules; SHUFFLE's CHOP) */
+#endif
 }
 
 /* RULES: is this step one the rule judges, and what does it say */
@@ -1268,10 +1341,10 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
     case F_MERGE: {
         uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), p = heard_at(c, x, 0);
         note_t nt = {0, 100u, 24u, 0, 0, 0, 0};
-        if (x % NTRACK == c->t || p > 127u || n->n >= MAXN) break;
+        if (HX(x) == c->t || p > 127u || n->n >= MAXN) break;
         if (c->preview ? KN(c, s, KIND_FX, 2) < 50 : !chance((uint32_t)KN(c, s, KIND_FX, 2))) break;
         nt.pitch = (uint8_t)clamp_note((int32_t)p + KN(c, s, KIND_FX, 1));
-        nt.vel = c->preview ? 100u : heard_vel[x % NTRACK];
+        nt.vel = c->preview ? 100u : heard_vel[HX(x)];
         if (n->n) nt.flags = N_POLY;                    /* with this track's own: a voice of its own */
         n->nt[n->n++] = nt;
         break;
@@ -1378,7 +1451,11 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         }
         break;
     }
+#ifdef RECESS
+    default: if (!rcs_fx(c, s, n)) fx_chord(c, s, n); break;
+#else
     default: fx_chord(c, s, n); break;
+#endif
     }
 }
 

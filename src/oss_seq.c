@@ -106,8 +106,8 @@ static void key_now_set(void)                           /* the key now: GLO's, w
         last_root = key_now; last_mood = mood_now;
     }
 }
-uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];
-uint32_t heard_cnt[NTRACK];
+uint8_t heard[NHR][NHEARD], heard_vel[NHR];
+uint32_t heard_cnt[NHR];
 
 /* ---- slots ---- */
 const mod_info_t *slot_info(uint32_t kind, uint32_t type)
@@ -240,14 +240,18 @@ int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i)
 static void listen_default(slot_t *s, uint32_t kind, uint32_t t)   /* a module hearing another track: the one before */
 {
     const mod_info_t *mi = slot_info(kind, s->type);
+#ifdef RECESS
+    if (mi->np && mi->p[0].fmt == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t > NTRACK ? t - NTRACK - 1u : 1u));   /* (the lane above) */
+#else
     if (mi->np && mi->p[0].fmt == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t ? t - 1u : 1u));
+#endif
 }
 
 static void slot_defaults(slot_t *s, uint32_t kind, uint32_t type)
 {
     const mod_info_t *mi = slot_info(kind, type);
     uint32_t i;
-    for (i = 0; i < MAXSTEP / 8u; i++) s->bits[i] = 0;
+    for (i = 0; i < sizeof s->bits; i++) s->bits[i] = 0;
     for (i = 0; i < MAXSTEP; i++) s->notes[i] = REST;
     for (i = 0; i < 8u; i++) s->p[i] = 0;
     for (i = 0; i < mi->np; i++) *cell(s, i) = (uint8_t)(mi->p[i].def - mi->p[i].lo);
@@ -1108,7 +1112,7 @@ static void track_tick(uint32_t t, float last)
     track_t *tr = TR(t);
     uint32_t div, st, pass, i, out, kit = kit_track();
     static step_out_t o;
-    if (t < NTRACK) heard[t][tick_n % NHEARD] = REST;
+    if (t < NHR) heard[t][tick_n % NHEARD] = REST;
     if (tr->len != set_len[t]) {                        /* the steps knob turned: now, not at the next pass */
         take_len(t);
         if (stp[t] >= cur_len[t]) stp[t] = 0;
@@ -1138,7 +1142,7 @@ static void track_tick(uint32_t t, float last)
             if (rec_skip[t] && rec_skip[t] - 1u == k % len) { rec_skip[t] = 0; continue; }   /* (played as it was recorded) */
 #endif
             last_pitch[t] = o.n.nt[0].pitch;
-            if (t < NTRACK && !said) {
+            if (t < NHR && !said) {
                 heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;   /* (muted or not: others may follow it) */
                 heard_vel[t] = o.n.nt[0].vel;
                 heard_cnt[t]++; said = 1u;
@@ -1218,7 +1222,7 @@ static void restart(void)
     for (t = 0; t < NSEQ; t++) {
         uint32_t i;
         stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t);
-        if (t < NTRACK) { for (i = 0; i < NHEARD; i++) heard[t][i] = REST; heard_cnt[t] = 0; }
+        if (t < NHR) { for (i = 0; i < NHEARD; i++) heard[t][i] = REST; heard_cnt[t] = 0; }
     }
     mods_reset();
     walk_off = 0; walk_mood = 0xFFu; was_on = 0;

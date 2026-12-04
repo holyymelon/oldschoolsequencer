@@ -57,6 +57,7 @@ static void rcs_glo_bus(void);
 static void rcs_glo_pump(void);
 static void rcs_glo_later(void);
 static void rcs_free(void);
+static void rcs_gen_page(void);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -907,7 +908,7 @@ static void paint_home(void)
     else if (page == HP_SONG) rcs_song();
     else if (page == HP_PERFORM) paint_perform();
     else if (page == HP_SCENES) paint_scenes();
-    else if (page == HP_GENERATE) paint_generate();
+    else if (page == HP_GENERATE) rcs_gen_page();
     else rcs_free();
     return;
 #endif
@@ -1426,11 +1427,11 @@ static void paint_slots(void)
     switch (what) {
     case PG_EMPTY: {
         char b[240], *q = cat(b, "NOTHING HERE. TURN PRESETS TO PUT ONE OF ");
-        q = num(q, ntypes(kind) - 1u, 0);
+        q = num(q, npick(kind) - 1u, 0);
         q = cat(q, " MODULES IN THIS SLOT: ");
-        for (i = 1; i < ntypes(kind); i++) {
-            if (q - b > 170) { q = cat(q, "AND "); q = num(q, ntypes(kind) - i, 0); cat(q, " MORE."); break; }
-            q = cat(q, slot_info(kind, i)->name); q = cat(q, i + 1u < ntypes(kind) ? ", " : ".");
+        for (i = 1; i < npick(kind); i++) {
+            if (q - b > 170) { q = cat(q, "AND "); q = num(q, npick(kind) - i, 0); cat(q, " MORE."); break; }
+            q = cat(q, slot_info(kind, mod_at(kind, i))->name); q = cat(q, i + 1u < npick(kind) ? ", " : ".");
         }
         say_wrap(4, y, b, C1, 38);
         break;
@@ -3767,9 +3768,9 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             if (flick >= 3 || flick <= -3) {            /* a flick: the next group's first (back: this one's, or the last's) */
                 uint32_t b0, b1;
                 flick = 0;
-                if (arg > 0) ty = (int32_t)(g1 < ntypes(kind) ? g1 : at);
+                if (arg > 0) ty = (int32_t)(g1 < npick(kind) ? g1 : at);
                 else { mod_group(kind, at > g0 ? at : g0 ? g0 - 1u : 0u, &b0, &b1); ty = (int32_t)(at > g0 ? g0 : b0); }
-            } else ty = clampi((int32_t)at + arg, 0, (int32_t)ntypes(kind) - 1);   /* EMPTY at the left end */
+            } else ty = clampi((int32_t)at + arg, 0, (int32_t)npick(kind) - 1);   /* EMPTY at the left end */
             gn = mod_group(kind, (uint32_t)ty, &g0, &g1);
             ty = (int32_t)mod_at(kind, (uint32_t)ty);
             if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
@@ -3886,7 +3887,11 @@ static void button(uint32_t id, int down)
     if (!down) {
         if (id == HB_BTN_SEL) {
             sel_held = 0; clip_has = 0;
+#ifdef RECESS
+            if (0) {                                    /* (RECESS: its own GENERATE, recess/rcs_ui.inc) */
+#else
             if (sec == S_HOME && page == HP_GENERATE && !sel_used) {   /* GENERATE: SEL alone builds */
+#endif
                 char b[32];
                 gen_build_all();
                 cat(cat(b, "BUILT: "), STYLE_NAME[gen.style % GS_N]);

@@ -388,9 +388,17 @@ static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's con
     }
     if (kind == HB_EV_BTN_DOWN && id == HB_BTN_PLAY && !running && set.song_on && rsong_n) song_start();   /* (then PLAY, as ever) */
     if (kind == HB_EV_BTN_UP && id == HB_BTN_SEL) {
-        uint32_t load = pats && sel_held && !sel_used;
+        uint32_t load = pats && sel_held && !sel_used, gen = sec == S_HOME && page == HP_GENERATE && sel_held && !sel_used;
         rclip = 0xFFu; rclr_ms = 0;
         if (load) { button(HB_BTN_SEL, 0); rcs_load(); return 1; }
+        if (gen) {                                      /* GENERATE: SEL alone writes the playing pattern anew */
+            char b[48];
+            button(HB_BTN_SEL, 0);
+            rcs_generate(GEN_ST % 4u, GEN_DEN, GEN_WILD);
+            cat(cat(b, "BUILT: "), GEN_STYLE[GEN_ST % 4u]);
+            toast(b);
+            return 1;
+        }
         return 0;
     }
     if (kind == HB_EV_BTN_DOWN && id == HB_BTN_OCT_DOWN && pats && sel_held) { rclr_ms = H->ms() | 1u; sel_used = 1u; return 1; }
@@ -398,6 +406,14 @@ static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's con
     if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_HOME && !sel_held && !lfo_held) {
         if (page == HP_ORACLE) { rcs_pat_knob(id - HB_ENC_KNOB1, arg); return 1; }
         if (page == HP_SONG) { rcs_song_knob(id - HB_ENC_KNOB1, arg); return 1; }
+        if (page == HP_GENERATE) {
+            uint32_t k = id - HB_ENC_KNOB1;
+            if (k == 0u) GEN_ST = (uint8_t)clampi((int32_t)GEN_ST + arg, 0, 3);
+            else if (k == 1u) GEN_DEN = (uint8_t)clampi((int32_t)GEN_DEN + arg, 0, 100);
+            else if (k == 2u) GEN_WILD = (uint8_t)clampi((int32_t)GEN_WILD + arg, 0, 100);
+            dirty = 1u;
+            return 1;
+        }
     }
     return 0;
 }
@@ -537,4 +553,32 @@ static void rcs_free(void)
     header("HOME > MACROS");
     pagedots(14, HP_N, page);
     say_wrap(4, 30, "COMING WITH STEP 7.", C1, 38);
+}
+
+/* ---- step 6: HOME > GENERATE ---- */
+static void rcs_gen_page(void)
+{
+    static const char *const F[] = {"SEL", "BUILD IT", "BLACK", "MUTE"};
+    static const char *const N[4] = {"STYLE", "DENSITY", "WILD", ""};
+    char vals[4][24];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("HOME > GENERATE");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 30, "SEL WRITES THE PLAYING PATTERN ANEW, ALL 16 LANES, IN A STYLE; THE SOUNDS, MODULES AND OTHER PATTERNS "
+                    "STAY. DENSITY: HOW MANY OF THE HITS THE STYLE MAY HAVE. WILD: FURTHER FROM ITS HABITS (IDM: RETRIGS, "
+                    "CONDITIONS, LOCKS, LANES OF OTHER LENGTHS). SEL AGAIN: ANOTHER.", C1, 38);
+    {                                                   /* the playing pattern, small: what SEL built */
+        uint32_t l, s;
+        for (l = 0; l < NLANE; l++)
+            for (s = 0; s < 16u; s++) {
+                uint32_t k = disp[NTRACK + l][s].kind;
+                box(4 + (int32_t)s * 14 + (int32_t)(s / 4u) * 3, 124 + (int32_t)l * 4, 12, 3,
+                    s >= track_len(NTRACK + l) ? C3 : k == K_WRITTEN || k == K_CHANGED || k == K_ADDED ? C0 : C2);
+            }
+    }
+    cat(vals[0], GEN_STYLE[GEN_ST % 4u]);
+    cat(num(vals[1], GEN_DEN, 0), "%"); cat(num(vals[2], GEN_WILD, 0), "%");
+    vals[3][0] = 0;
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
 }

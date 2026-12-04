@@ -464,7 +464,16 @@ uint32_t groove_late(uint32_t style, uint32_t st)       /* GROOVE: how late a 16
 {
     static const uint8_t SW[6] = {4, 8, 12, 15, 20, 16}, LAID[4] = {2, 8, 5, 9};
     uint32_t q = st % 4u;
+#ifdef RECESS                                           /* RECESS's feels: swung 8ths, lazy, dragging, broken */
+    static const uint8_t BRK[8] = {0, 6, 2, 10, 0, 4, 3, 12};
+    if (style == 8u) return st % 4u == 2u ? 12u : 0u;
+    if (style == 9u) return (q % 2u ? 10u : 0u) + (st % 8u == 4u ? 6u : 0u);
+    if (style == 10u) return q * 4u;
+    if (style == 11u) return BRK[st % 8u];
     style %= 8u;
+#else
+    style %= 8u;
+#endif
     if (style < 6u) return q % 2u ? SW[style] : 0u;     /* each second 16th: 54% .. 71%, TRIPLETS */
     if (style == 6u) return LAID[q] + (st % 8u == 4u ? 4u : 0u);   /* LAID BACK: the backbeat later still */
     return (st * 2654435761u >> 16) % 9u + (q % 2u ? 6u : 0u);      /* LOOSE: each 16th its own, every pass */
@@ -474,9 +483,9 @@ void fx_chord(ctx_t *c, slot_t *s, notes_t *n)
     uint32_t i;
     switch (s->type) {
     case F_DUCK: {                                      /* the other's hit: how near (100: now) */
-        uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0) % NTRACK, depth = (uint32_t)KN(c, s, KIND_FX, 1), drop = (uint32_t)KN(c, s, KIND_FX, 2);
+        uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), depth = (uint32_t)KN(c, s, KIND_FX, 1), drop = (uint32_t)KN(c, s, KIND_FX, 2);
         uint32_t len = (uint32_t)KN(c, s, KIND_FX, 3), b, str = 0;
-        if (x == c->t || !n->n) break;
+        if (HX(x) == c->t || !n->n) break;
         for (b = 0; b < len; b++) if (mod_heard(c, x, b) <= 127u) { str = (len - b) * 100u / len; break; }
         if (!str) break;
         if (c->preview ? drop * str / 100u >= 50u : chance(drop * str / 100u)) { n->n = 0; break; }

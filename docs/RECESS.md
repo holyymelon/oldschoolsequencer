@@ -156,6 +156,14 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 5 | GLO > BUS (COMPRESS, DRIVE, ATTACK, MIX) and GLO > PUMP (SOURCE: a lane or QUARTERS; DEPTH; RELEASE 10-600 ms) take the KEY's and SHIMMER's GLO pages |
 | 5 | PUMP ducks a lane's whole output (its sends too); each lane's PUMP starts at 100 %, DEPTH at 0 (off) |
 | 5 | The host test writes `recess-drums.wav` (every drum, two loud and two soft hits) to the builds branch |
+| 6 | The pickers: 23 rhythm modules (the 19 and BREED, SPROUT, WANDER, STYLE in a new group LIVING), 5 pitch, 34 FX (the 29 and FILL, RECALL, PREY, FLOCK, TERRITORY in a new group DRUMS). The dropped ones can't be picked; their code goes later if room is needed |
+| 6 | BREED: WITH (a lane), MUTATE, EVERY, LIKE. LIKE is a knob on its second page (turned on, the child breeds on at the next pass, then it goes back off), not SEL + PRESETS |
+| 6 | SPROUT: EVERY, MOST, WHERE (BEATS, OFFBEATS, ANYWHERE), SEED (ITS STEPS, ONE HIT). WANDER: MOVES, PULL, RANGE, EVERY. STYLE: MEMORY (1-4 steps), WILD, EVERY |
+| 6 | FILL is an FX: KIND (ROLL, BUILD, SCATTER, RAMP), EVERY (FILL ONLY, 2-16 BARS), STEPS (at the end), AMOUNT. RECALL: CHANCE, MEMORY (up to 7 passes), HOLD |
+| 6 | PREY, FLOCK, TERRITORY: WITH is a lane, ALL, or ITS HALF (lanes 1-8 or 9-16) |
+| 6 | SHUFFLE's CHOP: two-step slices, the first kept, the rest re-picked every EVERY passes (repeats allowed, as chopped breaks have). GROOVE's new feels: 8TH SWING, LAZY, DRAG, BROKEN |
+| 6 | OLDSCHOOL's modules that hear another (FOLLOW, CANON, REPLY, SHADOW, MERGE, TIDES, DUCK, HOCKET) hear a LANE in RECESS |
+| 6 | GENERATE writes the playing pattern only (all 16 lanes; sounds, modules and other patterns stay): STYLE, DENSITY, WILD; SEL builds. HIP HOP / LO-FI darkens the hats and lays the off-beats back; IDM / GLITCH adds retrigs, conditions and TUNE locks, and at WILD over 50 lanes of 10, 12 and 15 steps |
 
 ## Build order
 
@@ -168,6 +176,6 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 3. Done. Patterns, the queue, SONG, 3 sets (see "Decided while building").
 4. Done. Locks, conditions, retrigs.
 5. Done. Drum models, filter, chokes, bus, PUMP.
-6. Drum modules and GENERATE.
+6. Done. Drum modules and GENERATE.
 7. MACROS, SCENES, throws, RESLICE.
 8. Guide and polish.

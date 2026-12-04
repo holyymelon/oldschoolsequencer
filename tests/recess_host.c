@@ -529,6 +529,100 @@ int main(int argc, char **argv)
     btn(HB_BTN_ARP); btn(HB_BTN_SEL);
     CHECK(rcs.pdepth == 100u, "PUMP kept with the set");
 
+    /* 19. the modules RECESS keeps (no CHORDS, no SCALE...) and its own; partners are lanes */
+    CHECK(npick(KIND_RH) == 24u && npick(KIND_PI) == 6u && npick(KIND_FX) == 35u, "the pickers: 23 rhythm, 5 pitch, 34 FX (%u %u %u)",
+          npick(KIND_RH) - 1u, npick(KIND_PI) - 1u, npick(KIND_FX) - 1u);
+    {
+        uint32_t k, bad = 0;
+        for (k = 0; k < npick(KIND_PI); k++) bad += mod_at(KIND_PI, k) == P_CHORDS || mod_at(KIND_PI, k) == P_MARKOV;
+        for (k = 0; k < npick(KIND_FX); k++) bad += mod_at(KIND_FX, k) == F_SCALE || mod_at(KIND_FX, k) == F_ARP || mod_at(KIND_FX, k) == F_HARMONY;
+        CHECK(!bad, "none of the dropped ones");
+    }
+    btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+    for (l = 0; l < NLANE; l++) { lanes[l].len = 16u; lanes[l].mute = 0; for (s = 0; s < MAXSTEP; s++) { lanes[l].note[s] = REST; lanes[l].cond[s] = lanes[l].rtrig[s] = 0; } lock_drop_lane(l); }
+    for (s = 0; s < 16u; s += 4u) lanes[0].note[s] = 48u;  /* a kick on the beats */
+    for (s = 2; s < 16u; s += 4u) lanes[4].note[s] = 48u;  /* hats off them */
+    seq_preview();
+    {
+        uint32_t pass, b0, b1, changed = 0, grew = 0, far = 0;
+        uint8_t was[16];
+        /* BREED on lane 9, its partner the kick (lane 1), its own steps the hats' */
+        for (s = 2; s < 16u; s += 4u) lanes[8].note[s] = 48u;
+        slot_type(LN(8), KIND_RH, 0, R_BREED);
+        slot_set(slot_of(LN(8), KIND_RH, 0), KIND_RH, 0, 0); slot_set(slot_of(LN(8), KIND_RH, 0), KIND_RH, 2, 1);
+        /* SPROUT on lane 10 from one hit; WANDER on lane 11 from the hats' steps; STYLE on lane 12 from the kick's */
+        slot_type(LN(9), KIND_RH, 0, R_SPROUT); slot_set(slot_of(LN(9), KIND_RH, 0), KIND_RH, 3, 1);
+        lanes[10].note[2] = lanes[10].note[10] = 48u;
+        slot_type(LN(10), KIND_RH, 0, R_WANDER); slot_set(slot_of(LN(10), KIND_RH, 0), KIND_RH, 0, 2);
+        for (s = 0; s < 16u; s += 4u) lanes[11].note[s] = 48u;
+        slot_type(LN(11), KIND_RH, 0, R_STYLE); slot_set(slot_of(LN(11), KIND_RH, 0), KIND_RH, 2, 1);
+        seq_preview();
+        btn(HB_BTN_PLAY);
+        for (pass = 0; pass < 8u; pass++) {
+            for (s = 0; s < 16u; s++) was[s] = (uint8_t)(disp[LN(8)][s].kind == K_WRITTEN || disp[LN(8)][s].kind == K_ADDED);
+            b0 = seq_bar();
+            while (seq_bar() == b0) run_ms(5.0);
+            run_ms(30.0);
+            for (s = 0; s < 16u; s++) changed += was[s] != (disp[LN(8)][s].kind == K_WRITTEN || disp[LN(8)][s].kind == K_ADDED);
+        }
+        b1 = 0;
+        for (s = 0; s < 16u; s++) {
+            uint32_t d2 = s > 2u ? s - 2u : 2u - s, d10 = s > 10u ? s - 10u : 10u - s;
+            if (d2 > 8u) d2 = 16u - d2;
+            if (d10 > 8u) d10 = 16u - d10;
+            b1 += bit(slot_of(LN(9), KIND_RH, 0), s);
+            if (bit(slot_of(LN(10), KIND_RH, 0), s) && d2 > 2u && d10 > 2u) far++;
+        }
+        grew = b1;
+        CHECK(changed > 0u, "BREED: its children change, pass by pass (%u steps)", changed);
+        CHECK(grew >= 4u, "SPROUT from one hit: %u after 8 passes", grew);
+        CHECK(far == 0u, "WANDER: its hits stay within 2 steps of home");
+        for (s = 0, b1 = 0; s < 16u; s++) b1 += bit(slot_of(LN(11), KIND_RH, 0), s);
+        CHECK(b1 >= 1u && b1 <= 10u, "STYLE: bars in the kick's style (%u hits)", b1);
+        btn(HB_BTN_PLAY);
+    }
+    {
+        /* FILL on the snare lane: ROLL over the last 4 steps every 2 bars */
+        uint32_t i, ends = 0, h0;
+        for (l = 8; l < 12u; l++) slot_type(LN(l), KIND_RH, 0, R_STEPS);
+        slot_add(LN(1), KIND_FX); slot_type(LN(1), KIND_FX, 0, F_FILL);
+        slot_set(slot_of(LN(1), KIND_FX, 0), KIND_FX, 1, 1);
+        seq_preview();
+        h0 = heard_n;
+        btn(HB_BTN_PLAY); run_ms(4 * 2000.0 + 50.0); btn(HB_BTN_PLAY);
+        for (i = h0; i < heard_n; i++) if (heard_log[i % NHEARD_LOG].t == LN(1) && heard_log[i % NHEARD_LOG].st >= 12u) ends++;
+        CHECK(ends == 8u, "FILL: a roll over the last 4 steps of every second bar (%u hits)", ends);
+        slot_type(LN(1), KIND_FX, 0, 0);
+        /* TERRITORY on the hats' lane, keeping out of the kick's steps: none there; PREY after the kick */
+        for (s = 0; s < 16u; s++) lanes[4].note[s] = 48u;
+        slot_add(LN(4), KIND_FX); slot_type(LN(4), KIND_FX, 0, F_TERRITORY);
+        slot_set(slot_of(LN(4), KIND_FX, 0), KIND_FX, 0, 0); slot_set(slot_of(LN(4), KIND_FX, 0), KIND_FX, 1, 100); slot_set(slot_of(LN(4), KIND_FX, 0), KIND_FX, 2, 0);
+        seq_preview();
+        h0 = heard_n; ends = 0;
+        btn(HB_BTN_PLAY); run_ms(2 * 2000.0 + 50.0); btn(HB_BTN_PLAY);
+        for (i = h0; i < heard_n; i++) { const heard_t *g = &heard_log[i % NHEARD_LOG]; if (g->t == LN(4) && g->st % 4u == 0u && g->at > 44100u / 4u) ends++; }
+        CHECK(ends == 0u, "TERRITORY: the hats keep out of the kick's steps (%u)", ends);
+        slot_type(LN(4), KIND_FX, 0, 0);
+    }
+
+    /* 20. GENERATE: each style's habits */
+    btn(HB_BTN_HOME); while (ui_where() != 5u) btn(HB_BTN_HOME);
+    M.draw(1); shot("generate");
+    enc(HB_ENC_KNOB3, -100);                            /* (WILD 0: the habits only) */
+    btn(HB_BTN_SEL);
+    CHECK(lanes[0].note[0] <= 127u && lanes[0].note[4] <= 127u && lanes[0].note[8] <= 127u && lanes[0].note[12] <= 127u
+          && lanes[2].note[4] <= 127u && lanes[2].note[12] <= 127u, "HOUSE / TECHNO: four on the floor, claps on 2 and 4");
+    enc(HB_ENC_KNOB1, 1); btn(HB_BTN_SEL);
+    CHECK(lanes[0].note[0] <= 127u && lanes[0].note[10] <= 127u && lanes[1].note[4] <= 127u && lanes[1].note[12] <= 127u && lanes[0].note[4] > 127u,
+          "BREAKS: the kick on 1 and the and of 3, the snare on 2 and 4");
+    enc(HB_ENC_KNOB1, 2); enc(HB_ENC_KNOB3, 80); btn(HB_BTN_SEL);
+    {
+        uint32_t rt = 0;
+        for (l = 0; l < NLANE; l++) for (s = 0; s < 16u; s++) rt += lanes[l].note[s] <= 127u && (lanes[l].rtrig[s] || lanes[l].cond[s]);
+        CHECK(rt > 0u && GEN_ST == 3u, "IDM, WILD 80: retrigs and conditions in it (%u)", rt);
+    }
+    M.draw(1); shot("generated");
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

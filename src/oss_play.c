@@ -250,8 +250,9 @@ static void repeat(ctx_t *c, slot_t *s, notes_t *n)
 
 static void hocket(ctx_t *c, slot_t *s, notes_t *n)     /* TRACK's line, a turn each: PART of OF */
 {
-    uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0) % NTRACK, part = (uint32_t)KN(c, s, KIND_FX, 1) - 1u, of = (uint32_t)KN(c, s, KIND_FX, 2), turn, idx, i;
-    uint32_t own = x == c->t, p = own ? REST : mod_heard(c, x, 0);
+    uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), part = (uint32_t)KN(c, s, KIND_FX, 1) - 1u, of = (uint32_t)KN(c, s, KIND_FX, 2), turn, idx, i;
+    uint32_t own = HX(x) == c->t, p = own ? REST : mod_heard(c, x, 0);
+    x = HX(x);
     idx = own ? heard_cnt[x] : heard_cnt[x] ? heard_cnt[x] - 1u : 0u;   /* (the notes it played before this one) */
     if (c->preview) idx = c->h;
     switch (KN(c, s, KIND_FX, 3)) {

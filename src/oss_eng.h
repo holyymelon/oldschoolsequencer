@@ -44,6 +44,11 @@ void put_bit(slot_t *s, uint32_t i, int on);
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale);
 uint32_t clamp_note(int32_t p);
 int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i);   /* as played: routes, macros */
+#ifdef RECESS                                           /* RECESS's own modules (recess/rcs_mods.c): 1, it was one */
+int rcs_rh(ctx_t *c, slot_t *s, rh_out_t *o);
+int rcs_fx(ctx_t *c, slot_t *s, notes_t *n);
+void rcs_pass(ctx_t *c, uint32_t kind, slot_t *s);
+#endif
 
 /* the modules (oss_mods.c) */
 rh_out_t rh_run(ctx_t *c, slot_t *s);
@@ -62,8 +67,17 @@ void mods_reset(void);                                  /* render, from the top:
 #define NHEARD 256u
 extern uint32_t eng_tick;                               /* 16ths since PLAY */
 extern uint8_t last_pitch[NSEQ];                        /* each track's (and lane's) last note */
-extern uint8_t heard[NTRACK][NHEARD], heard_vel[NTRACK];   /* what each played at each 16th (REST: nothing), the last 256 */
-extern uint32_t heard_cnt[NTRACK];                      /* how many notes each has played (HOCKET's turns) */
+/* a module that hears another (FOLLOW, CANON, DUCK, HOCKET...): its TRACK knob, the one it hears. RECESS: a LANE, its lanes
+ * heard as tracks are; HX: the knob's value as a row of heard[] (and a sequence) */
+#ifdef RECESS
+#define NHR NSEQ
+#define HX(x) (NTRACK + (uint32_t)(x) % NLANE)
+#else
+#define NHR NTRACK
+#define HX(x) ((uint32_t)(x) % NTRACK)
+#endif
+extern uint8_t heard[NHR][NHEARD], heard_vel[NHR];      /* what each played at each 16th (REST: nothing), the last 256 */
+extern uint32_t heard_cnt[NHR];                         /* how many notes each has played (HOCKET's turns) */
 int mod_hears(uint32_t kind, uint32_t type);
 /* oss_fx.c: the shared delay, reverb and chorus (render); l, r: the mix, in and out; d, rv, ch: the sends */
 RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gr, uint32_t n);
