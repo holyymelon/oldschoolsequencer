@@ -428,6 +428,18 @@ RAMCODE void voice_live_all(uint32_t t, uint8_t *q)
         m = m < 0 ? 0 : m > 127 ? 127 : m;
         if (m) b = other_snd[t];
     }
+    if (!b && !vmod[t % NSEQ] && !((uintptr_t)snd & 3u) && !((uintptr_t)q & 3u)) {   /* (most of the time, a lane's: */
+        const uint32_t *s4 = (const uint32_t *)snd;                                     /*  as set, 16 bytes a time) */
+        uint32_t *q4 = (uint32_t *)q, w0, w1, w2, w3;
+        for (i = 0; i < NS / 4u; i += 4u) {
+            w0 = s4[i]; w1 = s4[i + 1u]; w2 = s4[i + 2u]; w3 = s4[i + 3u];
+            if ((w0 | w1 | w2 | w3) & 0x80808080u) {   /* (a byte past 127: as the full way would have it) */
+                uint32_t k;
+                for (k = 4u * i; k < 4u * i + 16u; k++) q[k] = (uint8_t)(snd[k] > 127u ? 127u : snd[k]);
+            } else { q4[i] = w0; q4[i + 1u] = w1; q4[i + 2u] = w2; q4[i + 3u] = w3; }
+        }
+        return;
+    }
     if (!b && !vmod[t % NSEQ] && !((uintptr_t)snd & 1u) && !((uintptr_t)q & 3u)) {   /* (most of the time: as set; */
         for (i = 0; i < NS / 2u; i++) {                                                 /*  a track's sound: 2-aligned) */
             uint32_t w = ((const uint16_t *)snd)[i];

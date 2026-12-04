@@ -20,9 +20,9 @@
  * The LAYER, on any lane (the classics too): BODY, NOISE, CLICK or METAL under the drum, its own envelope.
  *
  * The CPU: in fm1-emu's strict mode what a machine kit cost was mostly the flash cache fetching each machine's code
- * again every block. So HATS and CYMBALS share one loop (metal_run), KICK, TOM and PERC another (body_run), SNARE has
- * its own, all three in .ram_text; each machine only sets up its block in flash. SHAKER, CLAP and the LAYER run from
- * the flash (the RAM is full). */
+ * again every block. So HATS and CYMBALS share one loop (metal_run), KICK, TOM and PERC another (body_run), both in
+ * .ram_text; each machine only sets up its block in flash. SNARE, SHAKER, CLAP, the LAYER and the lane's filter
+ * (mach_out) run from the flash (in RAM they measured no better: the RAM went to the effects). */
 
 static float gnote(float note) { return lerp_tab(OSS_G, 143u, note < 0.0f ? 0.0f : note > 143.0f ? 143.0f : note); }
 static inline __attribute__((always_inline)) float sqw(float ph) { return ph < 0.5f ? 1.0f : -1.0f; }
@@ -293,9 +293,9 @@ static __attribute__((noinline)) int m_shaker(voice_t *v, uint32_t n, const uint
     return st < (float)ns || en > 0.001f || gl > 0.001f || fol > 0.0003f;
 }
 
-/* ---- SNARE (its loop in RAM too) ---- */
+/* ---- SNARE (its loop in the flash: in RAM it measured no better, and the RAM went to the effects) ---- */
 typedef struct { float f1, tw, rw, r3, rg, wg, sg, cd, c2, cn; sk_t ca, cl; } snare_t;
-RAMCODE static void snare_run(voice_t *v, uint32_t n, const snare_t *P, float *y)
+static void snare_run(voice_t *v, uint32_t n, const snare_t *P, float *y)
 {
     uint32_t i, nz = v->noise;
     float p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], p3 = v->ph[3], tf = v->ms[0], md = v->ms[1], sn2 = v->ms[2];
@@ -336,7 +336,7 @@ static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8
     if (v->choke) { P.cd += 0.004f; P.cn += 0.004f; P.c2 += 0.004f; }
     P.rw = 0.35f + 0.4f * P.rg; P.r3 = P.rg * 0.5f; P.wg = sn * 1.2f; P.sg = sp * 1.3f;
     P.ca = sk_of(gnote(100.0f + c * 30.0f + hd * 8.0f), 1.2f); P.cl = sk_of(gnote(70.0f), 1.4f);
-    FAR(snare_run)(v, n, &P, y);
+    snare_run(v, n, &P, y);
     return v->aenv > 0.0004f || v->nenv * sn > 0.0004f || v->ms[1] > 0.0004f || v->ms[2] > 0.001f;
 }
 
@@ -479,9 +479,9 @@ static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_
     return v->aenv > 0.0004f;
 }
 
-/* a machine's block into the lane's bus: the choke's cut, the lane's filter, its level (in RAM) */
+/* a machine's block into the lane's bus: the choke's cut, the lane's filter, its level */
 typedef struct { sk_t cf; float fk, level; uint32_t ft; } mout_t;   /* (ft 3: no filter) */
-RAMCODE static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *bus)
+static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *bus)
 {
     uint32_t i, ft = P->ft;
     float l1 = v->lf1, l2 = v->lf2, fbp, cph = v->cph, fk = P->fk, level = P->level;
@@ -537,7 +537,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         P.fk = 2.0f - (float)q[D_RESO] * (1.85f / 127.0f);
         P.cf = sk_of(lerp_tab(OSS_G, 143u, 24.0f + (float)fc * 0.88f), P.fk);
         P.level = level;
-        FAR(mach_out)(v, n, &P, yb, bus);
+        mach_out(v, n, &P, yb, bus);
     }
     run_layer(v, n, q, bus, level);
     for (k = 0; k < 4u; k++) if (!(v->f[k] < 50.0f && v->f[k] > -50.0f)) v->f[0] = v->f[1] = v->f[2] = v->f[3] = 0.0f;

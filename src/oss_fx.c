@@ -12,7 +12,7 @@
  *   GRAINS  the last 0.56 s of what the tracks send it (22 kHz, 16-bit), played as short overlapping pieces: each
  *           its own place in it (SCATTER), pitch, way (BACKWARDS) and side; FREEZE: nothing new written.
  * WASH sends the delay into the reverb (GRAINS: its own WASH). Silent for a second (in and out): it stops costing
- * anything.
+ * anything; so does each of the delay, the reverb and the chorus on its own (nothing sent to it, its tail gone).
  *   STUTTER PERFORM's held STUTTER, REVERSE, HALF: the whole mix kept 0.65 s (22 kHz, mono); held, a slice of it,
  *           in time (GLO > STUTTER: 1/4 to 1/32, or SHRINK), round and round, backwards, or at half speed. */
 #include "oss_eng.h"
@@ -231,11 +231,33 @@ static inline __attribute__((always_inline)) float rread(uint32_t i, float d)
     i1 = i0 + 1u < len ? i0 + 1u : 0u;
     return ((float)rb[i0] + (float)(rb[i1] - rb[i0]) * fr) * (1.0f / 32768.0f);
 }
+/* the size not moving (rstill: a bit a line, those without MOTION): where those lines read, worked out once a block */
+static uint32_t rstill;
+static uint16_t roff[RN];
+static float rfr[RN];
+static void reverb_still(void)
+{
+    uint32_t i, k;
+    float d;
+    if (rsz + (rszt - rsz) * 0.0004f == rsz) rsz = rszt;   /* (the glide stuck an ulp or two short: there) */
+    rstill = rsz == rszt ? (rmot > 0.0f ? 0xF0u : 0xFFu) : 0u;
+    for (i = 0; i < RN && rstill; i++) {
+        d = rlenf[i] * rsz; if (d < 2.0f) d = 2.0f;
+        k = (uint32_t)d; d -= (float)k;
+        roff[i] = (uint16_t)(d > 0.0f ? k + 1u : k); rfr[i] = d > 0.0f ? 1.0f - d : 0.0f;
+    }
+}
+static inline __attribute__((always_inline)) float rread_k(uint32_t i)   /* (rread, its place worked out already) */
+{
+    const int16_t *rb = rbuf + rbase[i];
+    uint32_t i0 = rpos[i] >= roff[i] ? rpos[i] - roff[i] : rpos[i] + rlenp[i] - roff[i], i1 = i0 + 1u < rlenp[i] ? i0 + 1u : 0u;
+    return ((float)rb[i0] + (float)(rb[i1] - rb[i0]) * rfr[i]) * (1.0f / 32768.0f);
+}
 static inline __attribute__((always_inline)) void reverb_step(float x, float *ol, float *or_)
 {
     float a[RN], s = 0.0f, m[4];
     uint32_t i;
-    rsz += (rszt - rsz) * 0.0004f;
+    if (!rstill) rsz += (rszt - rsz) * 0.0004f;
     rph += rinc; if (rph >= 1.0f) rph -= 1.0f;
     if (rfrozen) x = 0.0f;
     x = x * 0.35f + sfb;
@@ -247,9 +269,12 @@ static inline __attribute__((always_inline)) void reverb_step(float x, float *ol
     }
     m[0] = psin(rph); m[1] = psin(rph + 0.25f); m[2] = -m[0]; m[3] = -m[1];   /* (half a cycle on: the opposite) */
     for (i = 0; i < RN; i++) {
-        float d = rlenf[i] * rsz;
-        if (i < 4u) d += rmot * (1.0f + m[i]) * 0.5f;
-        a[i] = rread(i, d < 2.0f ? 2.0f : d);
+        if (rstill >> i & 1u) a[i] = rread_k(i);
+        else {
+            float d = rlenf[i] * rsz;
+            if (i < 4u) d += rmot * (1.0f + m[i]) * 0.5f;
+            a[i] = rread(i, d < 2.0f ? 2.0f : d);
+        }
         rlp[i] += rdamp * (a[i] - rlp[i]);
         a[i] = rlp[i] * rgain[i];
         s += a[i];
@@ -390,8 +415,9 @@ RAMCODE __attribute__((noinline)) static float up2r(const float *u, uint32_t m) 
 }
 
 /* ---- all three ---- */
-static uint32_t ph, quiet;
+static uint32_t ph, quiet, qd, qr, qc;                  /* (quiet: all of them; qd, qr, qc: the delay, reverb, chorus each) */
 #define QUIET 44100u                                    /* a second of nothing in, nothing out: stop */
+#define FX_TINY 0.0001f                                 /* (below this, out: nothing) */
 
 void fx_setup(void)                                     /* render, before fx_block: the knobs and the tempo, read once */
 {
@@ -399,45 +425,73 @@ void fx_setup(void)                                     /* render, before fx_blo
 }
 RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gs, uint32_t n)
 {
-    uint32_t i, in = 0, out = 0, grun;
+    uint32_t i, ind = 0, inr = 0, inc = 0, ing = 0, od = 0, orv = 0, oc = 0, og = 0, grun, dsl, rsl, csl, hsl;
     float dl = (float)fxs[X_DLEVEL] * 0.01f, rl = (float)fxs[X_RLEVEL] * 0.012f, cl = (float)fxs[X_CLEVEL] * 0.01f,
           wash = (float)fxs[X_WASH] * 0.01f;
-    for (i = 0; i < n; i++) if (gs[i] != 0.0f) { gidle = 0; break; }
-    if (i == n && gidle < 0x40000000u) gidle += n;
+    for (i = 0; i < n; i++) {                           /* what's sent to each */
+        ind |= d[i] != 0.0f; inr |= rv[i] != 0.0f; inc |= ch[i] != 0.0f; ing |= gs[i] != 0.0f;
+    }
+    if (ing) gidle = 0;
+    else if (gidle < 0x40000000u) gidle += n;
     grun = glev > 0.0f && (gidle < 6u * GLEN || gfrz);    /* (nothing sent for a while, not held: nothing to play) */
 #ifdef RECESS
-    (void)grun;
+    grun = 0;                                           /* (RECESS: no GRAINS) */
 #endif
-    for (i = 0; i < n; i++) if (d[i] != 0.0f || rv[i] != 0.0f || ch[i] != 0.0f || gs[i] != 0.0f) { in = 1u; break; }
     if (quiet >= QUIET) { dcur = dtgt; rsz = rszt; }    /* (silent: no glide to a new time or size) */
-    if (!in && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;   /* (GRAINS held: on) */
+    if (!(ind | inr | inc | ing) && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;   /* (GRAINS held: on) */
+    /* each asleep on its own: nothing sent to it, its tail under FX_TINY for a second (the reverb: nor WASH from an
+     * echo or grains; FOREVER: never). Asleep it costs nothing, and gives nothing: its tail was gone */
+    dsl = !ind && qd >= QUIET;
+    rsl = !inr && qr >= QUIET && !rfrozen && (dsl || wash <= 0.0f) && !(grun && gwash > 0.0f);
+    csl = !inc && qc >= QUIET;
+    hsl = dsl && rsl && !grun;                          /* (the half-rate ones all asleep: no resampling either) */
+    if (dsl) dcur = dtgt;
+    if (rsl) rsz = rszt;
+    else FAR(reverb_still)();
     for (i = 0; i < n; i++) {
         float ol, or_, cy[2];
         hxp = (hxp + 1u) & 63u;
         hx[0][hxp] = hx[0][hxp + 64u] = d[i]; hx[1][hxp] = hx[1][hxp + 64u] = rv[i]; hx[2][hxp] = hx[2][hxp + 64u] = gs[i];
-        if (ph) {                                       /* the second of a pair: the half-rate effects */
-            float yl, yr, el, er, gl = 0.0f, gr = 0.0f;
+        if (hsl) {                                      /* (all asleep: the output's history kept silent) */
+            if (ph) { hup = (hup + 1u) & 63u; hu[0][hup] = hu[0][hup + 64u] = hu[1][hup] = hu[1][hup + 64u] = 0.0f; }
+            ol = or_ = 0.0f;
+        } else if (ph) {                                /* the second of a pair: the half-rate effects */
+            float yl = 0.0f, yr = 0.0f, el = 0.0f, er = 0.0f, gl = 0.0f, gr = 0.0f;
 #ifndef RECESS
-            if (grun) grains_step(down2r(hx[2], hxp), &gl, &gr);   /* (RECESS: no GRAINS) */
+            if (grun) {
+                grains_step(down2r(hx[2], hxp), &gl, &gr);
+                if ((gl < 0.0f ? -gl : gl) + (gr < 0.0f ? -gr : gr) > FX_TINY) og = 1u;
+            }
 #endif
-            delay_step(down2r(hx[0], hxp), &yl, &yr);
-            reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
+            if (!dsl) {
+                delay_step(down2r(hx[0], hxp), &yl, &yr);
+                if ((yl < 0.0f ? -yl : yl) + (yr < 0.0f ? -yr : yr) > FX_TINY) od = 1u;
+            }
+            if (!rsl) {
+                reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
+                if ((el < 0.0f ? -el : el) + (er < 0.0f ? -er : er) > FX_TINY) orv = 1u;
+            }
             hup = (hup + 1u) & 63u;
             hu[0][hup] = hu[0][hup + 64u] = yl * dl + el * rl + gl * glev; hu[1][hup] = hu[1][hup + 64u] = yr * dl + er * rl + gr * glev;
             ol = hu[0][(hup - 10u) & 63u]; or_ = hu[1][(hup - 10u) & 63u];
         } else { ol = up2r(hu[0], hup); or_ = up2r(hu[1], hup); }
         ph ^= 1u;
-        cph += cinc; if (cph >= 1.0f) cph -= 1.0f;      /* the chorus */
-        cy[0] = cread(cbase + cdepth * (0.5f + 0.5f * psin(cph)));
-        cy[1] = cread(cbase + cdepth * (0.5f + 0.5f * psin(cph + 0.25f)));
-        cfb = (cy[0] + cy[1]) * 0.5f;
-        cbuf[cw] = q16(sat(ch[i] + cfbg * cfb));
-        cw = (cw + 1u) & (CLEN - 1u);
-        ol += cy[0] * cl; or_ += cy[1] * cl;
-        if (ol > 0.0001f || ol < -0.0001f || or_ > 0.0001f || or_ < -0.0001f || cfb > 0.0001f || cfb < -0.0001f) out = 1u;
+        if (!csl) {                                     /* the chorus */
+            cph += cinc; if (cph >= 1.0f) cph -= 1.0f;
+            cy[0] = cread(cbase + cdepth * (0.5f + 0.5f * psin(cph)));
+            cy[1] = cread(cbase + cdepth * (0.5f + 0.5f * psin(cph + 0.25f)));
+            cfb = (cy[0] + cy[1]) * 0.5f;
+            cbuf[cw] = q16(sat(ch[i] + cfbg * cfb));
+            cw = (cw + 1u) & (CLEN - 1u);
+            ol += cy[0] * cl; or_ += cy[1] * cl;
+            if ((cy[0] < 0.0f ? -cy[0] : cy[0]) + (cy[1] < 0.0f ? -cy[1] : cy[1]) > FX_TINY) oc = 1u;
+        }
         l[i] += ol; r[i] += or_;
     }
-    if (in || out) quiet = 0; else if (quiet < QUIET) quiet += n;
+    if (ind || od) qd = 0; else if (qd < QUIET) qd += n;
+    if (inr || orv) qr = 0; else if (qr < QUIET) qr += n;
+    if (inc || oc) qc = 0; else if (qc < QUIET) qc += n;
+    if (ind | inr | inc | ing | od | orv | oc | og) quiet = 0; else if (quiet < QUIET) quiet += n;
 }
 uint32_t fx_idle(void) { return quiet >= QUIET && !(rfrozen && fxs[X_RLEVEL]) && !(fxs[X_GFREEZE] && fxs[X_GLEVEL]); }
 void fx_init(void)
@@ -567,5 +621,5 @@ void fx_clear(void)                                     /* every tail, gone */
     stutter_clear();
     cfb = 0.0f;
     cph = rph = 0.0f; sd1 = SWIN * 0.5f;                /* (the chorus's and the reverb's motion, the shimmer's heads: */
-    quiet = QUIET;                                      /*  as at power-up, so a fresh start sounds the same) */
+    quiet = qd = qr = qc = QUIET;                       /*  as at power-up, so a fresh start sounds the same) */
 }
