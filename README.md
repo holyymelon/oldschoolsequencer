@@ -12,6 +12,7 @@ The plan, step by step: [SPEC.md](SPEC.md).
 
 **RECESS**, its drum-sequencer sibling, is built from the same files (`recess/`, `-DRECESS`): 16 lanes of drums with
 OLDSCHOOL's modules, patterns, step locks and a song, for a second FM-1. Its plan: [docs/RECESS.md](docs/RECESS.md).
+The two keep time with each other over Bluetooth (GLO > LINK: one leads, one follows): [docs/LINK.md](docs/LINK.md).
 So far: 16 lanes of up to 64 steps on a grid, mutes at the bar, SOLO, FILL, PADS that record, 12 voices; the builds
 branch has `recess.fwsc` and `recess.dock`.
 
@@ -463,6 +464,7 @@ Every push to `main` builds on GitHub Actions (**Actions → build**):
   every page, the default set playing, and the render load (`tools/screens.py`); `emu-stress-log.txt` the render
   load with the set made heavy (chords, harmony, echoes, BURST, ENERGY full).
 
+- `bluetooth.dock`: fm1-dock's BLUETOOTH add-on from holyymelon/fm1-dock, for LINK ([docs/LINK.md](docs/LINK.md))
 - `recess.fwsc`, `recess.dock`, `recess-start.png`: RECESS ([docs/RECESS.md](docs/RECESS.md)), the same way; `room.txt`
   the room each firmware takes (the app slot; the module's code, data, bss and RAM code).
 
