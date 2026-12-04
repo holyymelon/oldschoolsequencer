@@ -231,34 +231,11 @@ static inline __attribute__((always_inline)) float rread(uint32_t i, float d)
     i1 = i0 + 1u < len ? i0 + 1u : 0u;
     return ((float)rb[i0] + (float)(rb[i1] - rb[i0]) * fr) * (1.0f / 32768.0f);
 }
-/* the size not moving (rstill: a bit a line, those without MOTION): where those lines read, worked out once a block
- * (RECESS: OLDSCHOOL's RAM has no room for it) */
-static uint32_t rstill;
-static uint16_t roff[RN];
-static float rfr[RN];
-static void reverb_still(void)
-{
-    uint32_t i, k;
-    float d;
-    if (rsz + (rszt - rsz) * 0.0004f == rsz) rsz = rszt;   /* (the glide stuck an ulp or two short: there) */
-    rstill = rsz == rszt ? (rmot > 0.0f ? 0xF0u : 0xFFu) : 0u;
-    for (i = 0; i < RN && rstill; i++) {
-        d = rlenf[i] * rsz; if (d < 2.0f) d = 2.0f;
-        k = (uint32_t)d; d -= (float)k;
-        roff[i] = (uint16_t)(d > 0.0f ? k + 1u : k); rfr[i] = d > 0.0f ? 1.0f - d : 0.0f;
-    }
-}
-static inline __attribute__((always_inline)) float rread_k(uint32_t i)   /* (rread, its place worked out already) */
-{
-    const int16_t *rb = rbuf + rbase[i];
-    uint32_t i0 = rpos[i] >= roff[i] ? rpos[i] - roff[i] : rpos[i] + rlenp[i] - roff[i], i1 = i0 + 1u < rlenp[i] ? i0 + 1u : 0u;
-    return ((float)rb[i0] + (float)(rb[i1] - rb[i0]) * rfr[i]) * (1.0f / 32768.0f);
-}
 static inline __attribute__((always_inline)) void reverb_step(float x, float *ol, float *or_)
 {
     float a[RN], s = 0.0f, m[4];
     uint32_t i;
-    if (!rstill) rsz += (rszt - rsz) * 0.0004f;
+    rsz += (rszt - rsz) * 0.0004f;
     rph += rinc; if (rph >= 1.0f) rph -= 1.0f;
     if (rfrozen) x = 0.0f;
     x = x * 0.35f + sfb;
@@ -270,15 +247,9 @@ static inline __attribute__((always_inline)) void reverb_step(float x, float *ol
     }
     m[0] = psin(rph); m[1] = psin(rph + 0.25f); m[2] = -m[0]; m[3] = -m[1];   /* (half a cycle on: the opposite) */
     for (i = 0; i < RN; i++) {
-#ifdef RECESS
-        if (rstill >> i & 1u) a[i] = rread_k(i);
-        else
-#endif
-        {
-            float d = rlenf[i] * rsz;
-            if (i < 4u) d += rmot * (1.0f + m[i]) * 0.5f;
-            a[i] = rread(i, d < 2.0f ? 2.0f : d);
-        }
+        float d = rlenf[i] * rsz;
+        if (i < 4u) d += rmot * (1.0f + m[i]) * 0.5f;
+        a[i] = rread(i, d < 2.0f ? 2.0f : d);
         rlp[i] += rdamp * (a[i] - rlp[i]);
         a[i] = rlp[i] * rgain[i];
         s += a[i];
@@ -455,9 +426,6 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
 #endif
     if (dsl) dcur = dtgt;
     if (rsl) rsz = rszt;
-#ifdef RECESS
-    else FAR(reverb_still)();
-#endif
     for (i = 0; i < n; i++) {                           /* (each one's last output, below: its tail still there or not) */
         float ol, or_;
         hxp = (hxp + 1u) & 63u;
