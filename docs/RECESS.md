@@ -89,16 +89,19 @@ Every lane has a stack, as OLDSCHOOL's tracks.
 
 ## Room (fm1-dock's limits)
 
-Measured by CI (`room.txt` on the builds branch), step 1:
+Measured by CI (`room.txt` on the builds branch):
 
-| | Limit | OLDSCHOOL | RECESS now | Free |
-| --- | --- | --- | --- | --- |
-| Flash (the app slot, with fm1-dock) | 581,564 B | 577,248 B | 577,248 B | 4,316 B |
-| Module code | | 345,600 B | 346,256 B (the grid: +656 B) | |
-| Module RAM (data + bss) | 278,528 B | 274,564 B | 274,580 B | about 4 KB |
-| RAM code | 16,384 B | 15,604 B | 15,604 B | 780 B |
+| | Limit | OLDSCHOOL | RECESS, step 1 | RECESS, step 2 | Free now |
+| --- | --- | --- | --- | --- | --- |
+| Flash (the app slot, with fm1-dock) | 581,564 B | 577,248 B | 577,248 B | 564,960 B | 16,604 B |
+| Module code | | 345,568 B | 346,256 B | 336,352 B | |
+| Module RAM (data + bss) | 278,528 B | 274,564 B | 274,580 B | 213,044 B | 65,484 B |
+| RAM code | 16,384 B | 15,604 B | 15,604 B | 11,932 B | 4,452 B |
 
-RECESS still holds all of OLDSCHOOL; what it can drop, from the symbol map (sizes measured unless marked *about*):
+Step 2 freed more than the step-1 estimate: one track instead of 8, 64 steps instead of 128 (every per-step
+table halves), 2 spare voices instead of a pool of 10. RESLICE's own 44 KB buffer now fits with room to spare.
+
+What step 1 expected RECESS could drop, from the symbol map (sizes measured unless marked *about*):
 
 | RAM it frees | | RAM it needs | |
 | --- | --- | --- | --- |
@@ -112,8 +115,7 @@ RECESS still holds all of OLDSCHOOL; what it can drop, from the symbol map (size
 | Free now | about 4 KB | | |
 | **In all** | **about 66-78 KB** | **In all** | **about 73 KB** |
 
-Tight: RESLICE's own buffer fits only if the scratch shrinks as hoped; if not, the fallback above (sharing
-STUTTER's) frees 28 KB.
+(Step 1's estimate, before the lanes were made: kept for the record.)
 
 | Flash it frees | | Flash it needs | |
 | --- | --- | --- | --- |
@@ -129,8 +131,12 @@ RAM code: 780 B free; the per-lane filter and PUMP run from flash unless the eng
 
 ## Build order
 
-1. The repo: `recess/`, CI builds both firmwares; RECESS boots to an empty 16-lane grid; the room measured.
-2. Lanes, the grid, the pages, mutes (queued), PADS, the voice limit; a CPU check.
+1. Done. The repo: `recess/`, CI builds both firmwares; RECESS boots to an empty 16-lane grid; the room measured.
+2. Done. Lanes, the grid, the pages, mutes (queued), PADS, the voice limit; a CPU check: all 16 lanes busy, 80-84 %
+   of a block's time in fm1-emu's strict mode, none over; with 4 lanes of RATCHET, ECHO, GRACE and GHOSTS, 83-87 %
+   (tools/strict/README.md). Lane order: KICK, SNARE, CLAP, RIM, CLOSED HAT, OPEN HAT, CYMBAL, COWBELL; LOW, MID,
+   HIGH TOM, KICK 2, SNARE 2 (a ghost), BLIP, METAL, a spare for hand percussion. A fresh start: that kit, no steps.
+   On the grid each row shows its playhead's 16 steps; with PADS off the white keys are the chosen lane's steps.
 3. Patterns, the queue, SONG, 3 sets.
 4. Locks, conditions, retrigs.
 5. Drum models, filter, chokes, bus, PUMP.

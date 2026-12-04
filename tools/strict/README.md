@@ -17,6 +17,7 @@ Then, with the firmware and its symbols from `builds` (`oldschool.fwsc`, `oldsch
     OSS_SERIES=4000 tools/strict/run.py KIT_HEAVY 92000 strict          # the drum machine, four busy lanes (~4 min)
     OSS_PROF=prof.txt OSS_PROF_FROM=15500 tools/strict/run.py STRESS 19000 strict
     FW_SYMS=oldschool.syms tools/strict/prof.py prof.txt oldschool-module_02200000.syms 25
+    OSS_SERIES=2000 tools/strict/run.py RECESS_BUSY 32000 strict recess.fwsc   # RECESS: 16 busy lanes (RECESS_FX: and FX)
 
 `OSS_SERIES` prints the worst block of each window (% of a block's time: past 100 the audio breaks up) and the
 flash cache's misses. `prof.py` attributes each core's cycles to functions (`RAM:` the module's .ram_text). The
@@ -33,6 +34,8 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 | the same, AMBIENT (swarms, resonators, textures) | 95-106 %, 11 overruns | 89-111 %, 2 overruns in 20 s (2b5c962: the guard sooner) |
 | the same, IDM with ENDLESS every 4 bars | | 86-100 %, 1 overrun |
 | STRESS (HARMONY, ECHO, CHORDS on a SWARM, the kit, MIDI out, ENERGY full, BURST held) | | 99-113 %, a few overruns |
+| RECESS: all 16 lanes busy (RECESS_BUSY: 74 hits a bar, `recess.fwsc`) | | 80-84 %, none in 20 s (bdf63ca) |
+| RECESS: the same, lanes 1-4 with RATCHET, ECHO, GRACE, GHOSTS (RECESS_FX) | | 83-87 %, none in 18 s (bdf63ca) |
 
 The blocks that go over are the ones where most voices sound at once (a step's new notes over the last ones'
 tails): the voices (`voice_run`) are about half of all the work, the effects most of the rest.

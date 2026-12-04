@@ -63,3 +63,36 @@ GEN_ACID, GEN_ACID_T = generated(4)
 GEN_AMBIENT, GEN_AMBIENT_T = generated(1)
 GEN_RANDOM, GEN_RANDOM_T = generated(0)
 GEN_ENDLESS, GEN_ENDLESS_T = generated(2, endless=1)
+
+
+# RECESS (docs/RECESS.md): its 16 lanes all busy, written on HOME > GRID with the white keys (bit n: step n + 1)
+BUSY = [0x1191, 0x1010, 0x1010, 0x4924, 0xFFFF, 0x4444, 0x0001, 0x2222,
+        0x0808, 0x0410, 0x8040, 0x0202, 0x6666, 0xA5A5, 0x1248, 0x9999]
+
+
+def recess_busy(fx_lanes=0, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
+    """RECESS from power-on: every lane's steps (BUSY), the first fx_lanes lanes four FX modules each; PLAY"""
+    s = S(1200)
+    for lane, bits in enumerate(BUSY):
+        if lane:
+            s.enc(1, 1, 150)
+        for st in range(16):
+            if bits >> st & 1:
+                s.press(WHITE[st], 80)
+    for _ in range(15):
+        s.enc(1, -1, 120)
+    for lane in range(fx_lanes):
+        if lane:
+            s.enc(1, 1, 150)
+        s.press(FX)
+        for j, name in enumerate(fx):
+            s.press(BLACK[j])
+            for _ in range(FXPOS[name]):
+                s.enc(6, 1, 200)
+        s.press(HOME)
+    s.press(PLAY, 400)
+    return s.k, s.t
+
+
+RECESS_BUSY, RECESS_BUSY_T = recess_busy()
+RECESS_FX, RECESS_FX_T = recess_busy(4)

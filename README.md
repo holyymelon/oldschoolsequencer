@@ -12,7 +12,8 @@ The plan, step by step: [SPEC.md](SPEC.md).
 
 **RECESS**, its drum-sequencer sibling, is built from the same files (`recess/`, `-DRECESS`): 16 lanes of drums with
 OLDSCHOOL's modules, patterns, step locks and a song, for a second FM-1. Its plan: [docs/RECESS.md](docs/RECESS.md).
-So far it starts on its grid of 16 empty lanes; the builds branch has `recess.fwsc` and `recess.dock`.
+So far: 16 lanes of up to 64 steps on a grid, mutes at the bar, SOLO, FILL, PADS that record, 12 voices; the builds
+branch has `recess.fwsc` and `recess.dock`.
 
 **The latest build in the emulator** (every screen, the default set playing; updated on every push):
 
