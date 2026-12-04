@@ -58,6 +58,7 @@ typedef struct {
     uint8_t note, trk, accent, slide, lockc, lockd, fresh;
 #ifdef RECESS
     uint8_t lkn, lkp[6], lkv[6];                        /* (RECESS: its step's locks, knob and value) */
+    float lf1, lf2;                                     /* (its lane's filter) */
 #endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */
@@ -763,6 +764,10 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     float up = semis(q[S_TUNE]) + semis(q[D_TUNE]) + v->pofs, tone = (float)q[D_TONE] * (1.0f / 127.0f);
     float snap = (float)q[D_SNAP] * (1.0f / 127.0f), punch = (float)q[D_PUNCH] * (1.0f / 127.0f);
     float level, base, cd, cn, cp, g, kq;
+#ifdef RECESS
+    float fg = 0.0f, fk = 1.0f, fbp, att = 1.0f, hold = 0.0f;
+    uint32_t fon = 0, fty = 0;
+#endif
     if (drum == DR_KIT) {
         uint32_t pc = v->note % 12u;
         drum = KIT_DRUM[pc];
@@ -776,6 +781,9 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         for (k = 0; k < 6u; k++) v->ph[k] = 0.0f;
         v->f[0] = v->f[1] = v->f[2] = v->f[3] = 0.0f;
         v->fb1 = v->fb2 = 0.0f;
+#ifdef RECESS
+        v->lf1 = v->lf2 = 0.0f;
+#endif
     }
     if (!v->astage) return;
     level = level_of(v, q) * 0.8f;
@@ -789,16 +797,45 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     case DR_COWBELL: base = 73.0f; break;               /* 554 Hz, and 1.48 x */
     case DR_BLIP: base = 72.0f; break;                  /* 523 Hz */
     case DR_METAL: base = 66.0f; break;                 /* 370 Hz */
+#ifdef RECESS
+    case DR_CONGA: base = 57.0f; break;                 /* 220 Hz */
+    case DR_BONGO: base = 67.0f; break;                 /* 392 Hz */
+    case DR_CLAVE: base = 98.0f; break;                 /* 2.35 kHz */
+    case DR_909RIDE: base = 80.0f; break;               /* (its bell) 830 Hz */
+    case DR_BOOM: base = 28.0f; break;                  /* 41 Hz */
+    case DR_80SNARE: case DR_BRUSH: base = 52.0f; break;   /* 165 Hz */
+    case DR_FELT: base = 31.0f; break;
+    case DR_BELL: base = 79.0f; break;                  /* 784 Hz */
+    case DR_SKIN: base = 45.0f; break;                  /* 110 Hz */
+#endif
     default: base = 54.0f; break;                       /* 185 Hz */
     }
     if (drum == DR_RIM) cd = OSS_DECAY[dk / 4u];         /* (short: a knock) */
+#ifdef RECESS
+    if (drum == DR_CLAVE) cd = OSS_DECAY[dk / 3u];
+#endif
     {
         float inc = inc_of(base + up);
         float bp, f, y, nz;
         g = lerp_tab(OSS_G, 143u, drum == DR_HAT || drum == DR_OHAT ? 112.0f + tone * 20.0f : drum == DR_CYMBAL ? 104.0f + tone * 24.0f
                                   : drum == DR_CLAP ? 88.0f + tone * 14.0f : drum == DR_COWBELL ? 90.0f + tone * 20.0f
+#ifdef RECESS
+                                  : drum == DR_SHAKER || drum == DR_TAMB || drum == DR_909HAT || drum == DR_909RIDE ? 110.0f + tone * 24.0f
+                                  : drum == DR_BRUSH ? 92.0f + tone * 24.0f : drum == DR_FELT ? 64.0f + tone * 24.0f
+#endif
                                   : 100.0f + tone * 30.0f);
         kq = drum == DR_CLAP ? 0.7f : drum == DR_COWBELL ? 0.9f : 1.2f;
+#ifdef RECESS
+        {                                               /* the lane's filter: low, high, band (fully open: none) */
+            uint32_t ft = q[D_FTYPE] % 3u, fc = q[D_CUTOFF];
+            fon = !(ft == 0u && fc >= 127u) && !(ft == 1u && fc == 0u);
+            fty = ft;
+            fg = lerp_tab(OSS_G, 143u, 24.0f + (float)fc * 0.88f);
+            fk = 2.0f - (float)q[D_RESO] * (1.85f / 127.0f);
+            att = 40.0f + (1.0f - snap) * (drum == DR_BRUSH ? 1600.0f : 700.0f);   /* (a shaker's, a brush's swell) */
+            hold = 1500.0f + (float)dk * 60.0f;         /* (the 80s snare's gate) */
+        }
+#endif
         for (i = 0; i < n; i++) {
             nz = rnd_f(v);
             switch (drum) {
@@ -870,6 +907,84 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 y = (sine(v->ph[0] + m2 * (1.0f + punch * 2.0f * v->penv)) * v->aenv + bp * snap * v->nenv * 0.8f) * 0.6f;
                 break;
             }
+#ifdef RECESS
+            case DR_SHAKER: case DR_BRUSH: {            /* noise swelling in, then falling; a shaker high, a brush lower */
+                float lp, e = v->clock < att ? v->clock / att : 1.0f;
+                lp = svf(nz, g, drum == DR_BRUSH ? 1.6f : 0.9f, &v->f[0], &v->f[1], &bp);
+                y = (drum == DR_BRUSH ? bp * 1.4f : (nz - lp) * 1.1f) * e * v->aenv;
+                if (drum == DR_BRUSH) { v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f; y += sine(v->ph[0]) * v->penv * punch * 0.3f; }
+                v->clock += 1.0f;
+                break;
+            }
+            case DR_CONGA: case DR_BONGO: {             /* a skin: its note and an overtone, falling a little; SNAP: the slap */
+                f = inc * (1.0f + punch * 0.6f * v->penv);
+                v->ph[0] += f; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                v->ph[1] += f * 1.51f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+                svf(nz, g, 1.4f, &v->f[0], &v->f[1], &bp);
+                y = (sine(v->ph[0]) * v->aenv + sine(v->ph[1]) * v->nenv * (0.2f + tone * 0.5f) + bp * v->penv * v->penv * snap * 1.5f) * 0.62f;
+                break;
+            }
+            case DR_CLAVE: {                            /* a hard wood's ping, and its click */
+                v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                y = (sine(v->ph[0]) * v->aenv * 0.8f + nz * v->penv * v->penv * snap * 0.3f) * (0.8f + tone * 0.4f);
+                break;
+            }
+            case DR_TAMB: case DR_909HAT: case DR_909RIDE: {   /* jingles; the 909's hat and ride (6 bits) */
+                float m = 0.0f, lp, e = 1.0f, mul = (drum == DR_TAMB ? 3.1f : drum == DR_909HAT ? 1.35f : 2.3f) * (1.0f / 44100.0f) * (1.0f + up * 0.0578f);
+                for (k = 0; k < 6u; k++) {
+                    v->ph[k] += HAT_HZ[k] * mul;
+                    if (v->ph[k] >= 1.0f) v->ph[k] -= 1.0f;
+                    m += v->ph[k] < 0.5f ? 1.0f : -1.0f;
+                }
+                m = m * (1.0f / 6.0f) * (0.75f - snap * 0.4f) + nz * (0.25f + snap * 0.4f);
+                lp = svf(m, g, 0.8f, &v->f[0], &v->f[1], &bp);
+                if (drum == DR_TAMB && v->clock < 1764.0f) e = 0.55f + 0.45f * (1.0f - (float)((uint32_t)v->clock % 588u) * (1.0f / 588.0f));
+                y = (m - lp) * e * v->aenv * 2.2f;
+                if (drum == DR_909RIDE) { v->fb2 += inc; if (v->fb2 >= 1.0f) v->fb2 -= 1.0f; y += sine(v->fb2) * v->nenv * tone * 0.25f; }
+                if (drum != DR_TAMB) y = (float)(int32_t)(y * 32.0f) * (1.0f / 32.0f);
+                v->clock += 1.0f;
+                break;
+            }
+            case DR_BOOM: case DR_FELT: {               /* the 808's long boom; a felt beater's soft one */
+                float lp;
+                f = inc * (1.0f + punch * (drum == DR_BOOM ? 1.5f * v->nenv : 1.2f * v->penv));
+                v->ph[0] += f; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                if (drum == DR_BOOM) y = softclip(sine(v->ph[0]) * (1.0f + tone * 2.0f)) * v->aenv * 0.85f + nz * snap * v->penv * v->penv * 0.3f;
+                else { lp = svf(nz, g, 1.4f, &v->f[0], &v->f[1], &bp); y = (sine(v->ph[0]) * v->aenv + lp * v->penv * snap * 0.8f) * 0.8f; }
+                break;
+            }
+            case DR_80SNARE: {                          /* two tones and noise, gated, in 8 bits */
+                float e = v->clock < hold ? 1.0f : v->nenv;
+                svf(nz, g, 1.1f, &v->f[0], &v->f[1], &bp);
+                f = inc * (1.0f + 0.4f * punch * v->penv);
+                v->ph[0] += f; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                v->ph[1] += f * 1.9f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+                y = (sine(v->ph[0]) + sine(v->ph[1]) * 0.6f) * v->aenv * 0.5f + bp * e * (0.5f + snap) * 1.3f;
+                y = (float)(int32_t)(y * 128.0f) * (1.0f / 128.0f);
+                if (v->clock < hold) v->nenv = 1.0f;
+                v->clock += 1.0f;
+                break;
+            }
+            case DR_BELL: {                             /* sines at a bell's odd ratios; the high ones go first */
+                v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                v->ph[1] += inc * 2.4f; if (v->ph[1] >= 1.0f) v->ph[1] -= (float)(uint32_t)v->ph[1];
+                v->ph[2] += inc * 3.9f; if (v->ph[2] >= 1.0f) v->ph[2] -= (float)(uint32_t)v->ph[2];
+                v->ph[3] += inc * 5.4f; if (v->ph[3] >= 1.0f) v->ph[3] -= (float)(uint32_t)v->ph[3];
+                y = ((sine(v->ph[0]) + sine(v->ph[1]) * 0.6f) * v->aenv
+                     + (sine(v->ph[2]) * 0.4f + sine(v->ph[3]) * 0.25f) * v->nenv * (0.4f + tone)) * 0.45f + nz * v->penv * v->penv * snap * 0.2f;
+                break;
+            }
+            case DR_SKIN: {                             /* a drum's skin: three modes, each its own decay; tighter as hit */
+                f = inc * (1.0f + punch * 0.4f * v->penv);
+                v->ph[0] += f; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+                v->ph[1] += f * 1.59f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+                v->ph[2] += f * 2.14f; if (v->ph[2] >= 1.0f) v->ph[2] -= (float)(uint32_t)v->ph[2];
+                svf(nz, g, 1.3f, &v->f[0], &v->f[1], &bp);
+                y = (sine(v->ph[0]) * v->aenv + sine(v->ph[1]) * v->nenv * (0.3f + tone * 0.4f) + sine(v->ph[2]) * v->nenv * v->nenv * tone * 0.4f
+                     + bp * v->penv * v->penv * snap * 0.9f) * 0.55f;
+                break;
+            }
+#endif
             default: {                                  /* kick, tom: a sine falling in pitch, a click */
                 f = inc * (1.0f + punch * 5.0f * v->penv);
                 v->ph[0] += f;
@@ -883,6 +998,10 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
             if (v->choke) v->aenv -= v->aenv * 0.004f;  /* (cut: gone in ~10 ms) */
             v->nenv -= v->nenv * cn;
             v->penv -= v->penv * cp;
+#ifdef RECESS
+            if (v->choke) v->nenv -= v->nenv * 0.004f;
+            if (fon) { float lo = svf(y, fg, fk, &v->lf1, &v->lf2, &fbp); y = fty == 0u ? lo : fty == 1u ? y - lo - fk * fbp : fbp * fk; }
+#endif
             bus[i] += y * level;
         }
     }
@@ -890,6 +1009,10 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     if (!(v->f[0] < 50.0f && v->f[0] > -50.0f) || !(v->f[1] < 50.0f && v->f[1] > -50.0f)) v->f[0] = v->f[1] = 0.0f;
     if (!(v->f[2] < 50.0f && v->f[2] > -50.0f) || !(v->f[3] < 50.0f && v->f[3] > -50.0f)) v->f[2] = v->f[3] = 0.0f;
     if (!(v->fb1 < 2.0f && v->fb1 > -2.0f)) v->fb1 = 0.0f;
+#ifdef RECESS
+    if (!(v->lf1 < 50.0f && v->lf1 > -50.0f) || !(v->lf2 < 50.0f && v->lf2 > -50.0f)) v->lf1 = v->lf2 = 0.0f;
+    if (drum == DR_80SNARE && v->clock < hold) v->astage = 1u;   /* (the gate still open) */
+#endif
 }
 
 static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
@@ -981,6 +1104,23 @@ void voice_load(uint32_t pct)                           /* render: the last bloc
     }
 }
 
+#ifdef RECESS
+/* PUMP: a lane's hits (SOURCE), or each quarter, duck the other lanes by their PUMP amount, DEPTH deep, back over RELEASE */
+float pumpg[NSEQ];
+static float p_env;
+static uint32_t p_seen, p_q;
+void pump_block(uint32_t n)
+{
+    uint32_t t, trig = 0;
+    float depth = (float)(rcs.pdepth > 100u ? 100u : rcs.pdepth) * 0.01f;
+    if (rcs.psrc < NLANE) { uint32_t c = voice_count[NTRACK + rcs.psrc]; if (c != p_seen) { p_seen = c; trig = depth > 0.0f; } }
+    else if (running) { uint32_t q4 = rcs_tick / 4u; if (q4 != p_q) { p_q = q4; trig = 1u; } }
+    if (trig) p_env = 1.0f;
+    else p_env -= p_env * (float)n / (441.0f + (float)rcs.prel * 220.0f);   /* (RELEASE: 10 ms to 0.6 s) */
+    for (t = 0; t < NSEQ; t++)
+        pumpg[t] = t < NTRACK || t - NTRACK == rcs.psrc || depth <= 0.0f ? 1.0f : 1.0f - depth * p_env * (float)lanes[t - NTRACK].snd[D_PUMP] * (1.0f / 127.0f);
+}
+#endif
 #if defined RECESS && defined OSS_TEST
 uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v)   /* (the tests: a lane's voice's locks) */
 {
@@ -989,6 +1129,7 @@ uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v)   /* (the tests: a
     for (i = 0; i < vo->lkn; i++) { p[i] = vo->lkp[i]; v[i] = vo->lkv[i]; }
     return vo->lkn;
 }
+uint32_t voice_lane_on(uint32_t l) { const voice_t *v = &VO[LV0 + l % NLANE]; return v->astage || v->fresh; }
 uint32_t voice_lanes_on(void)                           /* (the tests: lanes sounding now) */
 {
     uint32_t i, n = 0;
@@ -1171,6 +1312,10 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         mg[t][4] = (float)q[S_CHORUS] * (1.0f / 127.0f); mg[t][5] = (float)q[S_GRAINS] * (1.0f / 127.0f);
         lin[t] = (uint8_t)(!q[S_DRIVE] && !q[S_CRUSH] && q[S_LOFI] < 4u && !(t < NTRACK && q[S_TAPE]));   /* (a side: a sum too) */
     }
+#ifdef RECESS
+    FAR(pump_block)(n);                                 /* PUMP: each lane's share of the duck, this block */
+    for (t = NTRACK; t < NSEQ; t++) if (pumpg[t] < 1.0f) for (i = 0; i < 6u; i++) mg[t][i] *= pumpg[t];
+#endif
     share();
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
@@ -1203,6 +1348,9 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         gr = q[S_PAN] >= 64u ? 1.0f : (float)q[S_PAN] * (1.0f / 64.0f);
         sd = (float)q[S_DELAY] * (1.0f / 127.0f); sr = (float)q[S_REVERB] * (1.0f / 127.0f); sc = (float)q[S_CHORUS] * (1.0f / 127.0f);
         sg = (float)q[S_GRAINS] * (1.0f / 127.0f);
+#ifdef RECESS
+        if (t >= NTRACK) { gl *= pumpg[t]; gr *= pumpg[t]; sd *= pumpg[t]; sr *= pumpg[t]; sc *= pumpg[t]; }
+#endif
         for (i = 0; i < n; i++) {
             float x = bus0[t][i] + bus1[t][i];
             if (q[S_DRIVE]) x = softclip(x * dr) * (1.0f / (0.7f + 0.3f * dr)) * 1.4f;
@@ -1226,6 +1374,9 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
             snd_d[i] += x * sd; snd_r[i] += x * sr; snd_c[i] += x * sc; snd_g[i] += x * sg;
         }
     }
+#ifdef RECESS
+    FAR(bus_block)(mixl, mixr, n);                      /* the drum bus: the lanes' sum, before the effects come back */
+#endif
     for (i = 0; i < n && i < fx_n; i++) { mixl[i] += fxo_l[i]; mixr[i] += fxo_r[i]; }   /* the shared effects (oss_fx.c) */
     for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; fxi_g[i] = snd_g[i]; }
     fx_n = n;
@@ -1310,8 +1461,14 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
 #ifdef RECESS
         if (!lane_room(v, (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f))) return;
 #endif
+#ifdef RECESS
+        (void)drum;
+        if (lanes[l].snd[D_CHOKE])                      /* its choke group: the others in it, still ringing, cut */
+            for (u = 0; u < NLANE; u++) if (u != l && lanes[u].snd[D_CHOKE] == lanes[l].snd[D_CHOKE] && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
+#else
         if (drum == DR_HAT)                             /* a closed hat cuts the kit's open ones */
             for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
+#endif
         v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
         v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
         v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = 0;

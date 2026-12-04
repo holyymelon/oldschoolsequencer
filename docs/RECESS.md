@@ -150,6 +150,12 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 4 | NOT PREVIOUS and NOT NEIGHBOUR were added beside PREVIOUS and NEIGHBOUR; lane 1's neighbour is lane 16; A:B runs 1:2 to 8:8 |
 | 4 | FIRST: the lane's first pass since PLAY or since its pattern came in |
 | 4 | The grid marks a hit's condition (a line under), retrig (a corner) and locks (a dot) |
+| 5 | The 13 new drums: SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE, 909 HAT, 909 RIDE (both 6-bit), 808 BOOM, 80S SNARE (gated, 8-bit; named for the era, not a maker), BRUSH, FELT KICK, RIDE BELL, SKIN TOM (three modes). Each has the same knobs: TUNE, DECAY, TONE, SNAP, PUNCH |
+| 5 | Lane 16's spare is a SHAKER |
+| 5 | A lane's ENV gains FILTER (FILTER: LOW, HIGH, BAND; CUTOFF; RESONANCE) and GROUP (CHOKE: NONE, A-D; PUMP %; MACROS) pages. The hats start in choke group A (replacing the old closed-cuts-open rule) |
+| 5 | GLO > BUS (COMPRESS, DRIVE, ATTACK, MIX) and GLO > PUMP (SOURCE: a lane or QUARTERS; DEPTH; RELEASE 10-600 ms) take the KEY's and SHIMMER's GLO pages |
+| 5 | PUMP ducks a lane's whole output (its sends too); each lane's PUMP starts at 100 %, DEPTH at 0 (off) |
+| 5 | The host test writes `recess-drums.wav` (every drum, two loud and two soft hits) to the builds branch |
 
 ## Build order
 
@@ -161,7 +167,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
    On the grid each row shows its playhead's 16 steps; with PADS off the white keys are the chosen lane's steps.
 3. Done. Patterns, the queue, SONG, 3 sets (see "Decided while building").
 4. Done. Locks, conditions, retrigs.
-5. Drum models, filter, chokes, bus, PUMP.
+5. Done. Drum models, filter, chokes, bus, PUMP.
 6. Drum modules and GENERATE.
 7. MACROS, SCENES, throws, RESLICE.
 8. Guide and polish.

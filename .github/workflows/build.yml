@@ -80,6 +80,7 @@ jobs:
           grep -hE "^app |^module " fm1-dock/oldschool-build.txt fm1-dock/recess-build.txt | sed -E 's/, crc [0-9a-f]+//; s|/[^ ]*/build/|build/|' | awk '!seen[$0]++' > out/room.txt || true
           cat out/room.txt
           cp oss/build/host/oldschool.wav out/host-test.wav
+          cp oss/build/host/recess-drums.wav out/ || true
           # the module's symbols (each link of it), for profiles in the emulator
           for e in fm1-dock/build/modules/oldschool/*.elf; do
             [ -f "$e" ] && "$HOME/.jieli/toolchain/common/bin/objdump" -t "$e" > "out/oldschool-$(basename "$e" .elf).syms" || true
@@ -177,6 +178,8 @@ jobs:
               echo
             fi
             echo "Firmware: recess.fwsc (standalone), recess.dock (the module). The plan: docs/RECESS.md on main."
+            echo
+            echo "recess-drums.wav: every drum RECESS has, from the host test (two loud hits and two soft each)."
             echo
             echo "## The room each takes"
             echo

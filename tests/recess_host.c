@@ -44,6 +44,10 @@ static void h_blit(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *p
 static hb_host_t host;
 
 static int32_t peak;
+static double esum, dsum;                               /* (the energy rendered since it was zeroed; its slope's) */
+static int32_t prev_l;
+static int16_t *cap;                                    /* (a WAV of the new drums, as they are rendered) */
+static uint32_t cap_n, cap_max;
 static void run_ms(double ms)
 {
     double end = sim_ms + ms;
@@ -52,7 +56,9 @@ static void run_ms(double ms)
         uint32_t i;
         memset(buf, 0, sizeof buf);
         M.render(buf, FRAMES);
-        for (i = 0; i < FRAMES * 2u; i++) { if (buf[i] > peak) peak = buf[i]; if (-buf[i] > peak) peak = -buf[i]; }
+        for (i = 0; i < FRAMES * 2u; i++) { if (buf[i] > peak) peak = buf[i]; if (-buf[i] > peak) peak = -buf[i]; esum += (double)buf[i] * (double)buf[i]; }
+        for (i = 0; i < FRAMES * 2u; i += 2u) { double d = (double)(buf[i] - prev_l); dsum += d * d; prev_l = buf[i]; }
+        for (i = 0; cap && i < FRAMES * 2u && cap_n < cap_max; i++) cap[cap_n++] = (int16_t)(buf[i] > 32767 ? 32767 : buf[i] < -32768 ? -32768 : buf[i]);
         sim_ms += FRAMES * 1000.0 / 44100.0;
         M.draw(0);
     }
@@ -110,7 +116,7 @@ static void until_step(uint32_t t, uint32_t st)         /* play on until sequenc
 int main(int argc, char **argv)
 {
     static const uint8_t WANT[16] = {DR_KICK, DR_SNARE, DR_CLAP, DR_RIM, DR_HAT, DR_OHAT, DR_CYMBAL, DR_COWBELL,
-                                     DR_TOM, DR_TOM, DR_TOM, DR_KICK, DR_SNARE, DR_BLIP, DR_METAL, DR_RIM};
+                                     DR_TOM, DR_TOM, DR_TOM, DR_KICK, DR_SNARE, DR_BLIP, DR_METAL, DR_SHAKER};
     uint32_t l, s, h, ok, b0, i, most;
     if (argc > 1) outdir = argv[1];
     host.abi = HB_ABI; host.size = sizeof host;
@@ -128,7 +134,7 @@ int main(int argc, char **argv)
         ok &= lanes[l].snd[S_ENGINE] == E_DRUMS && lanes[l].snd[D_DRUM] == WANT[l] && stack_used(LN(l), KIND_RH) == 1u;
         for (s = 0; s < MAXSTEP; s++) ok &= lanes[l].note[s] > 127u;
     }
-    CHECK(ok, "16 lanes: KICK, SNARE, CLAP, RIM, HATS, CYMBAL, COWBELL, 3 TOMS, KICK, SNARE, BLIP, METAL, RIM; no steps");
+    CHECK(ok, "16 lanes: KICK, SNARE, CLAP, RIM, HATS, CYMBAL, COWBELL, 3 TOMS, KICK, SNARE, BLIP, METAL, SHAKER; no steps");
     CHECK(lanes[8].snd[D_TUNE] < lanes[9].snd[D_TUNE] && lanes[9].snd[D_TUNE] < lanes[10].snd[D_TUNE], "the toms: low, mid, high");
     CHECK(lanes[12].snd[S_LEVEL] < lanes[1].snd[S_LEVEL], "SNARE 2 softer: a ghost");
     M.draw(1);
@@ -433,6 +439,95 @@ int main(int argc, char **argv)
     lanes[0].cond[0] = 0; lock_drop_lane(0);
     btn(HB_BTN_ARP); btn(HB_BTN_SEL);
     CHECK(lanes[0].cond[0] == CD_FIRST && lanes[4].rtrig[2] == (3u | 4u << 3) && lock_count() == 1u, "kept with the set, and back");
+
+    /* 18. the new drums: each sounds and dies away; the lane's filter; chokes; the bus; PUMP */
+    btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+    for (l = 0; l < NLANE; l++) lanes[l].mute = 0;
+    {
+        uint32_t d, bad = 0, quiet = 0;
+        char nm[16], path[512];
+        FILE *f;
+        cap_max = 44100u * 2u * 40u; cap = malloc(cap_max * sizeof *cap); cap_n = 0;
+        for (d = DR_KICK; d < DR_N; d++) {                /* (every drum, the old ones first, for the WAV) */
+            uint32_t r;
+            if (d == DR_KIT) continue;
+            lanes[8].snd[D_DRUM] = (uint8_t)d;
+            run_ms(d >= DR_SHAKER ? 300.0 : 100.0);
+            esum = 0.0; dsum = 0.0; peak = 0;
+            for (r = 0; r < 4u; r++) { voice_lane_hit(8, 48, r & 1u ? 70u : 120u); run_ms(r == 3u ? 1000.0 : 250.0); }
+            if (d >= DR_SHAKER && (esum < 1e8 || peak < 500)) { quiet++; printf("  %s: quiet\n", sound_value(E_DRUMS, D_DRUM, (uint8_t)d, nm)); }
+            printf("  %-11s peak %5d, about %5.0f Hz\n", sound_value(E_DRUMS, D_DRUM, (uint8_t)d, nm), peak, sqrt(dsum / (esum * 0.5 + 1.0)) * 44100.0 / 6.2832);
+            if (d >= DR_SHAKER) {
+                uint32_t k;
+                for (k = 0; k < 2000u && voice_lane_on(8); k++) { uint32_t was = cap_n; uint8_t *c = (uint8_t *)cap; (void)c; run_ms(5.0); if (cap_n > was) cap_n = was; }   /* (its tail, not kept) */
+                if (voice_lane_on(8)) { bad++; printf("  %s: still sounding\n", sound_value(E_DRUMS, D_DRUM, (uint8_t)d, nm)); }
+            }
+        }
+        snprintf(path, sizeof path, "%s/recess-drums.wav", outdir);
+        if ((f = fopen(path, "wb"))) {                  /* every drum: two loud and two soft hits each */
+            uint32_t bytes = cap_n * 2u, v;
+            fwrite("RIFF", 1, 4, f); v = 36u + bytes; fwrite(&v, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f);
+            v = 16u; fwrite(&v, 4, 1, f); v = 1u | 2u << 16; fwrite(&v, 4, 1, f); v = 44100u; fwrite(&v, 4, 1, f);
+            v = 44100u * 4u; fwrite(&v, 4, 1, f); v = 4u | 16u << 16; fwrite(&v, 4, 1, f); fwrite("data", 1, 4, f); fwrite(&bytes, 4, 1, f);
+            fwrite(cap, 2, cap_n, f); fclose(f);
+        }
+        free(cap); cap = 0;
+        CHECK(!quiet && !bad, "the 13 new drums: each sounds, and stops (%u quiet, %u on)", quiet, bad);
+    }
+    {
+        double open, shut;
+        lanes[4].snd[D_FTYPE] = 0; lanes[4].snd[D_CUTOFF] = 127;
+        esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0); open = esum;
+        lanes[4].snd[D_CUTOFF] = 20; run_ms(500.0);
+        esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0); shut = esum;
+        CHECK(shut < open * 0.2, "the closed hat through LOW at 20: much quieter (%.3f of it)", shut / open);
+        lanes[4].snd[D_FTYPE] = 1; lanes[4].snd[D_CUTOFF] = 0; run_ms(500.0);
+        esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0);
+        CHECK(esum > open * 0.95 && esum < open * 1.05, "HIGH at 0: as open (%.3f)", esum / open);
+        lanes[4].snd[D_FTYPE] = 0; lanes[4].snd[D_CUTOFF] = 127;
+    }
+    CHECK(lanes[4].snd[D_CHOKE] == 1u && lanes[5].snd[D_CHOKE] == 1u && !lanes[0].snd[D_CHOKE], "the hats in choke group A, the rest none");
+    voice_lane_hit(5, 48, 110); run_ms(200.0);
+    CHECK(voice_lane_on(5), "the open hat rings");
+    voice_lane_hit(4, 48, 110); run_ms(60.0);
+    CHECK(!voice_lane_on(5), "the closed hat cuts it");
+    lanes[8].snd[D_CHOKE] = lanes[9].snd[D_CHOKE] = 2u;
+    lanes[8].snd[D_DRUM] = DR_TOM;
+    run_ms(3000.0);
+    voice_lane_hit(8, 48, 110); run_ms(100.0); voice_lane_hit(9, 48, 110); run_ms(60.0);
+    CHECK(!voice_lane_on(8) && voice_lane_on(9), "two toms in group B: the second cuts the first");
+    voice_lane_hit(10, 48, 110); run_ms(60.0);
+    CHECK(voice_lane_on(9) && voice_lane_on(10), "a third, in no group: both on");
+    lanes[8].snd[D_CHOKE] = lanes[9].snd[D_CHOKE] = 0;
+    run_ms(3000.0);
+    {
+        int32_t dry, bus;
+        peak = 0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); dry = peak;
+        run_ms(2500.0);
+        btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 2u)) btn(HB_BTN_GLO);   /* (GLO > BUS: the KEY's place) */
+        enc(HB_ENC_KNOB1, 100); enc(HB_ENC_KNOB3, -30);
+        CHECK(rcs.comp == 100u && rcs.attack == 0u, "GLO > BUS: COMPRESS 100, ATTACK 0");
+        M.draw(1); shot("bus");
+        peak = 0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); bus = peak;
+        CHECK(bus < dry * 85 / 100, "compressed: the peak down (%d from %d)", bus, dry);
+        rcs.comp = 0; rcs.attack = 30;
+    }
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);   /* (GLO > PUMP: the SHIMMER's place) */
+    CHECK(ui_where() == (6u << 8 | 6u), "GLO > PUMP (%x)", ui_where());
+    enc(HB_ENC_KNOB2, 100);
+    M.draw(1); shot("pump");
+    run_ms(2000.0);
+    voice_lane_hit(0, 48, 110); run_ms(15.0);
+    CHECK(rcs.pdepth == 100u && pumpg[LN(4)] < 0.2f && pumpg[LN(0)] == 1.0f, "PUMP on the kick: the hat ducked (%.2f), the kick not", (double)pumpg[LN(4)]);
+    run_ms(600.0);
+    CHECK(pumpg[LN(4)] > 0.8f, "and back (%.2f)", (double)pumpg[LN(4)]);
+    lanes[4].snd[D_PUMP] = 0;
+    voice_lane_hit(0, 48, 110); run_ms(15.0);
+    CHECK(pumpg[LN(4)] == 1.0f, "its PUMP at 0: untouched");
+    btn(HB_BTN_SAVE); bdown(HB_BTN_SAVE); run_ms(900.0); bup(HB_BTN_SAVE);
+    rcs.pdepth = 0;
+    btn(HB_BTN_ARP); btn(HB_BTN_SEL);
+    CHECK(rcs.pdepth == 100u, "PUMP kept with the set");
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");

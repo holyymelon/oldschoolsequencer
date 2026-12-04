@@ -53,6 +53,8 @@ static void rcs_song(void);
 static void rcs_save(void);
 static void rcs_poll(void);
 static const uint8_t *rcs_locked(uint32_t l, const uint8_t *own, uint8_t *b);
+static void rcs_glo_bus(void);
+static void rcs_glo_pump(void);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -2533,6 +2535,10 @@ static void paint_midi(void)
 
 static void paint_glo(void)
 {
+#ifdef RECESS
+    if (page == GP_KEY) { rcs_glo_bus(); return; }      /* (RECESS: the drum bus and PUMP in the KEY's and SHIMMER's places) */
+    if (page == GP_SHIMMER) { rcs_glo_pump(); return; }
+#endif
     if (page == 0u) {
         static const char *const F[] = {"GLO", "NEXT PAGE", "SAVE HELD", "SAVE THE SET"};
         static const char *const N[4] = {"TEMPO", "CLOCK", "TRACKS", "SWING"};

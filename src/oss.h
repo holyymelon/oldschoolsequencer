@@ -59,8 +59,17 @@ enum {                                                  /* FM: 4 operators, OP k
     F_AA = 36, F_AD, F_AS, F_AR, F_LRATE, F_VIB, F_SWEEP, F_BLOOM,
 };
 enum { FO_RATIO, FO_FINE, FO_LEVEL, FO_DECAY };
-enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH };   /* DRUMS */
-enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL, DR_N };   /* (HAT: closed) */
+enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH,   /* DRUMS */
+#ifdef RECESS                                           /* RECESS: a lane's filter, choke group, PUMP amount, MACROS on */
+       D_FTYPE, D_CUTOFF, D_RESO, D_CHOKE, D_PUMP, D_MACRO,
+#endif
+};
+enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL,   /* (HAT: closed) */
+#ifdef RECESS                                           /* RECESS: hand percussion, machine classics, acoustic-ish */
+       DR_SHAKER, DR_CONGA, DR_BONGO, DR_CLAVE, DR_TAMB, DR_909HAT, DR_909RIDE, DR_BOOM, DR_80SNARE, DR_BRUSH, DR_FELT,
+       DR_BELL, DR_SKIN,
+#endif
+       DR_N };
 enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_TIME };   /* TIME: an envelope's, 1 MS .. 30 S */
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
@@ -130,6 +139,7 @@ uint32_t voice_busy(void);                              /* how many of the 10 vo
 #if defined RECESS && defined OSS_TEST
 uint32_t voice_lanes_on(void);
 uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v);
+uint32_t voice_lane_on(uint32_t l);
 #endif
 extern volatile uint8_t load_pct, load_top, guard_lvl;  /* (for GLO: now, the most of late, how far it has eased) */
 float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
@@ -316,6 +326,18 @@ extern volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, 
 extern volatile uint8_t rec_skip[NSEQ];                 /* a step just recorded ahead of the playhead: not played again (+ 1) */
 uint32_t seq_rec_step(uint32_t t, uint32_t *ahead);     /* main loop: the step of t nearest now (ahead: not played yet) */
 #define FILLING (fill_on | fill_bar)
+/* RECESS's own settings (kept with the set): the drum bus, PUMP, the throws, RESLICE's order */
+typedef struct {
+    uint8_t comp, drive, attack, mix;                   /* the bus: COMPRESS, DRIVE, ATTACK, MIX (%) */
+    uint8_t psrc, pdepth, prel;                         /* PUMP: SOURCE (a lane; NLANE: a steady quarter), DEPTH %, RELEASE */
+    uint8_t throw_to, order, spare[7];                  /* (step 7) */
+} rcs_set_t;
+extern rcs_set_t rcs;
+void rcs_defaults(void);
+void bus_block(float *l, float *r, uint32_t n);         /* render: the lanes' sum, the drum bus (recess/rcs_fx.c) */
+void pump_block(uint32_t n);                            /* render: each lane's PUMP for this block (oss_voice.c) */
+extern float pumpg[NSEQ];
+extern volatile uint32_t rcs_tick;                      /* render: 16ths since PLAY */
 /* a step's condition: as Elektron's machines have them; A:B from CD_AB, B 2-8, A 1-B (1:2, 2:2, 1:3 ... 8:8) */
 enum { CD_NONE, CD_FILL, CD_NOTFILL, CD_FIRST, CD_NOTFIRST, CD_PREV, CD_NOTPREV, CD_NEIGH, CD_NOTNEIGH, CD_AB };
 #define CD_N (CD_AB + 35u)
@@ -471,7 +493,11 @@ typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[
 typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END: the song ends (and starts again) */
 #define SONG_END 4u
 extern scene_t scenes[NSCENE];
+#ifdef RECESS
+#define KSND 28u                                        /* (RECESS: with its filter, choke, PUMP, MACROS) */
+#else
 #define KSND 24u                                        /* a lane's sound in a scene: its first knobs (the common ones, the drum's) */
+#endif
 typedef struct { uint8_t mute[NLANE], snd[NLANE][KSND], p[NKIT][8]; } kscene_t;   /* the drum machine's part of a scene */
 extern kscene_t kscenes[NSCENE];
 void kscene_init(void);

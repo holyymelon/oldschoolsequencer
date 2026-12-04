@@ -29,6 +29,7 @@ volatile uint8_t pos[NSEQ];
 volatile uint8_t running, fill_on;
 #ifdef RECESS
 volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, fill_bar, rec_skip[NSEQ];
+volatile uint32_t rcs_tick;
 static void bar_begins(void)                            /* render: what was queued for the bar */
 {
     uint32_t l;
@@ -1178,6 +1179,7 @@ static void tick(void)
     }
     key_now_set();
 #ifdef RECESS
+    rcs_tick = tick_n;
     pat_tick(tick_n % 16u == 0u, tick_n == 0u);         /* (a pattern queued: in, before the lanes play) */
     if (tick_n % 16u == 0u) bar_begins();
 #endif
@@ -1876,6 +1878,7 @@ void seq_fresh(uint32_t beat)
     uint32_t t, s;
     set_clear();
     pat_fresh();
+    rcs_defaults();
     mod_defaults();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     kit_load(0, 0);

@@ -17,6 +17,7 @@
 static uint8_t rfx_held, rfx_used, rfill_k = 0xFFu, rsolo_on, rsolo_now, rkey_lane[27];
 static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg);
 static void rcs_lock_knob(uint32_t k, int32_t arg);
+static void rcs_glo_knob(uint32_t k, int32_t arg);
 static int rcs_key3(uint32_t k, int w);
 static uint32_t rcs_led3(uint32_t k);
 static uint32_t rsolo_was;
@@ -139,6 +140,10 @@ static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
     }
     if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && grid && !sel_held && !lfo_held) {
         rcs_knob(id - HB_ENC_KNOB1, arg);
+        return 1;
+    }
+    if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_GLO && (page == GP_KEY || page == GP_SHIMMER) && !sel_held && !lfo_held) {
+        rcs_glo_knob(id - HB_ENC_KNOB1, arg);
         return 1;
     }
     if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_ENV && held_steps && !sel_held && !lfo_held) {
@@ -467,5 +472,55 @@ static void rcs_lock_knob(uint32_t k, int32_t arg)
     q = cat(q, sound_value(E_DRUMS, p, (uint8_t)last, v));
     cat(q, (uint32_t)last == lanes[l].snd[p] ? ": AS THE LANE" : done > 1u ? ": LOCKED, THOSE STEPS" : ": LOCKED");
     toast(b);
+    dirty = 1u;
+}
+
+/* ---- step 5: GLO > BUS (the drum bus) and GLO > PUMP ---- */
+static void rcs_pct(char *b, uint32_t v) { cat(num(b, v, 0), "%"); }
+
+static void rcs_glo_bus(void)
+{
+    static const char *const F[] = {"GLO", "NEXT PAGE"};
+    static const char *const N[4] = {"COMPRESS", "DRIVE", "ATTACK", "MIX"};
+    char vals[4][16];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("GLO > BUS");
+    pagedots(14, GP_N, page);
+    say_wrap(4, 30, "THE DRUM BUS: EVERY LANE TOGETHER, BEFORE THE DELAY AND REVERB COME BACK. COMPRESS: LOUD HITS PRESSED "
+                    "DOWN, THE REST BROUGHT UP. DRIVE: A SOFT CLIP AFTER IT. ATTACK: HOW QUICKLY IT CATCHES A HIT (UP: THE "
+                    "CLICK GETS THROUGH). MIX: THE BUS AGAINST THE DRY LANES (BELOW 100: PARALLEL).", C1, 38);
+    rcs_pct(vals[0], rcs.comp); rcs_pct(vals[1], rcs.drive); rcs_pct(vals[2], rcs.attack); rcs_pct(vals[3], rcs.mix);
+    knob_row(KNOB_Y, N, values);
+    footer(F, 2);
+}
+
+static void rcs_glo_pump(void)
+{
+    static const char *const F[] = {"GLO", "NEXT PAGE", "ENV > GROUP", "EACH LANE'S"};
+    static const char *const N[4] = {"SOURCE", "DEPTH", "RELEASE", ""};
+    char vals[4][16], nm[16];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("GLO > PUMP");
+    pagedots(14, GP_N, page);
+    say_wrap(4, 30, "PUMP: THE SOURCE'S HITS (A LANE, OR A STEADY QUARTER) DUCK EVERY OTHER LANE, DEPTH DEEP, BACK OVER "
+                    "RELEASE. HOW MUCH EACH LANE DUCKS: ENV > GROUP > PUMP (THE SNARE AT 0: UNTOUCHED).", C1, 38);
+    if (rcs.psrc < NLANE) cat(cat(num(vals[0], rcs.psrc + 1u, 0), " "), drum_of(rcs.psrc, nm)); else cat(vals[0], "QUARTERS");
+    rcs_pct(vals[1], rcs.pdepth);
+    cat(num(vals[2], 10u + (uint32_t)rcs.prel * 5u, 0), " MS");
+    vals[3][0] = 0;
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
+static void rcs_glo_knob(uint32_t k, int32_t arg)
+{
+    if (page == GP_KEY) {
+        uint8_t *v = k == 0u ? &rcs.comp : k == 1u ? &rcs.drive : k == 2u ? &rcs.attack : &rcs.mix;
+        *v = (uint8_t)clampi((int32_t)*v + arg, 0, 100);
+    } else {
+        if (k == 0u) rcs.psrc = (uint8_t)clampi((int32_t)rcs.psrc + arg, 0, NLANE);
+        else if (k == 1u) rcs.pdepth = (uint8_t)clampi((int32_t)rcs.pdepth + arg, 0, 100);
+        else if (k == 2u) rcs.prel = (uint8_t)clampi((int32_t)rcs.prel + arg, 0, 118);
+    }
     dirty = 1u;
 }

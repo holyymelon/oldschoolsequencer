@@ -28,7 +28,16 @@ static const char *const RATIO_NAME[18] = {"0.5", "1", "1.41", "2", "2.76", "3",
 const float FM_RATIO[18] = {0.5f, 1.0f, 1.41421f, 2.0f, 2.76f, 3.0f, 3.5f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f,
                             11.0f, 12.0f, 14.0f, 16.0f};
 static const char *const DRUM_NAME[DR_N] = {"KICK", "SNARE", "CLOSED HAT", "CLAP", "TOM", "KIT", "OPEN HAT", "RIM", "COWBELL",
-                                            "CYMBAL", "FM BLIP", "METAL"};
+                                            "CYMBAL", "FM BLIP", "METAL",
+#ifdef RECESS
+                                            "SHAKER", "CONGA", "BONGO", "CLAVE", "TAMBOURINE", "909 HAT", "909 RIDE", "808 BOOM",
+                                            "80S SNARE", "BRUSH", "FELT KICK", "RIDE BELL", "SKIN TOM",
+#endif
+};
+#ifdef RECESS
+static const char *const LFILT_NAME[3] = {"LOW", "HIGH", "BAND"};
+static const char *const CHOKE_NAME[5] = {"NONE", "A", "B", "C", "D"};
+#endif
 
 #define P(n, f) {n, f, 127, 0}
 #define L(n, list, cnt) {n, SF_LIST, (cnt) - 1, list}
@@ -103,6 +112,10 @@ static const sp_t SP_CHIP[48] = {
 static const sp_t SP_DRUMS[48] = {
     L("DRUM", DRUM_NAME, DR_N), P("TUNE", SF_SEMI), P("DECAY", SF_NUM), P("TONE", SF_PCT),
     P("SNAP", SF_PCT), P("PUNCH", SF_PCT),
+#ifdef RECESS
+    L("FILTER", LFILT_NAME, 3), P("CUTOFF", SF_NUM), P("RESONANCE", SF_PCT), L("CHOKE", CHOKE_NAME, 5),
+    P("PUMP", SF_PCT), {"MACROS", SF_ONOFF, 1, 0},
+#endif
 };
 
 /* DICE: each engine's knobs (16-63), where a roll may put them: {lo, hi}; {255, 0} never; {254, 0} an interval */
@@ -388,10 +401,18 @@ static const spage_t PG_LANE[] = {
              "BRIGHTER", {D_DRUM, D_TUNE, D_DECAY, D_TONE}, PIC_DRUM},
     {"HIT", "SNAP: THE CLICK, THE NOISE, THE FM'S DEPTH. PUNCH: THE PITCH FALLING AT THE START. VELOCITY: HOW MUCH "
             "HARDER HITS ARE LOUDER", {D_SNAP, D_PUNCH, S_VELO, N_}, PIC_HIT},
+#ifdef RECESS
+    {"FILTER", "THE LANE'S FILTER: LOW (DARKER AS CUTOFF FALLS), HIGH (THINNER AS IT RISES) OR BAND; RESONANCE: A RING AT "
+               "THE CUTOFF. FULLY OPEN IT COSTS NOTHING", {D_FTYPE, D_CUTOFF, D_RESO, N_}, PIC_HIT},
+#endif
     {"MIX", "THE LANE'S LEVEL AND PLACE, AND HOW MUCH GOES TO THE SHARED DELAY AND REVERB (GLO > EFFECTS)",
      {S_LEVEL, S_PAN, S_DELAY, S_REVERB}, PIC_SENDS},
     {"FX", "THE LANE'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), AND THE CHORUS SEND", {S_DRIVE, S_CRUSH, S_LOFI, S_CHORUS},
      PIC_FX},
+#ifdef RECESS
+    {"GROUP", "CHOKE: A HIT CUTS THE LANES OF ITS GROUP STILL RINGING (THE HATS: A). PUMP: HOW MUCH THE LANE DUCKS TO GLO > "
+              "PUMP. MACROS: WHETHER HOME > MACROS MOVE IT", {D_CHOKE, D_PUMP, D_MACRO, N_}, PIC_SENDS},
+#endif
 };
 const spage_t *lane_pages(uint32_t *n) { *n = sizeof PG_LANE / sizeof PG_LANE[0]; return PG_LANE; }
 
@@ -458,7 +479,11 @@ static const uint8_t DEF_FM[48] = {
     1, 64, 110, 90,   1, 64, 60, 50,   1, 64, 100, 80,   16, 64, 30, 25,
     0, 80, 60, 50,   50, 0, 0, 0,
 };
+#ifdef RECESS
+static const uint8_t DEF_DRUMS[48] = {DR_KICK, 64, 60, 40, 40, 70, 0, 127, 0, 0, 127, 1};   /* (open, no choke, PUMP all, MACROS on) */
+#else
 static const uint8_t DEF_DRUMS[48] = {DR_KICK, 64, 60, 40, 40, 70};
+#endif
 static const uint8_t DEF_SWARM[48] = {
     0, 0, 0, 0,   2, 60, 90, 40,   0, 0, 1, 0,   80, 20, 70, 64,
     0, 60, 80, 60,   60, 80, 110, 90,   40, 0, 0, 0,   30, 0, 0, 0,
@@ -664,14 +689,14 @@ static const role_t ROLE[NLANE] = {
     {DR_HAT, 0, 0, 0, 0}, {DR_OHAT, 0, 0, 0, 0}, {DR_CYMBAL, 0, 0, 0, 0}, {DR_COWBELL, 0, 0, 0, 0},
     {DR_TOM, -5, 6, 0, 48}, {DR_TOM, 0, 0, 0, 64}, {DR_TOM, 6, -6, 0, 80},                 /* LOW, MID, HIGH TOM */
     {DR_KICK, 7, -35, -10, 0}, {DR_SNARE, 4, -15, -30, 0},                                 /* KICK 2, SNARE 2 (ghost) */
-    {DR_BLIP, 0, 0, -8, 0}, {DR_METAL, 0, 0, -10, 0}, {DR_RIM, 12, -12, -14, 84}};        /* (16: hand percussion, later) */
+    {DR_BLIP, 0, 0, -8, 0}, {DR_METAL, 0, 0, -10, 0}, {DR_SHAKER, 0, 0, 0, 84}};           /* (16: hand percussion) */
 static const uint8_t PLAIN[][KL_N] = {                  /* the drum when the kit has none */
     {DR_KICK, 64, 95, 15, 15, 55, 112, 64, 0, 4, 0, 0, 0},     {DR_SNARE, 66, 45, 60, 80, 20, 92, 64, 0, 22, 0, 0, 0},
     {DR_CLAP, 64, 55, 50, 0, 0, 88, 70, 0, 30, 0, 0, 0},       {DR_HAT, 64, 18, 85, 30, 0, 80, 76, 0, 6, 0, 0, 0},
     {DR_OHAT, 64, 72, 85, 30, 0, 74, 76, 0, 10, 0, 0, 0},     {DR_TOM, 60, 72, 30, 30, 50, 95, 52, 0, 20, 0, 0, 0},
     {DR_RIM, 64, 40, 60, 50, 0, 84, 58, 0, 12, 0, 0, 0},       {DR_CYMBAL, 64, 100, 70, 60, 0, 66, 84, 0, 16, 0, 0, 0},
     {DR_COWBELL, 64, 50, 50, 0, 0, 74, 80, 0, 16, 0, 0, 0},    {DR_BLIP, 64, 30, 40, 70, 40, 82, 40, 0, 20, 0, 0, 0},
-    {DR_METAL, 64, 55, 60, 30, 40, 76, 70, 0, 20, 0, 0, 0}};
+    {DR_METAL, 64, 55, 60, 30, 40, 76, 70, 0, 20, 0, 0, 0},    {DR_SHAKER, 64, 28, 70, 60, 0, 78, 84, 0, 10, 0, 0, 0}};
 static uint8_t clamp7(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
 static void lane_row(uint32_t k, uint32_t lane, uint8_t *out)
 {
@@ -705,10 +730,13 @@ void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)
     sound_engine(snd, E_DRUMS);
     for (i = 0; i < KL_N; i++) snd[KL_TO[i]] = l[i];
     snd[S_PRESET] = 0;
+#ifdef RECESS
+    if (l[KL_DRUM] == DR_HAT || l[KL_DRUM] == DR_OHAT) snd[D_CHOKE] = 1u;   /* (the hats: one group, A) */
+#endif
 }
 #ifdef RECESS                                           /* kick, snare, clap, rim, closed and open hat, crash, cowbell, low, mid */
-const uint8_t LANE_GM[NLANE] = {36, 38, 39, 37, 42, 46, 49, 56, 45, 47, 50, 35, 40, 76, 53, 75};   /* and high tom, kick 2, */
-#else                                                   /* snare 2, wood block, ride bell, claves */
+const uint8_t LANE_GM[NLANE] = {36, 38, 39, 37, 42, 46, 49, 56, 45, 47, 50, 35, 40, 76, 53, 70};   /* and high tom, kick 2, */
+#else                                                   /* snare 2, wood block, ride bell, maracas */
 const uint8_t LANE_GM[NLANE] = {36, 38, 39, 42, 46, 45, 50, 37};   /* kick, snare, clap, closed hat, open hat, low tom, high tom, rim */
 #endif
 uint32_t lane_of_note(uint32_t note)

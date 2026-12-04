@@ -374,6 +374,7 @@ static void stream(void)                                /* the set, out (s_count
     s_put(&rsong_n, 1);
     s_sec(rsong, sizeof rsong);
     for (p = 0; p < NPAT; p++) s_sec(pool + pat_off[p], pat_len[p]);
+    s_sec(&rcs, sizeof rcs);                            /* (RECESS's settings: last, so a set without them still loads) */
 }
 
 int set_save(uint32_t s)                                /* 0 kept; -1 the flash said no; -2 too much; -3 a switch on its way */
@@ -428,6 +429,7 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
         pat_off[p] = (uint16_t)pool_used; pat_len[p] = (uint16_t)n;
         pool_used += n;
     }
+    if (s_getsec(&rcs, sizeof rcs)) rcs_defaults();
     pat_cur = (uint8_t)(head[4] % NPAT);
     dec(pat_cur, 0u);
     rset_cur = (uint8_t)s;
