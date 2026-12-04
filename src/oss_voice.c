@@ -1532,13 +1532,13 @@ static uint32_t take_voice(void)                         /* a free voice; else t
 
 #ifdef RECESS
 /* RECESS: room for 12 classic drums at once (10, then 8, while the load guard eases: a block nearly over, or short of
- * time for a while), each sound weighing what it costs (drum_weight: a classic 2, a SHAKER 1, CYMBALS 3, a LAYER 1
- * more). A hit past that takes the quietest's place (its last sample fading); if every other one only just began,
+ * time for a while), each sound weighing what it costs (drum_weight, measured in fm1-emu's strict mode: a classic 4,
+ * KICK, SHAKER, CLAP, PERC 3, HATS 4, SNARE and TOM 5, CYMBALS 6, a LAYER 1 more). A hit past that takes the quietest's place (its last sample fading); if every other one only just began,
  * the softest of them and this one gives way: 0, this one is not played */
 static const uint8_t LANE_CAP[4] = {12, 12, 10, 8};
 static int lane_room(const voice_t *nv, float vel)
 {
-    uint32_t i, k, m = 0, on = 0, freed = 0, budget = LANE_CAP[guard_lvl & 3u] * 2u;
+    uint32_t i, k, m = 0, on = 0, freed = 0, budget = LANE_CAP[guard_lvl & 3u] * 4u;
     uint32_t need = drum_weight(lanes[(uint32_t)(nv - &VO[LV0]) % NLANE].snd), who[NLANE], w[NLANE];
     float key[NLANE];
     for (i = LV0; i < NVO; i++) {                       /* the others sounding: what they take; which could give way */

@@ -476,10 +476,12 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     if ((!alive && v->ly[1] < 0.0004f) || (v->choke && v->cph < 0.0005f)) v->astage = 0;
 }
 
-/* how much of the voices' room a lane's sound takes (classic drums 2): what lane_room counts */
+/* how much of the voices' room a lane's sound takes (a classic drum 4): what lane_room counts. Measured in fm1-emu's
+ * strict mode, 16 lanes of one sound, long: a classic's voice ~5 % of a block, KICK, SHAKER, CLAP, PERC ~3.7, HATS
+ * 5.2, SNARE and TOM ~5.6, CYMBALS ~8 */
 static uint32_t drum_weight(const uint8_t *s)
 {
-    static const uint8_t W[NMACH] = {2, 1, 3, 2, 1, 1, 2, 1};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC */
-    uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 2u;
+    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC */
+    uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 4u;
     return w + (s[D_LKIND] && s[D_LKIND] < LK_N && s[D_LLEVEL] ? 1u : 0u);
 }

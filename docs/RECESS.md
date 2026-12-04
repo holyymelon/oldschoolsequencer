@@ -56,7 +56,7 @@ for later.
 
 | | |
 | --- | --- |
-| Voices | Weighed: room for 12 classic drums at once (24 units); a classic drum takes 2, the machines their own (KICK, SHAKER, CLAP, PERC 1; HATS, SNARE, TOM 2; CYMBALS 3), a LAYER 1 more. Past that, the quietest tails are cut, then softer fresh hits |
+| Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 12 classic drums at once (48 units), a classic 4; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
 | Drum machines | 8 synthesised machines, each with 8 knobs of its own and 58 sounds between them (below) |
 | Drum models | The classics: OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
 | Filter | Per lane: TYPE (LOW, HIGH, BAND), CUTOFF, RESO; skipped when fully open; lockable |

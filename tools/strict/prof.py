@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-# prof.py OSS_PROF-FILE MODULE.syms [N]: each core's cycles by function (BASE: hb_active, as ossbench prints it)
+# prof.py OSS_PROF-FILE MODULE.syms [N]: each core's cycles by function (BASE: as run.py prints it, the module + 0x100)
 # the dock's own symbols: FW_SYMS (oldschool.syms from the builds branch)
 import sys, bisect, collections, os
 BASE = int(os.environ.get('BASE', '0x02034100'), 16)
