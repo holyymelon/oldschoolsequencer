@@ -375,6 +375,7 @@ static void stream(void)                                /* the set, out (s_count
     s_sec(rsong, sizeof rsong);
     for (p = 0; p < NPAT; p++) s_sec(pool + pat_off[p], pat_len[p]);
     s_sec(&rcs, sizeof rcs);                            /* (RECESS's settings: last, so a set without them still loads) */
+    s_sec(&midi_cfg, sizeof midi_cfg);                  /* (MIDI's channels, CLOCK OUT, LINK: after them, likewise) */
 }
 
 int set_save(uint32_t s)                                /* 0 kept; -1 the flash said no; -2 too much; -3 a switch on its way */
@@ -431,6 +432,12 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
     }
     rcs_defaults();                                     /* (an older set's shorter settings: the rest as new) */
     (void)s_getsec(&rcs, sizeof rcs);
+    if (s_getsec(&midi_cfg, sizeof midi_cfg) == 0) {    /* (a set from before it: MIDI as it is) */
+        uint32_t i;
+        for (i = 0; i < 8u; i++) midi_cfg.ch[i] &= 15u;
+        midi_cfg.drums &= 15u; midi_cfg.clock_out = midi_cfg.clock_out != 0; midi_cfg.link %= 3u;
+        midi_cfg.nudge = (int8_t)(midi_cfg.nudge < -20 ? -20 : midi_cfg.nudge > 20 ? 20 : midi_cfg.nudge);
+    }
     pat_cur = (uint8_t)(head[4] % NPAT);
     dec(pat_cur, 0u);
     rset_cur = (uint8_t)s;

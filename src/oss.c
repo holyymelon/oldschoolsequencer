@@ -33,11 +33,19 @@ static void render(int32_t *out, uint32_t n)
             r_per += ((float)(t0 - r_start) - r_per) * 0.01f;   /* (two on their blocks, one after the other: a block's time) */
         r_grid = t0;
     }
-    for (b = 0; b < lost * n; b += BLK) { seq_advance(BLK); mod_block(BLK); }   /* (the lost blocks: time, no sound) */
-    for (b = 0; b < n; b += BLK) {
-        uint32_t m = n - b < BLK ? n - b : BLK;
-        seq_advance(m);
-        FAR(voice_block)(out + 2u * b, m);             /* (the modulators: on the second core, beside the voices) */
+    {
+        float tps = r_per / (float)(n ? n : 1u);        /* (ticks a sample: the audio's own clock) */
+        link_block(t0, tps);                            /* LINK: the other FM-1's clock, its anchors */
+        for (b = 0; b < lost * n; b += BLK) {           /* (the lost blocks: time, no sound) */
+            link_at(t0 - (uint32_t)((float)(lost * n - b) * tps));
+            seq_advance(BLK); mod_block(BLK);
+        }
+        for (b = 0; b < n; b += BLK) {
+            uint32_t m = n - b < BLK ? n - b : BLK;
+            link_at(t0 + (uint32_t)((float)b * tps));
+            seq_advance(m);
+            FAR(voice_block)(out + 2u * b, m);         /* (the modulators: on the second core, beside the voices) */
+        }
     }
     t1 = H->ticks();
     voice_load((t1 - t0) * 100u / (bt ? bt : 1u));
@@ -72,6 +80,7 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
 
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from USB, BLE and the TRS jack */
 {
+    if (link_midi(st, d1, d2)) return;                  /* (LINK's own, on channel 16) */
     if (st >= 0xF8u) { seq_midi_rt(st); return; }       /* clock, start, continue, stop */
     switch (st & 0xF0u) {
     case 0x90u: if (!listen_midi(st & 15u, d1, d2)) note(st & 15u, d1, d2); break;   /* (a LISTEN's channel: its chord) */
@@ -103,7 +112,7 @@ static int init(const hb_host_t *h)
 
 static void release(void)
 {
-    seq_stop();
+    seq_stop_now();
     voice_keys_off();
     midi_release();                                     /* (MIDI out: nothing left on) */
 }

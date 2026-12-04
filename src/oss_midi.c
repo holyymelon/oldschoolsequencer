@@ -21,7 +21,7 @@ void midi_defaults(void)
     uint32_t t;
     for (t = 0; t < NTRACK; t++) midi_cfg.ch[t] = (uint8_t)t;
     midi_cfg.drums = 9u;                                /* (channel 10: General MIDI's drums) */
-    midi_cfg.clock_out = 1u;
+    midi_cfg.clock_out = 1u;                            /* (LINK and NUDGE stay: the unit's, not the set's) */
 }
 
 uint32_t midi_ch(uint32_t t)

@@ -33,7 +33,8 @@ static int fails;
 static double sim_ms;
 static uint32_t h_ms(void) { return (uint32_t)sim_ms; }
 static uint32_t tq[8], tq_n, tq_i;                     /* the counter's next readings, when a test sets them */
-static uint32_t h_ticks(void) { if (tq_i < tq_n) return tq[tq_i++]; return (uint32_t)(sim_ms * 24000.0); }
+static uint32_t h_ticks(void) { if (tq_i < tq_n) return tq[tq_i++]; return (uint32_t)(uint64_t)(sim_ms * 24000.0); }   /* (wraps, as the
+                                                                                                 * FM-1's every 179 s) */
 static void h_log(const char *s) { printf("log: %s\n", s); }
 static void h_log_u32(const char *s, uint32_t v) { printf("log: %s%08x\n", s, v); }
 static void h_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
@@ -848,6 +849,205 @@ static void m10_test(void)                              /* the ones that grow, l
     clear_track(7);
 }
 
+
+/* ---- LINK: a second FM-1 beside this one, simulated. Its clock runs DRIFT faster and THETA ticks on from ours; what
+ * either sends waits for the next Bluetooth connection event (every 11.25 ms), takes 0.5 ms, and is stamped on the
+ * 2 kHz grid as it comes in (oss_link.c) ---- */
+#define CE_T 270000.0                                   /* 11.25 ms of ticks */
+typedef struct { double at; uint8_t st, d1, d2; } lkm_t;
+static lkm_t lk_in[8192];                               /* the far one's, on the way here (by when they come in) */
+static uint32_t lk_in_n, lk_in_r;
+static uint32_t lk_when_v;
+static uint32_t h_midi_when(void) { return lk_when_v; }
+static uint8_t lk_cap[8192][3];
+static double lk_cap_t[8192];
+static uint32_t lk_cap_n;
+static void h_midi_cap(uint32_t st, uint32_t d1, uint32_t d2)
+{
+    if (lk_cap_n < 8192u) { lk_cap[lk_cap_n][0] = (uint8_t)st; lk_cap[lk_cap_n][1] = (uint8_t)d1; lk_cap[lk_cap_n][2] = (uint8_t)d2; lk_cap_t[lk_cap_n++] = sim_ms * 24000.0; }
+}
+static struct {
+    double theta, drift, ce0;                           /* far = here x (1 + drift) + theta */
+    double load, fload, far_ph;                         /* how much of each block a render takes (here, there); its blocks */
+    uint32_t poll;                                      /* stamped at TIMER5 (an ABI 4 BLUETOOTH), not as they came */
+    uint32_t role, drop, tempo;                         /* 1 LEAD, 2 FOLLOW; nothing gets through */
+    double next_time, start, pair;                      /* (far ticks) the next TIME; START; a pair's length */
+    uint32_t win_min, win_n, dmin, dok, sched, running, next_pair;
+    uint16_t rx[8]; uint32_t rxn;
+    uint32_t got_start, got_anchor_n, played;           /* what came from here (when it leads, or asks) */
+    double got_start_t, anchor_t[256];
+} far;
+static double here_t(void) { return sim_ms * 24000.0; }
+static double far_of(double h) { return h * (1.0 + far.drift) + far.theta; }
+static double here_of(double f) { return (f - far.theta) / (1.0 + far.drift); }
+static uint32_t u32_of(double t) { return (uint32_t)(uint64_t)fmod(t, 4294967296.0); }
+static double ce_after(double t) { return far.ce0 + ceil((t - far.ce0) / CE_T) * CE_T; }
+#define BLK_T (256.0 * 24000000.0 / 44100.0)
+static double lk_blk0;                                  /* (here: when this block's render began) */
+static double busy_end(double t, double blk0, double load)   /* stamped as TIMER5 gets to it: not while a render runs */
+{
+    double in = fmod(t - blk0, BLK_T);
+    if (in < 0.0) in += BLK_T;
+    return in < load * BLK_T ? t - in + load * BLK_T : t;
+}
+static void far_out(uint32_t st, uint32_t d1, uint32_t d2)   /* the far one sends now */
+{
+    double at;
+    if (far.drop || lk_in_n >= 8192u) return;
+    at = ce_after(here_t() + 4800.0) + 12000.0;          /* (to the next event, the air, then the 2 kHz grid) */
+    at = far.poll ? ceil(busy_end(at, lk_blk0, far.load) / 12000.0) * 12000.0 : at + 240.0;   /* (the BLE interrupt: 10 us) */
+    lk_in[lk_in_n].at = at; lk_in[lk_in_n].st = (uint8_t)st; lk_in[lk_in_n].d1 = (uint8_t)d1; lk_in[lk_in_n].d2 = (uint8_t)d2; lk_in_n++;
+}
+static void far_pb(uint32_t w) { far_out(0xEFu, w & 127u, (w >> 7) & 127u); }
+static void far_w32(uint32_t v) { far_pb(v & 0x3FFFu); far_pb((v >> 14) & 0x3FFFu); far_pb(v >> 28); }
+static void far_commit(uint32_t type, uint32_t ok) { far_out(0xBFu, 102u, type | far.role << 3 | (ok ? 32u : 0u)); }
+static uint32_t far_r32(uint32_t i) { return (uint32_t)far.rx[i] | (uint32_t)far.rx[i + 1u] << 14 | (uint32_t)far.rx[i + 2u] << 28; }
+static void far_hears(double here_sent, const uint8_t *m)   /* one of ours reaches the far one */
+{
+    double arr;
+    if (far.drop) return;
+    arr = ce_after(here_sent + 4800.0) + 12000.0;
+    arr = far.poll ? ceil(busy_end(far_of(arr), far.far_ph, far.fload) / 12000.0) * 12000.0 : far_of(arr) + 240.0;
+    if (m[0] == 0xEFu) { if (far.rxn < 8u) far.rx[far.rxn] = (uint16_t)(m[1] | m[2] << 7); far.rxn++; return; }
+    if (m[0] != 0xBFu || m[1] != 102u) return;
+    switch (m[2] & 7u) {
+    case 1:                                             /* TIME */
+        if (far.rxn == 6u) {
+            uint32_t d = u32_of(arr) - far_r32(0);
+            if (!far.win_n || (int32_t)(d - far.win_min) < 0) far.win_min = d;
+            if (++far.win_n >= 24u) { far.dmin = far.win_min; far.dok = 1u; far.win_n = 0; }
+        }
+        break;
+    case 2: far.got_start = 1u; far.got_start_t = (double)far_r32(0); break;   /* START (we lead) */
+    case 4: if (far.rxn == 4u && far.got_anchor_n < 256u) { far.anchor_t[far.rx[0] & 255u] = (double)far_r32(1); far.got_anchor_n++; } break;
+    case 6: far.sched = 1u; far.played++; break;        /* PLAY, asked */
+    default: break;
+    }
+    far.rxn = 0;
+}
+static void far_block(void)                             /* the far one, once a block */
+{
+    double f = far_of(here_t());
+    if (f >= far.next_time) {                           /* its TIME */
+        far.next_time = f + 81.0 * 24000.0;
+        far_w32(u32_of(f)); far_w32(far.dmin); far_commit(1u, far.dok);
+    }
+    if (far.role != 1u) return;
+    if (far.sched) {                                    /* START, 80 ms on */
+        far.sched = 0; far.running = 1u; far.next_pair = 0;
+        far.start = f + 80.0 * 24000.0;
+        far_w32(u32_of(far.start)); far_pb(far.tempo); far_pb(0); far_pb(0);
+        far_commit(2u, 0);
+    }
+    while (far.running && f >= far.start + (double)far.next_pair * far.pair) {   /* each pair's ANCHOR */
+        far_pb(far.next_pair & 0x3FFFu); far_w32(u32_of(far.start + (double)far.next_pair * far.pair));
+        far_commit(4u, 0);
+        far.next_pair++;
+    }
+}
+static void lk_run(double ms)                           /* both, for ms */
+{
+    double end = sim_ms + ms;
+    while (sim_ms < end) {
+        int32_t buf[FRAMES * 2u];
+        uint32_t i;
+        while (lk_in_r < lk_in_n && lk_in[lk_in_r].at <= here_t()) {   /* (in the main loop: what came in) */
+            lk_when_v = u32_of(lk_in[lk_in_r].at);
+            M.midi(lk_in[lk_in_r].st, lk_in[lk_in_r].d1, lk_in[lk_in_r].d2);
+            lk_in_r++;
+        }
+        if (lk_in_r == lk_in_n) lk_in_r = lk_in_n = 0;
+        lk_cap_n = 0;
+        lk_blk0 = here_t();
+        memset(buf, 0, sizeof buf);
+        M.render(buf, FRAMES);
+        for (i = 0; i < lk_cap_n; i++) far_hears(lk_cap_t[i], lk_cap[i]);
+        far_block();
+        sim_ms += FRAMES * 1000.0 / FS;
+        M.draw(0);
+    }
+}
+static double lk_worst(uint32_t from, uint32_t to)      /* our pairs against the far one's, the worst (ms) */
+{
+    double w = 0.0;
+    uint32_t k;
+    for (k = from; k < to; k++) {
+        double t = here_of(far.start + (double)k * far.pair), e;
+        uint32_t own = link_own(k);
+        if (!own) return 999.0;
+        e = (double)(int32_t)(own - u32_of(t)) / 24000.0;
+        if (fabs(e) > w) w = fabs(e);
+    }
+    return w;
+}
+static void link_case(double drift, double theta, uint32_t tempo, double load, double fload, uint32_t poll, double ok_ms, const char *what)
+{
+    uint32_t k0;
+    double w, wfree;
+    memset(&far, 0, sizeof far);
+    far.load = load; far.fload = fload; far.far_ph = 31337.0; far.poll = poll;
+    far.drift = drift; far.theta = theta; far.ce0 = here_t() + 3333.0; far.role = 1u; far.tempo = tempo;
+    far.pair = 2.0 * (2646000.0 / (double)tempo / 4.0) * (24000000.0 / 44100.0);   /* (its ticks: its sound's clock) */
+    far.next_time = far_of(here_t());
+    lk_in_n = lk_in_r = 0;
+    seq_stop_now(); lk_run(50);
+    midi_cfg.link = 2u; midi_cfg.nudge = 0; link_reset(); set.clock = 0; set.swing = 0; set.heartbeat = 0;
+    lk_run(4000);                                       /* (the clocks first) */
+    CHECK(link_state() == 3u && link_following(), "%s: LOCKED, following (%u)", what, link_state());
+    CHECK(fabs((double)(int32_t)(link_offset() - u32_of(-theta)) / 24000.0) < 1.0 || drift != 0.0,
+          "%s: the clocks' offset, within a ms (%.2f)", what, (double)(int32_t)(link_offset() - u32_of(-theta)) / 24000.0);
+    seq_play();                                         /* (ours: it asks the far one) */
+    lk_run(200);
+    CHECK(far.played == 1u && far.running, "%s: PLAY here asks the leader, which starts", what);
+    CHECK(set.tempo == tempo, "%s: the leader's tempo (%u)", what, set.tempo);
+    lk_run(12000);
+    k0 = (uint32_t)(4000.0 * 24000.0 / far.pair);       /* (from 4 s in) */
+    w = lk_worst(k0, (uint32_t)(12000.0 * 24000.0 / far.pair) - 2u);
+    CHECK(w < ok_ms, "%s: every pair within %.1f ms of the leader's, after 4 s (worst %.2f ms, drift learnt %d ppm)", what, ok_ms, w, link_drift_ppm());
+    printf("LINK %s: worst %.2f ms, delay %.2f ms, drift %d ppm\n", what, w, link_delay_us() / 1000.0, link_drift_ppm());
+    if (theta == 123456789.0) shot("glo-link-locked");
+    far.drop = 1u; lk_run(3000);                        /* a gap */
+    CHECK(link_state() == 5u, "%s: the link gone: FREE (%u)", what, link_state());
+    k0 = (uint32_t)((here_of(far_of(here_t())) - here_of(far.start)) / (far.pair / (1.0 + far.drift))) - 2u;
+    wfree = lk_worst(k0 - 8u, k0);
+    CHECK(wfree < ok_ms + 0.5, "%s: 3 s without it: still within %.1f ms (%.2f)", what, ok_ms + 0.5, wfree);
+    far.drop = 0; lk_run(8000);
+    k0 = (uint32_t)((here_of(far_of(here_t())) - here_of(far.start)) / (far.pair / (1.0 + far.drift))) - 2u;
+    w = lk_worst(k0 - 10u, k0);
+    CHECK(link_state() == 3u && w < ok_ms, "%s: back, within %.1f ms again (%.2f, %u)", what, ok_ms, w, link_state());
+    seq_stop_now(); lk_run(100);
+}
+static void link_test(void)
+{
+    uint32_t i, n;
+    const hb_host_t keep = host;
+    double t0;
+    host.midi_out = h_midi_cap; host.midi_when = h_midi_when;
+    seq_plain();
+    home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);   /* (GLO > LINK, to see it) */
+    link_case(0.0, 123456789.0, 120u, 0.3, 0.3, 0, 1.0, "the same clocks");
+    link_case(80e-6, 3.9e9, 120u, 0.3, 0.5, 0, 1.0, "80 ppm apart");
+    link_case(-60e-6, 1.7e9, 111u, 0.4, 0.3, 0, 1.0, "111 BPM (its pulses beat with the radio's)");
+    link_case(50e-6, 9.1e8, 133u, 0.85, 0.85, 0, 1.0, "both busy: 85 % of each block rendering");
+    link_case(20e-6, 2.5e9, 97u, 0.9, 0.25, 0, 1.0, "this one busy (90 %), the other not (25 %)");
+    link_case(20e-6, 2.5e9, 97u, 0.9, 0.25, 1, 3.0, "the same, an ABI 4 BLUETOOTH (stamped at TIMER5)");
+    link_case(-20e-6, 1.1e9, 140u, 0.6, 0.3, 1, 1.5, "an ABI 4 BLUETOOTH, 60 % and 30 %");
+    /* this one leading: START 80 ms on, its pairs where it said */
+    memset(&far, 0, sizeof far);
+    far.drift = 30e-6; far.theta = 2.2e9; far.ce0 = here_t() + 1111.0; far.role = 2u; far.next_time = far_of(here_t());
+    midi_cfg.link = 1u; link_reset(); set.tempo = 128; lk_run(3000);
+    t0 = here_t();
+    seq_play(); lk_run(1600);
+    CHECK(far.got_start && (uint32_t)(link_own(0) - u32_of(far.got_start_t) + 4u) <= 8u, "leading: START said for its first pair (%u %u)", link_own(0), u32_of(far.got_start_t));
+    CHECK((double)(uint32_t)(link_own(0) - u32_of(t0)) / 24000.0 > 79.0 && (double)(uint32_t)(link_own(0) - u32_of(t0)) / 24000.0 < 90.0,
+          "leading: 80 ms after PLAY (%.1f)", (double)(uint32_t)(link_own(0) - u32_of(t0)) / 24000.0);
+    for (i = 1, n = 0; i < 6u; i++) { n += link_own(i) == u32_of(far.anchor_t[i]); if (getenv("LKDBG")) printf("pair %u own %u anchor %u\n", i, link_own(i), u32_of(far.anchor_t[i])); }
+    CHECK(n == 5u && far.got_anchor_n >= 6u, "leading: each pair's ANCHOR where it played (%u of 5)", n);
+    seq_stop_now(); lk_run(100);
+    midi_cfg.link = 0; link_reset();
+    host = keep;
+}
+
 static void write_test(void)                            /* writing a line: tap, the STEP page, step record, MIDI keys */
 {
     uint32_t k, lit = 0, n;
@@ -1015,8 +1215,8 @@ static void fx_test(void)                               /* the shared effects: t
     /* GLO > EFFECTS, DELAY, REVERB, CHORUS */
     voice_all_off(); run_ms(3000, 0);
     fx_defaults();
-    home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 3u), "GLO, again (MIDI), again (the key), again: EFFECTS (%04X)", ui_where());
+    home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 4u), "GLO, again (MIDI), again (LINK), again (the key), again: EFFECTS (%04X)", ui_where());
     tracks[0].snd[S_DELAY] = 90; tracks[1].snd[S_REVERB] = 127; tracks[2].snd[S_CHORUS] = 60;
     shot("glo-effects");
     enc(HB_ENC_KNOB4, 30);
@@ -1031,21 +1231,21 @@ static void fx_test(void)                               /* the shared effects: t
     CHECK(fxs[X_RDECAY] == 100, "REVERB's DECAY: up to FOREVER");
     shot("glo-reverb-forever");
     btn(HB_BTN_GLO); shot("glo-shimmer");
-    CHECK(ui_where() == (6u << 8 | 6u), "then SHIMMER (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 7u), "then SHIMMER (%04X)", ui_where());
     btn(HB_BTN_GLO); shot("glo-chorus");
     btn(HB_BTN_GLO); shot("glo-grains");
-    CHECK(ui_where() == (6u << 8 | 8u), "then GRAINS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 9u), "then GRAINS (%04X)", ui_where());
     btn(HB_BTN_GLO); shot("glo-grain-pitch");
     btn(HB_BTN_GLO); shot("glo-stutter");
-    CHECK(ui_where() == (6u << 8 | 10u), "then STUTTER (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 11u), "then STUTTER (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 4);
     CHECK(fxs[X_SLICE] == 4, "STUTTER's SLICE: to SHRINK (%u)", fxs[X_SLICE]);
     shot("glo-stutter-shrink");
     enc(HB_ENC_KNOB1, -4);
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 11u), "then SKIN (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 12u), "then SKIN (%04X)", ui_where());
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 12u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 13u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     home();
@@ -2525,8 +2725,8 @@ static void skin_test(void)
     CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "GREEN: the ground as ever (%04X)", row_ground(120));
 
     /* GLO > SKIN */
-    for (k = 0; k < 12u; k++) btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 11u), "GLO, eleven times again: SKIN (%04X)", ui_where());
+    for (k = 0; k < 13u; k++) btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 12u), "GLO, twelve times again: SKIN (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 9);
     CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
     CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
@@ -3097,7 +3297,7 @@ static void steady_key_test(void)                       /* the load guard, the c
     enc(HB_ENC_PRESETS, -2);
     set.key_root = 0; set.mood = 2; seq_preview();
     shot("fx-key");
-    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     enc(HB_ENC_KNOB2, 20); enc(HB_ENC_KNOB4, 20);
     CHECK(set.mood == NSCALE - 1u && set.walk_dir == WD_N - 1u, "GLO > THE KEY: up to PHRYGIAN DOMINANT, NEAR HOME (%u %u)", set.mood, set.walk_dir);
     snprintf(nm, sizeof nm, "glo-key-walks");
@@ -4252,6 +4452,7 @@ int main(int argc, char **argv)
     shot("env");
     btn(HB_BTN_GLO); shot("glo");
     btn(HB_BTN_GLO); shot("glo-midi");
+    btn(HB_BTN_GLO); shot("glo-link");
     btn(HB_BTN_GLO); shot("glo-key");
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     btn(HB_BTN_GLO); shot("glo-skin");
@@ -4552,6 +4753,7 @@ int main(int argc, char **argv)
     set.clock = 0;
 
     write_test();
+    link_test();
 
     /* 12. the voice falls silent */
     voice_keys_off();

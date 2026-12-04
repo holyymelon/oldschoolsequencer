@@ -996,7 +996,7 @@ static float breath(void)                               /* HEARTBEAT now: a sine
 static float step_len(void)                             /* samples per 16th at the tempo (and swing), as played */
 {
     float sw = (float)live_u(0x3001u, set.swing > 50u ? 50 : set.swing, 0, 50) * 0.006f;
-    return ((tick_n & 1u) ? base_len() * (1.0f - sw) : base_len() * (1.0f + sw)) * breath();
+    return ((tick_n & 1u) ? base_len() * (1.0f - sw) : base_len() * (1.0f + sw)) * breath() * link_rate();
 }
 
 /* MIDI clock out (its own clock, CLOCK OUT): 12 to each pair of 16ths, evenly (a swung pair's length is a straight
@@ -1249,22 +1249,31 @@ static void flywheel(uint32_t n)
         if (err > 6.0f || err < -6.0f) fw_x = tgt;
         else fw_x += (float)n / fw_pp * (r < 0.25f ? 0.25f : r > 1.75f ? 1.75f : r);
     }
-    while (fw_x + 0.0001f >= (float)(6u * fw_step)) { fw_step++; tick(); }
+    while (fw_x + 0.0001f >= (float)(6u * fw_step)) { fw_step++; if (!(tick_n & 1u)) link_pair(tick_n / 2u, 0.0f); tick(); }
 }
 
 void seq_advance(uint32_t n)
 {
     if (req_start != seen_start) {
-        seen_start = req_start;
-        if (running) midi_all_off();
-        restart();
-        running = 1u;
-        clk_left = 0;
-        if (clock_out()) midi_rt(0xFAu);                /* START, then the first pulse with the first step */
-        if (!set.clock) { clock_pair(0.0f); tick(); }
+        float off = 0.0f;
+        uint32_t bp = (uint32_t)(beat_ph * 128.0f + 0.5f) & 127u;
+        if (!midi_cfg.link || link_start(n, &off, &bp)) {   /* (LINK: at the leader's time) */
+            seen_start = req_start;
+            if (running) midi_all_off();
+            restart();
+            running = 1u;
+            clk_left = 0;
+            if (clock_out()) midi_rt(0xFAu);            /* START, then the first pulse with the first step */
+            if (midi_cfg.link) beat_ph = (float)bp / 128.0f;   /* (the follower: the leader's breath) */
+            if (!set.clock) {
+                if (midi_cfg.link) acc = step_len() - off;   /* (the first step below, off samples into these) */
+                else { clock_pair(0.0f); tick(); }
+            }
+        }
     }
     if (req_stop != seen_stop) {
         seen_stop = req_stop;
+        link_stopped();
         if (running && clock_out()) midi_rt(0xFCu);
         running = 0u;
         nev = 0;
@@ -1291,7 +1300,7 @@ void seq_advance(uint32_t n)
                 float len = step_len();
                 if (acc < len) break;
                 acc -= len;
-                if (!(tick_n & 1u)) clock_pair(acc);
+                if (!(tick_n & 1u)) { clock_pair(acc); link_pair(tick_n / 2u, (float)n - acc); }
                 tick();
             }
             clock_due();
@@ -1308,7 +1317,9 @@ void seq_advance(uint32_t n)
     }
 }
 
-void seq_play(void) { req_start = req_start + 1u; }
+void seq_play(void) { if (!link_play()) req_start = req_start + 1u; }
+void seq_play_now(void) { req_start = req_start + 1u; }
+void seq_shift(float samples) { acc += samples; }
 
 #ifdef RECESS
 void seq_lanes_top(void)
@@ -1328,7 +1339,8 @@ uint32_t seq_rec_step(uint32_t t, uint32_t *ahead)      /* (render's counts, rea
     return (stp[t % NSEQ] + len - 1u) % len;
 }
 #endif
-void seq_stop(void) { req_stop = req_stop + 1u; }
+void seq_stop(void) { if (!link_stop()) req_stop = req_stop + 1u; }
+void seq_stop_now(void) { req_stop = req_stop + 1u; }
 
 void seq_midi_rt(uint32_t st)                           /* main loop */
 {
@@ -1635,6 +1647,7 @@ int seq_load(void)
         copy(&midi_cfg, head.h.midi, sizeof midi_cfg);
         for (i = 0; i < NTRACK; i++) midi_cfg.ch[i] &= 15u;
         midi_cfg.drums &= 15u; midi_cfg.clock_out = midi_cfg.clock_out != 0;
+        midi_cfg.link %= 3u; midi_cfg.nudge = (int8_t)(midi_cfg.nudge < -20 ? -20 : midi_cfg.nudge > 20 ? 20 : midi_cfg.nudge);
     }
     fx_defaults();                                      /* the effects: as saved, else as new */
     if (head.h.fx[31] == FX_MARK)                       /* (saved before GRAINS: 19 of them; the rest as new) */

@@ -28,7 +28,7 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
-enum { GP_SETTINGS, GP_MIDI, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_GRAINS, GP_GPITCH, GP_STUTTER,
+enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_GRAINS, GP_GPITCH, GP_STUTTER,
        GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
@@ -2561,6 +2561,51 @@ static void paint_midi(void)
     footer(F, 4);
 }
 
+/* GLO > LINK: two FM-1s as one over Bluetooth MIDI (oss_link.c): which one this is, a nudge, how they keep time */
+static void paint_link(void)
+{
+    static const char *const F[] = {"GLO", "NEXT PAGE"};
+    static const char *const N[4] = {"LINK", "NUDGE", "", ""};
+    static const char *const ST[6] = {"OFF", "THE OTHER NOT HEARD", "HEARD: SETTING THE CLOCKS", "LOCKED", "", "FREE: THE LINK IS GONE, PLAYING ON"};
+    char vals[4][12], l[48], *p;
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t s = link_state();
+    header("GLO > LINK");
+    pagedots(14, GP_N, page);
+    say_wrap(4, 30, "TWO FM-1S AS ONE: THE LEADER'S TEMPO, HEARTBEAT, PLAY AND STOP; THE FOLLOWER KEEPS TIME WITH IT, "
+                    "ITS PLAY AND STOP ASK THE LEADER. BLUETOOTH ON IN BOTH (HOME HELD, OPTIONS, BLUETOOTH); ON ONE, "
+                    "THE OTHER PICKED BELOW IT.", C1, 38);
+    if (link_needs_dock()) say_wrap(4, 112, "THIS FM1-DOCK SENDS NO MIDI FROM THE SOUND: LINK NEEDS A NEWER ONE.", C0, 38);
+    else if (s) {
+        say(4, 112, s == 4u ? (midi_cfg.link == 1u ? "BOTH LEAD: ONE OF THEM TO FOLLOW" : "BOTH FOLLOW: ONE OF THEM TO LEAD") : ST[s], s == 3u ? C0 : C1);
+        if (s >= 2u && s != 4u) {
+            int32_t d = link_delay_us(), e = link_err_us(), r = link_drift_ppm();
+            p = cat(l, "DELAY ");
+            p = cat(num(p, (uint32_t)d / 1000u, 0), ".");
+            cat(num(p, (uint32_t)(d % 1000) / 100u, 0), " MS");
+            say(4, 126, l, C1);
+            if (midi_cfg.link == 2u && running) {
+                p = cat(l, "OFF BY ");
+                if (e < 0) { *p++ = '-'; e = -e; }
+                p = cat(num(p, (uint32_t)e / 1000u, 0), ".");
+                cat(num(p, (uint32_t)(e % 1000) / 100u, 0), " MS");
+                say(4, 138, l, C1);
+                p = cat(l, "DRIFT ");
+                if (r < 0) { *p++ = '-'; r = -r; } else *p++ = '+';
+                cat(num(p, (uint32_t)r, 0), " PPM");
+                say(4, 150, l, C1);
+            }
+        }
+    }
+    vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
+    cat(vals[0], LINK_NAME[midi_cfg.link % 3u]);
+    p = vals[1];
+    if (midi_cfg.nudge > 0) *p++ = '+'; else if (midi_cfg.nudge < 0) *p++ = '-';
+    cat(num(p, (uint32_t)(midi_cfg.nudge < 0 ? -midi_cfg.nudge : midi_cfg.nudge), 0), " MS");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 2);
+}
+
 static void paint_glo(void)
 {
 #ifdef RECESS
@@ -2581,7 +2626,7 @@ static void paint_glo(void)
         cat(num(vals[3], set.swing, 0), "%");
         say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK; THE WHITE KEYS TAPPED IN TIME SET THE TEMPO. CLOCK USB: FOLLOW "
                         "MIDI CLOCK, START AND STOP FROM THE COMPUTER. TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
-        say_wrap(4, 100, "GLO AGAIN: MIDI, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
+        say_wrap(4, 100, "GLO AGAIN: MIDI, LINK, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
             say(6, 130, glo_pick == 1u ? "START A PLAIN SET: TRACK 1 AS WRITTEN?" : "LOAD THE DEMO SET: 4 TRACKS?", C3);
@@ -2608,6 +2653,7 @@ static void paint_glo(void)
         knob_row(KNOB_Y, N, values);
         footer(F, 4);
     } else if (page == GP_MIDI) paint_midi();
+    else if (page == GP_LINK) paint_link();
     else if (page == GP_SKIN) paint_skin();
     else if (page == GP_KEY) {
         static const char *const F[] = {"GLO", "NEXT PAGE"};
@@ -2875,6 +2921,7 @@ static void tap_tempo(void)
     uint32_t now = H->ms();
     char b[32];
     if (set.clock) { toast("THE TEMPO FOLLOWS THE USB CLOCK"); return; }
+    if (link_following()) { toast("LINKED: THE LEADER SETS THE TEMPO"); return; }
     if (tap_n && now - tap_at[(tap_n - 1u) % 4u] > 2000u) tap_n = 0;   /* (a pause: from the start) */
     tap_at[tap_n % 4u] = now; tap_n++;
     if (tap_n < 4u) { num(cat(num(cat(b, "TAP "), tap_n, 0), " OF "), 4u, 0); toast(b); return; }
@@ -3413,6 +3460,7 @@ static void knob(uint32_t k, int32_t arg)
             if (k == 0u) set.energy = (int8_t)clampi(set.energy + arg, -100, 100);
             else if (k == 1u) set.steer = (int8_t)clampi(set.steer + arg, -100, 100);
             else if (k == 2u) set.weather = (uint8_t)clampi((int32_t)set.weather + arg, 0, 100);
+            else if (link_following()) toast("LINKED: THE LEADER SETS HEARTBEAT");
             else set.heartbeat = (uint8_t)clampi((int32_t)set.heartbeat + arg, 0, 100);
             break;
         }
@@ -3549,13 +3597,20 @@ static void knob(uint32_t k, int32_t arg)
     }
     case S_GLO:
         if (page == 0u) {
+            if ((k == 0u || k == 1u) && link_following()) { toast("LINKED: THE LEADER SETS THE TEMPO"); break; }
             if (k == 0u) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);
-            else if (k == 1u) set.clock = arg > 0;
+            else if (k == 1u) set.clock = midi_cfg.link == 2u ? 0 : arg > 0;
             else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
             else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
         } else if (page == GP_SKIN) {
             if (k == 0u) ui_skin_set(wrap((int32_t)skin + arg, NSKIN), pulse);
             else if (k == 3u) ui_skin_set(skin, (uint32_t)clampi((int32_t)pulse + arg, 0, PULSE_N - 1));
+        } else if (page == GP_LINK) {
+            if (k == 0u) {
+                uint32_t was = midi_cfg.link;
+                midi_cfg.link = (uint8_t)clampi((int32_t)midi_cfg.link + arg, 0, 2);
+                if (midi_cfg.link != was) { link_reset(); if (midi_cfg.link == 2u) set.clock = 0; }   /* (a follower: the link's clock) */
+            } else if (k == 1u) midi_cfg.nudge = (int8_t)clampi(midi_cfg.nudge + arg, -20, 20);
         } else if (page == GP_MIDI) {
             if (k == 0u) {                              /* (the drum machine's track: the drums' channel) */
                 uint8_t *c = sel == kit_track() ? &midi_cfg.drums : &midi_cfg.ch[sel % NTRACK];

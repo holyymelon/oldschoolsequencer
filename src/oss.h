@@ -159,7 +159,8 @@ uint32_t ui_skin(void);
 uint32_t ui_pulse(void);
 
 /* ---- MIDI out (oss_midi.c): the tracks' notes on their channels, the lanes as General MIDI drums, the clock ---- */
-extern struct oss_midi { uint8_t ch[8], drums, clock_out; } midi_cfg;   /* channels 0-15 (shown 1-16); CLOCK OUT 0/1 */
+extern struct oss_midi { uint8_t ch[8], drums, clock_out, link; int8_t nudge; } midi_cfg;   /* channels 0-15 (shown 1-16);
+                                                        * CLOCK OUT 0/1; LINK 0 OFF, 1 LEAD, 2 FOLLOW; NUDGE ms */
 void midi_defaults(void);
 uint32_t midi_ch(uint32_t t);                           /* track t's channel (a lane, or the drum machine's track: the drums') */
 uint32_t out_of(uint32_t t);                            /* what track (or lane) t plays to: DEST_* bits (a lane: with its machine) */
@@ -456,8 +457,33 @@ uint32_t seq_copy_track(uint32_t from);                 /* into the next empty t
 void seq_plain(void);                                   /* a plain set: track 1 plays what's written, the rest empty */
 void seq_demo(void);                                    /* the demo: four tracks that change themselves */
 void seq_advance(uint32_t n);                           /* render: n frames have passed */
-void seq_play(void);                                    /* main loop */
+void seq_play(void);                                    /* main loop: PLAY (on a LINK's follower: the leader asked) */
 void seq_stop(void);
+void seq_play_now(void);                                /* main loop: here, whatever LINK says */
+void seq_stop_now(void);
+void seq_shift(float samples);                          /* render: the internal clock that many samples on (LINK) */
+
+/* ---- LINK (oss_link.c): two FM-1s as one, over Bluetooth MIDI; GLO > LINK ---- */
+extern const char *const LINK_NAME[3];
+int link_midi(uint32_t st, uint32_t d1, uint32_t d2);   /* main loop: 1 when the message was the link's */
+int link_play(void);                                    /* main loop: 1 when PLAY / STOP go to the leader instead */
+int link_stop(void);
+int link_following(void);                               /* FOLLOW, and the leader heard */
+int link_needs_dock(void);                              /* LINK on, but the dock has no midi_out */
+void link_block(uint32_t t0, float tps);                /* render: a block begins (its ticks; ticks a sample) */
+void link_at(uint32_t t);                               /* render: the next 64 samples' ticks */
+int link_start(uint32_t n, float *off, uint32_t *bph);  /* render: PLAY waits: 1 now (off samples in) */
+void link_stopped(void);
+void link_pair(uint32_t pair, float s);                 /* render: a pair of 16ths begins, s samples in */
+float link_rate(void);                                  /* render: the follower's steps' length, x */
+uint32_t link_state(void);                              /* 0 off, 1 not heard, 2 searching, 3 locked, 4 both alike, 5 free */
+uint32_t link_other(void);                              /* the other's: 0 none, 1 LEAD, 2 FOLLOW */
+int32_t link_delay_us(void), link_err_us(void), link_drift_ppm(void);
+void link_reset(void);
+#ifdef OSS_TEST
+uint32_t link_own(uint32_t pair);
+uint32_t link_offset(void);
+#endif
 void seq_midi_rt(uint32_t st);                          /* main loop: a realtime message from USB */
 void seq_preview(void);                                 /* main loop: disp from the tracks as written */
 int seq_save(void);                                     /* 0 saved */

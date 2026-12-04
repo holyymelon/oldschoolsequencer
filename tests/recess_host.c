@@ -504,7 +504,7 @@ int main(int argc, char **argv)
         int32_t dry, bus;
         peak = 0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); dry = peak;
         run_ms(2500.0);
-        btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 2u)) btn(HB_BTN_GLO);   /* (GLO > BUS: the KEY's place) */
+        btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 3u)) btn(HB_BTN_GLO);   /* (GLO > BUS: the KEY's place) */
         enc(HB_ENC_KNOB1, 100); enc(HB_ENC_KNOB3, -30);
         CHECK(rcs.comp == 100u && rcs.attack == 0u, "GLO > BUS: COMPRESS 100, ATTACK 0");
         M.draw(1); shot("bus");
@@ -513,7 +513,7 @@ int main(int argc, char **argv)
         rcs.comp = 0; rcs.attack = 30;
     }
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);   /* (GLO > PUMP: the SHIMMER's place) */
-    CHECK(ui_where() == (6u << 8 | 6u), "GLO > PUMP (%x)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 7u), "GLO > PUMP (%x)", ui_where());
     enc(HB_ENC_KNOB2, 100);
     M.draw(1); shot("pump");
     run_ms(2000.0);
@@ -678,12 +678,12 @@ int main(int argc, char **argv)
         esum = 0.0; voice_lane_hit(1, 48, 120); run_ms(150.0); kup(WK[1]); bup(HB_BTN_FX); esum = 0.0; run_ms(900.0); thrown = esum;
         CHECK(thrown > dry * 2.0, "a snare thrown: its echoes ring on (%.1f x)", thrown / (dry + 1.0));
     }
-    btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 8u)) btn(HB_BTN_GLO);
+    btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 9u)) btn(HB_BTN_GLO);
     enc(HB_ENC_KNOB1, 2);
     CHECK(rcs.throw_to == 2u, "GLO > THROWS: BOTH");
     M.draw(1); shot("throws");
     btn(HB_BTN_GLO); enc(HB_ENC_KNOB1, 1);
-    CHECK(ui_where() == (6u << 8 | 9u) && rcs.order == 1u, "GLO > RESLICE: ORDER BACKWARDS");
+    CHECK(ui_where() == (6u << 8 | 10u) && rcs.order == 1u, "GLO > RESLICE: ORDER BACKWARDS");
 
     /* 23. RESLICE: held on PERFORM, the last bar plays on in slices after the lanes stop */
     while (ui_where() != 1u) btn(HB_BTN_HOME);
