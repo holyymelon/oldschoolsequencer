@@ -1109,6 +1109,9 @@ void voice_load(uint32_t pct)                           /* render: the last bloc
     g_top = (float)pct > g_top ? (float)pct : g_top * 0.997f;   /* (the most of late: fading over seconds) */
     load_top = (uint8_t)(g_top > 255.0f ? 255.0f : g_top);
     if (pct >= 95u && !guard_lvl) guard_lvl = 1u;       /* (nearly over in one block: the swarms thin at once, no further) */
+#ifdef RECESS
+    if (pct >= 100u && guard_lvl < 2u) guard_lvl = 2u;  /* (RECESS: a block over: room for 10 at once) */
+#endif
     if (pct >= 70u) g_cut = 1u;                         /* getting short: a tail goes now (the next step's notes land on */
     if (pct >= 78u) {                                   /*  fewer); short of time four blocks running: ease more */
         g_calm = 0;
@@ -1531,11 +1534,12 @@ static uint32_t take_voice(void)                         /* a free voice; else t
 
 
 #ifdef RECESS
-/* RECESS: room for 12 classic drums at once (10, then 8, while the load guard eases: a block nearly over, or short of
- * time for a while), each sound weighing what it costs (drum_weight, measured in fm1-emu's strict mode: a classic 4,
- * KICK, SHAKER, CLAP, PERC 3, HATS 4, SNARE and TOM 5, CYMBALS 6, a LAYER 1 more). A hit past that takes the quietest's place (its last sample fading); if every other one only just began,
- * the softest of them and this one gives way: 0, this one is not played */
-static const uint8_t LANE_CAP[4] = {12, 12, 10, 8};
+/* RECESS: room for 12 classic drums at once (while the load guard eases, 11: a block nearly over; 10: one over, or
+ * short of time for a while; then 8), each sound weighing what it costs (drum_weight, measured in fm1-emu's strict
+ * mode: a classic 4, KICK, SHAKER, CLAP, PERC 3, HATS 4, SNARE and TOM 5, CYMBALS 6, a LAYER 1 more). A hit past that
+ * takes the quietest's place (its last sample fading); if every other one only just began, the softest of them and
+ * this one gives way: 0, this one is not played */
+static const uint8_t LANE_CAP[4] = {12, 11, 10, 8};
 static int lane_room(const voice_t *nv, float vel)
 {
     uint32_t i, k, m = 0, on = 0, freed = 0, budget = LANE_CAP[guard_lvl & 3u] * 4u;
