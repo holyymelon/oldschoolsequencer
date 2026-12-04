@@ -109,9 +109,9 @@ static volatile uint8_t key_trk;
 /* a block: each core sums its voices per track; then each track's own, into the stereo mix and the sends */
 static float bus0[NSEQ][BLK], bus1[NSEQ][BLK];         /* (8-15: the lanes) */
 static uint8_t Q[NSEQ][NS] __attribute__((aligned(4)));   /* each track's (and lane's) sound, as played this block */
-static uint8_t q_ok[NSEQ], q_new[NSEQ];                 /* (Q's row: this block's; copied this block) */
+static uint8_t q_ok[NSEQ];                              /* (Q's row: this block's) */
 #ifdef RECESS
-static uint8_t q_was[NSEQ];                             /* (its row from a block before: still as it was) */
+static uint8_t q_new[NSEQ], q_was[NSEQ];                /* (copied this block; its row from a block before, still as it was) */
 static uint32_t vb_n;                                   /* (the blocks: which quarter of the lanes copy theirs) */
 #endif
 static uint32_t job_n;
@@ -1386,27 +1386,33 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     VO[KEYV].trk = key_trk;
     for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
         if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
-    for (t = 0; t < NSEQ; t++) q_ok[t] = q_new[t] = 0;
 #ifdef RECESS
+    for (t = 0; t < NSEQ; t++) q_ok[t] = q_new[t] = 0;
     vb_n++;
-#endif
     for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound */
         voice_t *v = &VO[i];
         uint32_t nw = v->fresh || (i == KEYV && v->k_trig != v->k_seen);   /* (a note beginning) */
         t = v->trk % NSEQ;
         if ((v->astage || nw || v->gate_left > 0 || (i == KEYV && v->k_gate)) && (!q_ok[t] || (nw && !q_new[t]))) {
             q_ok[t] = 1u;
-#ifdef RECESS
             /* RECESS: a lane's sound copied (with its routes and MACROS) a quarter of the lanes each block, every
              * fourth block each (1.4 ms), and at once for a note beginning; else it plays the copy it has */
-            if (t < NTRACK || !q_was[t] || nw || !((vb_n + t) & 3u))
-#endif
-            { voice_live_all(t, Q[t]); q_new[t] = 1u; }
+            if (t < NTRACK || !q_was[t] || nw || !((vb_n + t) & 3u)) { voice_live_all(t, Q[t]); q_new[t] = 1u; }
         }
         if (v->dk_n && !q_ok[v->dk_t % NSEQ]) { voice_live_all(v->dk_t % NSEQ, Q[v->dk_t % NSEQ]); q_ok[v->dk_t % NSEQ] = q_new[v->dk_t % NSEQ] = 1u; }
     }
-#ifdef RECESS
     for (t = 0; t < NSEQ; t++) q_was[t] = q_ok[t];
+#else
+    for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
+    for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound */
+        voice_t *v = &VO[i];
+        t = v->trk % NSEQ;
+        if ((v->astage || v->fresh || v->gate_left > 0 || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen))) && !q_ok[t]) {
+            voice_live_all(t, Q[t]);
+            q_ok[t] = 1u;
+        }
+        if (v->dk_n && !q_ok[v->dk_t % NSEQ]) { voice_live_all(v->dk_t % NSEQ, Q[v->dk_t % NSEQ]); q_ok[v->dk_t % NSEQ] = 1u; }
+    }
 #endif
 #ifdef RECESS
     FAR(macro_apply)();                                 /* MACROS: on the sounds of the lanes that sound */

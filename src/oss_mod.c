@@ -428,6 +428,7 @@ RAMCODE void voice_live_all(uint32_t t, uint8_t *q)
         m = m < 0 ? 0 : m > 127 ? 127 : m;
         if (m) b = other_snd[t];
     }
+#ifdef RECESS
     if (!b && !vmod[t % NSEQ] && !((uintptr_t)snd & 3u) && !((uintptr_t)q & 3u)) {   /* (most of the time, a lane's: */
         const uint32_t *s4 = (const uint32_t *)snd;                                     /*  as set, 16 bytes a time) */
         uint32_t *q4 = (uint32_t *)q, w0, w1, w2, w3;
@@ -440,6 +441,7 @@ RAMCODE void voice_live_all(uint32_t t, uint8_t *q)
         }
         return;
     }
+#endif
     if (!b && !vmod[t % NSEQ] && !((uintptr_t)snd & 1u) && !((uintptr_t)q & 3u)) {   /* (most of the time: as set; */
         for (i = 0; i < NS / 2u; i++) {                                                 /*  a track's sound: 2-aligned) */
             uint32_t w = ((const uint16_t *)snd)[i];

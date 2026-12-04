@@ -231,7 +231,8 @@ static inline __attribute__((always_inline)) float rread(uint32_t i, float d)
     i1 = i0 + 1u < len ? i0 + 1u : 0u;
     return ((float)rb[i0] + (float)(rb[i1] - rb[i0]) * fr) * (1.0f / 32768.0f);
 }
-/* the size not moving (rstill: a bit a line, those without MOTION): where those lines read, worked out once a block */
+/* the size not moving (rstill: a bit a line, those without MOTION): where those lines read, worked out once a block
+ * (RECESS: OLDSCHOOL's RAM has no room for it) */
 static uint32_t rstill;
 static uint16_t roff[RN];
 static float rfr[RN];
@@ -269,8 +270,11 @@ static inline __attribute__((always_inline)) void reverb_step(float x, float *ol
     }
     m[0] = psin(rph); m[1] = psin(rph + 0.25f); m[2] = -m[0]; m[3] = -m[1];   /* (half a cycle on: the opposite) */
     for (i = 0; i < RN; i++) {
+#ifdef RECESS
         if (rstill >> i & 1u) a[i] = rread_k(i);
-        else {
+        else
+#endif
+        {
             float d = rlenf[i] * rsz;
             if (i < 4u) d += rmot * (1.0f + m[i]) * 0.5f;
             a[i] = rread(i, d < 2.0f ? 2.0f : d);
@@ -425,7 +429,8 @@ void fx_setup(void)                                     /* render, before fx_blo
 }
 RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const float *ch, const float *gs, uint32_t n)
 {
-    uint32_t i, ind = 0, inr = 0, inc = 0, ing = 0, od = 0, orv = 0, oc = 0, og = 0, grun, dsl, rsl, csl, hsl;
+    uint32_t i, ind = 0, inr = 0, inc = 0, ing = 0, od = 0, orv = 0, oc = 0, og = 0, grun, dsl, rsl, csl;
+    float yl = 0.0f, yr = 0.0f, el = 0.0f, er = 0.0f, gl = 0.0f, gr = 0.0f, cy[2] = {0.0f, 0.0f};
     float dl = (float)fxs[X_DLEVEL] * 0.01f, rl = (float)fxs[X_RLEVEL] * 0.012f, cl = (float)fxs[X_CLEVEL] * 0.01f,
           wash = (float)fxs[X_WASH] * 0.01f;
     for (i = 0; i < n; i++) {                           /* what's sent to each */
@@ -441,36 +446,28 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
     if (!(ind | inr | inc | ing) && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;   /* (GRAINS held: on) */
     /* each asleep on its own: nothing sent to it, its tail under FX_TINY for a second (the reverb: nor WASH from an
      * echo or grains; FOREVER: never). Asleep it costs nothing, and gives nothing: its tail was gone */
+#ifdef RECESS
     dsl = !ind && qd >= QUIET;
     rsl = !inr && qr >= QUIET && !rfrozen && (dsl || wash <= 0.0f) && !(grun && gwash > 0.0f);
     csl = !inc && qc >= QUIET;
-    hsl = dsl && rsl && !grun;                          /* (the half-rate ones all asleep: no resampling either) */
+#else
+    dsl = rsl = csl = 0;                                /* (OLDSCHOOL: all three together, as before: no RAM for more) */
+#endif
     if (dsl) dcur = dtgt;
     if (rsl) rsz = rszt;
+#ifdef RECESS
     else FAR(reverb_still)();
-    for (i = 0; i < n; i++) {
-        float ol, or_, cy[2];
+#endif
+    for (i = 0; i < n; i++) {                           /* (each one's last output, below: its tail still there or not) */
+        float ol, or_;
         hxp = (hxp + 1u) & 63u;
         hx[0][hxp] = hx[0][hxp + 64u] = d[i]; hx[1][hxp] = hx[1][hxp + 64u] = rv[i]; hx[2][hxp] = hx[2][hxp + 64u] = gs[i];
-        if (hsl) {                                      /* (all asleep: the output's history kept silent) */
-            if (ph) { hup = (hup + 1u) & 63u; hu[0][hup] = hu[0][hup + 64u] = hu[1][hup] = hu[1][hup + 64u] = 0.0f; }
-            ol = or_ = 0.0f;
-        } else if (ph) {                                /* the second of a pair: the half-rate effects */
-            float yl = 0.0f, yr = 0.0f, el = 0.0f, er = 0.0f, gl = 0.0f, gr = 0.0f;
+        if (ph) {                                       /* the second of a pair: the half-rate effects */
 #ifndef RECESS
-            if (grun) {
-                grains_step(down2r(hx[2], hxp), &gl, &gr);
-                if ((gl < 0.0f ? -gl : gl) + (gr < 0.0f ? -gr : gr) > FX_TINY) og = 1u;
-            }
+            if (grun) grains_step(down2r(hx[2], hxp), &gl, &gr);
 #endif
-            if (!dsl) {
-                delay_step(down2r(hx[0], hxp), &yl, &yr);
-                if ((yl < 0.0f ? -yl : yl) + (yr < 0.0f ? -yr : yr) > FX_TINY) od = 1u;
-            }
-            if (!rsl) {
-                reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
-                if ((el < 0.0f ? -el : el) + (er < 0.0f ? -er : er) > FX_TINY) orv = 1u;
-            }
+            if (!dsl) delay_step(down2r(hx[0], hxp), &yl, &yr);
+            if (!rsl) reverb_step(down2r(hx[1], hxp) + wash * (yl + yr) * 0.5f + gwash * glev * (gl + gr) * 0.5f, &el, &er);
             hup = (hup + 1u) & 63u;
             hu[0][hup] = hu[0][hup + 64u] = yl * dl + el * rl + gl * glev; hu[1][hup] = hu[1][hup + 64u] = yr * dl + er * rl + gr * glev;
             ol = hu[0][(hup - 10u) & 63u]; or_ = hu[1][(hup - 10u) & 63u];
@@ -484,10 +481,11 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
             cbuf[cw] = q16(sat(ch[i] + cfbg * cfb));
             cw = (cw + 1u) & (CLEN - 1u);
             ol += cy[0] * cl; or_ += cy[1] * cl;
-            if ((cy[0] < 0.0f ? -cy[0] : cy[0]) + (cy[1] < 0.0f ? -cy[1] : cy[1]) > FX_TINY) oc = 1u;
         }
         l[i] += ol; r[i] += or_;
     }
+#define FX_ON(a, b) (((a) < 0.0f ? -(a) : (a)) + ((b) < 0.0f ? -(b) : (b)) > FX_TINY)
+    od = FX_ON(yl, yr); orv = FX_ON(el, er); oc = FX_ON(cy[0], cy[1]); og = FX_ON(gl, gr);
     if (ind || od) qd = 0; else if (qd < QUIET) qd += n;
     if (inr || orv) qr = 0; else if (qr < QUIET) qr += n;
     if (inc || oc) qc = 0; else if (qc < QUIET) qc += n;
