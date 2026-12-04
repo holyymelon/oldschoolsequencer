@@ -17,6 +17,8 @@ static int fails;
 static double sim_ms;
 static uint32_t h_ms(void) { return (uint32_t)sim_ms; }
 static uint32_t h_ticks(void) { return (uint32_t)(sim_ms * 24000.0); }
+static uint32_t rt_when_v;                              /* (a clock pulse's stamp: fm1-dock's midi_rt_when) */
+static uint32_t h_midi_rt_when(void) { return rt_when_v; }
 static void h_log(const char *s) { printf("log: %s\n", s); }
 static void h_log_u32(const char *s, uint32_t v) { printf("log: %s%08x\n", s, v); }
 static void h_fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
@@ -800,6 +802,54 @@ int main(int argc, char **argv)
             if (off > worst) worst = off;
         }
         CHECK(n >= 20u && worst <= 2, "16ths at 123 BPM: %u hits, each on its own sample (at most %d off; a 16-sample grid: up to 16)", n, worst);
+    }
+
+    /* 27. on a MIDI clock at 123 BPM, each pulse stamped as it came in (up to 0.5 ms late, as fm1-dock's midi_rt_when):
+     *     a RIM on every 16th, the steps on the pulses' 16ths, each on its own sample in the voices' 64 */
+    {
+        const double P = 24000000.0 * 60.0 / 123.0 / 24.0, step = 2646000.0 / 123.0 / 4.0;
+        uint32_t st, k, n = 0, ons[80], rnd = 0x2468ACEu;
+        double t0, cap0, sx = 0, sy = 0, sxy = 0, sxx = 0, b, a, worst = 0, lag;
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        seq_fresh(0);
+        set.swing = 0; set.heartbeat = 0;
+        for (l = 0; l < NLANE; l++) lanes[l].mute = l != 0u;
+        for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "RIM"); k++) {}
+        mach_preset(lanes[0].snd, k);
+        lanes[0].snd[S_DELAY] = lanes[0].snd[S_REVERB] = lanes[0].snd[S_CRUSH] = lanes[0].snd[S_LOFI] = 0;
+        lanes[0].snd[S_VELO] = 0; lanes[0].snd[D_M4] = 0;
+        for (st = 0; st < 16u; st++) { lanes[0].note[st] = 48u; lanes[0].vel[st] = 100u; lanes[0].gate[st] = 4u; }
+        seq_preview();
+        set.clock = 1; midi_cfg.nudge = 0; host.midi_rt_when = h_midi_rt_when;
+        run_ms(300.0);
+        cap_max = 44100u * 2u * 5u; cap = malloc(cap_max * sizeof *cap); cap_n = 0; cap0 = sim_ms;
+        t0 = sim_ms * 24000.0 + 480000.0;               /* (the first pulse 20 ms on, START a third of a pulse before) */
+        for (k = 0; k < 24u * 8u; k++) {
+            double at;
+            rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5;
+            at = t0 + (double)k * P + (double)(rnd >> 8) / 16777216.0 * 12000.0;
+            if (!k) { while (sim_ms * 24000.0 < t0 - P / 3.0) run_ms(1.0); rt_when_v = (uint32_t)(uint64_t)(t0 - P / 3.0); M.midi(0xFA, 0, 0); }
+            while (sim_ms * 24000.0 < at) run_ms(1.0);
+            rt_when_v = (uint32_t)(uint64_t)at; M.midi(0xF8, 0, 0);
+        }
+        run_ms(20.0);
+        M.midi(0xFC, 0, 0); run_ms(20.0);
+        for (k = 0; 2u * k + 1u < cap_n && n < 80u; k++) {   /* (the onsets, as in 26) */
+            int32_t x = cap[2u * k] < 0 ? -cap[2u * k] : cap[2u * k];
+            if (x > 4000 && (!n || (double)k > (double)ons[n - 1u] + step * 0.5)) ons[n++] = k;
+        }
+        free(cap); cap = 0;
+        for (k = 0; k < n; k++) { sx += k; sy += ons[k]; }   /* a grid through them: its step, and each one off it */
+        if (n) { sx /= n; sy /= n; }
+        for (k = 0; k < n; k++) { sxy += ((double)k - sx) * ((double)ons[k] - sy); sxx += ((double)k - sx) * ((double)k - sx); }
+        b = sxx > 0 ? sxy / sxx : 0; a = sy - b * sx;
+        for (k = 0; k < n; k++) { double d = (double)ons[k] - (a + b * (double)k); if (d < 0) d = -d; if (d > worst) worst = d; }
+        lag = cap0 + a * 1000.0 / 44100.0 - t0 / 24000.0;   /* (the grid's first step after the first pulse, ms) */
+        printf("clock: %u hits, a step %.2f samples (%.2f), at most %.1f off, %.2f ms behind the pulses\n", n, b, step, worst, lag);
+        CHECK(n >= 28u && b > step - 0.5 && b < step + 0.5 && worst <= 22.0,
+              "RIMs on a stamped clock: %u hits, a step %.2f samples (%.2f), each within 0.5 ms of its grid (%.1f samples)", n, b, step, worst);
+        CHECK(lag > 11.5 && lag < 13.5, "and 12 ms behind its pulses (%.2f)", lag);
+        set.clock = 0; host.midi_rt_when = 0;
     }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }

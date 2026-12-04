@@ -859,6 +859,58 @@ static lkm_t lk_in[8192];                               /* the far one's, on the
 static uint32_t lk_in_n, lk_in_r;
 static uint32_t lk_when_v;
 static uint32_t h_midi_when(void) { return lk_when_v; }
+static uint32_t rt_when_v;                              /* (a clock pulse's stamp, as fm1-dock's midi_rt_when gives it) */
+static uint32_t h_midi_rt_when(void) { return rt_when_v; }
+/* MIDI clock (120 BPM), reaching the module as fm1-dock hands it over: each pulse stamped as it came in, given just
+ * before the next render. clk_slop of them up to 4.5 ms late (an older dock, BLE: the pulses as a render's end found
+ * them), the rest within 0.5 ms; a tempo change at pulse clk_k2 (clk_p2 ticks a pulse from there). A step every 6
+ * pulses: each step's time against its pulse's true one (ms; ticks: 24 MHz) */
+static uint32_t clk_rnd = 0x1234567u, clk_k2 = 1000000u, clk_npulse = 24u * 8u + 6u, clk_skip = 2u;
+static double clk_slop, clk_p2;
+static double clk_u(void) { clk_rnd ^= clk_rnd << 13; clk_rnd ^= clk_rnd >> 17; clk_rnd ^= clk_rnd << 5; return (double)(clk_rnd >> 8) / 16777216.0; }
+static double clk_true(double t0, double P, uint32_t k) { return k < clk_k2 ? t0 + (double)k * P : t0 + (double)clk_k2 * P + (double)(k - clk_k2) * clk_p2; }
+static void clock_run(uint32_t seed, double phase_ms, uint32_t pre, double *mean_ms, double *jit_ms, double *first_ms, uint32_t *steps)
+{
+    const double P = 24000000.0 * 60.0 / 120.0 / 24.0;   /* (ticks a pulse) */
+    double t0, start_at, st[256], sum = 0.0;
+    uint32_t k = 0, h0, s0, i, nst = 0, sent_fa = 0;
+    clk_rnd = seed;
+    run_ms(phase_ms, 0);
+    t0 = sim_ms * 24000.0 + 2400000.0;                  /* (the first pulse 0.1 s on) */
+    start_at = clk_true(t0, P, pre) - 0.3 * P;          /* (START a third of a pulse before step 0's; pre pulses before it) */
+    h0 = heard_n; s0 = seq_samples;
+    while (k < pre + clk_npulse) {
+        double now = sim_ms * 24000.0;
+        for (;;) {                                      /* what came in since the last block, in order */
+            double tr = clk_true(t0, P, k), late, at;
+            if (!sent_fa && start_at <= tr) {
+                if (start_at + 2400.0 > now) break;
+                rt_when_v = (uint32_t)(uint64_t)(start_at + 2400.0); M.midi(0xFA, 0, 0); sent_fa = 1;
+                continue;
+            }
+            late = clk_u() < clk_slop ? clk_u() * 4.5 : clk_u() * 0.5; at = tr + late * 24000.0;
+            if (at > now) { clk_rnd ^= 0x9E3779B9u; break; }   /* (not in yet: drawn again next block, the same way) */
+            rt_when_v = (uint32_t)(uint64_t)at;
+            M.midi(0xF8, 0, 0);
+            if (++k >= pre + clk_npulse) break;
+        }
+        run_ms(1, 0);
+    }
+    for (i = h0; i < heard_n && nst < 256u; i++) {      /* each step: how far behind its pulse's true time */
+        const heard_t *g = &heard_log[i % NHEARD_LOG];
+        double at_ms = (double)(g->at - s0) * 1000.0 / 44100.0, base_ms = sim_ms - (double)(seq_samples - s0) * 1000.0 / 44100.0;
+        if (g->t != 7u) continue;
+        st[nst] = at_ms - (clk_true(t0, P, pre + 6u * nst) / 24000.0 - base_ms);
+        nst++;
+    }
+    for (i = clk_skip; i < nst; i++) sum += st[i];     /* (the lag: from the steps after the first clk_skip) */
+    *mean_ms = nst > clk_skip ? sum / (double)(nst - clk_skip) : 0.0;
+    *jit_ms = 0.0;
+    for (i = clk_skip; i < nst; i++) { double d = st[i] - *mean_ms; if (d < 0) d = -d; if (d > *jit_ms) *jit_ms = d; }
+    *first_ms = nst ? st[0] - *mean_ms : 99.0;
+    *steps = nst;
+    M.midi(0xFC, 0, 0); run_ms(10, 0);
+}
 static uint8_t lk_cap[8192][3];
 static double lk_cap_t[8192];
 static uint32_t lk_cap_n;
@@ -3121,6 +3173,56 @@ static void steady_key_test(void)                       /* the load guard, the c
         hush();
     }
 
+    /* ---- MIDI clock, each pulse stamped as it came in (fm1-dock's midi_rt_when): two FM-1s on one clock, their
+     *      blocks out of step with each other, each pulse's lateness its own: each step where the pulses say ---- */
+    {
+        const double P120 = 500000.0;
+        double m1, j1, f1, m2, j2, f2;
+        uint32_t n1, n2;
+        if (running) btn(HB_BTN_PLAY);
+        t8(R_STEPS, P_STEPS, 0);
+        for (k = 0; k < 16; k++) tracks[7].note[k] = 60;
+        tracks[7].dest = DEST_VOICE;
+        set.clock = 1; midi_cfg.nudge = 0;
+        host.midi_rt_when = h_midi_rt_when;
+        clk_slop = 0.0;                                 /* (fm1-dock: TIMER5 sees them in a render too, to 0.5 ms) */
+        clock_run(0x1234567u, 0.0, 0u, &m1, &j1, &f1, &n1);
+        clock_run(0x7654321u, 2.3, 0u, &m2, &j2, &f2, &n2);
+        CHECK(n1 >= 30u && n2 >= 30u && j1 < 0.5 && j2 < 0.5, "two FM-1s on a computer's clock: steps even to 0.5 ms (%.2f, %.2f)", j1, j2);
+        CHECK(m1 - m2 < 0.5 && m2 - m1 < 0.5 && m1 > 11.5 && m1 < 13.0, "the same lag behind the pulses: 12 ms (%.2f, %.2f)", m1, m2);
+        CHECK(f1 > -0.5 && f1 < 0.5 && f2 > -0.5 && f2 < 0.5, "and their first step with the rest (%+.2f, %+.2f)", f1, f2);
+        clk_slop = 0.66; clk_skip = 4u;                 /* an older dock, BLE: 2 of 3 up to 4.5 ms late */
+        clock_run(0x2468ACEu, 0.7, 0u, &m1, &j1, &f1, &n1);
+        clock_run(0x13579BDu, 3.1, 0u, &m2, &j2, &f2, &n2);
+        CHECK(j1 < 0.75 && j2 < 0.75 && f1 < 5.0 && f2 < 5.0 && f1 > -5.0 && f2 > -5.0,
+              "pulses up to 4.5 ms late: steps even to 0.75 ms from the second beat (%.2f, %.2f), the first within 5 ms (%+.2f, %+.2f)", j1, j2, f1, f2);
+        clk_skip = 2u;
+        clock_run(0x5151515u, 1.1, 48u, &m1, &j1, &f1, &n1);   /* (a box that sends it always: 2 beats before START) */
+        CHECK(n1 >= 30u && j1 < 0.75 && f1 > -0.75 && f1 < 0.75, "a clock running before START: the first step on its line too, late stamps or not (%+.2f, %.2f)", f1, j1);
+        clk_slop = 0.0; clk_k2 = 96u;                   /* (the tempo changed on the fifth beat) */
+        clk_p2 = P120 * 120.0 / 140.0; clock_run(0x3333333u, 0.4, 0u, &m1, &j1, &f1, &n1);
+        clk_p2 = P120 * 120.0 / 100.0; clock_run(0x4444444u, 1.9, 0u, &m2, &j2, &f2, &n2);
+        CHECK(n1 >= 30u && n2 >= 24u && j1 < 1.0 && j2 < 1.0, "120 to 140, 120 to 100 BPM: each step within 1 ms through the change (%.2f, %.2f)", j1, j2);
+        clk_k2 = 1000000u;
+        {                                               /* PLAY here on a clock that runs (no START): from the top on its
+                                                         * next step, not every step it ran stopped at once */
+            double t = sim_ms * 24000.0, end;
+            uint32_t h0 = heard_n, first = 0, all = 0;
+            for (end = t + 3.0 * 24000000.0; t < end; t += P120) {   /* (2 s stopped, then PLAY, then 1 s) */
+                while (sim_ms * 24000.0 < t) run_ms(1, 0);
+                rt_when_v = (uint32_t)(uint64_t)t; M.midi(0xF8, 0, 0);
+                if (t >= end - 24000000.0 && !running) { h0 = heard_n; btn(HB_BTN_PLAY); }
+                if (running && heard_n != h0 && !first) for (k = h0; k < heard_n; k++) first += heard_log[k % NHEARD_LOG].t == 7u;
+            }
+            for (k = h0; k < heard_n; k++) all += heard_log[k % NHEARD_LOG].t == 7u;
+            CHECK(first == 1u && all >= 7u && all <= 9u, "PLAY on a running clock: one step, then on (%u at once, %u in a second)", first, all);
+            btn(HB_BTN_PLAY); M.midi(0xFC, 0, 0); run_ms(100, 0);   /* (and the clock stops) */
+        }
+        host.midi_rt_when = 0;
+        set.clock = 0;
+        clear_track(7);
+    }
+
     /* ---- MIDI clock: pulses read in bunches (a busy main loop), steps still even ---- */
     {
         double next = 0.0, per = 1000.0 / 48.0;         /* 120 BPM: 48 pulses a second */
@@ -4184,7 +4286,7 @@ int main(int argc, char **argv)
 
     wav_cap = FS * 2u * 12u;
     wav = malloc(wav_cap * sizeof *wav);
-    CHECK(M.flags == (HB_F_SCREEN | HB_F_PANEL), "the module must own the screen and the panel");
+    CHECK(M.flags == (HB_F_SCREEN | HB_F_PANEL | HB_F_MIDI_RT), "the module must own the screen and the panel, and take clock before its render");
     CHECK(M.init(&host) == 0, "init");
     M.draw(1);
     CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].pi[0].type == R_STEPS && !tracks[0].fx[0].type && !tracks[1].rh[0].type
@@ -4742,7 +4844,7 @@ int main(int argc, char **argv)
     }
 
     /* 11. USB clock: start, 6 pulses a step, stop */
-    set.clock = 1;
+    set.clock = 1; midi_cfg.nudge = 0;
     M.midi(0xFA, 0, 0);
     run_ms(6, 0);
     for (k = 0; k < 6 * 5; k++) { M.midi(0xF8, 0, 0); run_ms(3, 0); }

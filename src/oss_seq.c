@@ -980,14 +980,30 @@ static volatile uint32_t req_start, req_stop, req_cont; /* the main loop's reque
 static uint32_t seen_start, seen_stop, seen_cont;
 static volatile uint32_t usb_epoch;
 static uint32_t usb_epoch_seen;
-/* following MIDI clock: a flywheel. The main loop stamps each pulse with the 24 MHz counter (as late as it got to it:
- * when busy, several at once); the sequencer runs on at the tempo of the last beat's pulses, a little faster when
- * behind them and slower when ahead, so its steps come evenly whatever the stamps' jitter; far off (a jump), it goes
- * straight there. A step every 6 pulses. */
-#define NPULSE 32u
-static volatile uint32_t pl_n, pl_t[NPULSE];            /* pulses since START, and their times (ticks) */
-static float fw_x, fw_pp;                               /* where it is (pulses since START), samples a pulse */
-static uint32_t fw_step, fw_on;                         /* the next step (at pulse 6 x), the first pulse came */
+/* following MIDI clock: a flywheel. Each pulse comes stamped with when it came in (fm1-dock's midi_rt_when: to 0.5 ms,
+ * a render or not; an older dock: as the render or the main loop got to it, up to a block or more late; late, never
+ * early), handed over before the render it falls in. The tempo: a straight line through the last 96 pulses' stamps
+ * (least squares, then again through those on or before it); where the pulses are: that line moved down onto the
+ * earliest of them (the tenth earliest: the sender's own jitter), so the late ones don't pull it. The sequencer runs
+ * CLK_LAT ms behind that (and NUDGE), so even its first step lands where the pulses say: two FM-1s on one clock begin
+ * and stay together. A little faster when behind, slower when ahead; far off (a jump), straight there. A tempo change
+ * (3 pulses in a row off the line) starts a new line there, and the clock stopping (3 of its gaps) too; one that runs
+ * on while stopped (a box that sends it always) keeps its line through START. A step every 6 pulses, each on its own
+ * sample (RECESS). */
+#define NPULSE 128u
+#define FW_N 96u                                        /* (pulses in the line: 4 beats) */
+#define FW_PASS 2u                                      /* (the line's passes) */
+#define CLK_LAT 12.0f                                   /* ms behind the pulses: a block and a render, the latest one's seen */
+static volatile uint32_t pl_n, pl_base, pl_from, pl_stop, pl_t[NPULSE];   /* pulses, and their times (ticks); START's (the
+                                                         *  next is step 0's); where the line begins; STOP's */
+static float fw_x, fw_pp, fw_b, fw_m, fw_w;             /* where it is (pulses since START), samples a pulse; the line: ticks
+                                                         *  a pulse, the newest's place (from its stamp), the spread above it */
+static uint32_t fw_early, fw_late, fw_snap, fw_sync;    /* (pulses in a row off the line: before it, after all the rest;
+                                                         *  a new line: straight to where it says; PLAY on a running clock) */
+static uint32_t fw_step, fw_on, fw_fit;                 /* the next step (at pulse 6 x), the first pulse came, the pulses
+                                                         * the line has */
+static uint32_t seq_now;                                /* (this slice's time, in ticks, as render maps the audio's clock) */
+void seq_time(uint32_t t) { seq_now = t; }
 
 static uint32_t live_u(uint32_t dest, int32_t v, int32_t lo, int32_t hi)
 {
@@ -1246,24 +1262,85 @@ static void restart(void)
     since = 0.0f;
 }
 
+static void fw_line(uint32_t was, uint32_t N)           /* the pulses' line (a new pulse: render; was: the last line's) */
+{
+    uint32_t n, j, i, k, pass;
+    float r[FW_N], my, mx, b = 0.0f, lo = 1e30f, hi = -1e30f;
+    if (was > pl_from && was - pl_from >= 24u && was < N && fw_b > 0.0f) {   /* the new pulses against the line so far: */
+        uint32_t a = was - 1u;                          /* 3 in a row 1 ms before it, or 1 ms after the latest of its 96 */
+        for (j = was; j < N; j++) {                     /* (a tempo change): it starts again where they left it. A line
+                                                         * through 4 beats took 2 s to follow 120 to 140 BPM, the steps
+                                                         * up to 24 ms late meanwhile */
+            float d = (float)(int32_t)(pl_t[j % NPULSE] - pl_t[a % NPULSE]) - fw_m - fw_b * (float)(j - a);
+            fw_early = d < -24000.0f ? fw_early + 1u : 0u;
+            fw_late = d > fw_w + 24000.0f ? fw_late + 1u : 0u;
+            if (fw_early >= 3u || fw_late >= 3u) { pl_from = j - 3u; fw_early = fw_late = 0; fw_snap = 1u; break; }
+        }
+    }
+    n = N - pl_from < FW_N ? N - pl_from : FW_N;
+    if (n < 2u) { fw_b = step_len() / 6.0f * (24000000.0f / 44100.0f); fw_m = 0.0f; return; }
+    {
+        uint32_t last = pl_t[(N - 1u) % NPULSE];
+        for (j = 0; j < n; j++) r[j] = (float)(int32_t)(pl_t[(N - n + j) % NPULSE] - last);   /* (ticks, from the newest) */
+    }
+    for (pass = 0; pass < FW_PASS; pass++) {            /* a line through them all, then again through those on or
+                                                         * before it: a pulse comes late (the sender, the cable, a
+                                                         * render that hid it), never early, so the earlier ones say
+                                                         * where the line is. The first pulses late, a line through all
+                                                         * of them ran ~2% fast for a bar, and the steps ~2 ms early */
+        float sx = 0.0f, sy = 0.0f, sxy = 0.0f, sxx = 0.0f, c = 0.0f, b0 = b, y0 = lo;
+        if (pass && n < 12u) break;                     /* (a few: all of them) */
+        for (j = 0; j < n; j++) if (!pass || r[j] <= y0 + b0 * (float)j) { sx += (float)j; sy += r[j]; c += 1.0f; }
+        if (c < 2.0f || (pass && c * 3.0f < (float)n)) break;
+        mx = sx / c; my = sy / c;
+        for (j = 0; j < n; j++) if (!pass || r[j] <= y0 + b0 * (float)j) { float x = (float)j - mx; sxy += x * (r[j] - my); sxx += x * x; }
+        if (sxx <= 0.0f || (pass && sxy <= 0.0f)) break;
+        b = sxy / sxx; lo = my - b * mx;
+    }
+    for (j = 0; j < n; j++) { r[j] -= b * ((float)j - (float)(n - 1u)); if (r[j] > hi) hi = r[j]; }   /* (each one's lateness, but for a constant) */
+    k = n / 10u;
+    for (i = 0; i <= k; i++) {                          /* (the k-th earliest) */
+        uint32_t m = i;
+        float t;
+        for (j = i + 1u; j < n; j++) if (r[j] < r[m]) m = j;
+        t = r[i]; r[i] = r[m]; r[m] = t;
+    }
+    fw_b = b; fw_m = r[k]; fw_w = hi - r[k];
+}
 static void flywheel(uint32_t n)
 {
-    uint32_t N = pl_n, last, k;
-    float tgt, ahead;
-    if (!N) return;                                     /* (waiting for the first pulse) */
-    last = pl_t[(N - 1u) % NPULSE];
-    k = N - 1u < 24u ? N - 1u : 24u;                    /* the tempo: over the last beat's pulses */
-    if (k) fw_pp = (float)(last - pl_t[(N - 1u - k) % NPULSE]) / (float)k * (44100.0f / 24000000.0f);
-    if (fw_pp < 100.0f || fw_pp > 100000.0f) fw_pp = step_len() / 6.0f;   /* (one pulse yet, or nonsense: the tempo's) */
-    ahead = (float)(H->ticks() - last) * (44100.0f / 24000000.0f) / fw_pp;
-    tgt = (float)(N - 1u) + (ahead > 1.5f ? 1.5f : ahead);   /* where the pulses say it is now */
-    if (!fw_on) { fw_on = 1u; fw_x = tgt; }
-    else {
-        float err = tgt - fw_x, r = 1.0f + err / 6.0f;   /* (behind: faster; ahead: slower; eased over a step's pulses) */
-        if (err > 6.0f || err < -6.0f) fw_x = tgt;
-        else fw_x += (float)n / fw_pp * (r < 0.25f ? 0.25f : r > 1.75f ? 1.75f : r);
+    uint32_t N = pl_n;
+    float tgt, ahead, rate, x0;
+    if (N == pl_base) return;                           /* (waiting for the first pulse) */
+    if (N != fw_fit) { fw_line(fw_fit, N); fw_fit = N; }
+    fw_pp = fw_b * (44100.0f / 24000000.0f);
+    if (fw_pp < 100.0f || fw_pp > 100000.0f) { fw_pp = step_len() / 6.0f; fw_b = fw_pp * (24000000.0f / 44100.0f); fw_m = 0.0f; }   /* (nonsense) */
+    ahead = ((float)(int32_t)(seq_now - pl_t[(N - 1u) % NPULSE]) - fw_m) / fw_b;   /* (pulses since the newest truly came) */
+    tgt = (float)(N - 1u - pl_base) + (ahead > 1.5f ? 1.5f : ahead) - (CLK_LAT + (float)midi_cfg.nudge) * 24000.0f / fw_b;
+    if (!fw_on || fw_sync) {                            /* (PLAY or CONTINUE on a clock that ran on: on its next step; the
+                                                         *  steps it passed stopped weren't all played at once) */
+        fw_on = 1u; fw_x = tgt;
+        if (fw_sync) { fw_sync = 0; fw_step = tgt > 0.0f ? (uint32_t)(tgt / 6.0f) + 1u : 0u; }
     }
-    while (fw_x + 0.0001f >= (float)(6u * fw_step)) { fw_step++; if (!(tick_n & 1u)) link_pair(tick_n / 2u, 0.0f); tick(); }
+    x0 = fw_x;
+    {
+        float err = tgt - x0, r = 1.0f + err / 6.0f;    /* (behind: faster; ahead: slower; eased over a step's pulses) */
+        if (err > 6.0f || err < -6.0f || fw_snap) { x0 = fw_x = tgt; err = 0.0f; fw_snap = 0; r = 1.0f; }
+        rate = (r < 0.25f ? 0.25f : r > 1.75f ? 1.75f : r) / fw_pp;
+    }
+    while (x0 + rate * (float)n + 0.0001f >= (float)(6u * fw_step)) {   /* (each step on its sample in these) */
+#ifdef RECESS
+        float at = ((float)(6u * fw_step) - x0) / rate;
+        tick_at = at <= 0.0f ? 0u : at >= (float)n ? n - 1u : (uint32_t)at;
+#endif
+        fw_step++;
+        if (!(tick_n & 1u)) link_pair(tick_n / 2u, 0.0f);
+        tick();
+#ifdef RECESS
+        tick_at = 0;
+#endif
+    }
+    fw_x = x0 + rate * (float)n;
 }
 
 void seq_advance(uint32_t n)
@@ -1282,7 +1359,7 @@ void seq_advance(uint32_t n)
             if (!set.clock) {
                 if (midi_cfg.link) acc = step_len() - off;   /* (the first step below, off samples into these) */
                 else { clock_pair(0.0f); tick(); }
-            }
+            } else fw_sync = 1u;
         }
     }
     if (req_stop != seen_stop) {
@@ -1295,13 +1372,13 @@ void seq_advance(uint32_t n)
         voice_all_off();
         midi_all_off();
     }
-    if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; }
+    if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; if (set.clock) fw_sync = 1u; }
 #ifdef RECESS
     pat_block();
 #endif
     if (set.clock && usb_epoch != usb_epoch_seen) {     /* MIDI start: from the top, the next pulse is step 0 */
         usb_epoch_seen = usb_epoch;
-        fw_on = 0; fw_step = 0; fw_x = 0.0f;
+        fw_on = 0; fw_step = 0; fw_x = 0.0f; fw_fit = 0;
         restart();
         running = 1u;
     }
@@ -1362,14 +1439,31 @@ uint32_t seq_rec_step(uint32_t t, uint32_t *ahead)      /* (render's counts, rea
 void seq_stop(void) { if (!link_stop()) req_stop = req_stop + 1u; }
 void seq_stop_now(void) { req_stop = req_stop + 1u; }
 
-void seq_midi_rt(uint32_t st)                           /* main loop */
+static uint32_t pl_gap(uint32_t n, uint32_t at)        /* the clock stopped since the last pulse (3 of its gaps, 30 ms at
+                                                         * the least: a clock jumps a few ms): a new line from here */
 {
+    int32_t g, was;
+    if (n - pl_from < 2u) return n == pl_from || (int32_t)(at - pl_t[(n - 1u) % NPULSE]) > 4800000;
+    g = (int32_t)(at - pl_t[(n - 1u) % NPULSE]); was = (int32_t)(pl_t[(n - 1u) % NPULSE] - pl_t[(n - 2u) % NPULSE]);
+    return g > 720000 && g > 3 * was;
+}
+void seq_midi_rt(uint32_t st)                           /* render, before it (HB_F_MIDI_RT); an older dock: the main loop */
+{
+    uint32_t at = HB_HOST_HAS(H, midi_rt_when) && H->midi_rt_when ? H->midi_rt_when() : 0u, n = pl_n;
     if (!set.clock) return;
+    if (!at) at = H->ticks();
     switch (st) {
-    case 0xFAu: pl_n = 0; usb_epoch = usb_epoch + 1u; break;
-    case 0xFBu: req_cont = req_cont + 1u; break;
-    case 0xFCu: req_stop = req_stop + 1u; break;
-    case 0xF8u: pl_t[pl_n % NPULSE] = H->ticks(); pl_n = pl_n + 1u; break;   /* (its time first, then the count) */
+    case 0xFAu:
+    case 0xFBu:                                         /* a new line, but for a clock that ran on while stopped (a box
+                                                         * that sends it always): its line goes on, the first step on it */
+        if (running || n - pl_stop < 2u || pl_gap(n, at)) pl_from = n;
+        if (st == 0xFAu) { pl_base = n; usb_epoch = usb_epoch + 1u; } else req_cont = req_cont + 1u;
+        break;
+    case 0xFCu: pl_stop = n; req_stop = req_stop + 1u; break;
+    case 0xF8u:                                         /* (when it came in; an older dock: now) */
+        if (pl_gap(n, at)) pl_from = n;
+        pl_t[n % NPULSE] = at; pl_n = n + 1u;           /* (its time first, then the count) */
+        break;
     default: break;
     }
 }

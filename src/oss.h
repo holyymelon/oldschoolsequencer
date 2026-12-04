@@ -492,6 +492,7 @@ uint32_t seq_copy_track(uint32_t from);                 /* into the next empty t
 void seq_plain(void);                                   /* a plain set: track 1 plays what's written, the rest empty */
 void seq_demo(void);                                    /* the demo: four tracks that change themselves */
 void seq_advance(uint32_t n);                           /* render: n frames have passed */
+void seq_time(uint32_t t);                              /* render: this slice's time (ticks; following MIDI clock) */
 void seq_play(void);                                    /* main loop: PLAY (on a LINK's follower: the leader asked) */
 void seq_stop(void);
 void seq_play_now(void);                                /* main loop: here, whatever LINK says */

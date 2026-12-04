@@ -38,6 +38,7 @@ static void render(int32_t *out, uint32_t n)
         link_block(t0, tps);                            /* LINK: the other FM-1's clock, its anchors */
         for (b = 0; b < lost * n; b += SLICE) {         /* (the lost blocks: time, no sound) */
             link_at(t0 - (uint32_t)((float)(lost * n - b) * tps));
+            seq_time(t0 - (uint32_t)((float)(lost * n - b) * tps));
             voice_at(0);
             seq_advance(SLICE); mod_block(SLICE);
         }
@@ -45,6 +46,7 @@ static void render(int32_t *out, uint32_t n)
             uint32_t m = n - b < BLK ? n - b : BLK, s;
             for (s = 0; s < m; s += SLICE) {            /* (the sequencer: every 16 samples; RECESS: four to a voices' block, */
                 link_at(t0 + (uint32_t)((float)(b + s) * tps));   /*  its notes each where it falls in it) */
+                seq_time(t0 + (uint32_t)((float)(b + s) * tps));
                 voice_at(s);
                 seq_advance(m - s < SLICE ? m - s : SLICE);
             }
@@ -82,10 +84,10 @@ static void cc(uint32_t ch, uint32_t num, uint32_t val)
     }
 }
 
-static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from USB, BLE and the TRS jack */
-{
-    if (link_midi(st, d1, d2)) return;                  /* (LINK's own, on channel 16) */
+static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from USB, BLE and the TRS jack: the main */
+{                                                       /*  loop's; clock and transport, just before a render (HB_F_MIDI_RT) */
     if (st >= 0xF8u) { seq_midi_rt(st); return; }       /* clock, start, continue, stop */
+    if (link_midi(st, d1, d2)) return;                  /* (LINK's own, on channel 16) */
     switch (st & 0xF0u) {
     case 0x90u: if (!listen_midi(st & 15u, d1, d2)) note(st & 15u, d1, d2); break;   /* (a LISTEN's channel: its chord) */
     case 0x80u: if (!listen_midi(st & 15u, d1, 0)) note(st & 15u, d1, 0); break;
@@ -121,4 +123,4 @@ static void release(void)
     midi_release();                                     /* (MIDI out: nothing left on) */
 }
 
-HB_DESC = {HB_ABI, OSS_NAME, init, release, note, cc, render, ui, draw, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};
+HB_DESC = {HB_ABI, OSS_NAME, init, release, note, cc, render, ui, draw, 0, 0, HB_F_SCREEN | HB_F_PANEL | HB_F_MIDI_RT, midi};
