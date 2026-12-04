@@ -17,7 +17,12 @@
  *   TOM       a sine falling DROP over SPEED, two more of the skin's modes (RING), the head's slap (SKIN), CLICK
  *   PERC      a sine moved by another at RATIO (DEPTH, its own fall: SHAPE), falling DROP over SPEED, NOISE in a band
  * VELOCITY (S_VELO) moves more than the level: each machine harder hits brighter, snappier, a little longer.
- * The LAYER, on any lane (the classics too): BODY, NOISE, CLICK or METAL under the drum, its own envelope. */
+ * The LAYER, on any lane (the classics too): BODY, NOISE, CLICK or METAL under the drum, its own envelope.
+ *
+ * The CPU: in fm1-emu's strict mode what a machine kit cost was mostly the flash cache fetching each machine's code
+ * again every block. So HATS and CYMBALS share one loop (metal_run), KICK, TOM and PERC another (body_run), SNARE has
+ * its own, all three in .ram_text; each machine only sets up its block in flash. SHAKER, CLAP and the LAYER run from
+ * the flash (the RAM is full). */
 
 static float gnote(float note) { return lerp_tab(OSS_G, 143u, note < 0.0f ? 0.0f : note > 143.0f ? 143.0f : note); }
 static inline __attribute__((always_inline)) float sqw(float ph) { return ph < 0.5f ? 1.0f : -1.0f; }
@@ -474,9 +479,25 @@ static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_
     return v->aenv > 0.0004f;
 }
 
+/* a machine's block into the lane's bus: the choke's cut, the lane's filter, its level (in RAM) */
+typedef struct { sk_t cf; float fk, level; uint32_t ft; } mout_t;   /* (ft 3: no filter) */
+RAMCODE static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *bus)
+{
+    uint32_t i, ft = P->ft;
+    float l1 = v->lf1, l2 = v->lf2, fbp, cph = v->cph, fk = P->fk, level = P->level;
+    sk_t cf = P->cf;
+    if (v->choke) for (i = 0; i < n; i++) { cph -= cph * 0.004f; yb[i] *= cph; }   /* (cut: gone in ~10 ms) */
+    if (ft < 3u) for (i = 0; i < n; i++) {
+        float lo = svk(yb[i], cf, &l1, &l2, &fbp);
+        yb[i] = ft == 0u ? lo : ft == 1u ? yb[i] - lo - fk * fbp : fbp * fk;
+    }
+    for (i = 0; i < n; i++) bus[i] += yb[i] * level;
+    v->lf1 = l1; v->lf2 = l2; v->cph = cph;
+}
+
 static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
-    uint32_t i, k, m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH;
+    uint32_t k, m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH;
     float yb[BLK], level, up, hd;
     int alive;
     up = semis(q[S_TUNE]) + semis(q[D_TUNE]) + v->pofs + (float)v->note - 48.0f;
@@ -510,16 +531,13 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     default: alive = m_perc(v, n, q, up, hd, yb); break;
     }
     {                                                   /* the choke's cut, the lane's filter (low, high, band; fully open: none) */
-        uint32_t ft = q[D_FTYPE] % 3u, fc = q[D_CUTOFF], fon = !(ft == 0u && fc >= 127u) && !(ft == 1u && fc == 0u);
-        float fk = 2.0f - (float)q[D_RESO] * (1.85f / 127.0f), l1 = v->lf1, l2 = v->lf2, fbp, cph = v->cph;
-        sk_t cf = sk_of(lerp_tab(OSS_G, 143u, 24.0f + (float)fc * 0.88f), fk);
-        if (v->choke) for (i = 0; i < n; i++) { cph -= cph * 0.004f; yb[i] *= cph; }   /* (cut: gone in ~10 ms) */
-        if (fon) for (i = 0; i < n; i++) {
-            float lo = svk(yb[i], cf, &l1, &l2, &fbp);
-            yb[i] = ft == 0u ? lo : ft == 1u ? yb[i] - lo - fk * fbp : fbp * fk;
-        }
-        for (i = 0; i < n; i++) bus[i] += yb[i] * level;
-        v->lf1 = l1; v->lf2 = l2; v->cph = cph;
+        uint32_t ft = q[D_FTYPE] % 3u, fc = q[D_CUTOFF];
+        mout_t P;
+        P.ft = !(ft == 0u && fc >= 127u) && !(ft == 1u && fc == 0u) ? ft : 3u;
+        P.fk = 2.0f - (float)q[D_RESO] * (1.85f / 127.0f);
+        P.cf = sk_of(lerp_tab(OSS_G, 143u, 24.0f + (float)fc * 0.88f), P.fk);
+        P.level = level;
+        FAR(mach_out)(v, n, &P, yb, bus);
     }
     run_layer(v, n, q, bus, level);
     for (k = 0; k < 4u; k++) if (!(v->f[k] < 50.0f && v->f[k] > -50.0f)) v->f[0] = v->f[1] = v->f[2] = v->f[3] = 0.0f;
