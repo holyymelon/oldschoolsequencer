@@ -68,6 +68,14 @@ static inline __attribute__((always_inline)) float inc_i(float p)   /* inc_of, i
     i = (uint32_t)p;
     return OSS_INC[i] + (OSS_INC[i + 1u] - OSS_INC[i]) * (p - (float)i);
 }
+static inline __attribute__((always_inline)) float gnote_i(float note)   /* gnote, in line */
+{
+    uint32_t i;
+    if (note <= 0.0f) return OSS_G[0];
+    if (note >= 143.0f) return OSS_G[143];
+    i = (uint32_t)note;
+    return OSS_G[i] + (OSS_G[i + 1u] - OSS_G[i]) * (note - (float)i);
+}
 static float sweep16(float x)                           /* x to the 16th: a falling envelope 16 samples on */
 {
     x *= x; x *= x; x *= x;
@@ -100,13 +108,16 @@ static void run_layer(voice_t *v, uint32_t n, const uint8_t *q, float *bus, floa
     if (v->choke) cd += 0.004f;
     switch (kind) {
     case LK_BODY:                                       /* a low sine, an octave falling to it fast */
-        inc = inc_of(28.0f + tn * 0.5f + 12.0f * v->ly[2]);
-        for (i = 0; i < n; i++) {
-            p0 += inc; WRAP(p0);
-            bus[i] += sine_i(p0) * a * lv;
-            a -= a * cd;
+        for (i = 0; i < n; ) {                          /* (its fall: each 16 samples, ~7 ms) */
+            uint32_t e = i + 16u < n ? i + 16u : n;
+            inc = inc_of(28.0f + tn * 0.5f + 12.0f * v->ly[2]);
+            for (; i < e; i++) {
+                p0 += inc; WRAP(p0);
+                bus[i] += sine_i(p0) * a * lv;
+                a -= a * cd;
+            }
+            v->ly[2] *= 0.83f;
         }
-        v->ly[2] *= 0.83f;                              /* (a block's fall: ~7 ms) */
         break;
     case LK_NOISE:                                      /* noise in a band */
         c = sk_of(gnote(60.0f + tn * 0.55f), 1.0f);
@@ -149,9 +160,10 @@ static void run_layer(voice_t *v, uint32_t n, const uint8_t *q, float *bus, floa
 /* ---- METAL: HATS and CYMBALS, one loop (in RAM: what the flash cache needn't fetch each block) ---- */
 typedef struct {
     float inc[6], bi[3];                                /* the squares' steps (or RING's pairs, FM's two), the bell's */
-    sk_t c1, c2;                                        /* the high pass (COLOUR), the band above it */
+    sk_t c2;                                            /* the band above the high pass */
     float tw, nw, fg, dry, wet;                         /* tone and noise in; the fold (0: none); after the band */
     float ga, gp, cd, pr, cb, ta, ita, bg, hold, fm;    /* envelopes' gains and falls, the attack's ramp, the bell, grit, FM */
+    float c1n, c1p, dipk;                               /* the high pass's note, and how far the hit's sweep moves it; the dip */
     uint32_t type;                                      /* 0 squares, 1 noise held, 2 RING, 3 FM */
 } metal_t;
 RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y)
@@ -161,10 +173,16 @@ RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y
     float ae = v->aenv, pe = v->penv, ne = v->nenv, clk = v->clock, f0 = v->f[0], f1 = v->f[1], f2 = v->f[2], f3 = v->f[3];
     float tw = P->tw, nw = P->nw, fg = P->fg, dry = P->dry, wet = P->wet, ga = P->ga, gp = P->gp, cd = P->cd, pr = P->pr;
     float cb = P->cb, ta = P->ta, ita = P->ita, bg = P->bg, hold = P->hold, fm = P->fm, bi0 = P->bi[0], bi1 = P->bi[1], bi2 = P->bi[2];
-    sk_t c1 = P->c1, c2 = P->c2;
-    for (k = 0; k < 6u; k++) { ph[k] = v->ph[k]; inc[k] = P->inc[k]; }
+    float c1n = P->c1n, c1p = P->c1p, dipk = P->dipk;
+    sk_t c2 = P->c2, c1 = c2;
+    for (k = 0; k < 6u; k++) ph[k] = v->ph[k];
     for (i = 0; i < n; i++) {
         float tone = 0.0f, x, lp, bp, o;
+        if (!(i & 15u)) {                               /* (each 16 samples: the hit's sweep of the high pass, the dip) */
+            float dip = 1.0f - dipk * pe;
+            c1 = sk_of(gnote_i(c1n + pe * c1p), 1.4f);
+            for (k = 0; k < 6u; k++) inc[k] = P->inc[k] * dip;
+        }
         switch (type) {
         case 1:                                         /* NOISE: held a few samples by METAL (grit) */
             if (hs <= 0.0f) { hv = rnd_i(&nz); hs = hold; }
@@ -217,7 +235,7 @@ static __attribute__((noinline)) int m_hats(voice_t *v, uint32_t n, const uint8_
     chick = (1.0f - a) * 0.5f * (1.0f + 0.5f * hd);
     P.ta = 1.0f + a * a * 880.0f; P.ita = 1.0f / P.ta;
     tg = P.type == 1u || P.type == 3u ? 1.0f : P.type == 2u ? 1.6f : 1.8f;   /* (each type about as loud) */
-    P.c1 = sk_of(gnote(94.0f + c * 30.0f + hd * 8.0f + v->penv * 6.0f), 1.4f);
+    P.c1n = 94.0f + c * 30.0f + hd * 8.0f; P.c1p = 6.0f; P.dipk = 0.0f;
     P.c2 = sk_of(gnote(99.0f + c * 30.0f + hd * 8.0f), 2.0f - r * 1.85f);
     P.tw = 1.0f - nz; P.nw = nz; P.fg = 0.0f; P.dry = 1.0f - 0.5f * r; P.wet = r * 1.6f;
     P.ga = tg; P.gp = chick * tg; P.pr = 0.0035f; P.cb = 0.0f; P.bg = 0.0f; P.fm = 1.0f + 2.5f * me;
@@ -238,7 +256,7 @@ static __attribute__((noinline)) int m_cymbals(voice_t *v, uint32_t n, const uin
     uint32_t k, type = q[D_M0] & 3u;
     float c = (float)q[D_TONE] * (1.0f / 127.0f), sz = (float)q[D_M1] * (1.0f / 127.0f), bl = (float)q[D_M2] * (1.0f / 127.0f);
     float wa = (float)q[D_M3] * (1.0f / 127.0f), shm = (float)q[D_M4] * (1.0f / 127.0f);
-    float bm = inc_of(57.0f + up - sz * 12.0f) / inc_of(57.0f), base = CYM_HZ[type] * bm, dip = type == 2u ? 1.0f - 0.03f * v->penv : 1.0f, lfo;
+    float bm = inc_of(57.0f + up - sz * 12.0f) / inc_of(57.0f), base = CYM_HZ[type] * bm, lfo;
     metal_t P;
     P.type = 0u; P.hold = 1.0f; P.fm = 0.0f;
     P.cd = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.8f + sz * 15.0f + hd * 6.0f)];
@@ -249,9 +267,9 @@ static __attribute__((noinline)) int m_cymbals(voice_t *v, uint32_t n, const uin
     P.ga = wa * (1.0f - shm * 0.35f * (0.5f + 0.5f * lfo)) * 1.6f; P.gp = 0.0f; P.pr = 0.0045f;
     P.bg = bl * 0.5f; P.ta = 22.0f; P.ita = 1.0f / 22.0f;
     P.tw = 1.0f; P.nw = 0.35f; P.fg = type == 2u ? 1.8f + 1.2f * (1.0f - c) : 0.0f; P.dry = 1.0f; P.wet = 0.5f;
-    for (k = 0; k < 6u; k++) P.inc[k] = base * CYM_R[type][k] * dip * (1.0f / 44100.0f) * (k == 1u || k == 4u ? 1.0f + shm * 0.006f * lfo : 1.0f);
+    for (k = 0; k < 6u; k++) P.inc[k] = base * CYM_R[type][k] * (1.0f / 44100.0f) * (k == 1u || k == 4u ? 1.0f + shm * 0.006f * lfo : 1.0f);
     for (k = 0; k < 3u; k++) { static const float BR[3] = {1.0f, 2.32f, 3.81f}; P.bi[k] = base * (type == 1u ? 1.6f : 1.25f) * BR[k] * (1.0f / 44100.0f); }
-    P.c1 = sk_of(gnote(92.0f + c * 32.0f + hd * 8.0f + v->penv * 10.0f), 1.4f);
+    P.c1n = 92.0f + c * 32.0f + hd * 8.0f; P.c1p = 10.0f; P.dipk = type == 2u ? 0.03f : 0.0f;
     P.c2 = sk_of(gnote(99.0f + c * 30.0f), 0.6f);
     FAR(metal_run)(v, n, &P, y);
     return v->aenv * wa > 0.0004f || v->nenv * bl > 0.0004f;

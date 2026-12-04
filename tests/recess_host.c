@@ -484,8 +484,14 @@ int main(int argc, char **argv)
         esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0); shut = esum;
         CHECK(shut < open * 0.2, "the closed hat through LOW at 20: much quieter (%.3f of it)", shut / open);
         lanes[4].snd[D_FTYPE] = 1; lanes[4].snd[D_CUTOFF] = 0; run_ms(500.0);
-        esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0);
-        CHECK(esum > open * 0.95 && esum < open * 1.05, "HIGH at 0: as open (%.3f)", esum / open);
+        {                                               /* (four hits each: a hat's noise differs a few % hit to hit) */
+            double hi = 0.0, op = 0.0;
+            uint32_t z;
+            for (z = 0; z < 4u; z++) { esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0); hi += esum; }
+            lanes[4].snd[D_FTYPE] = 0; lanes[4].snd[D_CUTOFF] = 127; run_ms(500.0);
+            for (z = 0; z < 4u; z++) { esum = 0.0; voice_lane_hit(4, 48, 110); run_ms(300.0); op += esum; }
+            CHECK(hi > op * 0.95 && hi < op * 1.05, "HIGH at 0: as open (%.3f)", hi / op);
+        }
         lanes[4].snd[D_FTYPE] = 0; lanes[4].snd[D_CUTOFF] = 127;
     }
     CHECK(lanes[4].snd[D_CHOKE] == 1u && lanes[5].snd[D_CHOKE] == 1u && !lanes[0].snd[D_CHOKE], "the hats in choke group A, the rest none");
@@ -760,6 +766,40 @@ int main(int argc, char **argv)
         free(cap); cap = 0;
         CHECK(!loud && !quiet && !on, "every drum machine sound: heard, clear of clipping, and over (%u loud, %u quiet, %u on)", loud, quiet, on);
         CHECK(!bright, "harder hits louder and no duller (%u not)", bright);
+    }
+
+    /* 26. the voices run 64 samples at a time, each note from its own sample in them: a RIM on every 16th at 123 BPM
+     *     (5378.05 samples a step), its onsets a step apart to the sample (they were on a 16-sample grid) */
+    {
+        uint32_t st, k, n = 0, quiet_for = 0, ons[80];
+        int32_t worst = 0;
+        double step = 2646000.0 / 123.0 / 4.0;
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        seq_fresh(0);
+        set.tempo = 123u; set.swing = 0; set.heartbeat = 0;
+        for (l = 0; l < NLANE; l++) lanes[l].mute = l != 0u;
+        for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "RIM"); k++) {}
+        mach_preset(lanes[0].snd, k);
+        lanes[0].snd[S_DELAY] = lanes[0].snd[S_REVERB] = lanes[0].snd[S_CRUSH] = lanes[0].snd[S_LOFI] = 0;
+        lanes[0].snd[S_VELO] = 0; lanes[0].snd[D_M4] = 0;   /* (no noise in it: each hit the same wave) */
+        for (st = 0; st < 16u; st++) { lanes[0].note[st] = 48u; lanes[0].vel[st] = 100u; lanes[0].gate[st] = 4u; }
+        seq_preview();
+        run_ms(500.0);
+        cap_max = 44100u * 2u * 4u; cap = malloc(cap_max * sizeof *cap); cap_n = 0;
+        btn(HB_BTN_PLAY); run_ms(3500.0); btn(HB_BTN_PLAY);
+        for (k = 0; 2u * k + 1u < cap_n && n < 80u; k++) {   /* (the left channel: where each hit first rises past 4000, */
+            int32_t x = cap[2u * k] < 0 ? -cap[2u * k] : cap[2u * k];   /*  half a step after the last) */
+            if (x > 4000 && (!n || (double)k > (double)ons[n - 1u] + step * 0.5)) ons[n++] = k;
+        }
+        (void)quiet_for;
+        free(cap); cap = 0;
+        for (k = 1; k < n; k++) {
+            double want = (double)ons[0] + step * (double)k;
+            int32_t off = (int32_t)((double)ons[k] - want + (want < 0 ? -0.5 : 0.5));
+            if (off < 0) off = -off;
+            if (off > worst) worst = off;
+        }
+        CHECK(n >= 20u && worst <= 2, "16ths at 123 BPM: %u hits, each on its own sample (at most %d off; a 16-sample grid: up to 16)", n, worst);
     }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }

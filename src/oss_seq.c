@@ -908,6 +908,9 @@ static ev_t evq[NEV];
 static uint32_t nev;
 
 static uint32_t sched_pass;                             /* (the pass of the step being scheduled: the tests) */
+#ifdef RECESS
+static uint32_t tick_at;                                /* (RECESS: the step's tick, samples into the sequencer's slice) */
+#endif
 static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out)
 {
     ev_t e;
@@ -916,6 +919,9 @@ static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t 
     e.st = pos[t % NSEQ]; e.pass = (uint16_t)sched_pass;   /* (the step and pass that made it: the tests) */
     e.t = (uint8_t)t; e.out = (uint8_t)out; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
     e.due = (int32_t)((float)nt->at * step_samples * (1.0f / (float)TICKS));
+#ifdef RECESS
+    e.due += (int32_t)tick_at;                          /* (from where in the slice its step's tick fell: on its own sample) */
+#endif
     e.gate = (int32_t)((float)(nt->gate ? nt->gate : 1u) * step_samples * (1.0f / (float)TICKS));
     if (e.gate < 64) e.gate = 64;
     evq[nev++] = e;
@@ -935,7 +941,12 @@ static void events(uint32_t n)
     while (i < nev) {
         ev_t *e = &evq[i];
         e->due -= (int32_t)n;
+#ifdef RECESS
+        if (e->due >= 0) { i++; continue; }             /* (due within this slice: from its own sample in it) */
+        voice_at_in((uint32_t)((int32_t)n + e->due > 0 ? (int32_t)n + e->due : 0));
+#else
         if (e->due > 0) { i++; continue; }
+#endif
         if (e->out & DEST_MIDI) midi_note(e->t, e->pitch, e->vel, e->gate, e->flags);
         if (!(e->out & DEST_VOICE)) { evq[i] = evq[--nev]; continue; }
 #ifdef RECESS
@@ -954,6 +965,9 @@ static void events(uint32_t n)
 #endif
         evq[i] = evq[--nev];
     }
+#ifdef RECESS
+    voice_at_in(0);
+#endif
 }
 
 /* ---- the clock (render) ---- */
@@ -1301,7 +1315,13 @@ void seq_advance(uint32_t n)
                 if (acc < len) break;
                 acc -= len;
                 if (!(tick_n & 1u)) { clock_pair(acc); link_pair(tick_n / 2u, (float)n - acc); }
+#ifdef RECESS
+                tick_at = (float)n - acc > 0.0f ? (uint32_t)((float)n - acc) : 0u;
                 tick();
+                tick_at = 0;
+#else
+                tick();
+#endif
             }
             clock_due();
         } else flywheel(n);

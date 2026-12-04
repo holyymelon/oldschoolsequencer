@@ -499,7 +499,15 @@ static float wave(uint32_t shape, float ph)             /* ph 0..1 > -1..1 */
     }
 }
 
-static float slew(float smooth) { return 1.0f / (1.0f + smooth * smooth * 0.3f); }   /* per block */
+static uint32_t m_n = SLICE;                            /* (this block's frames) */
+static float slew(float smooth)                         /* per block of 16 frames (more: as that many 16s) */
+{
+    float k = 1.0f / (1.0f + smooth * smooth * 0.3f), a = 1.0f - k;
+    uint32_t i;
+    if (m_n <= SLICE) return k;
+    for (i = 2u * SLICE; i <= m_n; i += SLICE) a *= 1.0f - k;
+    return 1.0f - a;
+}
 
 static uint32_t sample_at(float clk, uint32_t rate)    /* which 1/16..16-bar slot the clock is in */
 {
@@ -511,6 +519,7 @@ void mod_block(uint32_t n)
 {
     uint32_t m, r, t;
     float clk = seq_clock();
+    m_n = n;
     for (m = 0; m < NMOD; m++) {
         float y = m_out[m], tg;
         switch (mods[m].type) {

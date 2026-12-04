@@ -36,14 +36,18 @@ static void render(int32_t *out, uint32_t n)
     {
         float tps = r_per / (float)(n ? n : 1u);        /* (ticks a sample: the audio's own clock) */
         link_block(t0, tps);                            /* LINK: the other FM-1's clock, its anchors */
-        for (b = 0; b < lost * n; b += BLK) {           /* (the lost blocks: time, no sound) */
+        for (b = 0; b < lost * n; b += SLICE) {         /* (the lost blocks: time, no sound) */
             link_at(t0 - (uint32_t)((float)(lost * n - b) * tps));
-            seq_advance(BLK); mod_block(BLK);
+            voice_at(0);
+            seq_advance(SLICE); mod_block(SLICE);
         }
         for (b = 0; b < n; b += BLK) {
-            uint32_t m = n - b < BLK ? n - b : BLK;
-            link_at(t0 + (uint32_t)((float)b * tps));
-            seq_advance(m);
+            uint32_t m = n - b < BLK ? n - b : BLK, s;
+            for (s = 0; s < m; s += SLICE) {            /* (the sequencer: every 16 samples; RECESS: four to a voices' block, */
+                link_at(t0 + (uint32_t)((float)(b + s) * tps));   /*  its notes each where it falls in it) */
+                voice_at(s);
+                seq_advance(m - s < SLICE ? m - s : SLICE);
+            }
             FAR(voice_block)(out + 2u * b, m);         /* (the modulators: on the second core, beside the voices) */
         }
     }

@@ -60,6 +60,10 @@ typedef struct {
     uint8_t lkn, lkp[6], lkv[6];                        /* (RECESS: its step's locks, knob and value) */
     float lf1, lf2;                                     /* (its lane's filter) */
     float ms[8], ly[6];                                 /* (a drum machine's own; the LAYER's: phase, level, fall, filter) */
+    /* (a note waiting for its sample in this block: what sounds plays on till then) */
+    uint8_t pd_on, pd_at, pd_note, pd_acc, pd_lkn, pd_lockc, pd_lockd, pd_lkp[6], pd_lkv[6];
+    int32_t pd_gate;
+    float pd_vel;
 #endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */
@@ -107,13 +111,14 @@ static uint32_t ages;
 static volatile uint8_t key_trk;
 
 /* a block: each core sums its voices per track; then each track's own, into the stereo mix and the sends */
+#ifdef RECESS
+static float bus0[NSEQ][BLK];                           /* (RECESS: one set: a track's voices all on one core, each lane's */
+#define bus1 bus0                                       /*  own voice; each track's bus from 0 by its first writer) */
+#else
 static float bus0[NSEQ][BLK], bus1[NSEQ][BLK];         /* (8-15: the lanes) */
+#endif
 static uint8_t Q[NSEQ][NS] __attribute__((aligned(4)));   /* each track's (and lane's) sound, as played this block */
 static uint8_t q_ok[NSEQ];                              /* (Q's row: this block's) */
-#ifdef RECESS
-static uint8_t q_new[NSEQ], q_was[NSEQ];                /* (copied this block; its row from a block before, still as it was) */
-static uint32_t vb_n;                                   /* (the blocks: which quarter of the lanes copy theirs) */
-#endif
 static uint32_t job_n;
 static float mixl[BLK], mixr[BLK], snd_d[BLK], snd_r[BLK], snd_c[BLK], snd_g[BLK];
 static float ins_hold[NSEQ];                            /* LO-FI: the sample it holds, and for how long more */
@@ -1030,7 +1035,12 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 #endif
 }
 
+#ifdef RECESS
+static float side0[NTRACK][BLK];
+#define side1 side0
+#else
 static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
+#endif
 static uint8_t side_on[NTRACK];                         /* (this block: its sound has a side) */
 static float tape_p[NTRACK];                            /* TAPE: each track's wow and flutter now (semitones) */
 static inline __attribute__((always_inline)) void steal(voice_t *v)   /* a voice still sounding, taken: its last sample fades in 5 ms */
@@ -1138,7 +1148,7 @@ void macro_apply(void)
     if (!rcs.mdecay && !rcs.mtone && !rcs.mspace && !rcs.mcrush) return;
     for (t = NTRACK; t < NSEQ; t++) {
         uint8_t *q = Q[t];
-        if (!q_new[t] || !q[D_MACRO]) continue;         /* (a row copied this block: a kept one has them already) */
+        if (!q_ok[t] || !q[D_MACRO]) continue;
         if (rcs.mdecay) q[D_DECAY] = c7((int32_t)q[D_DECAY] + rcs.mdecay * 64 / 100);
         if (rcs.mtone < 0 && q[D_FTYPE] == 0u) q[D_CUTOFF] = c7((int32_t)q[D_CUTOFF] + rcs.mtone * 127 / 100);
         if (rcs.mtone) q[D_TONE] = c7((int32_t)q[D_TONE] + rcs.mtone * 64 / 100);
@@ -1170,11 +1180,11 @@ uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v)   /* (the tests: a
     for (i = 0; i < vo->lkn; i++) { p[i] = vo->lkp[i]; v[i] = vo->lkv[i]; }
     return vo->lkn;
 }
-uint32_t voice_lane_on(uint32_t l) { const voice_t *v = &VO[LV0 + l % NLANE]; return v->astage || v->fresh; }
+uint32_t voice_lane_on(uint32_t l) { const voice_t *v = &VO[LV0 + l % NLANE]; return v->astage || v->fresh || v->pd_on; }
 uint32_t voice_lanes_on(void)                           /* (the tests: lanes sounding now) */
 {
     uint32_t i, n = 0;
-    for (i = LV0; i < NVO; i++) n += VO[i].astage || VO[i].fresh;
+    for (i = LV0; i < NVO; i++) n += VO[i].astage || VO[i].fresh || VO[i].pd_on;
     return n;
 }
 uint32_t voice_lanes_weight(void)                       /* (the tests: the room they take) */
@@ -1233,8 +1243,29 @@ RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[6], const flo
 static inline __attribute__((always_inline)) uint32_t sounding(uint32_t i)
 {
     const voice_t *v = &VO[i];
+#ifdef RECESS
+    if (v->pd_on) return 1u;
+#endif
     return v->astage || v->fresh || v->gate_left > 0 || v->dk_n || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen));
 }
+#ifdef RECESS
+static inline __attribute__((always_inline)) void bus_take(uint32_t core, float (*bus)[BLK], uint32_t t)
+{                                                       /* (a track's bus, the first time its core writes it this block: from 0) */
+    uint32_t j;
+    if (wrote[core][t]) return;
+    wrote[core][t] = 1u;
+    for (j = 0; j < BLK; j++) bus[t][j] = 0.0f;
+}
+static inline __attribute__((always_inline)) void pend_go(voice_t *v)   /* (the note that waited: now) */
+{
+    uint32_t k;
+    v->pd_on = 0;
+    v->note = v->pd_note; v->gate_left = v->pd_gate; v->vel = v->pd_vel; v->accent = v->pd_acc; v->slide = 0;
+    v->lkn = v->pd_lkn; for (k = 0; k < 6u; k++) { v->lkp[k] = v->pd_lkp[k]; v->lkv[k] = v->pd_lkv[k]; }
+    v->lockc = v->pd_lockc; v->lockd = v->pd_lockd;
+    v->fresh = 1u;
+}
+#endif
 RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float (*side)[BLK])
 {
     uint32_t t0;
@@ -1242,16 +1273,28 @@ RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float 
     t0 = oss_split ? H->ticks() : 0u;
     if (i == NVO) {
         static uint32_t fxs_n;
-        if ((fxs_n++ & 3u) == 0u) FAR(fx_setup)();      /* (the tempo, the knobs: every 64 samples) */
+        if ((fxs_n++ & (64u / BLK - 1u)) == 0u) FAR(fx_setup)();   /* (the tempo, the knobs: every 64 samples) */
         for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
         if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
         i = NVO;
     } else {
         voice_t *v = &VO[i];
+#ifdef RECESS
+        bus_take(core, bus, v->trk % NSEQ);
+        if (v->dk_n) bus_take(core, bus, v->dk_t % NSEQ);
+        if (v->pd_on) {                                 /* a note from its own sample: what sounds till then, then it */
+            uint32_t k = v->pd_at < job_n ? v->pd_at : 0u;
+            if (k) FAR(voice_run)(i, k, bus, side);
+            pend_go(v);
+            FAR(voice_run)(i, job_n - k, (float (*)[BLK])(&bus[0][0] + k), side);
+        } else FAR(voice_run)(i, job_n, bus, side);
+        if (v->dk_n) bus_take(core, bus, v->dk_t % NSEQ);   /* (a tail that began: its own track's bus, its own voice's) */
+#else
         wrote[core][v->trk % NSEQ] = 1u;
         if (v->dk_n) wrote[core][v->dk_t % NSEQ] = 1u;
         FAR(voice_run)(i, job_n, bus, side);
         if (v->dk_n) wrote[core][v->dk_t % NSEQ] = 1u;  /* (a tail that began: on its own track's bus) */
+#endif
 #ifdef RECESS
         if (i >= LV0 && own_c[NTRACK + i - LV0] == core) own_mix(NTRACK + i - LV0, job_n, core == 1u ? mo1 : mo2, bus[NTRACK + i - LV0], zeros);
 #endif
@@ -1286,8 +1329,12 @@ RAMCODE static void job(uint32_t arg)                   /* (the second core) its
 #ifdef RECESS
     for (i = 0; i < job_n; i++) mix1[0][i] = mix1[1][i] = mix1[2][i] = mix1[3][i] = mix1[4][i] = mix1[5][i] = 0.0f;
 #endif
+#ifdef RECESS
+    for (t = 0; t < NSEQ; t++) wrote[1][t] = 0;         /* (each bus cleared by its first writer: one set, both cores) */
+#else
     for (t = 0; t < NSEQ; t++) { wrote[1][t] = 0; if (q_ok[t]) for (i = 0; i < BLK; i++) bus1[t][i] = 0.0f; }   /* (only the */
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side1[t][i] = 0.0f;   /*  sounding: no other is read) */
+#endif
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
     t0 = oss_split ? H->ticks() : 0u;
     mix_sums(1u, bus1, side1, mix1[0], mix1[1], mix1[2], mix1[3], mix1[4], mix1[5]);
@@ -1367,6 +1414,9 @@ RAMCODE static void share(void)                         /* (before the second co
     }
     for (j = 0; j < na; j++) {
         uint32_t k = load[1] <= load[2] ? 1u : 2u;
+#ifdef RECESS
+        if (idx[j] < LV0) k = 2u;                       /* (RECESS: the track's voices all here: its bus is one) */
+#endif
         run_on[idx[j]] = (uint8_t)k;
         load[k] += c[j];
     }
@@ -1379,29 +1429,31 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     if (hush_req != hush_seen) {                        /* ALL SOUND OFF: every voice, its tail too, now */
         hush_seen = hush_req;
         for (i = 0; i < NVO; i++) { VO[i].astage = VO[i].fstage = 0; VO[i].aenv = VO[i].fenv = 0.0f; VO[i].gate_left = 0; VO[i].fresh = 0; VO[i].dk_n = 0;
-                                    for (t = 0; t < 6u; t++) VO[i].m1[t] = VO[i].m2[t] = 0.0f; }
+                                    for (t = 0; t < 6u; t++) VO[i].m1[t] = VO[i].m2[t] = 0.0f;
+#ifdef RECESS
+                                    VO[i].pd_on = 0;
+#endif
+                                  }
         for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
     }
     if (g_cut) { g_cut = 0; cut_tail(); }               /* short of time: the quietest tail goes */
     VO[KEYV].trk = key_trk;
+#ifdef RECESS
+    FAR(voice_at)(0);                                   /* (the keys' hits: from the block's top) */
+#endif
     for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
         if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
 #ifdef RECESS
-    for (t = 0; t < NSEQ; t++) q_ok[t] = q_new[t] = 0;
-    vb_n++;
-    for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound */
+    for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
+    for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound (and wait) */
         voice_t *v = &VO[i];
-        uint32_t nw = v->fresh || (i == KEYV && v->k_trig != v->k_seen);   /* (a note beginning) */
         t = v->trk % NSEQ;
-        if ((v->astage || nw || v->gate_left > 0 || (i == KEYV && v->k_gate)) && (!q_ok[t] || (nw && !q_new[t]))) {
+        if ((v->astage || v->fresh || v->pd_on || v->gate_left > 0 || (i == KEYV && (v->k_gate || v->k_trig != v->k_seen))) && !q_ok[t]) {
+            voice_live_all(t, Q[t]);
             q_ok[t] = 1u;
-            /* RECESS: a lane's sound copied (with its routes and MACROS) a quarter of the lanes each block, every
-             * fourth block each (1.4 ms), and at once for a note beginning; else it plays the copy it has */
-            if (t < NTRACK || !q_was[t] || nw || !((vb_n + t) & 3u)) { voice_live_all(t, Q[t]); q_new[t] = 1u; }
         }
-        if (v->dk_n && !q_ok[v->dk_t % NSEQ]) { voice_live_all(v->dk_t % NSEQ, Q[v->dk_t % NSEQ]); q_ok[v->dk_t % NSEQ] = q_new[v->dk_t % NSEQ] = 1u; }
+        if (v->dk_n && !q_ok[v->dk_t % NSEQ]) { voice_live_all(v->dk_t % NSEQ, Q[v->dk_t % NSEQ]); q_ok[v->dk_t % NSEQ] = 1u; }
     }
-    for (t = 0; t < NSEQ; t++) q_was[t] = q_ok[t];
 #else
     for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
     for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound */
@@ -1479,8 +1531,12 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
 #endif
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
+#ifdef RECESS
+    for (t = 0; t < NSEQ; t++) wrote[2][t] = 0;
+#else
     for (t = 0; t < NSEQ; t++) { wrote[2][t] = 0; if (q_ok[t]) for (i = 0; i < BLK; i++) bus0[t][i] = 0.0f; }
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
+#endif
     for (i = 0; i <= NVO; i++) run_one(i, 2u, bus0, side0);
     mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (this core's sums, while the other finishes) */
     if (on1 && H->c1_wait() != 0) {                     /* (core 1 did not finish: done here, from the start) */
@@ -1500,7 +1556,11 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
 #ifdef RECESS
         if (own_c[t]) continue;                         /* (mixed already, by the core that ran its voice) */
 #endif
+#ifdef RECESS
+        own_mix(t, n, mo, wrote[1][t] | wrote[2][t] ? bus0[t] : zeros, zeros);   /* (one set of buses) */
+#else
         own_mix(t, n, mo, bus0[t], bus1[t]);
+#endif
     }
 #ifdef RECESS
     FAR(bus_block)(mixl, mixr, n);                      /* the drum bus: the lanes' sum, before the effects come back */
@@ -1570,12 +1630,14 @@ static int lane_room(const voice_t *nv, float vel)
     for (i = LV0; i < NVO; i++) {                       /* the others sounding: what they take; which could give way */
         const voice_t *v = &VO[i];
         uint32_t wt;
-        if (v == nv || !(v->astage || v->fresh)) continue;
+        uint32_t fr = v->fresh || v->pd_on;             /* (one just begun, or waiting for its sample in this block) */
+        float vv = v->pd_on ? v->pd_vel : v->vel;
+        if (v == nv || !(v->astage || fr)) continue;
         wt = drum_weight(lanes[i - LV0].snd);
         on += wt;
-        if (v->fresh && v->vel >= vel) continue;        /* (one just begun, as hard or harder: it stays) */
-        for (k = m; k > 0u && key[k - 1u] > (v->fresh ? 10.0f + v->vel : v->loud); k--) { key[k] = key[k - 1u]; who[k] = who[k - 1u]; w[k] = w[k - 1u]; }
-        key[k] = v->fresh ? 10.0f + v->vel : v->loud; who[k] = i; w[k] = wt; m++;   /* (tails first, the quietest first) */
+        if (fr && vv >= vel) continue;                  /* (one just begun, as hard or harder: it stays) */
+        for (k = m; k > 0u && key[k - 1u] > (fr ? 10.0f + vv : v->loud); k--) { key[k] = key[k - 1u]; who[k] = who[k - 1u]; w[k] = w[k - 1u]; }
+        key[k] = fr ? 10.0f + vv : v->loud; who[k] = i; w[k] = wt; m++;   /* (tails first, the quietest first) */
     }
     if (on + need <= budget) return 1;
     for (k = 0; k < m && on + need > budget + freed; k++) freed += w[k];
@@ -1584,11 +1646,20 @@ static int lane_room(const voice_t *nv, float vel)
         voice_t *v = &VO[who[i]];
         uint32_t j;
         steal(v);
-        v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f; v->fresh = 0; v->gate_left = 0; v->ly[1] = 0.0f;
+        v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f; v->fresh = 0; v->gate_left = 0; v->ly[1] = 0.0f; v->pd_on = 0;
         for (j = 0; j < 6u; j++) v->m1[j] = v->m2[j] = 0.0f;
     }
     return 1;
 }
+#endif
+
+#ifdef RECESS
+static uint32_t vn_base, vn_in;                         /* (where in the voices' block the notes now begin: the sequencer's */
+void voice_at(uint32_t at) { vn_base = at; vn_in = 0; } /*  slice, and where in it) */
+void voice_at_in(uint32_t p) { vn_in = p; }
+#else
+void voice_at(uint32_t at) { (void)at; }
+void voice_at_in(uint32_t p) { (void)p; }
 #endif
 
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd)
@@ -1608,6 +1679,20 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
         (void)drum;
         if (lanes[l].snd[D_CHOKE])                      /* its choke group: the others in it, still ringing, cut */
             for (u = 0; u < NLANE; u++) if (u != l && lanes[u].snd[D_CHOKE] == lanes[l].snd[D_CHOKE] && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
+        if (vn_base + vn_in > 0u && vn_base + vn_in < BLK) {   /* from its own sample in this block: what sounds plays on till then */
+            v->pd_on = 1u; v->pd_at = (uint8_t)(vn_base + vn_in);
+            v->pd_note = (uint8_t)pitch; v->pd_gate = gate > 1 ? gate : 1;
+            v->pd_vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
+            v->pd_acc = (uint8_t)(flags & N_ACCENT ? 1u : 0u);
+            v->pd_lkn = (uint8_t)(rcs_ev_step < MAXSTEP ? lock_take(l, rcs_ev_step, v->pd_lkp, v->pd_lkv, 6u) : 0u);
+            v->pd_lockc = (uint8_t)lockc; v->pd_lockd = (uint8_t)lockd;
+            v->trk = (uint8_t)t;
+            v->age = ++ages;
+            played[t] = 1u;
+            voice_count[t] = voice_count[t] + 1u;
+            return;
+        }
+        v->pd_on = 0;                                   /* (one from the block's top: a waiting one gives way) */
 #else
         if (drum == DR_HAT)                             /* a closed hat cuts the kit's open ones */
             for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
@@ -1658,7 +1743,12 @@ void voice_all_off(void)
 {
     uint32_t i;
     for (i = 0; i < NPOOL; i++) { VO[i].gate_left = 0; VO[i].fresh = 0; }
-    for (i = LV0; i < NVO; i++) { VO[i].gate_left = 0; VO[i].fresh = 0; }
+    for (i = LV0; i < NVO; i++) {
+        VO[i].gate_left = 0; VO[i].fresh = 0;
+#ifdef RECESS
+        VO[i].pd_on = 0;
+#endif
+    }
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
 }
 

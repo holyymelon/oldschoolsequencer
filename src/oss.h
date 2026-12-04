@@ -127,9 +127,16 @@ extern volatile uint32_t voice_count[];                /* notes each track has s
 extern volatile uint8_t last_vel[], last_gate[];       /* each track's last note: its velocity, its length (1/48 step) */
 
 #ifndef BLK
+#ifdef RECESS
+#define BLK 64u                                         /* frames the voices run at once (RECESS: each note on its own sample */
+#else                                                   /*  in them, the sequencer looking every SLICE) */
 #define BLK 16u                                         /* frames between control updates */
 #endif
+#endif
+#define SLICE 16u                                       /* frames between the sequencer's looks (its steps' due notes) */
 void voice_init(void);
+void voice_at(uint32_t at);                             /* render: the notes from here on begin at sample at of the voices' block */
+void voice_at_in(uint32_t p);                           /* render: ... and p more (where in the sequencer's slice a note falls) */
 RAMCODE void voice_block(int32_t *out, uint32_t n);             /* render: n <= BLK frames, every voice, mixed */
 uint32_t voice_idle(void);                              /* every voice silent */
 /* render only: a note of track t (its sound), gate in samples; flags N_ACCENT, N_SLIDE, N_POLY (oss_eng.h); locks:
