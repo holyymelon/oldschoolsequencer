@@ -44,6 +44,17 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 | the same, RECESS_FX | | 88-91 %, none in 20 s (5bf5c75) |
 | RECESS_BUSY with everything on (above) | | 92-95 %, 0-1 overruns (101 % as PLAY starts) (5bf5c75) |
 | RECESS_FX with everything on | | 91-100 %, none in 20 s (5bf5c75; 12 overruns before the lanes not sums were mixed on both cores) |
+| RECESS with its drum machines (a fresh start: the MICRO kit, 8 kinds of machine): RECESS_BUSY | | 82-86 %, none in 20 s (6afed1c) |
+| the same, RECESS_FX | 97-107 %, 4 overruns (c845baf) | 89-97 %, none in 20 s (3efe8ed) |
+| the same, everything on | 113-125 %, 72-145 overruns (c845baf) | 104-108 %, about one a second (3efe8ed; the classic kit poked in, the same build: 93-102 %, 1) |
+
+The drum machines: what a machine kit cost over the classic kit was mostly the flash cache (misses 11-14 % of the
+time, the classic kit's 8 %): each kind of machine is code fetched again every block (everything on, a kit of two
+kinds: 103 %, of eight: 122 %, c845baf). HATS and CYMBALS now share one loop, KICK, TOM and PERC another, SNARE its
+own, and a machine's lane filter, all in .ram_text (16128 of 16384 B). The voices' room is weighed by each sound's
+cost, measured with 16 lanes of one sound held long (`OSS_POKE` the lanes' sound bytes): a classic voice ~5 % of a
+block, KICK, SHAKER, CLAP, PERC ~3.7, HATS 5.2, SNARE and TOM ~5.6, CYMBALS ~8. Moving code between the flash and
+the RAM shifts the misses a point or two either way (where functions land in the cache).
 
 The blocks that go over are the ones where most voices sound at once (a step's new notes over the last ones'
 tails): the voices (`voice_run`) are about half of all the work, the effects most of the rest.
