@@ -169,6 +169,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 7 | A throw sends the lane's whole sound into the delay, the reverb or both (GLO > THROWS, in GRAINS' place) while held, on top of its dry sound; the echoes ring on after |
 | 7 | RESLICE is PERFORM's white key 10. It keeps the last 2 s of the mix at 22 kHz, 8 bits (43 KB, in the RAM GRAINS and SHIMMER used: they are not in RECESS); held, the last bar's 16ths replay re-ordered by ORDER (GLO > RESLICE): SHUFFLE, BACKWARDS, STEPS (each twice), DICE. The lanes play on underneath, unheard; let go and they are back, in time |
 | 7 | PERFORM's black-keys line shows the 16 lanes (filled: sounding) |
+| 7 | At most 12 lanes sound at once; while the load guard eases (a block nearly over, or short of time for a while) 10, then 8. CPU after step 7, in fm1-emu's strict mode: 16 busy lanes 87-89 %, with FX 88-91 %; with everything on at once (every lane filtered and sent, the bus, PUMP, all four MACROS, every lane thrown, RESLICE held) 91-100 %, at most one block over, as PLAY starts (tools/strict/README.md) |
 
 ## Build order
 

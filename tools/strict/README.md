@@ -17,7 +17,11 @@ Then, with the firmware and its symbols from `builds` (`oldschool.fwsc`, `oldsch
     OSS_SERIES=4000 tools/strict/run.py KIT_HEAVY 92000 strict          # the drum machine, four busy lanes (~4 min)
     OSS_PROF=prof.txt OSS_PROF_FROM=15500 tools/strict/run.py STRESS 19000 strict
     FW_SYMS=oldschool.syms tools/strict/prof.py prof.txt oldschool-module_02200000.syms 25
-    OSS_SERIES=2000 tools/strict/run.py RECESS_BUSY 32000 strict recess.fwsc   # RECESS: 16 busy lanes (RECESS_FX: and FX)
+    OSS_SERIES=2000 tools/strict/run.py RECESS_BUSY 32000 strict recess.fwsc   # RECESS: 16 busy lanes
+    OSS_SERIES=4000 tools/strict/run.py RECESS_FX 88000 strict recess.fwsc     # and FX (PLAY at 67 s: read from 68 s)
+    OSS_POKE=... (the same, with everything on: each lane's FILTER BAND at 60, RESONANCE 100, DELAY and REVERB 60; the bus's
+    COMPRESS 80, DRIVE 60; PUMP 80; MACROS DECAY +50, TONE -50, SPACE 50, CRUSH 60; all 16 lanes thrown; RESLICE held:
+    the bytes of `lanes`, `rcs`, `throw_mask` and `perf` from recess-module_02200000.syms)
 
 `OSS_SERIES` prints the worst block of each window (% of a block's time: past 100 the audio breaks up) and the
 flash cache's misses. `prof.py` attributes each core's cycles to functions (`RAM:` the module's .ram_text). The
@@ -36,6 +40,10 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 | STRESS (HARMONY, ECHO, CHORDS on a SWARM, the kit, MIDI out, ENERGY full, BURST held) | | 99-113 %, a few overruns |
 | RECESS: all 16 lanes busy (RECESS_BUSY: 74 hits a bar, `recess.fwsc`) | | 80-84 %, none in 20 s (bdf63ca) |
 | RECESS: the same, lanes 1-4 with RATCHET, ECHO, GRACE, GHOSTS (RECESS_FX) | | 83-87 %, none in 18 s (bdf63ca) |
+| RECESS after step 7 (patterns, locks, the new drums, filter, bus, PUMP, MACROS, RESLICE kept): RECESS_BUSY | | 87-89 %, none in 20 s (5bf5c75) |
+| the same, RECESS_FX | | 88-91 %, none in 20 s (5bf5c75) |
+| RECESS_BUSY with everything on (above) | | 92-95 %, 0-1 overruns (101 % as PLAY starts) (5bf5c75) |
+| RECESS_FX with everything on | | 91-100 %, none in 20 s (5bf5c75; 12 overruns before the lanes not sums were mixed on both cores) |
 
 The blocks that go over are the ones where most voices sound at once (a step's new notes over the last ones'
 tails): the voices (`voice_run`) are about half of all the work, the effects most of the rest.
