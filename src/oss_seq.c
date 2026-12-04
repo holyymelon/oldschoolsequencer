@@ -1753,8 +1753,12 @@ void seq_init(void)
     mod_init();
     set_clear();
     mine_scan();
+#ifdef RECESS
+    (void)t;                                            /* (RECESS: an empty set, until its own saves: docs/RECESS.md) */
+#else
     if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
     seq_plain();
+#endif
 }
 
 /* the demo: four tracks that change themselves */

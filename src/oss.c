@@ -93,7 +93,7 @@ static int init(const hb_host_t *h)
     voice_keys_off();
     seq_init();                                         /* the saved set (its sounds too), or the first one */
     ui_init();
-    H->log("oldschool: ready");
+    H->log(OSS_NAME ": ready");
     return 0;
 }
 
@@ -104,4 +104,4 @@ static void release(void)
     midi_release();                                     /* (MIDI out: nothing left on) */
 }
 
-HB_DESC = {HB_ABI, "OLDSCHOOL", init, release, note, cc, render, ui, draw, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};
+HB_DESC = {HB_ABI, OSS_NAME, init, release, note, cc, render, ui, draw, 0, 0, HB_F_SCREEN | HB_F_PANEL, midi};

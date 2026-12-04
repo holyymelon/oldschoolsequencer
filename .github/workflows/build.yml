@@ -6,6 +6,7 @@
 #        oldschool.dock   the module, to deploy into an installed fm1-dock next to the other synths
 #      in the artifact "oldschool" and on the branch "builds"
 #   3. the screens: every screen in fm1-emu's emulator, its sound and render load (README.md on "builds")
+#   4. RECESS (docs/RECESS.md, recess/): the drum sequencer from the same files, as recess.fwsc and recess.dock
 name: build
 
 on:
@@ -51,25 +52,42 @@ jobs:
           cp -r oss/src fm1-dock/modules/oldschool
       - name: Build the standalone firmware
         working-directory: fm1-dock
+        shell: bash                     # (-o pipefail: a failed build fails, tee or not)
         # no --identity: the package carries fm1-dock's own. Fine for the emulator; ask for an identity of its own
         # (as WORKORDER has FM-1_961) before you share it.
-        run: ./build.sh --modules oldschool --name oldschool --app-name "OLDSCHOOL"
+        run: ./build.sh --modules oldschool --name oldschool --app-name "OLDSCHOOL" | tee oldschool-build.txt
       - name: Build the module (.dock)
         working-directory: fm1-dock
+        shell: bash
         env:
           JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
-        run: python3 tools/hbmod.py modules/oldschool
+        run: python3 tools/hbmod.py modules/oldschool | tee -a oldschool-build.txt
+      - name: Build RECESS (standalone, and the module)
+        working-directory: fm1-dock
+        shell: bash
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+        run: |
+          ./build.sh --modules "$GITHUB_WORKSPACE/oss/recess" --name recess --app-name "RECESS" | tee recess-build.txt
+          python3 tools/hbmod.py "$GITHUB_WORKSPACE/oss/recess" | tee -a recess-build.txt
       - name: Collect
         run: |
           mkdir -p out
           cp fm1-dock/build/oldschool.fwsc fm1-dock/build/oldschool.syms out/
           cp fm1-dock/build/modules/oldschool.dock out/
+          cp fm1-dock/build/recess.fwsc fm1-dock/build/recess.syms fm1-dock/build/modules/recess.dock out/
+          # the room each takes (the app slot; the module's code, data, bss, RAM code): README.md on "builds"
+          grep -hE "^app |^module " fm1-dock/oldschool-build.txt fm1-dock/recess-build.txt | awk '!seen[$0]++' > out/room.txt || true
+          cat out/room.txt
           cp oss/build/host/oldschool.wav out/host-test.wav
           # the module's symbols (each link of it), for profiles in the emulator
           for e in fm1-dock/build/modules/oldschool/*.elf; do
             [ -f "$e" ] && "$HOME/.jieli/toolchain/common/bin/objdump" -t "$e" > "out/oldschool-$(basename "$e" .elf).syms" || true
           done
           gzip -c fm1-dock/build/modules/oldschool/module.dis > out/oldschool-module.dis.gz || true
+          for e in fm1-dock/build/modules/recess/*.elf; do
+            [ -f "$e" ] && "$HOME/.jieli/toolchain/common/bin/objdump" -t "$e" > "out/recess-$(basename "$e" .elf).syms" || true
+          done
           ls fm1-dock/build/modules/oldschool/ || true
           ls -la out
 
@@ -102,6 +120,7 @@ jobs:
           python3 oss/tools/screens.py fm1-dock/build/oldschool.fwsc fm1-dock out
           grep -E "render:|last crash|strikes" out/emu-log.txt || true
           grep -E "render:|last crash|strikes" out/emu-stress-log.txt || true
+          python3 oss/tools/screens.py --boot fm1-dock/build/recess.fwsc out/recess-start.png
       - uses: actions/upload-artifact@v4
         with:
           name: screens
@@ -109,6 +128,7 @@ jobs:
             out/*.png
             out/emu-log.txt
             out/emu-stress-log.txt
+            out/recess-start.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
@@ -149,6 +169,20 @@ jobs:
             fi
             echo
             echo "Firmware: oldschool.fwsc (standalone), oldschool.dock (the module for fm1-dock)."
+            echo
+            echo "## RECESS"
+            echo
+            if [ -f recess-start.png ]; then
+              echo "![RECESS, after power-on](recess-start.png)"
+              echo
+            fi
+            echo "Firmware: recess.fwsc (standalone), recess.dock (the module). The plan: docs/RECESS.md on main."
+            echo
+            echo "## The room each takes"
+            echo
+            echo '```'
+            cat room.txt 2>/dev/null || echo "(none)"
+            echo '```'
           } > README.md
           git add -A && git commit -q -m "oldschool ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" builds

@@ -19,6 +19,13 @@ static inline __attribute__((always_inline)) void *oss_far(void *p) { void *vola
 
 extern const hb_host_t *H;
 
+/* RECESS (docs/RECESS.md): the drum sequencer built from these files with -DRECESS (recess/module.cfg) */
+#ifdef RECESS
+#define OSS_NAME "RECESS"
+#else
+#define OSS_NAME "OLDSCHOOL"
+#endif
+
 /* ---- the voices: one per track, each with its track's own sound (tracks[t].snd) ---- */
 /* a track's sound: 64 knobs, 0..127 (a list: its index). 0-15 every engine's, 16-63 the engine's own (oss_sound.c) */
 #define NS 64u

@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# Build and run OLDSCHOOL on this computer (tests/host_render.c drives it through its panel):
+# Build and run OLDSCHOOL on this computer (tests/host_render.c drives it through its panel), then RECESS
+# (tests/recess_host.c):
 # build/host/oldschool.wav and build/host/screen-*.png.
 #   tests/run_host.sh [path to fm1-dock, for hb_module.h]   (default: ../fm1-dock)
 set -e
@@ -18,6 +19,17 @@ done
 cc -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -I"$INC" -Isrc \
    -DOSS_TEST -o build/host/oldschool tests/host_render.c src/*.c -lm
 build/host/oldschool build/host
+# RECESS (docs/RECESS.md): the same files with -DRECESS and recess/; recess/module.cfg must list every one of them
+want=$(cd src && ls *.c | sed 's|^|../src/|' | sort | tr '\n' ' ')
+have=$(sed -n 's/^sources *= *//p' recess/module.cfg | tr ' ' '\n' | grep . | sort | tr '\n' ' ')
+[ "$want" = "$have" ] || { echo "run_host.sh: recess/module.cfg's sources are not src/*.c"; echo " want: $want"; echo " have: $have"; exit 1; }
+for f in src/*.c; do
+    cc -std=c99 -fsyntax-only -Wall -Wextra -Werror -Wdouble-promotion -Wfloat-conversion -Wno-unused-function \
+       -Wno-missing-field-initializers -DRECESS -I"$INC" -Isrc -Irecess "$f"
+done
+cc -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -I"$INC" -Isrc -Irecess \
+   -DOSS_TEST -DRECESS -o build/host/recess tests/recess_host.c src/*.c -lm
+build/host/recess build/host
 python3 - <<'PY' 2>/dev/null || true
 from pathlib import Path
 from PIL import Image

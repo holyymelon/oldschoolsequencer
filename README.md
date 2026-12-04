@@ -10,6 +10,10 @@ Any track can play out over MIDI too (the drum machine as General MIDI drums), a
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
+**RECESS**, its drum-sequencer sibling, is built from the same files (`recess/`, `-DRECESS`): 16 lanes of drums with
+OLDSCHOOL's modules, patterns, step locks and a song, for a second FM-1. Its plan: [docs/RECESS.md](docs/RECESS.md).
+So far it starts on its grid of 16 empty lanes; the builds branch has `recess.fwsc` and `recess.dock`.
+
 **The latest build in the emulator** (every screen, the default set playing; updated on every push):
 
 ![every screen of the latest build](https://raw.githubusercontent.com/holyymelon/oldschoolsequencer/builds/screens.png)
@@ -458,12 +462,15 @@ Every push to `main` builds on GitHub Actions (**Actions → build**):
   every page, the default set playing, and the render load (`tools/screens.py`); `emu-stress-log.txt` the render
   load with the set made heavy (chords, harmony, echoes, BURST, ENERGY full).
 
+- `recess.fwsc`, `recess.dock`, `recess-start.png`: RECESS ([docs/RECESS.md](docs/RECESS.md)), the same way; `room.txt`
+  the room each firmware takes (the app slot; the module's code, data, bss and RAM code).
+
 You'll find them on the run's page (the artifact **oldschool**) and on the branch **builds**.
 
 ## Work on it
 
 ```sh
-tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/oldschool.wav and screen-*.png, in seconds
+tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/oldschool.wav and screen-*.png; then RECESS
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 

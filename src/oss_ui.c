@@ -859,8 +859,15 @@ static void paint_tracks(void)
 
 uint32_t ui_where(void) { return sec << 8 | page | (picking ? 1u << 16 : 0u); }   /* (picking: ENV's slots) */
 
+#ifdef RECESS
+#include "rcs_ui.inc"                                   /* (recess/: RECESS's own screens) */
+#endif
+
 static void paint_home(void)
 {
+#ifdef RECESS
+    if (page == HP_TRACKS) { rcs_grid(); return; }
+#endif
     if (page == HP_PERFORM) paint_perform();
     else if (page == HP_ORACLE) paint_oracle();
     else if (page == HP_SCENES) paint_scenes();
@@ -3869,6 +3876,9 @@ static void button(uint32_t id, int down)
 void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
+#ifdef RECESS
+    if (rcs_event(ev, arg)) return;
+#endif
     switch (HB_EV_KIND(ev)) {
     case HB_EV_ENC: if (sel_held) sel_used = 1u; encoder(id, arg); break;
     case HB_EV_BTN_DOWN: button(id, 1); break;

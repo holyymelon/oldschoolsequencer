@@ -4,6 +4,7 @@
 without an FM-1 and without downloading anything.
 
   FM1_LIVE=path/to/fm1-live tools/screens.py FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR
+  FM1_LIVE=path/to/fm1-live tools/screens.py --boot FIRMWARE.fwsc OUT.png    (one screen after power-on: RECESS)
 
 writes into OUT-DIR:
   screen-start.png    the tracks screen, playing, at 2 x
@@ -144,7 +145,15 @@ def lcd_shot(fw, keys, ms):
         return Image.open(ppm).convert("RGB")
 
 
+def boot(fw, png):
+    """another firmware (RECESS): its screen 1.5 s after power-on, at 2 x"""
+    lcd_shot(fw, [], 1500).resize((480, 480), Image.NEAREST).save(png)
+    print(f"screens.py: {png}")
+
+
 def main():
+    if sys.argv[1] == "--boot":                         # screens.py --boot FIRMWARE.fwsc OUT.png
+        return boot(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
     fw, dock, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
     out.mkdir(parents=True, exist_ok=True)
 
