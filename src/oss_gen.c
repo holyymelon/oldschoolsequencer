@@ -20,7 +20,7 @@ const uint8_t EVERY_BARS[EVERY_N] = {1, 2, 4, 8, 16, 32};
 char gen_said[40];
 volatile uint32_t gen_n;
 
-static const uint8_t PARTS[GS_N][NTRACK] = {
+static const uint8_t PARTS[GS_N][8] = {
     {PART_KICK, PART_HAT, PART_BASS, PART_BELL, PART_SNARE, PART_PAD, PART_LEAD, PART_PERC},   /* (RANDOM: shuffled) */
     {PART_PAD, PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_BELL, PART_PERC, PART_STAB},   /* AMBIENT */
     {PART_KIT, PART_BELL, PART_BASS, PART_PERC, PART_PAD, PART_LEAD, PART_HAT, PART_STAB},    /* IDM */

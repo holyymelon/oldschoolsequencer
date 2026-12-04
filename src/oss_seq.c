@@ -27,6 +27,20 @@ lane_t lanes[NLANE] __attribute__((aligned(4)));
 disp_t disp[NSEQ][MAXSTEP];
 volatile uint8_t pos[NSEQ];
 volatile uint8_t running, fill_on;
+#ifdef RECESS
+volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, fill_bar, rec_skip[NSEQ];
+static void bar_begins(void)                            /* render: what was queued for the bar */
+{
+    uint32_t l;
+    for (l = 0; l < NLANE; l++)
+        if (mute_req[l] != mute_seen[l]) {
+            if ((uint8_t)(mute_req[l] - mute_seen[l]) & 1u) lanes[l].mute = (uint8_t)!lanes[l].mute;
+            mute_seen[l] = mute_req[l];
+        }
+    fill_bar = 0;
+    if (fill_req != fill_seen) { fill_seen = fill_req; fill_bar = 1u; }
+}
+#endif
 struct oss_set set = {120, 0, VIEW_BARS, 0, 4};
 uint32_t eng_tick;
 uint8_t fx_pass_on[NSEQ][NFX];                          /* SOMETIMES: this pass's dice */
@@ -310,7 +324,7 @@ static void fx_active(slot_t *const *FX, uint32_t t, uint32_t pass, int preview,
         switch (slot_u8_live(s, DP_WHEN, s->when % W_N, 0, W_N - 1u)) {
         case W_SOMETIMES: on[k] = !preview && fx_pass_on[t][k]; break;
         case W_EVERY: on[k] = pass % ev == ev - 1u; break;
-        case W_FILL: on[k] = !preview && fill_on; break;
+        case W_FILL: on[k] = !preview && FILLING; break;
         case W_ALT: on[k] = pass % 2u == 0u; break;
         default: on[k] = 1; break;
         }
@@ -371,7 +385,7 @@ int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir)
     for (k = 0; k < NROUTE; k++) {                      /* its modulation goes with it */
         uint16_t d = routes[k].dest;
         uint32_t q = (d >> 4) & 15u;
-        if ((d >> 12) != 1u || ((d >> 8) & 15u) != t || (q != si && q != sj)) continue;
+        if ((d >> 12) != 1u || DS_T(d) != t || (q != si && q != sj)) continue;
         routes[k].dest = (uint16_t)((d & ~0xF0u) | (q == si ? sj : si) << 4);
     }
     if (kind == KIND_FX) { uint8_t q = fx_pass_on[t][i]; fx_pass_on[t][i] = fx_pass_on[t][j]; fx_pass_on[t][j] = q; }
@@ -545,7 +559,7 @@ void seq_clear_track(uint32_t t)
     for (k = 0; k < NFX; k++) slot_type(t, KIND_FX, k, 0);
     for (k = 0; k < NROUTE; k++) {                      /* routes into its modules and steps: gone with them */
         uint16_t d = routes[k].dest;
-        if (routes[k].src && (((d >> 12) == 1u && ((d >> 8) & 15u) == t) || ((d >> 12) == 2u && ((d >> 4) & 15u) == t))) route_remove(k);
+        if (routes[k].src && (((d >> 12) == 1u && DS_T(d) == t) || ((d >> 12) == 2u && ((d >> 4) & 31u) == t))) route_remove(k);
     }
     for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
     tr->len = 16u; tr->div = 1u; tr->mute = 0;
@@ -1053,6 +1067,9 @@ static void track_tick(uint32_t t, float last)
             disp[t][o.st] = o.d;
             hits_of[t] += o.hit;
             if (!o.n.n) continue;
+#ifdef RECESS
+            if (rec_skip[t] && rec_skip[t] - 1u == k % len) { rec_skip[t] = 0; continue; }   /* (played as it was recorded) */
+#endif
             last_pitch[t] = o.n.nt[0].pitch;
             if (t < NTRACK && !said) {
                 heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;   /* (muted or not: others may follow it) */
@@ -1091,6 +1108,9 @@ static void tick(void)
         }
     }
     key_now_set();
+#ifdef RECESS
+    if (tick_n % 16u == 0u) bar_begins();
+#endif
     if (perf_jump != jump_seen) {                       /* JUMP: every track to its first step */
         jump_seen = perf_jump;
         for (t = 0; t < NSEQ; t++) stp[t] = 0;
@@ -1210,6 +1230,19 @@ void seq_advance(uint32_t n)
 }
 
 void seq_play(void) { req_start = req_start + 1u; }
+
+#ifdef RECESS
+uint32_t seq_rec_step(uint32_t t, uint32_t *ahead)      /* (render's counts, read as they are: a step off at worst) */
+{
+    uint32_t len = cur_len[t % NSEQ] ? cur_len[t % NSEQ] : 1u, div = cur_div[t % NSEQ] < 1u ? 1u : cur_div[t % NSEQ];
+    float sl = set.clock ? step_n : step_len(), el;
+    *ahead = 0;
+    if (!running || !tick_n) return stp[t % NSEQ] % len;
+    el = (float)((tick_n - 1u) % div) * sl + since;     /* (since the lane's last step) */
+    if (el * 2.0f >= (float)div * sl) { *ahead = 1u; return stp[t % NSEQ] % len; }
+    return (stp[t % NSEQ] + len - 1u) % len;
+}
+#endif
 void seq_stop(void) { req_stop = req_stop + 1u; }
 
 void seq_midi_rt(uint32_t st)                           /* main loop */
@@ -1303,7 +1336,7 @@ typedef struct {                                        /* lane t, its places, p
 } kitpart_t;
 typedef struct { track_t tr; kitpart_t kp; } bank8_t;
 /* your own sounds: 48 slots, 6 kept after each track (with the set, but not part of it: a set's save keeps them) */
-#define MPER (NMINE / NTRACK)
+#define MPER (NMINE / 8u)                               /* (8 banks: RECESS keeps your sounds where OLDSCHOOL does) */
 #define MINE_USED 0xA5u
 typedef struct { uint8_t used[MPER], from[MPER], snd[MPER][NS]; } mine_t;   /* from: the factory sound's number + 1, 0 none */
 typedef struct { track_t tr; kitpart_t kp; mine_t mine; } bank9_t;
@@ -1311,7 +1344,7 @@ typedef struct { track_t tr; kitpart_t kp; mine_t mine; } bank9_t;
 typedef struct { uint8_t ohow[MPER], osnd[MPER][NS], thow, tsnd[NS]; } morph_t;
 typedef struct { track_t tr; kitpart_t kp; mine_t mine; morph_t mo; } bank10_t;
 uint8_t other_snd[NTRACK][NS], other_how[NTRACK];
-typedef char other_sized[NTRACK == 8u ? 1 : -1];
+typedef char other_sized[sizeof other_snd == NTRACK * NS ? 1 : -1];
 /* one scratch for what saving, loading and the undo need, as they never run at once (main loop): the head, a
  * track's bank and a track as read; or the undo's two */
 static union {
@@ -1672,10 +1705,12 @@ static void write_notes(uint32_t t, const uint8_t *notes, uint32_t n)
 }
 
 /* the tracks' first sounds: a bass, a pluck, a lead, an FM bell, a kick, a snare, a hat, a pad */
-static const char *const FIRST_SOUND[NTRACK] = {"BASS", "PLUCK", "LEAD", "BELL", "KICK 909", "SNARE", "CLOSED HAT", "PAD"};
+static const char *const FIRST_SOUND[8] = {"BASS", "PLUCK", "LEAD", "BELL", "KICK 909", "SNARE", "CLOSED HAT", "PAD"};
 
+#ifndef RECESS
 static const uint8_t BASS[16] = {48, REST, 51, REST, 48, REST, 53, REST, 46, REST, 51, REST, 48, REST, 55, 53};
 static const uint8_t LEAD[16] = {60, REST, REST, 63, REST, REST, 67, REST, 65, REST, REST, 63, REST, 62, REST, REST};
+#endif
 
 static void set_clear(void)                             /* every track empty, the settings as new (render may be playing) */
 {
@@ -1721,6 +1756,9 @@ int kit_load(uint32_t t, uint32_t k)
         for (l = 0; l < NLANE; l++) {
             track_t *tr = TR(NTRACK + l);
             slot_type(NTRACK + l, KIND_RH, 0, R_STEPS);
+#ifdef RECESS
+            (void)tr; continue;                         /* (RECESS: the steps, empty, yours to write) */
+#endif
             for (s = 0; s < 16u; s++) {
                 int on = l == 0u ? s % 4u == 0u : l == 1u ? s % 8u == 4u : l == 3u ? s % 4u == 2u : 0;
                 if (on) { tr->note[s] = 48u; tr->vel[s] = (uint8_t)(l == 3u ? 90u : 110u); tr->gate[s] = 4u; }
@@ -1735,6 +1773,7 @@ int kit_load(uint32_t t, uint32_t k)
 void kit_park(void) { set.spare[0] = 0; seq_preview(); }
 
 /* a plain set: track 1 plays exactly the notes written (a bass line), the others empty, nothing routed */
+#ifndef RECESS
 void seq_plain(void)
 {
     uint32_t t;
@@ -1746,6 +1785,31 @@ void seq_plain(void)
     for (t = 0; t < NTRACK; t++) take_len(t);
     seq_preview();
 }
+#endif
+
+#ifdef RECESS
+/* RECESS's sets: the 808 kit on the 16 lanes, every lane's steps empty (PRESETS' plain set too), the modulators as
+ * new and routed nowhere; the demo (beat): a first beat written, to hear at once */
+static void fresh(uint32_t beat)
+{
+    uint32_t t, s;
+    set_clear();
+    mod_defaults();
+    for (t = 0; t < NROUTE; t++) routes[t].src = 0;
+    kit_load(0, 0);
+    for (s = 0; s < 16u && beat; s++) {
+        static const struct { uint8_t lane, vel; uint16_t on; } BEAT[] = {
+            {0, 112, 0x1111u}, {1, 104, 0x1010u}, {4, 84, 0x5555u}, {4, 56, 0x2222u}, {5, 80, 0x8000u}, {12, 40, 0x0480u}};
+        uint32_t i;
+        for (i = 0; i < sizeof BEAT / sizeof BEAT[0]; i++)
+            if (BEAT[i].on >> s & 1u) { track_t *tr = TR(NTRACK + BEAT[i].lane); tr->note[s] = 48u; tr->vel[s] = BEAT[i].vel; tr->gate[s] = 4u; }
+    }
+    for (t = 0; t < NSEQ; t++) take_len(t);
+    seq_preview();
+}
+void seq_plain(void) { fresh(0); }
+void seq_demo(void) { fresh(1); }
+#endif
 
 void seq_init(void)
 {
@@ -1754,7 +1818,8 @@ void seq_init(void)
     set_clear();
     mine_scan();
 #ifdef RECESS
-    (void)t;                                            /* (RECESS: an empty set, until its own saves: docs/RECESS.md) */
+    (void)t;                                            /* (RECESS: a fresh set, until its own saves: docs/RECESS.md) */
+    fresh(0);
 #else
     if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
     seq_plain();
@@ -1762,6 +1827,7 @@ void seq_init(void)
 }
 
 /* the demo: four tracks that change themselves */
+#ifndef RECESS
 void seq_demo(void)
 {
     uint32_t t;
@@ -1801,3 +1867,4 @@ void seq_demo(void)
     for (t = 0; t < NTRACK; t++) take_len(t);
     seq_preview();
 }
+#endif

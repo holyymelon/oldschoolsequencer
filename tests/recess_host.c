@@ -25,10 +25,11 @@ static void h_led(uint32_t id, uint32_t on) { (void)id; (void)on; }
 static uint32_t h_rand(void) { return (uint32_t)rand(); }
 static int h_load(void *p, uint32_t n) { (void)p; (void)n; return -1; }
 static void h_save(const void *p, uint32_t n) { (void)p; (void)n; }
+static uint32_t saves;                                  /* (flash writes: none yet) */
 static int h_bank_load(void *p, uint32_t n) { (void)p; (void)n; return -1; }
-static int h_bank_save(const void *p, uint32_t n) { (void)p; (void)n; return 0; }
+static int h_bank_save(const void *p, uint32_t n) { (void)p; (void)n; saves++; return 0; }
 static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { (void)i; (void)p; (void)n; return -1; }
-static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { (void)i; (void)p; (void)n; return 0; }
+static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { (void)i; (void)p; (void)n; saves++; return 0; }
 static void h_midi(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
 static uint32_t h_master(void) { return 4096u; }
 static uint16_t screen[240 * 240];
@@ -79,8 +80,36 @@ static uint32_t marked(void)                            /* the row with the lane
     return 99u;
 }
 
+/* the panel, as a person uses it */
+static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+static void bdown(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); run_ms(10.0); }
+static void bup(uint32_t id) { M.ui(HB_EV_BTN_UP | id, 0); run_ms(10.0); }
+static void btn(uint32_t id) { bdown(id); bup(id); }
+static void enc(uint32_t id, int32_t n) { M.ui(HB_EV_ENC | id, n); run_ms(10.0); }
+static void kdown(uint32_t k, uint32_t vel) { M.ui(HB_EV_KEY_DOWN | k, (int32_t)vel); }
+static void kup(uint32_t k) { M.ui(HB_EV_KEY_UP | k, 0); }
+static void tap(uint32_t k) { kdown(k, 100); run_ms(10.0); kup(k); run_ms(10.0); }
+static uint32_t heard_since(uint32_t from, uint32_t t)  /* notes lane t (a sequence) was given since heard_n was from */
+{
+    uint32_t i, n = 0;
+    for (i = from; i < heard_n; i++) n += heard_log[i % NHEARD_LOG].t == t;
+    return n;
+}
+static void until_step(uint32_t t, uint32_t st)         /* play on until sequence t has just played step st */
+{
+    uint32_t i;
+    for (i = 0; i < 2000u && !(pos[t] == st && running); i++) run_ms(1.0);
+    for (i = 0; i < 2000u && pos[t] == st; i++) { if (pos[t] != st) break; run_ms(1.0); if (pos[t] != st) break; }
+    for (i = 0; i < 2000u && pos[t] != st; i++) run_ms(1.0);
+}
+#define LN(l) (NTRACK + (l))
+
 int main(int argc, char **argv)
 {
+    static const uint8_t WANT[16] = {DR_KICK, DR_SNARE, DR_CLAP, DR_RIM, DR_HAT, DR_OHAT, DR_CYMBAL, DR_COWBELL,
+                                     DR_TOM, DR_TOM, DR_TOM, DR_KICK, DR_SNARE, DR_BLIP, DR_METAL, DR_RIM};
+    uint32_t l, s, h, ok, b0, i, most;
     if (argc > 1) outdir = argv[1];
     host.abi = HB_ABI; host.size = sizeof host;
     host.ms = h_ms; host.ticks = h_ticks; host.log = h_log; host.log_u32 = h_log_u32;
@@ -89,21 +118,169 @@ int main(int argc, char **argv)
     host.bank_load = h_bank_load; host.bank_save = h_bank_save;
     host.bank_load_n = h_bank_load_n; host.bank_save_n = h_bank_save_n;
 
+    /* 1. a fresh start: the machine on track 1, a kit on its 16 lanes in order, every lane's steps empty */
     CHECK(strcmp(M.name, "RECESS") == 0, "the module is RECESS (%s)", M.name);
     CHECK(M.init(&host) == 0, "init");
+    CHECK(NTRACK == 1u && NLANE == 16u && MAXSTEP == 64u && kit_track() == 0u, "one machine, 16 lanes of 64 steps");
+    for (l = 0, ok = 1; l < NLANE; l++) {
+        ok &= lanes[l].snd[S_ENGINE] == E_DRUMS && lanes[l].snd[D_DRUM] == WANT[l] && stack_used(LN(l), KIND_RH) == 1u;
+        for (s = 0; s < MAXSTEP; s++) ok &= lanes[l].note[s] > 127u;
+    }
+    CHECK(ok, "16 lanes: KICK, SNARE, CLAP, RIM, HATS, CYMBAL, COWBELL, 3 TOMS, KICK, SNARE, BLIP, METAL, RIM; no steps");
+    CHECK(lanes[8].snd[D_TUNE] < lanes[9].snd[D_TUNE] && lanes[9].snd[D_TUNE] < lanes[10].snd[D_TUNE], "the toms: low, mid, high");
+    CHECK(lanes[12].snd[S_LEVEL] < lanes[1].snd[S_LEVEL], "SNARE 2 softer: a ghost");
     M.draw(1);
     shot("grid");
     CHECK(marked() == 0u, "the grid starts on lane 1 (%u)", marked());
-    M.ui(HB_EV_ENC | HB_ENC_ALGORITHM, 3);
-    M.draw(1);
-    CHECK(marked() == 3u, "ALGORITHM 3 clicks: lane 4 (%u)", marked());
-    M.ui(HB_EV_ENC | HB_ENC_ALGORITHM, 40);
-    M.draw(1);
-    CHECK(marked() == 15u, "ALGORITHM stops at lane 16 (%u)", marked());
-    shot("grid-16");
-    M.ui(HB_EV_BTN_DOWN | HB_BTN_PLAY, 0); M.ui(HB_EV_BTN_UP | HB_BTN_PLAY, 0);
+    btn(HB_BTN_PLAY);
     run_ms(1000.0);
     CHECK(peak == 0, "an empty set plays silence (peak %d)", peak);
+    btn(HB_BTN_PLAY);
+    CHECK(!running, "PLAY again: stopped");
+
+    /* 2. ALGORITHM: the lane, on any page */
+    enc(HB_ENC_ALGORITHM, 3); M.draw(1);
+    CHECK(marked() == 3u && ui_edit() == LN(3), "ALGORITHM 3 clicks: lane 4 (%u)", marked());
+    enc(HB_ENC_ALGORITHM, 40); M.draw(1);
+    CHECK(marked() == 15u, "ALGORITHM stops at lane 16 (%u)", marked());
+    shot("grid-16");
+    btn(HB_BTN_SEQ); enc(HB_ENC_ALGORITHM, -13);
+    CHECK(ui_edit() == LN(2), "in SEQ too: lane 3 (%u)", ui_edit());
+    btn(HB_BTN_HOME); enc(HB_ENC_ALGORITHM, -40);
+    CHECK(ui_where() == 0u && ui_edit() == LN(0), "back on the grid, lane 1");
+
+    /* 3. the grid's white keys: the chosen lane's steps */
+    for (s = 0; s < 16u; s += 4u) tap(WK[s]);
+    enc(HB_ENC_ALGORITHM, 1); tap(WK[4]); tap(WK[12]);
+    enc(HB_ENC_ALGORITHM, 3); for (s = 0; s < 16u; s += 2u) tap(WK[s]);
+    for (s = 0, ok = 1; s < 16u; s++) ok &= (lanes[0].note[s] <= 127u) == !(s % 4u) && (lanes[1].note[s] <= 127u) == (s == 4u || s == 12u)
+                                         && (lanes[4].note[s] <= 127u) == !(s % 2u) && lanes[2].note[s] > 127u;
+    CHECK(ok, "the keys wrote: a kick on the beats, a snare on 2 and 4, eighth hats");
+    M.draw(1);
+    shot("beat");
+    CHECK(screen[(23 + 1 + 2) * 240 + 84] != screen[(23 + 1 + 2) * 240 + 92], "the grid shows lane 1's step 1 (a hit), not step 2's (none)");
+    enc(HB_ENC_ALGORITHM, -4);
+
+    /* 4. playing: each lane on its voice */
+    h = heard_n;
+    btn(HB_BTN_PLAY);
+    run_ms(2100.0);
+    CHECK(heard_since(h, LN(0)) >= 4u && heard_since(h, LN(1)) >= 2u && heard_since(h, LN(4)) >= 8u && !heard_since(h, LN(2)),
+          "a bar: kicks %u, snares %u, hats %u, claps %u", heard_since(h, LN(0)), heard_since(h, LN(1)), heard_since(h, LN(4)), heard_since(h, LN(2)));
+    CHECK(peak > 0, "and it sounds");
+
+    /* 5. mutes: at the next bar; twice before it: none; FX held: at once; SEL: lanes 9-16; stopped: at once */
+    until_step(LN(4), 6);
+    b0 = seq_bar();
+    tap(BK[0]);
+    CHECK(!lanes[0].mute, "black key 1 mid-bar: the kick still plays");
+    for (i = 0; i < 3000u && !lanes[0].mute; i++) run_ms(1.0);
+    CHECK(lanes[0].mute && seq_bar() == b0 + 1u && pos[LN(4)] == 0u, "it mutes as the next bar begins (bar %u of %u, step %u)", seq_bar(), b0 + 1u, pos[LN(4)] + 1u);
+    h = heard_n; run_ms(1900.0);
+    CHECK(!heard_since(h, LN(0)) && heard_since(h, LN(1)), "that bar: no kick, the snare on");
+    until_step(LN(4), 3);
+    tap(BK[0]); tap(BK[0]);
+    b0 = seq_bar();
+    for (i = 0; i < 2500u && seq_bar() == b0; i++) run_ms(1.0);
+    run_ms(20.0);
+    CHECK(lanes[0].mute, "pressed twice before the bar: as it was");
+    bdown(HB_BTN_FX); tap(BK[1]); bup(HB_BTN_FX);
+    CHECK(lanes[1].mute && ui_where() >> 8 == 0u, "FX held + black key 2: the snare muted at once, still on HOME");
+    btn(HB_BTN_FX);
+    CHECK(ui_where() >> 8 == 3u, "FX tapped alone: FX (%x)", ui_where());
+    btn(HB_BTN_HOME);
+    bdown(HB_BTN_SEL); tap(BK[0]); bup(HB_BTN_SEL);
+    for (i = 0; i < 2500u && !lanes[8].mute; i++) run_ms(1.0);
+    CHECK(lanes[8].mute && !lanes[4].mute, "SEL + black key 1: lane 9, at the bar");
+    btn(HB_BTN_PLAY);
+    tap(BK[2]);
+    CHECK(lanes[2].mute, "stopped: at once");
+    tap(BK[2]); tap(BK[0]); bdown(HB_BTN_SEL); tap(BK[0]); bup(HB_BTN_SEL); bdown(HB_BTN_FX); tap(BK[1]); bup(HB_BTN_FX);
+    for (l = 0, ok = 1; l < NLANE; l++) ok &= !lanes[l].mute;
+    CHECK(ok, "every lane playing again");
+
+    /* 6. SOLO: a black key held a second; again: every lane as it was */
+    lanes[6].mute = 1u;
+    kdown(BK[4], 100); run_ms(1200.0); kup(BK[4]); run_ms(20.0);
+    for (l = 0, ok = 1; l < NLANE; l++) ok &= lanes[l].mute == (l != 4u);
+    CHECK(ok, "black key 5 held: SOLO, lane 5 alone");
+    kdown(BK[4], 100); run_ms(1200.0); kup(BK[4]); run_ms(20.0);
+    for (l = 0, ok = 1; l < NLANE; l++) ok &= lanes[l].mute == (l == 6u);
+    CHECK(ok, "held again: every lane as it was (lane 7 still muted)");
+    lanes[6].mute = 0;
+
+    /* 7. FILL: held; SEL + it: the next bar */
+    kdown(BK[8], 100); run_ms(20.0);
+    CHECK(FILLING, "black key 9 held: FILL");
+    kup(BK[8]); run_ms(20.0);
+    CHECK(!FILLING, "let go: none");
+    btn(HB_BTN_PLAY);
+    until_step(LN(4), 5);
+    bdown(HB_BTN_SEL); tap(BK[8]); bup(HB_BTN_SEL);
+    CHECK(!FILLING, "SEL + black key 9: not yet");
+    b0 = seq_bar();
+    for (i = 0; i < 2500u && seq_bar() == b0; i++) run_ms(1.0);
+    run_ms(5.0);
+    CHECK(FILLING, "the next bar: a fill");
+    for (i = 0; i < 2500u && seq_bar() == b0 + 1u; i++) run_ms(1.0);
+    run_ms(5.0);
+    CHECK(!FILLING, "and only that bar");
+
+    /* 8. PADS: the white keys hit lanes 1-16; REC keeps a hit at the nearest step, not played twice */
+    tap(BK[9]);
+    h = voice_count[LN(2)];
+    tap(WK[2]);
+    run_ms(10.0);
+    CHECK(voice_count[LN(2)] == h + 1u && ui_edit() == LN(2), "PADS: white key 3 hits the clap, and chooses it");
+    btn(HB_BTN_REC);
+    until_step(LN(2), 3);
+    run_ms(80.0);                                       /* (two thirds of a step on: the next is nearer) */
+    h = heard_n;
+    tap(WK[2]);
+    CHECK(lanes[2].note[4] <= 127u && lanes[2].note[3] > 127u, "a late hit: kept at step 5, the nearest");
+    run_ms(120.0);
+    CHECK(!heard_since(h, LN(2)), "and not played again as step 5 comes (%u)", heard_since(h, LN(2)));
+    until_step(LN(2), 8);
+    run_ms(15.0);
+    tap(WK[2]);
+    CHECK(lanes[2].note[8] <= 127u, "an early-in-the-step hit: kept at step 9");
+    h = heard_n;
+    run_ms(2000.0);
+    CHECK(heard_since(h, LN(2)) == 2u, "the next bar plays both (%u)", heard_since(h, LN(2)));
+    btn(HB_BTN_REC);
+    tap(BK[9]);
+    CHECK(!rec_skip[LN(2)], "nothing left waiting");
+
+    /* 9. black key 11: the SONG page */
+    tap(BK[10]);
+    CHECK(ui_where() == (0u << 8 | 4u), "black key 11: HOME > SONG (%x)", ui_where());
+    btn(HB_BTN_SEQ); btn(HB_BTN_HOME);
+
+    /* 10. 12 lanes at once, at most: a hit on all 16 together, the softest gives way */
+    btn(HB_BTN_PLAY);
+    for (l = 0; l < NLANE; l++) { lanes[l].note[0] = 48u; lanes[l].vel[0] = (uint8_t)(60u + l * 4u); lanes[l].gate[0] = 4u; lanes[l].mute = 0; }
+    seq_preview();
+    btn(HB_BTN_PLAY);
+    for (i = 0, most = 0; i < 400u; i++) { run_ms(5.0); if (voice_lanes_on() > most) most = voice_lanes_on(); }
+    CHECK(most == 12u, "16 lanes hit together: 12 sound at most (%u)", most);
+    btn(HB_BTN_PLAY);
+
+    /* 11. 64 steps: STEPS, OCT's pages, the keys there */
+    enc(HB_ENC_ALGORITHM, -10);
+    enc(HB_ENC_KNOB1, 100);
+    CHECK(track_len(LN(0)) == 64u, "STEPS: up to 64 (%u)", track_len(LN(0)));
+    btn(HB_BTN_OCT_UP); btn(HB_BTN_OCT_UP); btn(HB_BTN_OCT_UP); btn(HB_BTN_OCT_UP);
+    tap(WK[1]);
+    CHECK(lanes[0].note[49] <= 127u, "OCT+ three times (a fourth stays): white key 2 is step 50");
+    M.draw(1);
+    shot("64");
+    enc(HB_ENC_KNOB1, -48);
+    CHECK(track_len(LN(0)) == 16u, "back to 16");
+
+    /* 12. SAVE: not yet (its format comes with patterns): nothing written */
+    bdown(HB_BTN_SAVE); run_ms(900.0); bup(HB_BTN_SAVE);
+    CHECK(saves == 0u, "SAVE held: nothing written yet (%u)", saves);
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

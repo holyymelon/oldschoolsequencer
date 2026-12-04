@@ -1029,8 +1029,8 @@ static int rule_says(ctx_t *c, slot_t *s)
     case 1: yes = c->pass % b != a - 1u; break;
     case 2: yes = c->pass == 0u; break;
     case 3: yes = c->pass != 0u; break;
-    case 4: yes = !c->preview && fill_on; break;
-    case 5: yes = c->preview || !fill_on; break;
+    case 4: yes = !c->preview && FILLING; break;
+    case 5: yes = c->preview || !FILLING; break;
     case 6: return rule_yes[c->t % NSEQ];
     default: return !rule_yes[c->t % NSEQ];
     }

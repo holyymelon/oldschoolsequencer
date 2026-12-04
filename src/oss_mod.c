@@ -163,7 +163,19 @@ const char *mod_rate(uint32_t m, char *b)
 
 /* ---- where a destination is, and how far it goes ---- */
 uint32_t slot_index(uint32_t kind, uint32_t i) { return kind == KIND_RH ? i : kind == KIND_PI ? NRH + i : NRH + NPI + i; }
-uint16_t dest_slot(uint32_t t, uint32_t si, uint32_t p) { return (uint16_t)(0x1000u | (t & 15u) << 8 | (si & 15u) << 4 | (p & 15u)); }
+uint16_t dest_slot(uint32_t t, uint32_t si, uint32_t p)
+{
+#ifdef RECESS
+    if (t < NTRACK) return 0;                           /* (the machine's own stacks never play) */
+#endif
+    return (uint16_t)(0x1000u | DS_TBITS(t) << 8 | (si & 15u) << 4 | (p & 15u));
+}
+static void dfields(uint32_t d, uint32_t *a, uint32_t *b, uint32_t *c)   /* a destination's fields, by its kind */
+{
+    *a = (d >> 8) & 15u; *b = (d >> 4) & 15u; *c = d & 15u;
+    if (d >> 12 == 1u) *a = DS_T(d);
+    else if (d >> 12 == 2u) { *a = (d >> 9) & 7u; *b = (d >> 4) & 31u; }   /* (t << 4: RECESS's 17th too) */
+}
 
 static const slot_t *slot_at(uint32_t t, uint32_t si, uint32_t *kind, uint32_t *idx)
 {
@@ -174,12 +186,13 @@ static const slot_t *slot_at(uint32_t t, uint32_t si, uint32_t *kind, uint32_t *
 
 static int16_t *off_of(uint32_t d)
 {
-    uint32_t a = (d >> 8) & 15u, b = (d >> 4) & 15u, c = d & 15u;
+    uint32_t a, b, c;
+    dfields(d, &a, &b, &c);
     switch (d >> 12) {
     case 1: return a < NSEQ && b < NSLOT && c < DP_N ? &off_slot[a][b][c] : 0;
     case 2: return b < NSEQ && c < 3u && a == 0 ? &off_track[b][c] : 0;
     case 3: return (d & 0xFFFu) < 2u ? &off_glob[d & 0xFFFu] : 0;
-    case 4: return (d & 0xFFFu) >> 6 < NSEQ ? &off_voice[(d >> 6) & 15u][d & 63u] : 0;
+    case 4: return (d & 0xFFFu) >> 6 < NSEQ ? &off_voice[(d >> 6) & 63u][d & 63u] : 0;
     case 5: return a == 0 && b < NMOD && c < 8u ? &off_mod[b][c] : 0;
     default: return 0;
     }
@@ -187,7 +200,8 @@ static int16_t *off_of(uint32_t d)
 
 int dest_range(uint32_t d, int32_t *lo, int32_t *hi)
 {
-    uint32_t a = (d >> 8) & 15u, b = (d >> 4) & 15u, c = d & 15u;
+    uint32_t a, b, c;
+    dfields(d, &a, &b, &c);
     if (!off_of(d)) return 0;
     switch (d >> 12) {
     case 1: {
@@ -232,7 +246,8 @@ int dest_range(uint32_t d, int32_t *lo, int32_t *hi)
 
 int32_t dest_set(uint32_t d)
 {
-    uint32_t a = (d >> 8) & 15u, b = (d >> 4) & 15u, c = d & 15u;
+    uint32_t a, b, c;
+    dfields(d, &a, &b, &c);
     int32_t lo, hi;
     if (!dest_range(d, &lo, &hi)) return 0;
     switch (d >> 12) {
@@ -248,7 +263,7 @@ int32_t dest_set(uint32_t d)
     }
     case 2: return c == 0u ? (int32_t)track_len(b) : c == 1u ? (TR(b)->div < 1u ? 1 : TR(b)->div) : TR(b)->mute != 0;
     case 3: return c == 0u ? set.tempo : set.swing;
-    case 4: return TR((d >> 6) & 15u)->snd[d & 63u];
+    case 4: return TR((d >> 6) & 63u)->snd[d & 63u];
     case 5: return mod_get(b, c);
     default: return 0;
     }
@@ -274,8 +289,9 @@ uint32_t dest_routes(uint32_t d)
 const char *dest_name(uint32_t d, char *b)
 {
     static const char *const TW[3] = {"STEPS", "DIVIDER", "MUTE"};
-    uint32_t a = (d >> 8) & 15u, bb = (d >> 4) & 15u, c = d & 15u;
+    uint32_t a, bb, c;
     char *p = b;
+    dfields(d, &a, &bb, &c);
     int32_t lo, hi;
     *p = 0;
     if (!dest_range(d, &lo, &hi)) { put_s(b, "NOTHING"); return b; }
@@ -293,7 +309,7 @@ const char *dest_name(uint32_t d, char *b)
     case 2: put_s(put_s(put_u(put_s(p, bb < NTRACK ? "TRACK " : "LANE "), bb < NTRACK ? bb + 1u : bb - NTRACK + 1u), " "), TW[c % 3u]); break;
     case 3: put_s(p, c ? "SWING" : "TEMPO"); break;
     case 4: {                                           /* "TRACK 1 FILTER CUTOFF" */
-        uint32_t t = (d >> 6) & 15u, i = d & 63u, e = TR(t)->snd[S_ENGINE] < E_N ? TR(t)->snd[S_ENGINE] : 0u, np, k, j;
+        uint32_t t = (d >> 6) & 63u, i = d & 63u, e = TR(t)->snd[S_ENGINE] < E_N ? TR(t)->snd[S_ENGINE] : 0u, np, k, j;
         const spage_t *pg = t < NTRACK ? sound_pages(e, &np) : lane_pages(&np);
         const char *pn = "SOUND";
         for (k = 0; k < np; k++) for (j = 0; j < 4u; j++) if (pg[k].p[j] == i) { pn = pg[k].name; k = np; break; }
@@ -574,7 +590,7 @@ void mod_block(uint32_t n)
         v += *o;
         *o = (int16_t)(v < -32767 ? -32767 : v > 32767 ? 32767 : v);
         last_dest[r] = (uint16_t)dest;
-        if (dest >> 12 == 4u) vmod[(dest >> 6) & 15u] = 1u;
+        if (dest >> 12 == 4u) vmod[(dest >> 6) & 63u] = 1u;
     }
 }
 

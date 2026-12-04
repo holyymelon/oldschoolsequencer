@@ -41,7 +41,11 @@ volatile uint8_t last_vel[NSEQ], last_gate[NSEQ];
 #define NHELD 8u
 static uint8_t held[NHELD], n_held;                     /* the keys held, oldest first (main loop) */
 
+#ifdef RECESS
+#define NPOOL 2u                                         /* (RECESS: the lanes play on their own voices; two kept spare) */
+#else
 #define NPOOL 10u
+#endif
 #define KEYV NPOOL                                       /* the keys' voice */
 #define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
 #define NVO (LV0 + NLANE)
@@ -971,6 +975,14 @@ void voice_load(uint32_t pct)                           /* render: the last bloc
     }
 }
 
+#if defined RECESS && defined OSS_TEST
+uint32_t voice_lanes_on(void)                           /* (the tests: lanes sounding now) */
+{
+    uint32_t i, n = 0;
+    for (i = LV0; i < NVO; i++) n += VO[i].astage || VO[i].fresh;
+    return n;
+}
+#endif
 uint32_t voice_busy(void)
 {
     uint32_t i, n = 0;
@@ -1248,6 +1260,30 @@ static uint32_t take_voice(void)                         /* a free voice; else t
 }
 
 
+#ifdef RECESS
+/* RECESS: at most LANE_CAP lanes sound at once. A hit past that takes the quietest's place (its last sample fading);
+ * if every other one only just began, the softest of them and this one gives way: 0, this one is not played */
+#define LANE_CAP 12u
+static int lane_room(const voice_t *nv, float vel)
+{
+    uint32_t i, on = 0, q = NVO, f = NVO;
+    float lo = 1e9f, soft = 2.0f;
+    for (i = LV0; i < NVO; i++) {
+        const voice_t *v = &VO[i];
+        if (v == nv || !(v->astage || v->fresh)) continue;
+        on++;
+        if (v->fresh) { if (v->vel < soft) { soft = v->vel; f = i; } }
+        else if (v->loud < lo) { lo = v->loud; q = i; }
+    }
+    if (on < LANE_CAP) return 1;
+    if (q == NVO) { if (f == NVO || vel <= soft) return 0; q = f; }
+    steal(&VO[q]);
+    VO[q].astage = VO[q].fstage = 0; VO[q].aenv = VO[q].fenv = 0.0f; VO[q].fresh = 0; VO[q].gate_left = 0;
+    for (i = 0; i < 6u; i++) VO[q].m1[i] = VO[q].m2[i] = 0.0f;
+    return 1;
+}
+#endif
+
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd)
 {
     voice_t *v;
@@ -1258,6 +1294,9 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     if (t >= NTRACK) {                                  /* a drum lane: its own voice, from the top */
         uint32_t l = t - NTRACK, drum = lanes[l].snd[D_DRUM];
         v = &VO[LV0 + l];
+#ifdef RECESS
+        if (!lane_room(v, (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f))) return;
+#endif
         if (drum == DR_HAT)                             /* a closed hat cuts the kit's open ones */
             for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
         v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;

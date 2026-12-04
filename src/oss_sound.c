@@ -633,7 +633,7 @@ uint32_t sound_preset_of(const char *name)
 enum { KL_DRUM, KL_TUNE, KL_DECAY, KL_TONE, KL_SNAP, KL_PUNCH, KL_LEVEL, KL_PAN, KL_DELAY, KL_REVERB, KL_DRIVE, KL_CRUSH, KL_LOFI, KL_N };
 static const uint8_t KL_TO[KL_N] = {D_DRUM, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH, S_LEVEL, S_PAN, S_DELAY, S_REVERB, S_DRIVE,
                                     S_CRUSH, S_LOFI};
-typedef struct { const char *name; uint8_t lane[NLANE][KL_N]; } kit_t;
+typedef struct { const char *name; uint8_t lane[8][KL_N]; } kit_t;   /* (OLDSCHOOL's 8 lanes; RECESS's 16 from them) */
 static const kit_t KITS[] = {
     {"808 KIT", {{DR_KICK, 64, 95, 15, 15, 55, 112, 64, 0, 4, 0, 0, 0},     {DR_SNARE, 66, 45, 60, 80, 20, 92, 64, 0, 22, 0, 0, 0},
                  {DR_CLAP, 64, 55, 50, 0, 0, 88, 70, 0, 30, 0, 0, 0},       {DR_HAT, 64, 18, 85, 30, 0, 80, 76, 0, 6, 0, 0, 0},
@@ -655,21 +655,75 @@ static const kit_t KITS[] = {
 #define NKITS (sizeof KITS / sizeof KITS[0])
 uint32_t kit_count(void) { return NKITS; }
 const char *kit_name(uint32_t k) { return KITS[k % NKITS].name; }
+#ifdef RECESS
+/* RECESS's 16 lanes, most played first (black keys 1-8 mute them without SEL): each lane's drum from the kit's lane
+ * of that drum, else a plain one (with the kit's CRUSH and LO-FI), and a little apart where it's a second of one */
+typedef struct { uint8_t drum; int8_t tune, decay, level, pan; } role_t;
+static const role_t ROLE[NLANE] = {
+    {DR_KICK, 0, 0, 0, 0}, {DR_SNARE, 0, 0, 0, 0}, {DR_CLAP, 0, 0, 0, 0}, {DR_RIM, 0, 0, 0, 0},
+    {DR_HAT, 0, 0, 0, 0}, {DR_OHAT, 0, 0, 0, 0}, {DR_CYMBAL, 0, 0, 0, 0}, {DR_COWBELL, 0, 0, 0, 0},
+    {DR_TOM, -5, 6, 0, 48}, {DR_TOM, 0, 0, 0, 64}, {DR_TOM, 6, -6, 0, 80},                 /* LOW, MID, HIGH TOM */
+    {DR_KICK, 7, -35, -10, 0}, {DR_SNARE, 4, -15, -30, 0},                                 /* KICK 2, SNARE 2 (ghost) */
+    {DR_BLIP, 0, 0, -8, 0}, {DR_METAL, 0, 0, -10, 0}, {DR_RIM, 12, -12, -14, 84}};        /* (16: hand percussion, later) */
+static const uint8_t PLAIN[][KL_N] = {                  /* the drum when the kit has none */
+    {DR_KICK, 64, 95, 15, 15, 55, 112, 64, 0, 4, 0, 0, 0},     {DR_SNARE, 66, 45, 60, 80, 20, 92, 64, 0, 22, 0, 0, 0},
+    {DR_CLAP, 64, 55, 50, 0, 0, 88, 70, 0, 30, 0, 0, 0},       {DR_HAT, 64, 18, 85, 30, 0, 80, 76, 0, 6, 0, 0, 0},
+    {DR_OHAT, 64, 72, 85, 30, 0, 74, 76, 0, 10, 0, 0, 0},     {DR_TOM, 60, 72, 30, 30, 50, 95, 52, 0, 20, 0, 0, 0},
+    {DR_RIM, 64, 40, 60, 50, 0, 84, 58, 0, 12, 0, 0, 0},       {DR_CYMBAL, 64, 100, 70, 60, 0, 66, 84, 0, 16, 0, 0, 0},
+    {DR_COWBELL, 64, 50, 50, 0, 0, 74, 80, 0, 16, 0, 0, 0},    {DR_BLIP, 64, 30, 40, 70, 40, 82, 40, 0, 20, 0, 0, 0},
+    {DR_METAL, 64, 55, 60, 30, 40, 76, 70, 0, 20, 0, 0, 0}};
+static uint8_t clamp7(int32_t v) { return (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v); }
+static void lane_row(uint32_t k, uint32_t lane, uint8_t *out)
+{
+    const kit_t *kt = &KITS[k % NKITS];
+    const role_t *r = &ROLE[lane % NLANE];
+    const uint8_t *src = 0;
+    uint32_t i, plain = 0;
+    for (i = 0; i < 8u && !src; i++) if (kt->lane[i][KL_DRUM] == r->drum) src = kt->lane[i];
+    for (i = 0; i < sizeof PLAIN / sizeof PLAIN[0] && !src; i++) if (PLAIN[i][KL_DRUM] == r->drum) { src = PLAIN[i]; plain = 1u; }
+    for (i = 0; i < KL_N; i++) out[i] = src[i];
+    if (plain) { out[KL_CRUSH] = kt->lane[1][KL_CRUSH]; out[KL_LOFI] = kt->lane[1][KL_LOFI]; }   /* (a plain one: the kit's grit) */
+    out[KL_TUNE] = clamp7((int32_t)out[KL_TUNE] + r->tune);
+    out[KL_DECAY] = clamp7((int32_t)out[KL_DECAY] + r->decay);
+    out[KL_LEVEL] = clamp7((int32_t)out[KL_LEVEL] + r->level);
+    if (r->pan) out[KL_PAN] = (uint8_t)r->pan;
+}
+#endif
 void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)
 {
+#ifdef RECESS
+    uint8_t row[KL_N];
+    const uint8_t *l = row;
+    uint32_t i;
+    lane_row(k, lane, row);
+#else
     const uint8_t *l = KITS[k % NKITS].lane[lane % NLANE];
     uint32_t i;
+#endif
     for (i = 0; i < 16u; i++) snd[i] = DEF_COMMON[i];
     snd[S_GRAINS] = 0;
     sound_engine(snd, E_DRUMS);
     for (i = 0; i < KL_N; i++) snd[KL_TO[i]] = l[i];
     snd[S_PRESET] = 0;
 }
+#ifdef RECESS                                           /* kick, snare, clap, rim, closed and open hat, crash, cowbell, low, mid */
+const uint8_t LANE_GM[NLANE] = {36, 38, 39, 37, 42, 46, 49, 56, 45, 47, 50, 35, 40, 76, 53, 75};   /* and high tom, kick 2, */
+#else                                                   /* snare 2, wood block, ride bell, claves */
 const uint8_t LANE_GM[NLANE] = {36, 38, 39, 42, 46, 45, 50, 37};   /* kick, snare, clap, closed hat, open hat, low tom, high tom, rim */
+#endif
 uint32_t lane_of_note(uint32_t note)
 {
     uint32_t l;
     for (l = 0; l < NLANE; l++) if (LANE_GM[l] == note) return l;
+#ifdef RECESS
+    switch (note) {
+    case 44: return 4;                                  /* (pedal hat: the closed one) */
+    case 41: case 43: return 8;
+    case 48: return 9;
+    case 51: case 57: case 59: case 52: case 55: return 6;   /* (cymbals: the crash's lane) */
+    default: return NLANE;
+    }
+#endif
     switch (note) {
     case 35: return 0;
     case 40: return 1;

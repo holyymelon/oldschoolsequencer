@@ -96,7 +96,11 @@ int mine_clear(uint32_t s);
 uint32_t mine_engine(uint32_t s);
 /* MORPH: each track's OTHER sound (the same engine as its own), and how it came: picked, taken, rolled */
 enum { OH_NONE, OH_PICKED, OH_TAKEN, OH_ROLLED };
+#ifdef RECESS
+extern uint8_t other_snd[1][NS], other_how[1];         /* (1: NTRACK) */
+#else
 extern uint8_t other_snd[8][NS], other_how[8];         /* (8: NTRACK) */
+#endif
 int mine_other(uint32_t s, uint8_t *snd, uint8_t *how); /* slot s's OTHER, if it has one (0) */
 uint32_t sound_preset_of(const char *name);            /* (its number; the demo's sounds) */
 extern const float FM_RATIO[18];
@@ -123,6 +127,9 @@ void voice_hush(void);                                  /* main loop: every voic
  * the quietest tail cut, then fewer swarm oscillators, then fewer voices (guard_lvl 0..3) */
 void voice_load(uint32_t pct);                          /* render: the last block took pct % of its time */
 uint32_t voice_busy(void);                              /* how many of the 10 voices sound now */
+#if defined RECESS && defined OSS_TEST
+uint32_t voice_lanes_on(void);
+#endif
 extern volatile uint8_t load_pct, load_top, guard_lvl;  /* (for GLO: now, the most of late, how far it has eased) */
 float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
 uint32_t env_old(uint32_t v);                           /* an envelope knob saved before 30 s: its place now */
@@ -154,11 +161,30 @@ void midi_release(void);                                /* main loop, the module
 void midi_live(uint32_t t, uint32_t key, uint32_t vel); /* main loop: a key on track t (lane t: its drum), on or off */
 
 /* ---- the sequencer (design 2: tracks) ---- */
+#ifdef RECESS                                           /* RECESS: one track, the drum machine; 16 lanes of 64 steps */
+#define NTRACK 1u
+#define NLANE 16u
+#define MAXSTEP 64u
+#else
 #define NTRACK 8u
 #define NLANE 8u                                        /* the drum machine's lanes (one machine a set, on any track) */
-#define NSEQ (NTRACK + NLANE)                           /* what the sequencer plays: 0-7 the tracks, 8-15 the lanes */
-#define NKIT 32u                                        /* the modules the lanes share */
 #define MAXSTEP 128u
+#endif
+#define NSEQ (NTRACK + NLANE)                           /* what the sequencer plays: 0-7 the tracks, 8-15 the lanes */
+/* a module knob's destination (0x1000 | t << 8 | slot << 4 | knob) holds 4 bits of t: RECESS's 17 sequences, the lane's
+ * number (only lanes have modules there). DS_T: the sequence it names; DS_TBITS: what is written */
+#ifdef RECESS
+#define DS_T(d) ((((uint32_t)(d) >> 8) & 15u) + NTRACK)
+#define DS_TBITS(t) (((uint32_t)(t) - NTRACK) & 15u)
+#else
+#define DS_T(d) (((uint32_t)(d) >> 8) & 15u)
+#define DS_TBITS(t) ((uint32_t)(t) & 15u)
+#endif
+#ifdef RECESS
+#define NKIT 64u                                        /* the modules the lanes share */
+#else
+#define NKIT 32u
+#endif
 #define NRH 3u                                          /* rhythm modules in a track */
 #define NPI 3u                                          /* pitch modules */
 #define NFX 4u                                          /* FX */
@@ -192,7 +218,7 @@ typedef struct {
     uint8_t p[8];                                       /* knobs, stored as value - lo */
     uint8_t link, cross, amount;                        /* the link to the module before it: type, both ways, FLIP's % */
     uint8_t when, every, chance;                        /* FX only: WHEN, its N, its % */
-    uint8_t bits[MAXSTEP / 8u];                         /* rhythm: random bits / FLIP mask */
+    uint8_t bits[16];                                   /* rhythm: random bits / FLIP mask (LIFE: its 8 x 16 grid) */
     uint8_t notes[MAXSTEP];                             /* pitch: random notes / FLIP overrides (REST: none) */
 } slot_t;
 
@@ -276,6 +302,16 @@ static inline track_t *TR(uint32_t t)                  /* track t, or (t >= NTRA
     return &tracks[t % NTRACK];
 }
 extern volatile uint8_t running, fill_on;
+#ifdef RECESS
+/* RECESS: a lane's mute queued to the next bar (the main loop counts its presses, render takes an odd count as a
+ * toggle when the bar begins); SEL + black key 9: the next bar a fill (fill_bar, render's, for that bar) */
+extern volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, fill_bar;
+extern volatile uint8_t rec_skip[NSEQ];                 /* a step just recorded ahead of the playhead: not played again (+ 1) */
+uint32_t seq_rec_step(uint32_t t, uint32_t *ahead);     /* main loop: the step of t nearest now (ahead: not played yet) */
+#define FILLING (fill_on | fill_bar)
+#else
+#define FILLING fill_on
+#endif
 extern struct oss_set {
     uint8_t tempo, clock, view, swing, ntracks;
     uint8_t key_root, mood, walk, walk_dir;             /* the key (harmony): its root, its mode, the walk */

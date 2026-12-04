@@ -34,6 +34,17 @@ enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FRE
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 enum { KP_STEP, KP_MORE, KP_LANE, KP_N };                               /* (the drum machine's: a lane's step, the lane) */
 enum { KR_NONE, KR_PLAY, KR_STEP, KR_PICK, KR_PERF, KR_DRUM };   /* what a key held is doing (DRUM: a lane's hit) */
+#ifdef RECESS                                           /* RECESS's screens and keys: recess/rcs_ui.inc, at this file's end */
+static uint8_t rpads;                                   /* PADS: the white keys hit the lanes */
+static void rcs_grid(void);
+static int rcs_event(uint32_t ev, int32_t arg);
+static int rcs_key_down(uint32_t k, uint32_t vel);
+static int rcs_key_up(uint32_t k);
+static uint32_t rcs_led(uint32_t k);
+static void rcs_solo(void);
+static void rcs_knob(uint32_t k, int32_t arg);
+static uint32_t rcs_maxlen(void);
+#endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
@@ -142,7 +153,12 @@ static void header(const char *left)
     say(4, 2, left, C3);
     r[0] = 0;
     if (rec_on) p = cat(p, "REC ");
+#ifdef RECESS
+    if (rpads) p = cat(p, "PADS ");
+    if (FILLING) p = cat(p, "FILL ");
+#else
     if (fill_on) p = cat(p, "FILL ");
+#endif
     if (octave) { p = cat(p, octave > 0 ? "OCT +" : "OCT -"); p = num(p, (uint32_t)(octave > 0 ? octave : -octave), 0); p = cat(p, " "); }
     cat(p, running ? "PLAY" : "STOP");
     say_r(236, 2, r, C3);
@@ -517,6 +533,9 @@ static uint16_t knob_dest(uint32_t k)
     case S_HOME: {
         slot_t *sl[4];
         uint32_t kinds[4], idxs[4], n;
+#ifdef RECESS
+        return 0;                                       /* (the grid's knobs: the lane's own, not modulated) */
+#endif
         if (page != HP_TRACKS) return 0;
         main_knobs_at(ed(), sl, kinds, idxs, &n);
         return k < n ? dest_slot(ed(), slot_index(kinds[k], idxs[k]), main_p(kinds[k], sl[k])) : 0;
@@ -858,10 +877,6 @@ static void paint_tracks(void)
 }
 
 uint32_t ui_where(void) { return sec << 8 | page | (picking ? 1u << 16 : 0u); }   /* (picking: ENV's slots) */
-
-#ifdef RECESS
-#include "rcs_ui.inc"                                   /* (recess/: RECESS's own screens) */
-#endif
 
 static void paint_home(void)
 {
@@ -1577,7 +1592,7 @@ static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, 
     b[0] = 0;
     switch (d >> 12) {
     case 1: {
-        const slot_t *s = slot_of((d >> 8) & 15u, ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX,
+        const slot_t *s = slot_of(DS_T(d), ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX,
                                   ((d >> 4) & 15u) < NRH ? ((d >> 4) & 15u) : ((d >> 4) & 15u) < NRH + NPI ? ((d >> 4) & 15u) - NRH : ((d >> 4) & 15u) - NRH - NPI);
         uint32_t kind = ((d >> 4) & 15u) < NRH ? KIND_RH : ((d >> 4) & 15u) < NRH + NPI ? KIND_PI : KIND_FX;
         if (c < 8u) cat(b, c < slot_info(kind, s->type)->np ? slot_info(kind, s->type)->p[c].name : "");
@@ -1586,7 +1601,7 @@ static const char *knob_name(uint32_t d, char *b)      /* a destination's knob, 
     }
     case 2: cat(b, TW[c % 3u]); break;
     case 3: cat(b, c ? "SWING" : "TEMPO"); break;
-    case 4: { uint32_t e = TR((d >> 6) & 15u)->snd[S_ENGINE]; cat(b, sound_param(e < E_N ? e : 0u, d & 63u)->name); break; }
+    case 4: { uint32_t e = TR((d >> 6) & 63u)->snd[S_ENGINE]; cat(b, sound_param(e < E_N ? e : 0u, d & 63u)->name); break; }
     case 5: cat(b, MOD_INFO[mods[(d >> 4) & 7u].type].p[c & 7u].name); break;
     default: break;
     }
@@ -2676,11 +2691,20 @@ static void lights(void)
     led(HB_BTN_SEL, sel_held ? 1u : 0u);
     led(HB_BTN_ARP, arp_fill ? 1u : track_has(ed(), F_ARP) >= 0 ? 2u : 0u);   /* glows: the track has one */
     led(HB_BTN_SAVE, save_held ? 1u : 0u);
+#ifdef RECESS
+    if (sec == S_HOME && page == HP_TRACKS) len = rcs_maxlen();   /* (the grid: every lane's pages) */
+    if ((sec == S_SEQ && !rec_on) || (sec == S_HOME && page == HP_TRACKS)) { led(HB_BTN_OCT_DOWN, step_page > 0u ? 1u : 0u); led(HB_BTN_OCT_UP, (step_page + 1u) * 16u < len ? 1u : 0u); }
+#else
     if (sec == S_SEQ && !rec_on) { led(HB_BTN_OCT_DOWN, step_page > 0u ? 1u : 0u); led(HB_BTN_OCT_UP, (step_page + 1u) * 16u < len ? 1u : 0u); }
+#endif
     else { led(HB_BTN_OCT_DOWN, octave < 0 ? 1u : 0u); led(HB_BTN_OCT_UP, octave > 0 ? 1u : 0u); }
     for (k = 0; k < 27u; k++) {
         int b = BLACK_OF[k], w = WHITE_OF[k];
         uint32_t on = key_role[k] == KR_PLAY ? 1u : 0u;  /* a key playing: lit while held */
+#ifdef RECESS
+        uint32_t r = rcs_led(k);
+        if (r != 0xFFu) { led(HB_LED_KEY(k), on ? 1u : r); continue; }
+#endif
         if (!rec_on && !on) {
             if (sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE) && (b >= 0 || w >= 0)) {
                 if (b >= 0) on = b < 8 && (uint32_t)b < ntr() ? (tracks[b].mute ? 2u : 1u) : 0u;
@@ -2753,6 +2777,11 @@ static void solo_now(void)
 {
     uint32_t i, t = solo_t;
     char b[32];
+#ifdef RECESS
+    (void)i; (void)t; (void)b;
+    rcs_solo();                                         /* (RECESS: the lanes) */
+    return;
+#endif
     tracks[t].mute = solo_pre;                          /* (the press's own mute, undone) */
     if (solo_on == t + 1u) {
         for (i = 0; i < NTRACK; i++) tracks[i].mute = (uint8_t)(solo_was >> i & 1u);
@@ -2805,7 +2834,11 @@ void ui_draw(uint32_t full)
             picking = 1u; pick_slot = 0;
             for (k = 0; k < NMINE; k++) if (!mine_used(k)) { pick_slot = k; break; }
             toast("PRESETS: A SLOT. SAVE: INTO IT");
+#ifdef RECESS
+        } else if (!picking) toast("NOT SAVED: SAVING COMES WITH PATTERNS");
+#else
         } else if (!picking) toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE");
+#endif
     }
     if (clr_held && !sel_held) clr_held = 0;
     if (clr_held && clr_stage == 0u && now - clr_ms >= 1000u) {   /* SEL + OCT- held a second: the steps */
@@ -2909,8 +2942,17 @@ static void kit_hit(uint32_t l, uint32_t vel)           /* a lane's key, or its 
     play_lane(l, 48u, vel);
     if (sec != S_SEQ) choose_lane(l);
     if (!rec_on) return;
+#ifdef RECESS
+    {                                                   /* playing: the nearest step (ahead of the playhead: not again) */
+        uint32_t ahead = 0;
+        s = sec == S_SEQ || !running ? cursor % MAXSTEP : seq_rec_step(NTRACK + l, &ahead);
+        if (s >= track_len(NTRACK + l)) return;
+        if (ahead && sec != S_SEQ && running) rec_skip[NTRACK + l] = (uint8_t)(s + 1u);
+    }
+#else
     s = sec == S_SEQ || !running ? cursor % MAXSTEP : pos[NTRACK + l] % MAXSTEP;   /* (step record: this step, in its lane) */
     if (s >= track_len(NTRACK + l)) return;
+#endif
     if (tr->note[s] > 127u) { tr->note[s] = 48u; tr->gate[s] = 4u; }
     tr->vel[s] = (uint8_t)(vel > 127u ? 127u : vel);
     ensure_steps(NTRACK + l);
@@ -3060,7 +3102,12 @@ static void key_down(uint32_t k, uint32_t vel)
 {
     int b = BLACK_OF[k], w = WHITE_OF[k];
     uint32_t role = KR_PLAY, i;
+#ifdef RECESS
+    if (rcs_key_down(k, vel)) return;
+    if (0) {                                            /* (RECESS: the white keys hit lanes with PADS only) */
+#else
     if (on_kit() && w >= 0 && w < (int)NLANE && (rec_on || sec != S_SEQ) && !(sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE))) {
+#endif
         kit_hit((uint32_t)w, vel ? vel : 100u);         /* the drum machine: white keys 1-8 hit its lanes (and choose them) */
         key_role[k] = KR_DRUM;
         dirty = 1u;
@@ -3146,6 +3193,9 @@ static void key_down(uint32_t k, uint32_t vel)
 static void key_up(uint32_t k)
 {
     if (k == solo_k) solo_k = 0xFFu;
+#ifdef RECESS
+    if (rcs_key_up(k)) return;
+#endif
     if (key_role[k] == KR_PLAY) ui_key(key_note[k], 0);
     else if (key_role[k] == KR_DRUM && WHITE_OF[k] >= 0) play_lane((uint32_t)WHITE_OF[k], 0, 0);
     else if (key_role[k] == KR_PERF && WHITE_OF[k] >= 0 && WHITE_OF[k] < PF_N) {
@@ -3873,6 +3923,10 @@ static void button(uint32_t id, int down)
     dirty = 1u;
 }
 
+#ifdef RECESS
+#include "rcs_ui.inc"                                   /* (recess/: RECESS's own screens and keys) */
+#endif
+
 void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
@@ -3905,6 +3959,9 @@ void ui_init(void)
         for (s = 0; s < MAXSTEP && t < NTRACK; s++) if (tracks[t].note[s] <= 127u) { last_note[t] = tracks[t].note[s]; break; }
     }
     lane = 0; kit_pic = 0;
+#ifdef RECESS
+    rpads = 0;
+#endif
     {
         prefs_t r;
         skin = 0; pulse = PULSE_OFF;
