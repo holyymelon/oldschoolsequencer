@@ -28,8 +28,10 @@ static void h_save(const void *p, uint32_t n) { (void)p; (void)n; }
 static uint32_t saves;                                  /* (flash writes: none yet) */
 static int h_bank_load(void *p, uint32_t n) { (void)p; (void)n; return -1; }
 static int h_bank_save(const void *p, uint32_t n) { (void)p; (void)n; saves++; return 0; }
-static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { (void)i; (void)p; (void)n; return -1; }
-static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { (void)i; (void)p; (void)n; saves++; return 0; }
+static uint8_t banks[10][HB_BANK_MAX];
+static uint32_t banks_n[10];
+static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { if (i >= 10 || !banks_n[i]) return -1; if (n > banks_n[i]) n = banks_n[i]; memcpy(p, banks[i], n); return (int)n; }
+static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { if (i >= 10 || n > HB_BANK_MAX) return -1; if (n) memcpy(banks[i], p, n); banks_n[i] = n; saves++; return 0; }
 static void h_midi(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
 static uint32_t h_master(void) { return 4096u; }
 static uint16_t screen[240 * 240];
@@ -277,9 +279,85 @@ int main(int argc, char **argv)
     enc(HB_ENC_KNOB1, -48);
     CHECK(track_len(LN(0)) == 16u, "back to 16");
 
-    /* 12. SAVE: not yet (its format comes with patterns): nothing written */
+    /* 12. patterns: ARP, the PATTERNS page, queued at the bar, at once, the edits kept */
+    btn(HB_BTN_ARP);
+    CHECK(ui_where() == 2u, "ARP tapped: HOME > PATTERNS (%x)", ui_where());
+    h = pat_hits(0);
+    tap(WK[1]);
+    CHECK(pat_cur == 1u && pat_hits(1) == 0u && pat_hits(0) == h && h > 0u, "stopped: pattern 2 at once, empty; pattern 1 kept (%u hits)", h);
+    M.draw(1);
+    shot("patterns");
+    while (ui_where() != 0u) btn(HB_BTN_HOME);
+    tap(WK[0]); tap(WK[8]);
+    enc(HB_ENC_ALGORITHM, 4); tap(WK[2]); tap(WK[6]); tap(WK[10]); tap(WK[14]); enc(HB_ENC_ALGORITHM, -4);
+    CHECK(pat_hits(1) == 6u, "pattern 2: a kick and four hats written (%u)", pat_hits(1));
+    btn(HB_BTN_PLAY);
+    until_step(LN(4), 5);
+    bdown(HB_BTN_ARP); tap(WK[0]); bup(HB_BTN_ARP);
+    CHECK(pat_cur == 1u && pat_queued() == 0u, "ARP + white key 1 playing: queued (%u, %u)", pat_cur, pat_queued());
+    b0 = seq_bar();
+    for (i = 0; i < 3000u && pat_cur == 1u; i++) run_ms(1.0);
+    CHECK(pat_cur == 0u && seq_bar() == b0 + 1u && lanes[0].note[4] <= 127u, "pattern 1 from the next bar");
+    enc(HB_ENC_ALGORITHM, 3); tap(WK[6]); enc(HB_ENC_ALGORITHM, -3);
+    bdown(HB_BTN_ARP); tap(WK[1]); bup(HB_BTN_ARP);
+    for (i = 0; i < 3000u && pat_cur == 0u; i++) run_ms(1.0);
+    run_ms(30.0);
+    CHECK(pat_cur == 1u && lanes[3].note[6] > 127u, "pattern 2 in");
+    until_step(LN(4), 9);
+    bdown(HB_BTN_ARP); bdown(HB_BTN_SEL); tap(WK[0]); bup(HB_BTN_SEL); bup(HB_BTN_ARP);
+    for (i = 0; i < 400u && pat_cur == 1u; i++) run_ms(1.0);
+    CHECK(pat_cur == 0u && i < 160u && pos[LN(4)] >= 9u, "ARP + SEL: at once, mid-bar (%u ms, step %u)", i, pos[LN(4)] + 1u);
+    CHECK(lanes[3].note[6] <= 127u, "and the rim written in pattern 1 just before it went is there");
+    btn(HB_BTN_PLAY);
+
+    /* 13. the song: pattern 1 a bar, pattern 2 two, round */
+    tap(BK[10]);
+    enc(HB_ENC_KNOB2, 1); enc(HB_ENC_KNOB3, -3);
+    enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB2, 1); enc(HB_ENC_KNOB2, 1); enc(HB_ENC_KNOB3, -2);
+    enc(HB_ENC_KNOB4, 1);
+    CHECK(rsong_n == 2u && rsong[0].pat == 0u && rsong[0].bars == 1u && rsong[1].pat == 1u && rsong[1].bars == 2u && set.song_on,
+          "two entries: 1 x 1 bar, 2 x 2 bars (%u: %u x %u, %u x %u)", rsong_n, rsong[0].pat + 1u, rsong[0].bars, rsong[1].pat + 1u, rsong[1].bars);
+    M.draw(1);
+    shot("song");
+    btn(HB_BTN_PLAY);
+    {
+        uint32_t seen[8], n = 0, last = 99u;
+        for (i = 0; i < 9000u && n < 8u; i++) {
+            run_ms(1.0);
+            if (pat_cur != last) { last = pat_cur; seen[n++] = seq_bar() * 10u + pat_cur; }
+        }
+        CHECK(n >= 4u && seen[0] % 10u == 0u && seen[1] % 10u == 1u && seen[2] % 10u == 0u && seen[1] / 10u == seen[0] / 10u + 1u
+              && seen[2] / 10u == seen[1] / 10u + 2u && seen[3] / 10u == seen[2] / 10u + 1u,
+              "the song: 1, a bar later 2, two bars later 1, then 2 (%u %u %u %u)", seen[0], seen[1], seen[2], seen[3]);
+    }
+    btn(HB_BTN_PLAY);
+    enc(HB_ENC_KNOB4, -1);
+
+    /* 14. sets: SAVE keeps set 1 in 3 banks; cleared, then loaded back; set 2 fresh; set 1 again; on power-on */
+    {
+    uint32_t h0 = pat_hits(0), h1 = pat_hits(1), cur = pat_cur;
     bdown(HB_BTN_SAVE); run_ms(900.0); bup(HB_BTN_SAVE);
-    CHECK(saves == 0u, "SAVE held: nothing written yet (%u)", saves);
+    CHECK(saves >= 1u && banks_n[1] > 0u && !banks_n[4], "SAVE held: set 1 kept (banks %u %u %u)", banks_n[1], banks_n[2], banks_n[3]);
+    btn(HB_BTN_ARP);
+    bdown(HB_BTN_SEL); bdown(HB_BTN_OCT_DOWN); run_ms(1100.0); bup(HB_BTN_OCT_DOWN); bup(HB_BTN_SEL);
+    CHECK(pat_hits(pat_cur) == 0u, "SEL + OCT- held a second on PATTERNS: the playing one cleared");
+    rsong_n = 0;
+    btn(HB_BTN_SEL);
+    CHECK(pat_cur == cur && pat_hits(0) == h0 && pat_hits(1) == h1 && h1 == 6u && rsong_n == 2u, "SEL: set 1 back as kept (pattern %u, %u and %u hits)", pat_cur + 1u, pat_hits(0), pat_hits(1));
+    enc(HB_ENC_KNOB1, 1); btn(HB_BTN_SEL);
+    for (l = 0, ok = 1; l < NPAT; l++) ok &= !pat_hits(l);
+    CHECK(ok && rset_cur == 1u, "SET 2, SEL: a fresh set");
+    enc(HB_ENC_KNOB1, -1); btn(HB_BTN_SEL);
+    CHECK(rset_cur == 0u && pat_hits(1) == 6u, "SET 1, SEL: back");
+    CHECK(M.init(&host) == 0 && pat_hits(1) == h1 && pat_hits(0) == h0, "power on again: set 1 as kept");
+    }
+    while (ui_where() != 0u) btn(HB_BTN_HOME);
+
+    /* 15. the patterns' room: a full one, and copies until there is none */
+    for (l = 0; l < NLANE; l++) { lanes[l].len = MAXSTEP; for (s = 0; s < MAXSTEP; s++) { lanes[l].note[s] = 48u; } }
+    for (i = 0, ok = 0; i < NPAT; i++) if (i != pat_cur && pat_copy(pat_cur, i) == -1) { ok = 1u; break; }
+    CHECK(ok && pat_hits(pat_cur) == 1024u, "a full pattern (1024 hits): no room for a copy of it (%u)", pat_hits(pat_cur));
+    pat_clear(pat_cur);
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");

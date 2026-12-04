@@ -44,6 +44,10 @@ static uint32_t rcs_led(uint32_t k);
 static void rcs_solo(void);
 static void rcs_knob(uint32_t k, int32_t arg);
 static uint32_t rcs_maxlen(void);
+static void rcs_patterns(void);
+static void rcs_song(void);
+static void rcs_save(void);
+static void rcs_poll(void);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -154,8 +158,10 @@ static void header(const char *left)
     r[0] = 0;
     if (rec_on) p = cat(p, "REC ");
 #ifdef RECESS
-    if (rpads) p = cat(p, "PADS ");
     if (FILLING) p = cat(p, "FILL ");
+    p = num(cat(p, "PATTERN "), pat_cur + 1u, 0);
+    if (pat_queued() < NPAT) p = num(cat(p, ">"), pat_queued() + 1u, 0);
+    p = cat(p, " ");
 #else
     if (fill_on) p = cat(p, "FILL ");
 #endif
@@ -882,6 +888,8 @@ static void paint_home(void)
 {
 #ifdef RECESS
     if (page == HP_TRACKS) { rcs_grid(); return; }
+    if (page == HP_ORACLE) { rcs_patterns(); return; }   /* (RECESS: PATTERNS in ORACLE's place) */
+    if (page == HP_SONG) { rcs_song(); return; }
 #endif
     if (page == HP_PERFORM) paint_perform();
     else if (page == HP_ORACLE) paint_oracle();
@@ -2689,7 +2697,11 @@ static void lights(void)
     led(HB_BTN_PLAY, running ? 1u : 0u);
     led(HB_BTN_REC, rec_on ? 1u : 0u);
     led(HB_BTN_SEL, sel_held ? 1u : 0u);
+#ifdef RECESS
+    led(HB_BTN_ARP, pat_queued() < NPAT ? (H->ms() / 250u) & 1u : sec == S_HOME && page == HP_ORACLE ? 1u : 2u);   /* PATTERN */
+#else
     led(HB_BTN_ARP, arp_fill ? 1u : track_has(ed(), F_ARP) >= 0 ? 2u : 0u);   /* glows: the track has one */
+#endif
     led(HB_BTN_SAVE, save_held ? 1u : 0u);
 #ifdef RECESS
     if (sec == S_HOME && page == HP_TRACKS) len = rcs_maxlen();   /* (the grid: every lane's pages) */
@@ -2835,12 +2847,15 @@ void ui_draw(uint32_t full)
             for (k = 0; k < NMINE; k++) if (!mine_used(k)) { pick_slot = k; break; }
             toast("PRESETS: A SLOT. SAVE: INTO IT");
 #ifdef RECESS
-        } else if (!picking) toast("NOT SAVED: SAVING COMES WITH PATTERNS");
+        } else if (!picking) rcs_save();
 #else
         } else if (!picking) toast(seq_save() == 0 ? "SAVED" : "COULD NOT SAVE");
 #endif
     }
     if (clr_held && !sel_held) clr_held = 0;
+#ifdef RECESS
+    rcs_poll();
+#endif
     if (clr_held && clr_stage == 0u && now - clr_ms >= 1000u) {   /* SEL + OCT- held a second: the steps */
         seq_clear_steps(ed()); clr_stage = 1u; cursor = 0; step_page = 0; held_steps = 0;
         toast(on_kit() ? "LANE'S STEPS CLEARED. HOLD ON: ALL OF IT" : "STEPS CLEARED. HOLD ON: THE WHOLE TRACK");

@@ -23,12 +23,12 @@ build/host/oldschool build/host
 want=$(cd src && ls *.c | sed 's|^|../src/|' | sort | tr '\n' ' ')
 have=$(sed -n 's/^sources *= *//p' recess/module.cfg | tr ' ' '\n' | grep . | sort | tr '\n' ' ')
 [ "$want" = "$have" ] || { echo "run_host.sh: recess/module.cfg's sources are not src/*.c"; echo " want: $want"; echo " have: $have"; exit 1; }
-for f in src/*.c; do
-    cc -std=c99 -fsyntax-only -Wall -Wextra -Werror -Wdouble-promotion -Wfloat-conversion -Wno-unused-function \
+for f in src/*.c recess/*.c; do
+    cc -std=c99 -O2 -fsyntax-only -Wall -Wextra -Werror -Wdouble-promotion -Wfloat-conversion -Wno-unused-function \
        -Wno-missing-field-initializers -DRECESS -I"$INC" -Isrc -Irecess "$f"
 done
 cc -std=c99 -O2 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -I"$INC" -Isrc -Irecess \
-   -DOSS_TEST -DRECESS -o build/host/recess tests/recess_host.c src/*.c -lm
+   -DOSS_TEST -DRECESS -o build/host/recess tests/recess_host.c src/*.c recess/*.c -lm
 build/host/recess build/host
 python3 - <<'PY' 2>/dev/null || true
 from pathlib import Path

@@ -15,6 +15,9 @@
  *   FX           tapped: FX; held, the perform layer (with a black key: at once; with a white key: a throw, later) */
 
 static uint8_t rfx_held, rfx_used, rfill_k = 0xFFu, rsolo_on, rsolo_now, rkey_lane[27];
+static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg);
+static int rcs_key3(uint32_t k, int w);
+static uint32_t rcs_led3(uint32_t k);
 static uint32_t rsolo_was;
 
 static uint32_t rcs_queued(uint32_t l) { return (uint8_t)(mute_req[l] - mute_seen[l]) & 1u; }
@@ -69,7 +72,7 @@ static void rcs_grid(void)
     const track_t *ch = TR(ed());
     header("HOME > GRID");
     pagedots(14, HP_N, page);
-    who(b);
+    cat(who(b), rpads ? "  PADS" : "");
     say(4, 13, b, C0);
     for (l = 0; l < NLANE; l++) {
         uint32_t t = NTRACK + l, len = track_len(t), pg = rcs_page(l), n = (len + 15u) / 16u, muted = lanes[l].mute;
@@ -117,6 +120,7 @@ static void rcs_knob(uint32_t k, int32_t arg)           /* the grid's knobs: the
 static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
 {
     uint32_t kind = HB_EV_KIND(ev), id = HB_EV_ID(ev), grid = sec == S_HOME && page == HP_TRACKS;
+    if (rcs_event3(kind, id, arg)) return 1;
     if (kind == HB_EV_BTN_DOWN && id == HB_BTN_FX) { rfx_held = 1u; rfx_used = 0; return 1; }
     if (kind == HB_EV_BTN_UP && id == HB_BTN_FX) {      /* tapped alone: FX, as ever */
         rfx_held = 0;
@@ -174,6 +178,7 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
         key_role[k] = KR_PICK; dirty = 1u;
         return 1;
     }
+    if (rcs_key3(k, w)) return 1;
     if (w >= 0 && rfx_held) { rfx_used = 1u; key_role[k] = KR_PICK; return 1; }   /* (FX + a white key: a throw, later) */
     if (w >= 0 && rpads) {                              /* PADS: lane w, chosen, heard; REC keeps it */
         kit_hit((uint32_t)w, vel ? vel : 100u);
@@ -182,6 +187,7 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
         return 1;
     }
     if (w >= 0 && sec == S_HOME && page == HP_TRACKS) { step_down((uint32_t)w); key_role[k] = KR_STEP; dirty = 1u; return 1; }
+    if (w >= 0 && sec == S_HOME && page != HP_PERFORM) { key_role[k] = KR_PICK; return 1; }   /* (HOME's other pages: none) */
     if (w >= 0 && sec != S_HOME && sec != S_SEQ && sec != S_GLO) {   /* the chosen lane's drum */
         play_lane(lane, 48u, vel ? vel : 100u);
         rkey_lane[k] = (uint8_t)(lane + 1u);
@@ -211,10 +217,211 @@ static uint32_t rcs_led(uint32_t k)                     /* a key's light; 0xFF: 
         return lanes[l].mute ? 0u : now_gate[NTRACK + l] ? 1u : 2u;   /* playing: a glow, lit as it hits */
     }
     if (w >= 0 && rpads) return now_gate[NTRACK + (uint32_t)w] ? 1u : (uint32_t)w == lane ? 2u : 0u;
+    if (rcs_led3(k) != 0xFFu) return rcs_led3(k);
     if (w >= 0 && sec == S_HOME && page == HP_TRACKS) {
         uint32_t st = step_page * 16u + (uint32_t)w;
         if (st >= track_len(ed())) return 0;
         return (held_steps >> w) & 1u || (running && pos[ed()] == st) ? 1u : TR(ed())->note[st] <= 127u ? 2u : 0u;
     }
     return 0xFFu;
+}
+
+/* ---- step 3: patterns, the song, the sets ----
+ *   ARP          tapped: HOME > PATTERNS; held + a white key: that pattern at the next bar (SEL too: at once)
+ *   PATTERNS     the 16 patterns of the set; a white key: that pattern at the next bar (stopped: at once);
+ *                SEL + a white key: copied, SEL + another: pasted there; SEL + OCT- held a second: the playing one
+ *                cleared. SET (KNOB 1): which of the 3 sets SAVE keeps into and SEL (tapped here) loads; ALL STEPS
+ *                (KNOB 2): every lane's length at once
+ *   SONG         entries of a pattern for so many bars: ENTRY, PATTERN (NONE: the entry goes), BARS, SONG on or
+ *                off; PLAY with it on: from the first entry, round and round */
+static uint8_t rarp, rarp_used, rclip = 0xFFu, rset_pick, rsong_cur;
+static uint32_t rclr_ms;
+
+static void rcs_pat_key(uint32_t w, uint32_t now)       /* a pattern, queued */
+{
+    char b[40], *p;
+    if (set.song_on && rsong_n && running) { toast("THE SONG CHOOSES THE PATTERNS: SONG OFF FIRST"); return; }
+    pat_queue(w, now);
+    p = num(cat(b, "PATTERN "), w + 1u, 0);
+    cat(p, !running || w == pat_cur ? "" : now ? ": AT ONCE" : ": AT THE BAR");
+    toast(b);
+}
+
+static void rcs_patterns(void)
+{
+    static const char *const F[] = {"WHITE", "QUEUE", "SEL", "COPY", "SAVE", "KEEP"};
+    static const char *const N[4] = {"SET", "ALL STEPS", "", ""};
+    uint32_t p, q = pat_queued(), blink = (H->ms() / 250u) & 1u, l, len = track_len(NTRACK), same = 1u;
+    char b[40], vals[4][16];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("HOME > PATTERNS");
+    pagedots(14, HP_N, page);
+    cat(num(cat(b, "SET "), rset_pick + 1u, 0), rset_pick == rset_cur ? "" : set_used(rset_pick) ? ": SEL LOADS IT" : ": EMPTY, SEL STARTS IT");
+    say(4, 13, b, C0);
+    for (p = 0; p < NPAT; p++) {
+        int32_t x = 4 + (int32_t)(p % 4u) * 58, y = 24 + (int32_t)(p / 4u) * 40;
+        uint32_t n = pat_hits(p), cur = p == pat_cur;
+        uint16_t ink = cur ? C3 : n ? C0 : C1;
+        if (cur) box(x, y, 54, 36, C0);
+        else frame(x, y, 54, 36, n ? C1 : C2);
+        if (p == q && blink) { frame(x - 1, y - 1, 56, 38, C0); frame(x, y, 54, 36, C0); }
+        num(b, p + 1u, 0);
+        glyphs(x + 4, y + 4, b, ink, 2);
+        if (n) cat(num(b, n, 0), n == 1u ? " HIT" : " HITS"); else cat(b, "EMPTY");
+        say(x + 4, y + 25, b, ink);
+    }
+    for (l = 1; l < NLANE; l++) if (track_len(NTRACK + l) != len) same = 0;
+    num(vals[0], rset_pick + 1u, 0);
+    if (same) num(vals[1], len, 0); else cat(vals[1], "MIXED");
+    vals[2][0] = vals[3][0] = 0;
+    knob_row(KNOB_Y, N, values);
+    footer(F, 6);
+}
+
+static void rcs_song(void)
+{
+    static const char *const F[] = {"PLAY", "FROM ENTRY 1", "SEL+PLAY", "STOP"};
+    static const char *const N[4] = {"ENTRY", "PATTERN", "BARS", "SONG"};
+    uint32_t i, first = rsong_cur > 8u ? rsong_cur - 8u : 0u;
+    char b[40], vals[4][16], *p;
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    header("HOME > SONG");
+    pagedots(14, HP_N, page);
+    p = cat(b, set.song_on ? "SONG ON: " : "SONG OFF: ");
+    cat(num(p, rsong_n, 0), rsong_n == 1u ? " ENTRY" : " ENTRIES");
+    say(4, 13, b, C0);
+    for (i = first; i <= rsong_n && i < first + 10u && i < RSONG; i++) {
+        int32_t y = 25 + (int32_t)(i - first) * 16;
+        uint16_t ink = i == rsong_cur ? C3 : C0;
+        if (i == rsong_cur) box(2, y - 2, 236, 13, C0);
+        if (i == rsong_n) { say(8, y + 1, "+ A NEW ENTRY: TURN PATTERN", i == rsong_cur ? C3 : C1); continue; }
+        num(b, i + 1u, 0); say_r(20, y + 1, b, ink);
+        p = num(cat(b, "PATTERN "), rsong[i].pat + 1u, 0); say(32, y + 1, b, ink);
+        cat(num(b, rsong[i].bars, 0), rsong[i].bars == 1u ? " BAR" : " BARS"); say(130, y + 1, b, ink);
+        if (set.song_on && running && i == rsong_at) say(214, y + 1, "<", ink);   /* (the entry playing) */
+    }
+    num(vals[0], rsong_cur + 1u, 0);
+    if (rsong_cur < rsong_n) { num(vals[1], rsong[rsong_cur].pat + 1u, 0); num(vals[2], rsong[rsong_cur].bars, 0); }
+    else { cat(vals[1], "NONE"); cat(vals[2], "-"); }
+    cat(vals[3], set.song_on ? "ON" : "OFF");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+
+static void rcs_song_knob(uint32_t k, int32_t arg)
+{
+    uint32_t i;
+    if (k == 0u) rsong_cur = (uint8_t)clampi((int32_t)rsong_cur + arg, 0, (int32_t)(rsong_n < RSONG ? rsong_n : RSONG - 1u));
+    else if (k == 1u) {
+        int32_t v = (rsong_cur < rsong_n ? (int32_t)rsong[rsong_cur].pat + 1 : 0) + arg;
+        if (rsong_cur >= rsong_n) {                     /* the new entry: made */
+            if (v < 1 || rsong_n >= RSONG) return;
+            rsong[rsong_n].pat = (uint8_t)clampi(arg > 0 ? (int32_t)pat_cur + 1 : 1, 1, NPAT) - 1u;
+            rsong[rsong_n].bars = 4u;
+            rsong_n++;
+        } else if (v < 1) {                             /* NONE: the entry goes */
+            for (i = rsong_cur; i + 1u < rsong_n; i++) rsong[i] = rsong[i + 1u];
+            rsong_n--;
+            if (rsong_at >= rsong_n) rsong_at = 0;
+        } else rsong[rsong_cur].pat = (uint8_t)(clampi(v, 1, NPAT) - 1);
+    } else if (k == 2u) { if (rsong_cur < rsong_n) rsong[rsong_cur].bars = (uint8_t)clampi((int32_t)rsong[rsong_cur].bars + arg, 1, 64); }
+    else set.song_on = arg > 0;
+    dirty = 1u;
+}
+
+static void rcs_pat_knob(uint32_t k, int32_t arg)
+{
+    uint32_t l;
+    if (k == 0u) rset_pick = (uint8_t)clampi((int32_t)rset_pick + arg, 0, NSET - 1);
+    else if (k == 1u) {                                 /* every lane's length */
+        int32_t v = clampi((int32_t)track_len(NTRACK) + arg, 1, MAXSTEP);
+        for (l = 0; l < NLANE; l++) lanes[l].len = (uint8_t)v;
+        if (step_page * 16u >= (uint32_t)v) step_page = ((uint32_t)v - 1u) / 16u;
+        seq_preview();
+    }
+    dirty = 1u;
+}
+
+static void rcs_save(void)                              /* SAVE held: the set, into the SET chosen */
+{
+    char b[40];
+    int r = set_save(rset_pick);
+    if (r == 0) cat(num(cat(b, "SET "), rset_pick + 1u, 0), " KEPT");
+    else cat(b, r == -2 ? "TOO MUCH TO KEEP: CLEAR A PATTERN" : r == -3 ? "SAVE ONCE THE PATTERN HAS SWITCHED" : "COULD NOT SAVE");
+    toast(b);
+}
+
+static void rcs_load(void)                              /* SEL tapped on PATTERNS: the SET chosen */
+{
+    char b[40];
+    seq_stop();
+    if (set_load(rset_pick) == 0) cat(num(cat(b, "SET "), rset_pick + 1u, 0), " LOADED");
+    else { seq_fresh(0); rset_cur = rset_pick; cat(num(cat(b, "SET "), rset_pick + 1u, 0), ": A FRESH ONE"); }
+    lane = 0; step_page = 0; held_steps = 0;
+    toast(b);
+}
+
+static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's controls; 1: taken */
+{
+    uint32_t pats = sec == S_HOME && page == HP_ORACLE;
+    if (kind == HB_EV_BTN_DOWN && id == HB_BTN_ARP) { rarp = 1u; rarp_used = 0; return 1; }
+    if (kind == HB_EV_BTN_UP && id == HB_BTN_ARP) {
+        rarp = 0;
+        if (!rarp_used) { if (sec != S_HOME) go(S_HOME); page = HP_ORACLE; dirty = 1u; }
+        return 1;
+    }
+    if (kind == HB_EV_BTN_DOWN && id == HB_BTN_PLAY && !running && set.song_on && rsong_n) song_start();   /* (then PLAY, as ever) */
+    if (kind == HB_EV_BTN_UP && id == HB_BTN_SEL) {
+        uint32_t load = pats && sel_held && !sel_used;
+        rclip = 0xFFu; rclr_ms = 0;
+        if (load) { button(HB_BTN_SEL, 0); rcs_load(); return 1; }
+        return 0;
+    }
+    if (kind == HB_EV_BTN_DOWN && id == HB_BTN_OCT_DOWN && pats && sel_held) { rclr_ms = H->ms() | 1u; sel_used = 1u; return 1; }
+    if (kind == HB_EV_BTN_UP && id == HB_BTN_OCT_DOWN && pats && rclr_ms) { rclr_ms = 0; toast("HOLD A SECOND TO CLEAR IT"); return 1; }
+    if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_HOME && !sel_held && !lfo_held) {
+        if (page == HP_ORACLE) { rcs_pat_knob(id - HB_ENC_KNOB1, arg); return 1; }
+        if (page == HP_SONG) { rcs_song_knob(id - HB_ENC_KNOB1, arg); return 1; }
+    }
+    return 0;
+}
+
+static void rcs_poll(void)                              /* ui_draw: SEL + OCT- held on PATTERNS */
+{
+    if (rclr_ms && sel_held && H->ms() - rclr_ms >= 1000u) {
+        char b[40];
+        rclr_ms = 0;
+        pat_clear(pat_cur);
+        cat(num(cat(b, "PATTERN "), pat_cur + 1u, 0), " CLEARED");
+        toast(b);
+    }
+}
+
+static int rcs_key3(uint32_t k, int w)                  /* a white key, step 3's; 1: taken */
+{
+    char b[40];
+    if (w < 0) return 0;
+    if (rarp) { rarp_used = 1u; if (sel_held) sel_used = 1u; rcs_pat_key((uint32_t)w, sel_held); key_role[k] = KR_PICK; return 1; }
+    if (rpads || sec != S_HOME || page != HP_ORACLE) return 0;
+    if (sel_held) {                                     /* copy, then paste */
+        int r;
+        sel_used = 1u;
+        if (rclip == 0xFFu) { rclip = (uint8_t)w; cat(num(cat(b, "PATTERN "), (uint32_t)w + 1u, 0), " COPIED: SEL + ANOTHER PASTES"); }
+        else {
+            r = pat_copy(rclip, (uint32_t)w);
+            if (r == 0) cat(num(cat(num(cat(b, "PATTERN "), rclip + 1u, 0), " INTO "), (uint32_t)w + 1u, 0), "");
+            else cat(b, r == -1 ? "NO ROOM FOR IT: CLEAR A PATTERN" : "AFTER THE SWITCH");
+        }
+        toast(b);
+    } else rcs_pat_key((uint32_t)w, 0);
+    key_role[k] = KR_PICK; dirty = 1u;
+    return 1;
+}
+
+static uint32_t rcs_led3(uint32_t k)                    /* a white key on PATTERNS; 0xFF: not one */
+{
+    int w = WHITE_OF[k];
+    if (w < 0 || rpads || !(sec == S_HOME && page == HP_ORACLE)) return 0xFFu;
+    if ((uint32_t)w == pat_queued()) return (H->ms() / 250u) & 1u;
+    return (uint32_t)w == pat_cur ? 1u : pat_hits((uint32_t)w) ? 2u : 0u;
 }

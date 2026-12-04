@@ -129,6 +129,22 @@ What step 1 expected RECESS could drop, from the symbol map (sizes measured unle
 
 RAM code: 780 B free; the per-lane filter and PUMP run from flash unless the engines' share frees room there.
 
+## Decided while building (my calls, change any of them)
+
+Steps 3-7 were built without stopping for questions; these are the choices made on the way.
+
+| Step | Choice |
+| --- | --- |
+| 3 | A pattern is each lane's steps, length and divider; sounds, modules, mutes and scenes belong to the set |
+| 3 | Queued patterns switch as the next bar begins, every lane from its first step; ARP + SEL + a key: at the next 16th, the lanes where they were |
+| 3 | Stopped, a pattern switches at once |
+| 3 | ARP tapped opens HOME > PATTERNS (in ORACLE's place); its white keys queue; SEL + a key copies, SEL + another pastes; SEL + OCT- held a second clears the playing one |
+| 3 | SET (KNOB 1 on PATTERNS) picks which of the 3 sets SAVE keeps into and SEL (tapped there) loads; an empty set starts fresh. Power-on loads set 1 |
+| 3 | ALL STEPS (KNOB 2 on PATTERNS) sets every lane's length at once |
+| 3 | The song: up to 32 entries, each a pattern for 1-64 bars, round and round; PATTERN turned below 1 removes an entry; queuing by hand waits while the song plays |
+| 3 | The patterns share 14 KB, kept as hits only (a full pattern, 1024 hits, takes 9 KB); a set takes up to 3 of the 9 flash banks |
+| 3 | Your own sound slots (OLDSCHOOL's 48) are not in RECESS: the banks hold the 3 sets |
+
 ## Build order
 
 1. Done. The repo: `recess/`, CI builds both firmwares; RECESS boots to an empty 16-lane grid; the room measured.
@@ -137,7 +153,7 @@ RAM code: 780 B free; the per-lane filter and PUMP run from flash unless the eng
    (tools/strict/README.md). Lane order: KICK, SNARE, CLAP, RIM, CLOSED HAT, OPEN HAT, CYMBAL, COWBELL; LOW, MID,
    HIGH TOM, KICK 2, SNARE 2 (a ghost), BLIP, METAL, a spare for hand percussion. A fresh start: that kit, no steps.
    On the grid each row shows its playhead's 16 steps; with PADS off the white keys are the chosen lane's steps.
-3. Patterns, the queue, SONG, 3 sets.
+3. Done. Patterns, the queue, SONG, 3 sets (see "Decided while building").
 4. Locks, conditions, retrigs.
 5. Drum models, filter, chokes, bus, PUMP.
 6. Drum modules and GENERATE.

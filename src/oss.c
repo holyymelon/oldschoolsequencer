@@ -82,7 +82,11 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from
 }
 
 static void ui(uint32_t ev, int32_t arg) { ui_event(ev, arg); }
+#ifdef RECESS
+static void draw(uint32_t full) { midi_flush(); pat_poll(); scene_poll(); gen_poll(); ui_draw(full); }
+#else
 static void draw(uint32_t full) { midi_flush(); scene_poll(); gen_poll(); ui_draw(full); }
+#endif
 
 static int init(const hb_host_t *h)
 {

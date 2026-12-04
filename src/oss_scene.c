@@ -175,6 +175,9 @@ void scene_poll(void)
 {
     uint32_t bar;
     oracle_poll();
+#ifdef RECESS
+    return;                                             /* (RECESS: its song plays patterns, recess/rcs_pat.c) */
+#endif
     if (!running || !set.song_on) { was_running = running; last_bar = 0xFFFFFFFFu; return; }
     bar = eng_tick / 16u;
     if (!was_running || last_bar == 0xFFFFFFFFu) {      /* PLAY: from the song's first entry */

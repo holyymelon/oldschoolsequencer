@@ -309,6 +309,30 @@ extern volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, 
 extern volatile uint8_t rec_skip[NSEQ];                 /* a step just recorded ahead of the playhead: not played again (+ 1) */
 uint32_t seq_rec_step(uint32_t t, uint32_t *ahead);     /* main loop: the step of t nearest now (ahead: not played yet) */
 #define FILLING (fill_on | fill_bar)
+/* ---- RECESS's patterns, song and sets (recess/rcs_pat.c) ---- */
+#define NPAT 16u                                        /* patterns in a set */
+#define NSET 3u
+#define RSONG 32u
+typedef struct { uint8_t pat, bars; } rsong_t;          /* a song's entry: a pattern (0-15) for so many bars */
+extern rsong_t rsong[RSONG];
+extern uint8_t rsong_n, rset_cur;                       /* the song's entries; the set loaded (0-2) */
+extern volatile uint8_t rsong_at, rsong_left, pat_cur, pat_next, pat_go;
+void pat_block(void);                                   /* render, every block */
+void pat_tick(uint32_t bar, uint32_t first);            /* render, every 16th (bar: one begins; first: PLAY's) */
+void pat_poll(void);                                    /* main loop */
+void pat_queue(uint32_t p, uint32_t now);               /* main loop: at the next bar (now: the next 16th); stopped: at once */
+uint32_t pat_queued(void);                              /* the pattern on its way; NPAT: none */
+uint32_t pat_hits(uint32_t p);                          /* its hits (the playing one: as it is now) */
+uint32_t pat_room(void);                                /* the patterns' room left, % */
+int pat_copy(uint32_t from, uint32_t to);               /* 0; -1 no room; -2 a switch on its way */
+void pat_clear(uint32_t p);
+void pat_fresh(void);                                   /* every pattern empty, the first playing, no song */
+void song_start(void);                                  /* main loop: PLAY with SONG on */
+int set_save(uint32_t s);                               /* 0 kept; -1 the flash said no; -2 too much; -3 a switch on its way */
+int set_load(uint32_t s);                               /* 0 loaded; -1 none there */
+uint32_t set_used(uint32_t s);
+void seq_lanes_top(void);                               /* every lane from its first step, its first pass */
+void seq_fresh(uint32_t beat);                          /* a fresh set (beat: the demo's first beat) */
 #else
 #define FILLING fill_on
 #endif

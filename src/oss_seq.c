@@ -1109,6 +1109,7 @@ static void tick(void)
     }
     key_now_set();
 #ifdef RECESS
+    pat_tick(tick_n % 16u == 0u, tick_n == 0u);         /* (a pattern queued: in, before the lanes play) */
     if (tick_n % 16u == 0u) bar_begins();
 #endif
     if (perf_jump != jump_seen) {                       /* JUMP: every track to its first step */
@@ -1197,6 +1198,9 @@ void seq_advance(uint32_t n)
         midi_all_off();
     }
     if (req_cont != seen_cont) { seen_cont = req_cont; running = 1u; }
+#ifdef RECESS
+    pat_block();
+#endif
     if (set.clock && usb_epoch != usb_epoch_seen) {     /* MIDI start: from the top, the next pulse is step 0 */
         usb_epoch_seen = usb_epoch;
         fw_on = 0; fw_step = 0; fw_x = 0.0f;
@@ -1232,6 +1236,12 @@ void seq_advance(uint32_t n)
 void seq_play(void) { req_start = req_start + 1u; }
 
 #ifdef RECESS
+void seq_lanes_top(void)
+{
+    uint32_t t;
+    for (t = NTRACK; t < NSEQ; t++) { stp[t] = 0; pass_of[t] = 0; }
+}
+
 uint32_t seq_rec_step(uint32_t t, uint32_t *ahead)      /* (render's counts, read as they are: a step off at worst) */
 {
     uint32_t len = cur_len[t % NSEQ] ? cur_len[t % NSEQ] : 1u, div = cur_div[t % NSEQ] < 1u ? 1u : cur_div[t % NSEQ];
@@ -1790,10 +1800,11 @@ void seq_plain(void)
 #ifdef RECESS
 /* RECESS's sets: the 808 kit on the 16 lanes, every lane's steps empty (PRESETS' plain set too), the modulators as
  * new and routed nowhere; the demo (beat): a first beat written, to hear at once */
-static void fresh(uint32_t beat)
+void seq_fresh(uint32_t beat)
 {
     uint32_t t, s;
     set_clear();
+    pat_fresh();
     mod_defaults();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     kit_load(0, 0);
@@ -1807,8 +1818,8 @@ static void fresh(uint32_t beat)
     for (t = 0; t < NSEQ; t++) take_len(t);
     seq_preview();
 }
-void seq_plain(void) { fresh(0); }
-void seq_demo(void) { fresh(1); }
+void seq_plain(void) { seq_fresh(0); }
+void seq_demo(void) { seq_fresh(1); }
 #endif
 
 void seq_init(void)
@@ -1818,8 +1829,8 @@ void seq_init(void)
     set_clear();
     mine_scan();
 #ifdef RECESS
-    (void)t;                                            /* (RECESS: a fresh set, until its own saves: docs/RECESS.md) */
-    fresh(0);
+    (void)t;
+    if (set_load(0) != 0) seq_fresh(0);                 /* (RECESS: set 1 as kept, else a fresh one) */
 #else
     if (seq_load() == 0) { for (t = 0; t < NTRACK; t++) take_len(t); return; }
     seq_plain();
