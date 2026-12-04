@@ -288,28 +288,26 @@ static __attribute__((noinline)) int m_shaker(voice_t *v, uint32_t n, const uint
     return st < (float)ns || en > 0.001f || gl > 0.001f || fol > 0.0003f;
 }
 
-static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
+/* ---- SNARE (its loop in RAM too) ---- */
+typedef struct { float f1, tw, rw, r3, rg, wg, sg, cd, c2, cn; sk_t ca, cl; } snare_t;
+RAMCODE static void snare_run(voice_t *v, uint32_t n, const snare_t *P, float *y)
 {
-    uint32_t i;
-    float sn = (float)q[D_M0] * (1.0f / 127.0f) * (1.0f + 0.4f * hd), sp = (float)q[D_SNAP] * (1.0f / 127.0f) * (1.0f + 0.6f * hd);
-    float te = (float)q[D_M1] * (1.0f / 127.0f), c = (float)q[D_TONE] * (1.0f / 127.0f), rg = (float)q[D_M3] * (1.0f / 127.0f);
-    float f1 = inc_of(54.0f + up), cd = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.7f)], c2 = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.5f + rg * 50.0f)];
-    float cn = OSS_DECAY[dk_at((float)q[D_M2] * 0.8f + hd * 5.0f)], lp1, lp2, bp;
+    uint32_t i, nz = v->noise;
     float p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], p3 = v->ph[3], tf = v->ms[0], md = v->ms[1], sn2 = v->ms[2];
     float ae = v->aenv, ne = v->nenv, clk = v->clock, s0 = v->f[0], s1 = v->f[1], s2 = v->f[2], s3 = v->f[3];
-    float rw = (0.35f + 0.4f * rg), r3 = rg * 0.5f, tw = te * 0.6f, wg = sn * 1.2f, sg = sp * 1.3f, f4 = f1 * 4.0f;
-    sk_t ca = sk_of(gnote(100.0f + c * 30.0f + hd * 8.0f), 1.2f), cl = sk_of(gnote(70.0f), 1.4f);
-    if (v->choke) { cd += 0.004f; cn += 0.004f; c2 += 0.004f; }
+    float f1 = P->f1, tw = P->tw, rw = P->rw, r3 = P->r3, rg = P->rg, wg = P->wg, sg = P->sg, cd = P->cd, c2 = P->c2, cn = P->cn;
+    float f4 = f1 * 4.0f, lp1, lp2, bp;
+    sk_t ca = P->ca, cl = P->cl;
     for (i = 0; i < n; i++) {
-        float f = f1 * (1.0f + tw * tf), body, wire, snap, nz = rnd_f(v);
+        float f = f1 * (1.0f + tw * tf), body, wire, snap, w = rnd_i(&nz);
         p0 += f; WRAP(p0); p1 += f * 1.59f; WRAP(p1);
         body = sine_i(p0) * ae + sine_i(p1) * rw * md;
         if (rg > 0.05f) { p2 += f * 2.14f; WRAP(p2); body += sine_i(p2) * r3 * md; }
-        lp1 = svk(nz, ca, &s0, &s1, &bp);
+        lp1 = svk(w, ca, &s0, &s1, &bp);              /* (the wires: noise between a low cut and COLOUR) */
         lp2 = svk(lp1, cl, &s2, &s3, &bp);
         wire = (lp1 - lp2) * ne * wg * (clk < 44.0f ? clk * (1.0f / 44.0f) : 1.0f);
         p3 += f4; WRAP(p3);
-        snap = (nz * 0.7f + sine_i(p3) * 0.5f) * sn2 * sg;
+        snap = (w * 0.7f + sine_i(p3) * 0.5f) * sn2 * sg;
         y[i] = (body * 0.9f + wire + snap) * 0.75f;
         ae -= ae * cd;
         md -= md * c2;
@@ -318,9 +316,23 @@ static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8
         sn2 -= sn2 * CLICK_FALL;
         clk += 1.0f;
     }
-    v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ph[3] = p3; v->ms[0] = tf; v->ms[1] = md; v->ms[2] = sn2;
+    v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ph[3] = p3; v->ms[0] = tf; v->ms[1] = md; v->ms[2] = sn2; v->noise = nz;
     v->aenv = ae; v->nenv = ne; v->clock = clk; v->f[0] = s0; v->f[1] = s1; v->f[2] = s2; v->f[3] = s3;
-    return ae > 0.0004f || ne * sn > 0.0004f || md > 0.0004f || sn2 > 0.001f;
+}
+static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
+{
+    float sn = (float)q[D_M0] * (1.0f / 127.0f) * (1.0f + 0.4f * hd), sp = (float)q[D_SNAP] * (1.0f / 127.0f) * (1.0f + 0.6f * hd);
+    float c = (float)q[D_TONE] * (1.0f / 127.0f);
+    snare_t P;
+    P.rg = (float)q[D_M3] * (1.0f / 127.0f);
+    P.f1 = inc_of(54.0f + up); P.tw = (float)q[D_M1] * (1.0f / 127.0f) * 0.6f;
+    P.cd = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.7f)]; P.c2 = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.5f + P.rg * 50.0f)];
+    P.cn = OSS_DECAY[dk_at((float)q[D_M2] * 0.8f + hd * 5.0f)];
+    if (v->choke) { P.cd += 0.004f; P.cn += 0.004f; P.c2 += 0.004f; }
+    P.rw = 0.35f + 0.4f * P.rg; P.r3 = P.rg * 0.5f; P.wg = sn * 1.2f; P.sg = sp * 1.3f;
+    P.ca = sk_of(gnote(100.0f + c * 30.0f + hd * 8.0f), 1.2f); P.cl = sk_of(gnote(70.0f), 1.4f);
+    FAR(snare_run)(v, n, &P, y);
+    return v->aenv > 0.0004f || v->nenv * sn > 0.0004f || v->ms[1] > 0.0004f || v->ms[2] > 0.001f;
 }
 
 /* ---- BODY: KICK, TOM and PERC, one loop (in RAM too): a sine falling DROP semitones (its step worked out every 16
