@@ -73,12 +73,16 @@ enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_C
        DR_BELL, DR_SKIN,
        DR_MHATS, DR_MSHAKER, DR_MCYMBAL, DR_MSNARE, DR_MKICK, DR_MCLAP, DR_MTOM, DR_MPERC,   /* the drum machines */
        DR_MXHATS, DR_MXPERC,                            /* (MUTANT HATS, MUTANT PERC: each hit a new sound) */
+       DR_MBASS,                                        /* (BASS: notes, an octave under the step's) */
 #endif
        DR_N };
 #ifdef RECESS
-#define NMACH 10u                                       /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
+#define NMACH 11u                                       /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
 #define IS_MACH(d) ((d) >= DR_MHATS && (d) < DR_MHATS + NMACH)
 #define IS_MUTANT(d) ((d) == DR_MXHATS || (d) == DR_MXPERC)
+#define IS_BASS(d) ((d) == DR_MBASS)
+enum { BM_SUB, BM_808, BM_ACID, BM_FM, BM_REESE, BM_N };   /* BASS's MODELs */
+#define BASS_DOWN 12                                    /* (a BASS lane sounds its step's note an octave under: 48 is C2) */
 /* the mutants: WILD, LOCK and KEEP in slots no other machine knob of theirs uses */
 #define D_WILD D_M5
 #define D_LOCK D_SNAP
@@ -153,6 +157,9 @@ uint32_t voice_idle(void);                              /* every voice silent */
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd);
 void voice_all_off(void);                               /* render only */
 void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop: a drum lane hit now (a key; C3: as set) */
+#ifdef RECESS
+void voice_lane_off(uint32_t lane);                     /* main loop: a BASS lane's key let go: its note too */
+#endif
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 void voice_hush(void);                                  /* main loop: every voice silent at once, tails too (ALL SOUND OFF) */
@@ -478,6 +485,9 @@ const char *mach_preset_name(uint32_t i);
 uint32_t mach_preset_drum(uint32_t i);
 uint32_t mach_preset_step(uint32_t i, int32_t arg);    /* PRESETS from sound i: arg on, machine by machine */
 void mach_preset(uint8_t *snd, uint32_t i);             /* a sound: the drum, its knobs, its LAYER (the mix kept) */
+uint32_t mach_preset_of(uint32_t code);                 /* a sound's S_PRESET: which machine sound (mach_npresets(): none). The
+                                                         * first 128: MP_BASE + it; past them, 64 + (it - 128): RECESS has no
+                                                         * sounds of your own there */
 uint32_t mach_nkits(void);
 const char *mach_kit_name(uint32_t k);
 void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd);

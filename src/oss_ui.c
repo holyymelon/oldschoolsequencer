@@ -2553,13 +2553,21 @@ static void paint_skin(void)
 static void paint_midi(void)
 {
     static const char *const F[] = {"ALGO", "THE TRACK", "GLO", "NEXT PAGE"};
+#ifdef RECESS
+    static const char *const N[4] = {"CHANNEL", "OUTPUT", "CLOCK OUT", "BASS"};
+#else
     static const char *const N[4] = {"CHANNEL", "OUTPUT", "CLOCK OUT", ""};
-    char vals[4][10];
+#endif
+    char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t t, n = ntr(), kit = kit_track();
     header("GLO > MIDI");
     pagedots(14, GP_N, page);
+#ifdef RECESS
+    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS LANES ON THE BASS CHANNEL.", C1, 38);
+#else
     say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. THE DRUM MACHINE SENDS GENERAL MIDI DRUMS.", C1, 38);
+#endif
     for (t = 0; t < n; t++) {
         int32_t y = 64 + (int32_t)t * 11;
         char b[32], c[8];
@@ -2579,6 +2587,9 @@ static void paint_midi(void)
     vals[1][0] = 0; cat(vals[1], DEST_NAME[tracks[sel % NTRACK].dest & 3u]);
     vals[2][0] = 0; cat(vals[2], midi_cfg.clock_out ? "ON" : "OFF");
     vals[3][0] = 0;
+#ifdef RECESS
+    num(cat(vals[3], "CHANNEL "), (midi_cfg.ch[1] & 15u) + 1u, 0);
+#endif
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
 }
@@ -3040,8 +3051,8 @@ static void play_lane(uint32_t l, uint32_t note, uint32_t vel)   /* a lane hit (
 {
     uint32_t o = out_of(NTRACK + l % NLANE);
     if (vel && (!o || (o & DEST_VOICE))) voice_lane_hit(l, note, vel);
-    if (!vel) midi_live(NTRACK + l % NLANE, 0, 0);
-    else if (!from_midi && (o & DEST_MIDI)) midi_live(NTRACK + l % NLANE, 0, vel);
+    if (!vel) midi_live(NTRACK + l % NLANE, note, 0);   /* (the note: a BASS lane's; a drum's is its lane's) */
+    else if (!from_midi && (o & DEST_MIDI)) midi_live(NTRACK + l % NLANE, note, vel);
 }
 
 static void key_down(uint32_t k, uint32_t vel);
@@ -3676,6 +3687,9 @@ static void knob(uint32_t k, int32_t arg)
                 *c = (uint8_t)clampi((int32_t)*c + arg, 0, 15);
             } else if (k == 1u) tracks[sel % NTRACK].dest = (uint8_t)clampi((int32_t)(tracks[sel % NTRACK].dest & 3u) + arg, 0, DEST_N - 1);
             else if (k == 2u) midi_cfg.clock_out = arg > 0;
+#ifdef RECESS
+            else midi_cfg.ch[1] = (uint8_t)clampi((int32_t)(midi_cfg.ch[1] & 15u) + arg, 0, 15);   /* (the BASS lanes') */
+#endif
         } else if (page == GP_KEY) {
             if (k == 0u) set.key_root = (uint8_t)((set.key_root + 12u + (uint32_t)(arg % 12 + 12)) % 12u);
             else if (k == 1u) set.mood = (uint8_t)clampi((int32_t)set.mood + arg, 0, NSCALE - 1u);
@@ -3902,7 +3916,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 #ifdef RECESS
         if (on_kit() && !sel_held) {                    /* RECESS: the lane's sound, machine by machine */
             uint8_t *snd = lanes[lane % NLANE].snd;
-            uint32_t npre = mach_npresets(), cur = snd[S_PRESET] >= MP_BASE && snd[S_PRESET] < MP_BASE + npre ? snd[S_PRESET] - MP_BASE : npre, nx;
+            uint32_t npre = mach_npresets(), cur = mach_preset_of(snd[S_PRESET]), nx;
             if (cur == npre) {                          /* (not one of them now: from its machine's first, or the first) */
                 for (cur = 0; cur < npre && mach_preset_drum(cur) != snd[D_DRUM]; cur++) ;
                 nx = cur < npre ? cur : 0u;

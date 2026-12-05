@@ -97,6 +97,10 @@ typedef struct {
 } voice_t;
 static voice_t VO[NVO];
 static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
+#ifdef RECESS
+static volatile uint8_t lane_off_req[NLANE];            /* (a BASS key let go: its note let go; main loop counts) */
+static uint8_t lane_off_seen[NLANE];
+#endif
 static uint8_t lane_seen[NLANE];
 static volatile uint32_t hush_req;                       /* (main loop counts: every voice silent at once) */
 static uint32_t hush_seen;
@@ -1468,7 +1472,21 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     FAR(voice_at)(0);                                   /* (the keys' hits: from the block's top) */
 #endif
     for (i = 0; i < NLANE; i++)                         /* the keys' lane hits */
+#ifdef RECESS
+    {                                                   /* (a BASS: held till its key is let go) */
+        if (lane_req[i] != lane_seen[i]) {
+            lane_seen[i] = lane_req[i];
+            FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], IS_BASS(lanes[i].snd[D_DRUM]) ? 44100 * 60 : 64, 0, 0, 0);
+        }
+        if (lane_off_req[i] != lane_off_seen[i]) {
+            lane_off_seen[i] = lane_off_req[i];
+            if (VO[LV0 + i].gate_left > 0) VO[LV0 + i].gate_left = 0;
+            if (VO[LV0 + i].pd_on) VO[LV0 + i].pd_gate = 1;
+        }
+    }
+#else
         if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
+#endif
 #ifdef RECESS
     for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
     for (i = 0; i < NVO; i++) {                         /* the sounds of the tracks (and lanes) that sound (and wait) */
@@ -1704,6 +1722,17 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
 #endif
 #ifdef RECESS
         if (IS_MUTANT(drum)) mut_roll(l, rcs_ev_step);
+        if (IS_BASS(drum)) {                            /* BASS: a SLIDE glides on into its note, not again */
+            if ((flags & N_SLIDE) && v->astage && !v->pd_on && !v->fresh) {
+                v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1; v->slide = 1u;
+                v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f); v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u);
+                v->lkn = (uint8_t)(rcs_ev_step < MAXSTEP ? lock_take(l, rcs_ev_step, v->lkp, v->lkv, 6u) : 0u);
+                played[t] = 1u;
+                voice_count[t] = voice_count[t] + 1u;
+                return;
+            }
+            if (v->astage) steal(v);                    /* (a note still sounding: its last sample fades, no click) */
+        }
         if (lanes[l].snd[D_CHOKE])                      /* its choke group: the others in it, still ringing, cut */
             for (u = 0; u < NLANE; u++) if (u != l && lanes[u].snd[D_CHOKE] == lanes[l].snd[D_CHOKE] && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
         if (vn_base + vn_in > 0u && vn_base + vn_in < BLK) {   /* from its own sample in this block: what sounds plays on till then */
@@ -1779,6 +1808,9 @@ void voice_all_off(void)
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
 }
 
+#ifdef RECESS
+void voice_lane_off(uint32_t lane) { if (lane < NLANE) lane_off_req[lane] = (uint8_t)(lane_off_req[lane] + 1u); }
+#endif
 void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel)
 {
     if (lane >= NLANE) return;

@@ -35,7 +35,7 @@ static const char *const DRUM_NAME[DR_N] = {"CLASSIC KICK", "CLASSIC SNARE", "CL
                                             "CLASSIC 808 BOOM", "CLASSIC 80S SNARE", "CLASSIC BRUSH", "CLASSIC FELT KICK",
                                             "CLASSIC RIDE BELL", "CLASSIC SKIN TOM",
                                             "HATS", "SHAKER", "CYMBALS", "SNARE", "KICK", "CLAP", "TOM", "PERC",
-                                            "MUTANT HATS", "MUTANT PERC"};
+                                            "MUTANT HATS", "MUTANT PERC", "BASS"};
 static const char *const LAYER_NAME[LK_N] = {"NONE", "BODY", "NOISE", "CLICK", "METAL"};
 #else
 static const char *const DRUM_NAME[DR_N] = {"KICK", "SNARE", "CLOSED HAT", "CLAP", "TOM", "KIT", "OPEN HAT", "RIM", "COWBELL",

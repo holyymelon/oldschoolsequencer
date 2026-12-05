@@ -687,6 +687,97 @@ static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_
     return v->aenv > 0.0004f || v->ms[1] * P.a2 * (md == 2u ? 10.0f : 1.0f) > 0.0004f || v->nenv * (P.w1 + P.w2) > 0.0004f;
 }
 
+/* ---- BASS: a lane's notes, an octave under its steps' (BASS_DOWN), one at a time; a SLIDE step glides into its
+ * note (GLIDE: how long) without starting again. MODEL: SUB (a sine, SHAPE its overtones), 808 (a sine falling ENV
+ * semitones as it starts, SHAPE how slowly), ACID (a saw to a square, SHAPE, through two filters: 24 dB, RESONANCE
+ * on the second, ENV its sweep, ACCENT more of both), FM (a sine moved by another at SHAPE's ratio: 0.5 to 4; COLOUR
+ * and ENV how hard), REESE (three saws, SHAPE how far apart, the two filters). SUB: a sine an octave under; DRIVE:
+ * rounded off harder; CLICK: a sharper start. HOLD on: held while its step's length lasts, then DECAY; off: DECAY
+ * from the start (an 808). Its states: ph 0-2 the oscillators, 4 the SUB; f the filters; fenv the filter's sweep,
+ * penv the 808's fall, ms[2] the click ---- */
+static inline __attribute__((always_inline)) float blep(float t, float dt)   /* (a saw's jump, smoothed: PolyBLEP) */
+{
+    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
+    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+    return 0.0f;
+}
+static inline __attribute__((always_inline)) float saw_b(float t, float dt) { return 2.0f * t - 1.0f - blep(t, dt); }
+static __attribute__((noinline)) int m_bass(voice_t *v, uint32_t n, const uint8_t *q, float hd, float *y)
+{
+    static const float FM_R[6] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+    uint32_t md = q[D_M0] % BM_N, i, j, hold = q[D_M1] != 0u, gate = v->gate_left > 0, nz = v->noise;
+    float col = (float)q[D_TONE] * (1.0f / 127.0f), res = (float)q[D_M2] * (1.0f / 127.0f), env = (float)q[D_M3] * (1.0f / 127.0f);
+    float drv = (float)q[D_M5] * (1.0f / 127.0f), sh = (float)q[D_M6] * (1.0f / 127.0f), sub = (float)q[D_M7] * (1.0f / 127.0f);
+    float ck = (float)q[D_SNAP] * (1.0f / 127.0f), acc = v->accent ? (float)q[D_M8] * (1.0f / 127.0f) : 0.0f;
+    float tun = semis(q[D_TUNE]) + semis(q[S_TUNE]) + v->pofs - (float)BASS_DOWN;
+    float p0 = v->pitch, p1, rr = 1.0f, cd, fd, pr, ae = v->aenv, fe = v->fenv, pe = v->penv, clk = v->clock, cl = v->ms[2];
+    float f0 = v->f[0], f1 = v->f[1], f2 = v->f[2], f3 = v->f[3], ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2], ph4 = v->ph[4];
+    float fb = v->fb1, fb2 = v->fb2, dcx = v->dc_x, dcy = v->dc_y, dg = 1.0f + drv * 5.0f, dl = 1.0f / (1.0f + drv * 1.5f), ta = 1.0f + 88.0f * (1.0f - ck), ita;
+    float k2 = 2.0f - res * 1.9f - acc * res * 0.06f, rat = FM_R[(uint32_t)(sh * 5.99f)], dt1 = 1.0f + (0.05f + sh * 0.5f) * 0.0578f;
+    float dt2 = 2.0f - dt1, inc = 0.0f, dinc = 0.0f, bp;
+    sk_t c1 = sk_of(0.5f, 1.41f), c2 = c1;
+    if (k2 < 0.06f) k2 = 0.06f;
+    ita = 1.0f / ta;
+    if (v->slide) for (j = 0; j < n; j += 16u) rr *= 1.0f - OSS_GLIDE[q[D_M4]];   /* (SLIDE: GLIDE's time; else on it) */
+    else rr = 0.0f;
+    p1 = (float)v->note + (p0 - (float)v->note) * rr;
+    v->pitch = p1;
+    cd = OSS_DECAY[q[D_DECAY]]; fd = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.7f + 22.0f)]; pr = OSS_DECAY[dk_at(8.0f + sh * 40.0f)];
+    if (v->choke) cd += 0.004f;
+    for (i = 0; i < n; i++) {
+        float x, o;
+        if (!(i & 15u)) {                               /* (each 16 samples: the pitch, the filters) */
+            float at = p0 + (p1 - p0) * (float)i / (float)n + tun, a2 = p0 + (p1 - p0) * (float)(i + 16u < n ? i + 16u : n) / (float)n + tun;
+            float cut;
+            if (md == BM_808) { at += env * 24.0f * pe; a2 += env * 24.0f * pe * (1.0f - pr * 16.0f); }
+            inc = inc_i(at); dinc = (inc_i(a2) - inc) * (1.0f / 16.0f);
+            cut = (md == BM_FM ? 76.0f + col * 40.0f : 40.0f + col * 88.0f) + (env * 72.0f + acc * 30.0f) * fe + hd * 8.0f
+                + (at - 36.0f) * 0.5f;
+            c1 = sk_of(gnote_i(cut), 1.41f); c2 = sk_of(gnote_i(cut), md == BM_ACID || md == BM_REESE ? k2 : 1.41f - res * 1.2f);
+        }
+        ph0 += inc; WRAP(ph0);
+        switch (md) {
+        case BM_ACID: {                                 /* a saw, to a square (a saw less one half a cycle on) */
+            float h = ph0 + 0.5f;
+            if (h >= 1.0f) h -= 1.0f;
+            x = saw_b(ph0, inc) - sh * saw_b(h, inc);
+            break;
+        }
+        case BM_FM: {                                   /* (the modulator's feedback: its last two outputs' mean, as a DX7's: */
+            float m;                                    /*  one sample's alone rings at the top of the band) */
+            ph1 += inc * rat; WRAP(ph1);
+            m = sine_i(ph1 + (fb + fb2) * 0.06f); fb2 = fb; fb = m;
+            x = sine_i(ph0 + m * (col * 1.5f + (env * 3.0f + acc * 1.5f) * fe + hd * 0.3f));
+            break;
+        }
+        case BM_REESE:
+            ph1 += inc * dt1; WRAP(ph1); ph2 += inc * dt2; WRAP(ph2);
+            x = (saw_b(ph0, inc) + saw_b(ph1, inc * dt1) + saw_b(ph2, inc * dt2)) * 0.4f;
+            break;
+        default:                                        /* SUB, 808: a sine (SUB: SHAPE rounding it to more) */
+            x = sine_i(ph0);
+            if (md == BM_SUB && sh > 0.0f) x = softclip(x * (1.0f + sh * 4.0f)) * (1.0f / (1.0f + sh * 0.5f));
+            break;
+        }
+        if (sub > 0.0f) { ph4 += inc * 0.5f; WRAP(ph4); x += sine_i(ph4) * sub * 0.8f; }
+        if (md == BM_ACID || md == BM_REESE) x = svk(svk(x, c1, &f0, &f1, &bp), c2, &f2, &f3, &bp);
+        else x = svk(x, c2, &f2, &f3, &bp);
+        { float d = x - dcx + 0.997f * dcy; dcx = x; dcy = d; x = d; }   /* (no DC: FM's sidebands reach 0 Hz) */
+        if (drv > 0.0f) x = softclip(x * dg) * dl;
+        if (ck > 0.0f) { x += (clk < 1.0f ? ck : 0.0f) + rnd_i(&nz) * ck * cl * 0.6f; cl -= cl * CLICK_FALL; }
+        o = x * ae;
+        if (clk < ta) o *= clk * ita;
+        y[i] = o * 0.8f;
+        if (hold && gate) ae += (1.0f - ae) * 0.02f; else ae -= ae * cd;
+        fe -= fe * fd; pe -= pe * pr; clk += 1.0f;
+        inc += dinc;
+    }
+    v->aenv = ae; v->fenv = fe; v->penv = pe; v->clock = clk; v->ms[2] = cl; v->noise = nz; v->fb1 = fb; v->fb2 = fb2;
+    v->dc_x = dcx; v->dc_y = dcy;
+    v->f[0] = f0; v->f[1] = f1; v->f[2] = f2; v->f[3] = f3; v->ph[0] = ph0; v->ph[1] = ph1; v->ph[2] = ph2; v->ph[4] = ph4;
+    return ae > 0.0004f || (hold && gate) || cl * ck > 0.0004f;
+}
+
 /* ---- the MUTANTS: HATS' and PERC's sound, each hit's knobs from its seed (oss_voice.c mut_roll): WILD how far from
  * the lane's knobs (0: as set), TYPE or MODEL ANY each its own, the knobs they don't show and the tones' spacing too.
  * Worked out as the hit begins and kept in the voice's RESONATOR states, unused here (m2: the knobs, three bytes to a
@@ -792,6 +883,7 @@ static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *
 static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
     uint32_t k, m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH, mb = m == 8u ? 0u : m == 9u ? 7u : m;   /* (mb: the mutants' */
+    int bass = m == 10u;
     float yb[BLK], level, up, hd, mul[6];               /*  own machine) */
     uint8_t qm[NS] __attribute__((aligned(4)));
     int alive;
@@ -801,7 +893,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     hd = hd < -1.0f ? -1.0f : hd > 1.0f ? 1.0f : hd;
     if (v->fresh) {
         v->fresh = 0;
-        if (m >= 8u) mut_keep(v, mut_now[(v->trk - NTRACK) % NLANE], q, m);
+        if (m == 8u || m == 9u) mut_keep(v, mut_now[(v->trk - NTRACK) % NLANE], q, m);
         m = mb;
         v->astage = 1u; v->aenv = 1.0f; v->penv = 1.0f; v->nenv = 1.0f; v->clock = 0.0f; v->choke = 0; v->cph = 1.0f;
         for (k = 0; k < 8u; k++) { v->ph[k] = 0.0f; v->ms[k] = 0.0f; }
@@ -814,18 +906,20 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         if (m >= 3u) v->ms[4] = 1.0f;                   /* (the clap's room, the snare's; BEND's fall from the top) */
         if (m == 0u || m == 2u) v->ms[5] = 1.0f;        /* (TAIL's fade) */
         if (m == 5u) v->aenv = 0.0f;                    /* (no tail before the last burst) */
+        if (bass) { v->ms[4] = 0.0f; v->fenv = 1.0f; v->ms[2] = 1.0f; v->pitch = (float)v->note; }   /* (BASS: on its note) */
         ly_start(v, q);
     }
     if (!v->astage) return;
     level = level_of(v, q) * 0.8f;
     m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH;
-    if (m >= 8u) {                                      /* the mutants: this hit's knobs */
+    if (m == 8u || m == 9u) {                           /* the mutants: this hit's knobs */
         mut_get(v, q, m, qm);
         for (k = 0; k < 6u; k++) mul[k] = v->m1[k];
         up += semis(qm[D_TUNE]) - semis(q[D_TUNE]);
         level *= 0.85f;                                 /* (room for the knobs' corners no one sound would sit in) */
         alive = m == 8u ? m_hats(v, n, qm, up, hd, yb, mul) : m_perc(v, n, qm, up, hd, yb, mul);
     } else switch (m) {
+    case 10: alive = m_bass(v, n, q, hd, yb); break;
     case 0: alive = m_hats(v, n, q, up, hd, yb, 0); break;
     case 1: alive = m_shaker(v, n, q, up, hd, yb); break;
     case 2: alive = m_cymbals(v, n, q, up, hd, yb); break;
@@ -841,7 +935,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         P.ft = !(ft == 0u && fc >= 127u) && !(ft == 1u && fc == 0u) ? ft : 3u;
         P.fk = 2.0f - (float)q[D_RESO] * (1.85f / 127.0f);
         P.cf = sk_of(lerp_tab(OSS_G, 143u, 24.0f + (float)fc * 0.88f), P.fk);
-        P.level = level; P.lim = m >= 8u;
+        P.level = level; P.lim = m == 8u || m == 9u;
         mach_out(v, n, &P, yb, bus);
     }
     run_layer(v, n, q, bus, level);
@@ -857,7 +951,8 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
  * 5.2, SNARE and TOM ~5.6, CYMBALS ~8 */
 static uint32_t drum_weight(const uint8_t *s)
 {
-    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3, 4, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, the mutants */
+    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3, 4, 3, 4};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, the mutants,
+                                                                         * BASS */
     uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 4u;
     return w + (s[D_LKIND] && s[D_LKIND] < LK_N && s[D_LLEVEL] ? 1u : 0u);
 }

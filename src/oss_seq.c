@@ -894,6 +894,12 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
             if (!k) chg_by = BY_KEY;
         }
     }
+#ifdef RECESS
+    if (o->n.n && t >= NTRACK && IS_BASS(lanes[(t - NTRACK) % NLANE].snd[D_DRUM])) {   /* a BASS lane: GLO > KEY */
+        uint32_t pcs = pcs_of(set.key_root % 12u, set.mood % NSCALE);
+        for (k = 0; pcs != 0xFFFu && k < o->n.n; k++) o->n.nt[k].pitch = (uint8_t)lock_note(o->n.nt[k].pitch, pcs, 0);
+    }
+#endif
     if (o->n.n && !preview) {                           /* HOME > PERFORM: BURST, INVERT; the set's TRANSPOSE */
         int32_t tr8 = (int32_t)(set.transpose > 127u ? 64u : set.transpose) - 64;
         if (perf & 1u << PF_BURST && o->n.n * 3u <= MAXN) {

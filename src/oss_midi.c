@@ -21,12 +21,18 @@ void midi_defaults(void)
     uint32_t t;
     for (t = 0; t < NTRACK; t++) midi_cfg.ch[t] = (uint8_t)t;
     midi_cfg.drums = 9u;                                /* (channel 10: General MIDI's drums) */
+#ifdef RECESS
+    midi_cfg.ch[1] = 1u;                                /* (RECESS: its BASS lanes', channel 2: one track, ch[1] free) */
+#endif
     midi_cfg.clock_out = 1u;                            /* (LINK and NUDGE stay: the unit's, not the set's) */
 }
 
 uint32_t midi_ch(uint32_t t)
 {
     t %= NSEQ;
+#ifdef RECESS
+    if (t >= NTRACK && IS_BASS(lanes[t - NTRACK].snd[D_DRUM])) return midi_cfg.ch[1] & 15u;   /* (a BASS lane: its notes) */
+#endif
     if (t >= NTRACK || t == kit_track()) return midi_cfg.drums & 15u;
     return midi_cfg.ch[t] & 15u;
 }
@@ -76,6 +82,9 @@ static void off_at(uint32_t i)
 void midi_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags)
 {
     uint32_t ch = midi_ch(t), note = t % NSEQ >= NTRACK ? LANE_GM[(t % NSEQ - NTRACK) % NLANE] : pitch, i;
+#ifdef RECESS
+    if (t % NSEQ >= NTRACK && IS_BASS(lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM])) note = pitch >= BASS_DOWN ? pitch - BASS_DOWN : 0u;
+#endif
     if (note > 127u) return;
     vel = flags & N_ACCENT ? 127u : vel < 1u ? 1u : vel > 127u ? 127u : vel;
     for (i = 0; i < noff;) {                            /* the same note still on: off first, then on again */
@@ -129,6 +138,9 @@ void midi_release(void)                                 /* (render has stopped, 
 void midi_live(uint32_t t, uint32_t key, uint32_t vel)
 {
     uint32_t note = t % NSEQ >= NTRACK ? LANE_GM[(t % NSEQ - NTRACK) % NLANE] : key, ch;
+#ifdef RECESS
+    if (t % NSEQ >= NTRACK && IS_BASS(lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM])) note = key >= BASS_DOWN ? key - BASS_DOWN : 0u;
+#endif
     if (note > 127u) return;
     if (live_on[note]) { H->midi_send(0x80u | (live_on[note] - 1u), note, 0); live_on[note] = 0; }
     if (!vel) return;

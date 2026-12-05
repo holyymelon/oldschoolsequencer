@@ -35,7 +35,8 @@ static uint8_t banks[10][HB_BANK_MAX];
 static uint32_t banks_n[10];
 static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { if (i >= 10 || !banks_n[i]) return -1; if (n > banks_n[i]) n = banks_n[i]; memcpy(p, banks[i], n); return (int)n; }
 static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { if (i >= 10 || n > HB_BANK_MAX) return -1; if (n) memcpy(banks[i], p, n); banks_n[i] = n; saves++; return 0; }
-static void h_midi(uint32_t st, uint32_t d1, uint32_t d2) { (void)st; (void)d1; (void)d2; }
+static uint32_t mlog[512], mlog_n;                    /* (MIDI out, as sent) */
+static void h_midi(uint32_t st, uint32_t d1, uint32_t d2) { mlog[mlog_n++ % 512u] = st | (d1 & 127u) << 8 | (d2 & 127u) << 16; }
 static uint32_t h_master(void) { return 4096u; }
 static uint16_t screen[240 * 240];
 static void h_blit(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *px)
@@ -68,6 +69,12 @@ static void run_ms(double ms)
 }
 
 static const char *outdir = "build/host";
+static void hit_for(uint32_t l, uint32_t vel, double ms)   /* a lane's key, held ms (a BASS: let go after 250 ms) */
+{
+    voice_lane_hit(l, 48, vel);
+    if (IS_BASS(lanes[l].snd[D_DRUM])) { run_ms(250.0); voice_lane_off(l); run_ms(ms - 250.0); }
+    else run_ms(ms);
+}
 static void shot(const char *name)
 {
     char path[512];
@@ -448,7 +455,7 @@ int main(int argc, char **argv)
     for (l = 0; l < NLANE; l++) lanes[l].mute = 0;
     {
         uint32_t d, bad = 0, quiet = 0;
-        char nm[16], path[512];
+        char nm[24], path[512];
         FILE *f;
         cap_max = 44100u * 2u * 40u; cap = malloc(cap_max * sizeof *cap); cap_n = 0;
         for (d = DR_KICK; d < DR_N; d++) {                /* (every drum, the old ones first, for the WAV) */
@@ -459,6 +466,7 @@ int main(int argc, char **argv)
             run_ms(d >= DR_SHAKER ? 300.0 : 100.0);
             esum = 0.0; dsum = 0.0; peak = 0;
             for (r = 0; r < 4u; r++) { voice_lane_hit(8, 48, r & 1u ? 70u : 120u); run_ms(r == 3u ? 1000.0 : 250.0); }
+            voice_lane_off(8);                          /* (a BASS: its key let go) */
             if (d >= DR_SHAKER && (esum < 1e8 || peak < 500)) { quiet++; printf("  %s: quiet\n", sound_value(E_DRUMS, D_DRUM, (uint8_t)d, nm)); }
             printf("  %-11s peak %5d, about %5.0f Hz\n", sound_value(E_DRUMS, D_DRUM, (uint8_t)d, nm), peak, sqrt(dsum / (esum * 0.5 + 1.0)) * 44100.0 / 6.2832);
             if (d >= DR_SHAKER) {
@@ -694,8 +702,11 @@ int main(int argc, char **argv)
     enc(HB_ENC_KNOB1, 2);
     CHECK(rcs.throw_to == 2u, "GLO > THROWS: BOTH");
     M.draw(1); shot("throws");
-    btn(HB_BTN_GLO); enc(HB_ENC_KNOB1, 1);
-    CHECK(ui_where() == (6u << 8 | 10u) && rcs.order == 1u, "GLO > RESLICE: ORDER BACKWARDS");
+    enc(HB_ENC_KNOB2, 1);
+    CHECK(ui_where() == (6u << 8 | 9u) && rcs.order == 1u, "GLO > THROWS: RESLICE's ORDER BACKWARDS, on the same page");
+    btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 10u), "then GLO > KEY");
+    M.draw(1); shot("key");
 
     /* 23. RESLICE: held on PERFORM, the last bar plays on in slices after the lanes stop */
     while (ui_where() != 1u) btn(HB_BTN_HOME);
@@ -730,7 +741,7 @@ int main(int argc, char **argv)
     /* 25. the drum machines: every sound of theirs, soft and hard, sounds, stays clear of clipping and stops */
     {
         uint32_t i, loud = 0, quiet = 0, on = 0, bright = 0;
-        char path[512], nm[16];
+        char path[512], nm[24];
         FILE *f;
         btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
         for (l = 0; l < NLANE; l++) lock_drop_lane(l);
@@ -747,8 +758,8 @@ int main(int argc, char **argv)
             if (IS_MUTANT(lanes[15].snd[D_DRUM])) { lanes[15].snd[D_LOCK] = 127u; lanes[15].snd[D_KEEP] = KEEP_ONE; }   /* (soft and
                                                          *  hard: the same sound) */
             run_ms(50.0);
-            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 64); run_ms(600.0); esoft = esum; bs = dsum; ps = peak;
-            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 127); run_ms(900.0); ehard = esum; bh = dsum; ph = peak;
+            esum = dsum = 0.0; peak = 0; hit_for(15, 64, 600.0); esoft = esum; bs = dsum; ps = peak;
+            esum = dsum = 0.0; peak = 0; hit_for(15, 127, 900.0); ehard = esum; bh = dsum; ph = peak;
             for (k = 0; k < 2000u && voice_lane_on(15); k++) { uint32_t was = cap_n; run_ms(5.0); if (cap_n > was) cap_n = was; }
             printf("  %-12s %-8s peak %5d / %5d, about %5.0f Hz soft, %5.0f hard%s\n", mach_preset_name(i),
                    sound_value(E_DRUMS, D_DRUM, mach_preset_drum(i), nm), ps, ph,
@@ -859,7 +870,7 @@ int main(int argc, char **argv)
     {
         static const char *const pick[NMACH][2] = {{"OPEN HAT", "hats"}, {"MARACA", "shaker"}, {"CHINA", "cymbals"},
             {"SNAPPY", "snare"}, {"PUNCH KICK", "kick"}, {"BIG CLAP", "clap"}, {"LOW TOM", "tom"}, {"COWBELL", "perc"},
-            {"MUTANT HAT", "mutant-hats"}, {"MUTANT PERC", "mutant-perc"}};
+            {"MUTANT HAT", "mutant-hats"}, {"MUTANT PERC", "mutant-perc"}, {"ACID LINE", "bass"}};
         uint32_t i, k, pg;
         char nm[40];
         btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
@@ -885,10 +896,10 @@ int main(int argc, char **argv)
     /* 29. the machines' MODELs (HATS' and CYMBALS' 8 TYPEs) and their pages 3 and 4: each, from its machine's first
      *     sound, with those knobs at 0, at 127 and between, soft and hard: heard, clear of clipping, and over */
     {
-        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3, 9, 4};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, */
-        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6, D_M0, D_M6};   /* the mutants */
+        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3, 9, 4, BM_N};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, */
+        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6, D_M0, D_M6, D_M0};   /* the mutants, BASS */
         uint32_t m, md, set, i, k, loud = 0, quiet = 0, on = 0;
-        char path[512], nm[16];
+        char path[512], nm[24];
         FILE *f;
         btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
         for (l = 0; l < NLANE; l++) lock_drop_lane(l);
@@ -907,8 +918,8 @@ int main(int argc, char **argv)
                 lanes[15].snd[k] = (uint8_t)(set == 0u ? 0u : set == 1u ? 127u : (k * 37u + md * 19u) % 128u);
             if (m == 7u) lanes[15].snd[D_M10] = (uint8_t)(lanes[15].snd[D_M10] % 12u);   /* (PERC's RATIO 2: a list) */
             run_ms(50.0);
-            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 64); run_ms(600.0); esoft = esum; bs = dsum; ps = peak;
-            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 127); run_ms(900.0); ehard = esum; bh = dsum; ph = peak;
+            esum = dsum = 0.0; peak = 0; hit_for(15, 64, 600.0); esoft = esum; bs = dsum; ps = peak;
+            esum = dsum = 0.0; peak = 0; hit_for(15, 127, 900.0); ehard = esum; bh = dsum; ph = peak;
             for (k = 0; k < 4000u && voice_lane_on(15); k++) { uint32_t was = cap_n; run_ms(5.0); if (cap_n > was) cap_n = was; }
             if (getenv("MODELS"))
                 printf("  %-7s model %u knobs %s: peak %5d / %5d, about %5.0f Hz soft, %5.0f hard%s\n",
@@ -1005,6 +1016,83 @@ int main(int argc, char **argv)
         for (s = 0; s <= MAXSTEP; s++) mut_gen[15][s] = (uint8_t)(mut_gen[15][s] ^ 0x5Au);
         CHECK(set_load(2) == 0 && !memcmp(was, mut_gen[15], sizeof was) && lanes[15].snd[D_DRUM] == DR_MXHATS,
               "the set back: the mutant's sounds with it");
+    }
+
+    /* 32. BASS: a held key holds it (HOLD on), let go it ends; a SLIDE step glides into its note, a plain one jumps;
+     *     GLO > KEY pulls its notes in; MIDI out on the BASS channel, an octave under the steps'; on EDIT the white keys
+     *     play the key's notes from its root, REC writes them */
+    {
+        uint32_t k, s, j, i0, n0, glide_mid = 0, jump_mid = 0, sent = 0;
+        double e1, f_lo = 0.0, f_hi = 0.0;
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        for (l = 0; l < NLANE; l++) lock_drop_lane(l);
+        for (l = 0; l < NLANE; l++) lanes[l].mute = l != 15u;
+        for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "SUB BASS"); k++) {}
+        lanes[15].snd[S_LEVEL] = 100u; lanes[15].snd[S_PAN] = 64u; lanes[15].snd[S_VELO] = 80u;
+        lanes[15].snd[S_DELAY] = lanes[15].snd[S_REVERB] = lanes[15].snd[S_CHORUS] = 0;
+        lanes[15].snd[S_DRIVE] = lanes[15].snd[S_CRUSH] = lanes[15].snd[S_LOFI] = 0;
+        lanes[15].snd[D_FTYPE] = 0; lanes[15].snd[D_CUTOFF] = 127u; lanes[15].snd[D_CHOKE] = 0; lanes[15].mute = 0;
+        mach_preset(lanes[15].snd, k);
+        run_ms(50.0);
+        voice_lane_hit(15, 48, 100); run_ms(300.0); esum = 0.0; run_ms(700.0); e1 = esum;
+        CHECK(e1 > 1e9 && voice_lane_on(15), "BASS, HOLD on: a key held a second, still sounding (%.3g)", e1);
+        voice_lane_off(15);
+        for (k = 0; k < 2000u && voice_lane_on(15); k++) run_ms(5.0);
+        CHECK(!voice_lane_on(15) && k > 10u, "let go: it fades and ends (%u ms)", k * 5u);
+        /* SLIDE: step 1 C (two steps long), step 2 G sliding; at 120 BPM, a 16th 125 ms. The pitch from the zero crossings */
+        set.tempo = 120u; set.swing = 0; set.heartbeat = 0;
+        lanes[15].snd[D_M4] = 60u;                      /* (GLIDE: about 50 ms) */
+        for (j = 0; j < 2u; j++) {
+            for (s = 0; s < MAXSTEP; s++) { lanes[15].note[s] = REST; lanes[15].flags[s] = 0; }
+            lanes[15].note[0] = 48u; lanes[15].gate[0] = 32u; lanes[15].vel[0] = 100u;
+            lanes[15].note[1] = 55u; lanes[15].gate[1] = 16u; lanes[15].vel[1] = 100u; lanes[15].flags[1] = j ? 0u : ST_SLIDE;
+            lanes[15].len = 16u; lanes[15].div = 1u;
+            seq_preview();
+            cap_max = 44100u * 2u * 2u; cap = malloc(cap_max * sizeof *cap); cap_n = 0;
+            btn(HB_BTN_PLAY); run_ms(600.0); btn(HB_BTN_PLAY);
+            for (i0 = 0, n0 = 0; i0 + 2u < cap_n / 2u; i0++) {   /* each period between rising zero crossings */
+                int32_t a = cap[2u * i0], b2 = cap[2u * i0 + 2u];
+                if (a < 0 && b2 >= 0) {
+                    double t = (double)i0 + (double)-a / (double)(b2 - a);
+                    if (n0) {
+                        double f = 44100.0 / (t - (double)n0 / 1000.0), at = t / 44.1;
+                        if (at > 60.0 && at < 120.0) f_lo = f;
+                        if (at > 400.0 && at < 500.0) f_hi = f;
+                        if (at > 140.0 && at < 190.0 && f > 72.0 && f < 92.0) { if (j) jump_mid++; else glide_mid++; }
+                    }
+                    n0 = (uint32_t)(t * 1000.0);
+                }
+            }
+            free(cap); cap = 0;
+            if (!j) CHECK(f_lo > 63.0 && f_lo < 68.0 && f_hi > 95.0 && f_hi < 101.0, "BASS: C2 then G2, an octave under the steps' C3 and G3 (%.1f, %.1f Hz)", f_lo, f_hi);
+            run_ms(300.0);
+        }
+        CHECK(glide_mid >= 2u && jump_mid == 0u, "SLIDE: gliding from C to G (%u periods between); without, a jump (%u)", glide_mid, jump_mid);
+        /* GLO > KEY, C MINOR: E written plays E flat; MIDI out on the BASS channel (2), an octave under */
+        set.key_root = 0; set.mood = 2;
+        tracks[kit_track()].dest = DEST_BOTH; lanes[15].dest = DEST_BOTH;
+        for (s = 0; s < MAXSTEP; s++) { lanes[15].note[s] = REST; lanes[15].flags[s] = 0; }
+        lanes[15].note[0] = 52u; lanes[15].gate[0] = 8u;
+        seq_preview();
+        mlog_n = 0;
+        btn(HB_BTN_PLAY); run_ms(200.0); btn(HB_BTN_PLAY);
+        for (j = 0; j < mlog_n && j < 512u; j++) sent |= mlog[j] == (0x91u | 39u << 8 | 100u << 16);
+        CHECK(sent && midi_cfg.ch[1] == 1u, "GLO > KEY C MINOR: E written, E flat played; MIDI: channel 2, an octave under (%u sent)", mlog_n);
+        /* on EDIT, the white keys: C MINOR's notes from C; REC writes them (stopped: on the chosen step) */
+        enc(HB_ENC_ALGORITHM, 40);
+        btn(HB_BTN_EDIT); btn(HB_BTN_EDIT);
+        mlog_n = 0;
+        tap(WK[0]); tap(WK[2]);
+        for (j = 0, sent = 0; j < mlog_n && j < 512u; j++) sent |= (mlog[j] == (0x91u | 36u << 8 | 100u << 16) ? 1u : 0u) | (mlog[j] == (0x91u | 39u << 8 | 100u << 16) ? 2u : 0u);
+        CHECK(ui_where() >> 8 == 2u && sent == 3u, "EDIT, a BASS lane: white keys 1 and 3 play C and E flat (%x, %u)", ui_where(), sent);
+        btn(HB_BTN_REC);
+        kdown(WK[4], 100); run_ms(300.0); kup(WK[4]); run_ms(10.0);
+        btn(HB_BTN_REC);
+        for (s = 0, j = 0; s < 16u; s++) if (lanes[15].note[s] == 55u) j = lanes[15].gate[s];
+        CHECK(j >= 30u, "REC: G written, its length as held (%u/16)", j);
+        tracks[kit_track()].dest = DEST_VOICE;
+        for (l = 0; l < NLANE; l++) lanes[l].mute = 0;
+        btn(HB_BTN_HOME);
     }
 
     /* 30. DICE on EDIT and FX (SEL + PRESETS): the chosen module's knobs, an empty slot a module from the kit's pool,

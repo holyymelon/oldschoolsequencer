@@ -25,6 +25,8 @@ static const char *const SHMODEL_NAME[3] = {"SAND", "SEEDS", "BELLS"};
 static const char *const XTYPE_NAME[9] = {"ANY", "METAL", "NOISE", "RING", "FM", "CHIP", "BELL", "PULSE", "GLASS"};
 static const char *const XMODEL_NAME[4] = {"ANY", "FM", "MODAL", "TICK"};
 static const char *const KEEP_NAME[KEEP_N] = {"STEPS", "ONE"};
+static const char *const BMODEL_NAME[BM_N] = {"SUB", "808", "ACID", "FM", "REESE"};
+static const char *const HOLD_NAME[2] = {"OFF", "ON"};
 #define PT(n) {n, SF_PCT, 127, 0}
 #define NM(n) {n, SF_NUM, 127, 0}
 #define SM(n) {n, SF_SEMI, 127, 0}
@@ -64,6 +66,9 @@ static const mach_t MACH[NMACH] = {
     {"MUTANT PERC", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M6, D_M0, D_M1, D_M2, D_M4, D_M7, D_M9},
      {PT("WILD"), PT("LOCK"), LS("KEEP", KEEP_NAME, KEEP_N), SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("MODEL", XMODEL_NAME, 4),
       LS("RATIO", PRATIO_NAME, 12), PT("DEPTH"), NM("DROP"), PT("NOISE"), PT("SHAPE"), PT("OVERTONES")}},
+    {"BASS", {D_M0, D_TONE, D_DECAY, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_SNAP, D_TUNE, D_M8},
+     {LS("MODEL", BMODEL_NAME, BM_N), PT("COLOUR"), NM("DECAY"), LS("HOLD", HOLD_NAME, 2), PT("RESONANCE"), PT("ENV"), PT("GLIDE"),
+      PT("DRIVE"), PT("SHAPE"), PT("SUB"), PT("CLICK"), SM("TUNE"), PT("ACCENT")}},
 };
 
 static uint32_t ctx = DR_KICK;
@@ -176,6 +181,15 @@ static const spage_t MPAGE[NMACH][NMPAGE] = {
            "NOISE: A BURST IN IT; SHAPE: A KNOCK TO A BELL; OVERTONES: THE OTHER TONES HEARD. LOCK 100%: THE SOUNDS STAY, "
            "KEPT WITH THE SET",
            D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M6, D_M0, D_M1, D_M2, D_M4, D_M7, D_M9),
+    MPAGES("BASS", "THE STEP'S NOTE, AN OCTAVE UNDER (THE KEYS PLAY IT; GLO > KEY KEEPS IT IN THE KEY). MODEL: SUB, 808, "
+           "ACID, FM OR REESE. COLOUR: BRIGHTER; DECAY: HOW LONG. PRESETS: A BASS",
+           "HOLD ON: THE STEP'S LENGTH HOLDS IT, THEN DECAY; OFF: ONE SHOT. RESONANCE: THE FILTER'S RING; ENV: ITS SWEEP "
+           "(808: THE DROP; FM: THE GROWL); GLIDE: A SLIDE STEP'S TIME",
+           "DRIVE: DIRTIER. VELOCITY: HARDER NOTES LOUDER, BRIGHTER. SHAPE: SUB ITS OVERTONES, 808 THE DROP'S SPEED, ACID "
+           "SAW TO SQUARE, FM THE RATIO, REESE HOW FAR APART. SUB: AN OCTAVE UNDER",
+           "CLICK: A SHARPER START. TUNE: ALL OF IT HIGHER OR LOWER. ACCENT: HOW MUCH AN ACCENTED STEP OPENS THE FILTER AND "
+           "RINGS",
+           D_M0, D_TONE, D_DECAY, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_SNAP, D_TUNE, D_M8),
 };
 const spage_t *mach_pages(uint32_t drum, uint32_t *n) { *n = NMPAGE; return MPAGE[(IS_MACH(drum) ? drum - DR_MHATS : 0u) % NMACH]; }
 
@@ -341,9 +355,29 @@ static const mpre_t PRE[] = {
     {"KNOCK BOX", DR_MXPERC,       {40, 110, 0, 62, 18, 50, 0, 0, 50, 30, 40, 10, 20}, NOLY},
     {"GAMELAN", DR_MXPERC,         {45, 100, 0, 72, 70, 60, 2, 9, 30, 0, 0, 80, 80}, NOLY},
     {"BLIP CLOUD", DR_MXPERC,      {70, 40, 0, 72, 25, 50, 1, 3, 70, 50, 0, 30, 10}, NOLY},
+    /* ---- BASS (MODEL: 0 SUB, 1 808, 2 ACID, 3 FM, 4 REESE; HOLD 0 one shot, 1 the step's length) ---- */
+    /*                              MODEL COLOUR DECAY HOLD RESON ENV GLIDE DRIVE SHAPE SUB CLICK TUNE ACCENT */
+    {"SUB BASS", DR_MBASS,         {0, 70, 60, 1, 0, 0, 30, 0, 10, 0, 10, 64, 20}, NOLY},
+    {"808 BOOM", DR_MBASS,         {1, 90, 85, 0, 0, 40, 20, 20, 30, 0, 30, 64, 20}, NOLY},
+    {"808 DIST", DR_MBASS,         {1, 100, 80, 0, 0, 50, 20, 80, 25, 0, 40, 64, 20}, NOLY},
+    {"ACID LINE", DR_MBASS,        {2, 50, 40, 1, 90, 70, 40, 20, 0, 0, 0, 64, 80}, NOLY},
+    {"ACID SQUARE", DR_MBASS,      {2, 45, 45, 1, 100, 80, 40, 30, 127, 0, 0, 64, 90}, NOLY},
+    {"SQUELCH", DR_MBASS,          {2, 35, 30, 1, 115, 100, 50, 50, 30, 0, 0, 64, 100}, NOLY},
+    {"FM BASS", DR_MBASS,          {3, 50, 50, 1, 0, 60, 30, 10, 25, 30, 20, 64, 40}, NOLY},
+    {"FM GROWL", DR_MBASS,         {3, 80, 60, 1, 0, 90, 30, 60, 70, 40, 20, 64, 50}, NOLY},
+    {"REESE", DR_MBASS,            {4, 60, 70, 1, 30, 20, 30, 20, 60, 40, 0, 64, 20}, NOLY},
+    {"DARK REESE", DR_MBASS,       {4, 35, 80, 1, 50, 30, 40, 50, 90, 60, 0, 64, 20}, NOLY},
+    {"PLUCK BASS", DR_MBASS,       {2, 50, 25, 0, 60, 80, 0, 20, 64, 30, 30, 64, 40}, NOLY},
+    {"DEEP SINE", DR_MBASS,        {0, 50, 90, 1, 0, 0, 60, 0, 0, 0, 0, 52, 0}, NOLY},
 };
 #define NPRE (sizeof PRE / sizeof PRE[0])
 uint32_t mach_npresets(void) { return NPRE; }
+uint32_t mach_preset_of(uint32_t code)
+{
+    uint32_t i = code >= MP_BASE ? code - MP_BASE : code >= 64u ? code - 64u + 128u : NPRE;
+    return i < NPRE ? i : NPRE;
+}
+typedef char npre_fits[NPRE <= 192u ? 1 : -1];         /* (S_PRESET's room: 128 + 64) */
 const char *mach_preset_name(uint32_t i) { return PRE[i % NPRE].name; }
 uint32_t mach_preset_drum(uint32_t i) { return PRE[i % NPRE].drum; }
 uint32_t mach_preset_step(uint32_t i, int32_t arg)      /* PRESETS: machine by machine, each one's sounds in their order
@@ -363,7 +397,8 @@ void mach_preset(uint8_t *snd, uint32_t i)
     snd[D_DRUM] = p->drum;
     for (k = 0; k < NMK; k++) if (m->slot[k] != N_) snd[m->slot[k]] = p->v[k];
     snd[D_LKIND] = p->ly[0]; snd[D_LLEVEL] = p->ly[1]; snd[D_LTUNE] = p->ly[2]; snd[D_LDECAY] = p->ly[3];
-    snd[S_PRESET] = (uint8_t)(MP_BASE + i % NPRE);
+    i %= NPRE;
+    snd[S_PRESET] = (uint8_t)(i < 128u ? MP_BASE + i : 64u + (i - 128u));
 }
 void mach_defaults(uint8_t *snd, uint32_t drum)
 {
@@ -380,20 +415,19 @@ static uint32_t pre_of(const char *name)
     return 0;
 }
 
-const char *lane_label(uint32_t l, char *b)             /* the grid's: its sound's name, or its drum's (short) */
+const char *lane_label(uint32_t l, char *b)             /* the grid's: its sound's name, or its drum's (short); b: 16 */
 {
     const uint8_t *q = lanes[l % NLANE].snd;
-    char *p = b;
+    uint32_t i = mach_preset_of(q[S_PRESET]), n;
+    char t[24];
     const char *s;
-    if (q[S_PRESET] >= MP_BASE && q[S_PRESET] < MP_BASE + NPRE && PRE[q[S_PRESET] - MP_BASE].drum == q[D_DRUM])
-        s = PRE[q[S_PRESET] - MP_BASE].name;
-    else {
-        s = sound_value(E_DRUMS, D_DRUM, q[D_DRUM], b);
+    if (i < NPRE && PRE[i].drum == q[D_DRUM]) s = PRE[i].name;
+    else {                                              /* (the drum's name, its CLASSIC gone: written aside, it's longer) */
+        s = sound_value(E_DRUMS, D_DRUM, q[D_DRUM], t);
         if (s[0] == 'C' && s[1] == 'L' && s[2] == 'A' && s[3] == 'S' && s[4] == 'S' && s[5] == 'I' && s[6] == 'C' && s[7] == ' ') s += 8;
     }
-    if (s == b) return b;
-    while (*s) *p++ = *s++;
-    *p = 0;
+    for (n = 0; s[n] && n < 15u; n++) b[n] = s[n];
+    b[n] = 0;
     return b;
 }
 

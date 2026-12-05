@@ -148,9 +148,13 @@ static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
         rcs_glo_knob(id - HB_ENC_KNOB1, arg);
         return 1;
     }
-    if (kind == HB_EV_ENC && id == HB_ENC_KNOB1 && sec == S_GLO && (page == GP_GRAINS || page == GP_GPITCH) && !sel_held && !lfo_held) {
-        if (page == GP_GRAINS) rcs.throw_to = (uint8_t)clampi((int32_t)rcs.throw_to + arg, 0, 2);
-        else rcs.order = (uint8_t)clampi((int32_t)rcs.order + arg, 0, 3);
+    if (kind == HB_EV_ENC && (id == HB_ENC_KNOB1 || id == HB_ENC_KNOB2) && sec == S_GLO && (page == GP_GRAINS || page == GP_GPITCH)
+        && !sel_held && !lfo_held) {                    /* THROWS: THROW TO, ORDER; KEY: ROOT, SCALE */
+        if (page == GP_GRAINS && id == HB_ENC_KNOB1) rcs.throw_to = (uint8_t)clampi((int32_t)rcs.throw_to + arg, 0, 2);
+        else if (page == GP_GRAINS) rcs.order = (uint8_t)clampi((int32_t)rcs.order + arg, 0, 3);
+        else if (id == HB_ENC_KNOB1) set.key_root = (uint8_t)wrap((int32_t)(set.key_root % 12u) + arg, 12);
+        else set.mood = (uint8_t)clampi((int32_t)(set.mood % NSCALE) + arg, 0, (int32_t)NSCALE - 1);
+        if (page == GP_GPITCH) seq_preview();
         dirty = 1u;
         return 1;
     }
@@ -174,6 +178,38 @@ static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
     return 0;
 }
 
+/* a BASS lane chosen (and PADS off): the white keys its notes, where they play the chosen lane (EDIT, FX, LFO, CHAIN):
+ * the key's notes from its root, an octave under on the first white key (CHROMATIC: as the keys are). Held: held. REC:
+ * written on the nearest step, its length as long as the key was held */
+static uint8_t rbass_note[27], rbass_step[27];          /* (each key: its note + 1; the step it wrote + 1) */
+static uint32_t rbass_ms[27];
+static uint32_t bass_note(uint32_t k, uint32_t w)
+{
+    uint32_t pcs = pcs_of(set.key_root % 12u, set.mood % NSCALE), p, d = 0;
+    int32_t o = 12 * octave;
+    if (pcs == 0xFFFu) return (uint32_t)clampi(53 + (int32_t)k + o, 0, 127);
+    for (p = 48u + set.key_root % 12u; p < 127u; p++) if (pcs >> (p % 12u) & 1u) { if (d == w) break; d++; }
+    return (uint32_t)clampi((int32_t)p + o, 0, 127);
+}
+static void bass_key(uint32_t k, uint32_t w, uint32_t vel)
+{
+    uint32_t l = lane % NLANE, p = bass_note(k, w);
+    track_t *tr = TR(NTRACK + l);
+    play_lane(l, p, vel ? vel : 100u);
+    last_note[NTRACK + l] = (uint8_t)p;
+    rbass_note[k] = (uint8_t)(p + 1u); rbass_step[k] = 0; rbass_ms[k] = H->ms();
+    key_role[k] = KR_DRUM; dirty = 1u;
+    if (rec_on) {                                       /* REC: the nearest step (ahead of the playhead: not again) */
+        uint32_t ahead = 0, s = !running ? cursor % MAXSTEP : seq_rec_step(NTRACK + l, &ahead);
+        if (s >= track_len(NTRACK + l)) return;
+        if (ahead && running) rec_skip[NTRACK + l] = (uint8_t)(s + 1u);
+        tr->note[s] = (uint8_t)p; tr->vel[s] = (uint8_t)(vel ? (vel > 127u ? 127u : vel) : 100u); tr->gate[s] = 4u;
+        rbass_step[k] = (uint8_t)(s + 1u);
+        ensure_steps(NTRACK + l);
+        seq_preview();
+    }
+}
+
 static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
 {
     int b = BLACK_OF[k], w = WHITE_OF[k];
@@ -190,6 +226,8 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
         return 1;
     }
     if (b == 10) { if (sec != S_HOME) go(S_HOME); page = HP_SONG; key_role[k] = KR_PICK; dirty = 1u; return 1; }
+    if (w >= 0 && k < 27u && IS_BASS(lanes[lane % NLANE].snd[D_DRUM]) && !rpads && !rfx_held && sec != S_HOME && sec != S_SEQ
+        && sec != S_GLO && sec != S_ENV) { bass_key(k, (uint32_t)w, vel); return 1; }
     if (b >= 0 && b < 8 && (sec == S_HOME || sec == S_SEQ) && !(sec == S_HOME && page == HP_SCENES)) {
         uint32_t l = (uint32_t)b + (sel_held ? 8u : 0u), now = rfx_held || !running;
         char t[48], nm[16], *p;
@@ -234,6 +272,19 @@ static int rcs_key_up(uint32_t k)
 {
     if (k < 27u && rkey_throw[k]) { throw_mask = (uint16_t)(throw_mask & ~(1u << (rkey_throw[k] - 1u))); rkey_throw[k] = 0; key_role[k] = KR_NONE; dirty = 1u; return 1; }
     if (k == rfill_k) { rfill_k = 0xFFu; fill_on = 0; dirty = 1u; }
+    if (k < 27u && rbass_note[k]) {                     /* a BASS key let go: its note (if it's the lane's last), its length */
+        uint32_t l = lane % NLANE, p = rbass_note[k] - 1u, j, other = 0;
+        for (j = 0; j < 27u; j++) other |= j != k && rbass_note[j];
+        if (!other) voice_lane_off(l);
+        play_lane(l, p, 0);
+        if (rbass_step[k]) {
+            uint32_t held = H->ms() - rbass_ms[k], st = (uint32_t)(seq_sixteenth() * 1000.0f / 44100.0f) + 1u;
+            TR(NTRACK + l)->gate[(rbass_step[k] - 1u) % MAXSTEP] = (uint8_t)clampi((int32_t)(held * 16u / st), 1, 64);
+            seq_preview();
+        }
+        rbass_note[k] = 0; rbass_step[k] = 0; key_role[k] = KR_NONE; dirty = 1u;
+        return 1;
+    }
     if (k < 27u && rkey_lane[k]) { play_lane(rkey_lane[k] - 1u, 0, 0); rkey_lane[k] = 0; key_role[k] = KR_NONE; dirty = 1u; return 1; }
     return 0;
 }
@@ -563,25 +614,33 @@ static void rcs_glo_knob(uint32_t k, int32_t arg)
 static const char *const THROW_NAME[3] = {"DELAY", "REVERB", "BOTH"};
 static const char *const ORDER_NAME[4] = {"SHUFFLE", "BACKWARDS", "STEPS", "DICE"};
 
-static void rcs_glo_later(void)                         /* THROWS (GRAINS' page), RESLICE (its pitch's) */
+static void rcs_glo_later(void)                         /* THROWS and RESLICE (GRAINS' page), the KEY (its pitch's) */
 {
     static const char *const F[] = {"GLO", "NEXT PAGE"};
-    static const char *const NT[4] = {"THROW TO", "", "", ""}, *const NR[4] = {"ORDER", "", "", ""};
-    char vals[4][16];
+    static const char *const NT[4] = {"THROW TO", "ORDER", "", ""}, *const NK[4] = {"ROOT", "SCALE", "", ""};
+    char vals[4][24], b[40];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header(page == GP_GRAINS ? "GLO > THROWS" : "GLO > RESLICE");
+    header(page == GP_GRAINS ? "GLO > THROWS" : "GLO > KEY");
     pagedots(14, GP_N, page);
+    vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
     if (page == GP_GRAINS) {
-        say_wrap(4, 30, "A THROW: FX HELD, A WHITE KEY HELD: THAT LANE GOES WHOLLY TO THE DELAY (OR THE REVERB, OR BOTH) WHILE "
-                        "HELD, ITS ECHOES RINGING ON AFTER. FX TAPPED ALONE STILL OPENS FX.", C1, 38);
+        say_wrap(4, 30, "THROW TO: FX HELD AND A WHITE KEY HELD, THAT LANE GOES WHOLLY TO THE DELAY (OR THE REVERB, OR BOTH), ITS "
+                        "ECHOES RINGING ON AFTER. ORDER: RESLICE'S (ITS WHITE KEY HELD ON HOME > PERFORM), THE LAST BAR'S "
+                        "16THS SHUFFLED, BACKWARDS, EACH TWICE (STEPS) OR A DIE FOR EACH (DICE). LET GO: AS IT WAS.", C1, 38);
         cat(vals[0], THROW_NAME[rcs.throw_to % 3u]);
+        cat(vals[1], ORDER_NAME[rcs.order % 4u]);
     } else {
-        say_wrap(4, 30, "RESLICE: HOLD ITS WHITE KEY ON HOME > PERFORM. THE LAST BAR (2 SECONDS KEPT, AT 8 BITS) PLAYS IN "
-                        "16THS, RE-ORDERED: SHUFFLED, BACKWARDS, EACH TWICE (STEPS) OR A DIE FOR EACH (DICE). LET GO: AS IT WAS.", C1, 38);
-        cat(vals[0], ORDER_NAME[rcs.order % 4u]);
+        uint32_t n = 0;
+        say_wrap(4, 30, "THE KEY THE BASS LANES PLAY IN: THEIR STEPS AND PITCH MODULES, EACH NOTE TO THE NEAREST OF ITS SCALE; "
+                        "THE WHITE KEYS ITS NOTES, FROM THE ROOT. CHROMATIC: AS WRITTEN. THE DRUMS: NEVER.", C1, 38);
+        cat(vals[0], ROOT_NAME[set.key_root % 12u]);
+        cat(vals[1], SCALE_NAME[set.mood % NSCALE]);
+        cat(cat(cat(b, ROOT_NAME[set.key_root % 12u]), " "), SCALE_NAME[set.mood % NSCALE]);
+        say(4, 106, "PLAYING IN", C1);
+        while (b[n]) n++;
+        if (n <= 19u) glyphs(4, 118, b, C0, 2); else say(4, 122, b, C0);
     }
-    vals[1][0] = vals[2][0] = vals[3][0] = 0;
-    knob_row(KNOB_Y, page == GP_GRAINS ? NT : NR, values);
+    knob_row(KNOB_Y, page == GP_GRAINS ? NT : NK, values);
     footer(F, 2);
 }
 
