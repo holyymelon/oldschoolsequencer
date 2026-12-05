@@ -852,6 +852,32 @@ int main(int argc, char **argv)
         set.clock = 0; host.midi_rt_when = 0;
     }
 
+    /* 28. the drum machines' pages: one sound of each on lane 1's ENV (its picture and first knobs), and one machine's
+     *     three pages of knobs, as screen-recess-machine-*.png */
+    {
+        static const char *const pick[8][2] = {{"OPEN HAT", "hats"}, {"MARACA", "shaker"}, {"CHINA", "cymbals"},
+            {"SNAPPY", "snare"}, {"PUNCH KICK", "kick"}, {"BIG CLAP", "clap"}, {"LOW TOM", "tom"}, {"COWBELL", "perc"}};
+        uint32_t i, k, pg;
+        char nm[40];
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        while (ui_where() != 0u) btn(HB_BTN_HOME);
+        enc(HB_ENC_ALGORITHM, -20);
+        for (i = 0; i < 8u; i++) {
+            for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), pick[i][0]); k++) {}
+            mach_preset(lanes[0].snd, k);
+            seq_preview();
+            while (ui_where() != 0u) btn(HB_BTN_HOME);
+            btn(HB_BTN_ENV);
+            voice_lane_hit(0, 48, 110); run_ms(60.0);
+            snprintf(nm, sizeof nm, "machine-%s", pick[i][1]); shot(nm);
+            if (i == 0u) for (pg = 2; pg <= 3u; pg++) {
+                btn(HB_BTN_ENV); run_ms(20.0);
+                snprintf(nm, sizeof nm, "machine-%s-%u", pick[i][1], pg); shot(nm);
+            }
+        }
+        while (ui_where() != 0u) btn(HB_BTN_HOME);
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;
