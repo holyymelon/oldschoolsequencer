@@ -47,6 +47,7 @@ static uint8_t held[NHELD], n_held;                     /* the keys held, oldest
 #define NPOOL 10u
 #endif
 #define KEYV NPOOL                                       /* the keys' voice */
+#define LANE_POOL 6u                                     /* (LANES: the most of the ten its synth lanes' notes ring on) */
 #define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
 #define NVO (LV0 + NLANE)
 typedef struct {
@@ -1822,6 +1823,14 @@ pooled:
         VO[i].cn[0] = (uint8_t)pitch; VO[i].cnn = 1u;
         return;
     }
+#ifndef RECESS
+    if (t >= NTRACK) {                                  /* (a synth lane's note: at most LANE_POOL of the ten ring for the lanes,
+                                                         * their oldest the one taken: the tracks keep theirs, the FM-1 its time) */
+        uint32_t j, nl = 0, old = NPOOL, oa = 0xFFFFFFFFu;
+        for (j = 0; j < NPOOL; j++) if (VO[j].trk >= NTRACK && (VO[j].astage || VO[j].fresh)) { nl++; if (VO[j].age < oa) { oa = VO[j].age; old = j; } }
+        i = nl >= LANE_POOL && old < NPOOL ? old : take_voice();
+    } else
+#endif
     if (flags & N_POLY || i >= NPOOL || VO[i].trk != t) i = take_voice();
     for (u = 0; u < NTRACK; u++) if (main_of[u] == i && u != t) main_of[u] = NPOOL;   /* (taken from another track) */
     if (!(flags & N_POLY) && t < NTRACK) main_of[t] = (uint8_t)i;

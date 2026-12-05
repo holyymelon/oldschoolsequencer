@@ -217,8 +217,8 @@ bars) builds one track again every so many bars while playing, in turn, so the p
 
 **AMBIENT** builds otherwise: **LANES** on the first track not kept, as 8 loops (bells, pads, a voice, a texture,
 one a HOLD drone), each one or a few notes of the key, each its own odd length (7, 9, 11 ... 31 steps) at a slow
-divider, so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next (a chord every two
-bars, held three, moving); the rest left empty. ENDLESS rebuilds those two only.
+divider, so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next (a chord every four
+bars, held to the next, moving); the rest left empty. ENDLESS rebuilds those two only.
 
 **HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
 

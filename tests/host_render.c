@@ -2164,6 +2164,16 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     CHECK(k >= 1u, "MIDI: its real notes, on the LANES track's channel (5)");
     btn(HB_BTN_PLAY);
     hush();
+    for (s = 0; s < 8u; s++) { lanes[0].note[s] = (uint8_t)(60u + s * 2u); lanes[0].gate[s] = 80; }   /* (8 long notes at once) */
+    btn(HB_BTN_PLAY);
+    while (pos[NTRACK] != 7u) run_ms(2, 0);
+    run_ms(30, 0);
+    n = voice_held_of(NTRACK, &note, &lv);
+    btn(HB_BTN_PLAY);
+    CHECK(n >= 4u && n <= 6u, "eight long notes: at most six of the ten ring for the lanes, the oldest taken (%u held)", n);
+    lanes[0].note[3] = lanes[0].note[4] = lanes[0].note[5] = lanes[0].note[6] = lanes[0].note[7] = REST;
+    lanes[0].note[0] = 60; lanes[0].note[1] = 61; lanes[0].note[2] = 67; lanes[0].gate[0] = lanes[0].gate[1] = lanes[0].gate[2] = 64;
+    hush();
 
     /* HOLD: one voice, held, gliding to each step's note */
     btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, 9);

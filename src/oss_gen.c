@@ -276,7 +276,7 @@ static void build_kit(uint32_t style)                   /* every lane: the kick,
 
 #ifndef RECESS
 static void ambient_lanes(void);
-static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chord every two bars, held three, moving */
+static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chord every four bars, held to the next, moving */
 {
     slot_t *s;
     uint32_t k;
@@ -291,7 +291,7 @@ static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chor
     if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 1u;   /* (5 oscillators a note) */
     sends(30, 110, 60);
     if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
-    s = euclid(1, 2, 0); feel(s, XR_LENGTH, 5);          /* (200%: each chord held to the next) */
+    s = euclid(1, 4, 0); feel(s, XR_LENGTH, 7);          /* (a chord every 4 bars, 400%: held to the next) */
     s = put(KIND_PI, P_CHORDS);
     kn(s, KIND_PI, 0, rr(0, 7)); kn(s, KIND_PI, 1, rr(1, 2)); kn(s, KIND_PI, 2, rr(0, 3)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
     if (cx(60)) put(KIND_FX, F_TIDES);
