@@ -173,7 +173,7 @@ typedef struct {
     float gt, ct, pw;                                   /* TAIL: a slower second fade's gain, its fall; PULSE's width */
     uint32_t type;                                      /* 0 squares, 1 noise held, 2 RING, 3 FM, 4 CHIP, 5 BELL, 6 PULSE, 7 GLASS */
 } metal_t;
-RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y)
+static inline __attribute__((always_inline)) void metal_loop(voice_t *v, uint32_t n, const metal_t *P, float *y, uint32_t newer)
 {
     uint32_t i, k, type = P->type, nz = v->noise;
     float ph[6], inc[6], b0 = v->ph[6], b1 = v->ph[7], b2 = v->ms[4], hs = v->ms[2], hv = v->ms[3], fb = v->fb1;
@@ -190,7 +190,7 @@ RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y
             c1 = sk_of(gnote_i(c1n + pe * c1p), 1.4f);
             for (k = 0; k < 6u; k++) inc[k] = P->inc[k] * dip;
         }
-        switch (type) {
+        if (!newer) switch (type) {
         case 1:                                         /* NOISE: held a few samples by METAL (grit) */
             if (hs <= 0.0f) { hv = rnd_i(&nz); hs = hold; }
             hs -= 1.0f; tone = hv; break;
@@ -203,6 +203,10 @@ RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y
             t = sine_i(ph[1] + fb * 0.25f); fb = t;
             tone = sine_i(ph[0] + t * fm); break;
         }
+        default:
+            for (k = 0; k < 6u; k++) { ph[k] += inc[k]; WRAP(ph[k]); tone += sqw(ph[k]); }
+            tone *= 1.0f / 6.0f; break;
+        } else switch (type) {                          /* (HATS' newer TYPEs: metal_run2, in the flash) */
         case 4:                                         /* CHIP: two squares crossed, flipped by a held bit of noise */
             ph[0] += inc[0]; WRAP(ph[0]); ph[1] += inc[1]; WRAP(ph[1]);
             if (hs <= 0.0f) { hv = rnd_i(&nz) < 0.0f ? -1.0f : 1.0f; hs = hold; }
@@ -213,20 +217,17 @@ RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y
         case 6:                                         /* PULSE: six narrow pulses */
             for (k = 0; k < 6u; k++) { ph[k] += inc[k]; WRAP(ph[k]); tone += ph[k] < pw ? 1.0f : 0.0f; }
             tone = (tone * (1.0f / 6.0f) - pw) * 2.5f; break;
-        case 7:                                         /* GLASS: two pairs of sines, each pair multiplied */
+        default:                                        /* GLASS: two pairs of sines, each pair multiplied */
             for (k = 0; k < 4u; k++) { ph[k] += inc[k]; WRAP(ph[k]); }
             tone = (sine_i(ph[0]) * sine_i(ph[1]) + sine_i(ph[2]) * sine_i(ph[3])) * 0.7f; break;
-        default:
-            for (k = 0; k < 6u; k++) { ph[k] += inc[k]; WRAP(ph[k]); tone += sqw(ph[k]); }
-            tone *= 1.0f / 6.0f; break;
         }
-        x = type == 1u ? tone : tone * tw + rnd_i(&nz) * nw;
+        x = !newer && type == 1u ? tone : tone * tw + rnd_i(&nz) * nw;
         if (fg > 0.0f) x = fold_i(x * fg);
         lp = svk(x, c1, &f0, &f1, &bp);
         x = x - lp - 1.4f * bp;                         /* (high-passed) */
         svk(x, c2, &f2, &f3, &bp);
         o = (x * dry + bp * wet) * (ae * ga + pe * gp + te * gt);
-        if (bg > 0.0f) {                                /* (CYMBALS' bell) */
+        if (!newer && bg > 0.0f) {                      /* (CYMBALS' bell) */
             b0 += bi0; WRAP(b0); b1 += bi1; WRAP(b1); b2 += bi2; WRAP(b2);
             o += (sine_i(b0) + sine_i(b1) * 0.6f + sine_i(b2) * 0.35f) * bg * ne * (1.0f + pe * 0.5f);
         }
@@ -243,6 +244,9 @@ RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y
     v->ph[6] = b0; v->ph[7] = b1; v->ms[4] = b2; v->ms[2] = hs; v->ms[3] = hv; v->fb1 = fb; v->noise = nz;
     v->aenv = ae; v->penv = pe; v->nenv = ne; v->clock = clk; v->f[0] = f0; v->f[1] = f1; v->f[2] = f2; v->f[3] = f3;
 }
+RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y) { metal_loop(v, n, P, y, 0u); }
+static void metal_run2(voice_t *v, uint32_t n, const metal_t *P, float *y) { metal_loop(v, n, P, y, 1u); }   /* (CHIP, BELL,
+                                                         * PULSE, GLASS: the RAM had no room for them) */
 
 static __attribute__((noinline)) int m_hats(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
 {
@@ -285,7 +289,8 @@ static __attribute__((noinline)) int m_hats(voice_t *v, uint32_t n, const uint8_
         P.inc[2] = P.inc[0] * 1.73f; P.inc[3] = P.inc[2] * (1.19f + me * 0.9f);
     } else for (k = 0; k < 6u; k++)                     /* (METAL's squares, and PULSE's: METAL their width there) */
         P.inc[k] = 380.0f * bm * (1.0f + (HAT_R[k] - 1.0f) * (P.type == 6u ? 0.87f : 0.35f + 1.3f * me)) * (1.0f / 44100.0f);
-    FAR(metal_run)(v, n, &P, y);
+    if (P.type >= 4u) metal_run2(v, n, &P, y);
+    else FAR(metal_run)(v, n, &P, y);
     return v->aenv > 0.0004f || v->penv * chick > 0.0004f || v->ms[5] * P.gt > 0.0004f;
 }
 
