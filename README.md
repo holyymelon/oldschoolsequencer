@@ -15,11 +15,12 @@ OLDSCHOOL's modules, patterns, step locks and a song, for a second FM-1, with 14
 CYMBALS, SNARE, KICK, CLAP, TOM, PERC: 12 or 13 knobs each, a MODEL that changes how it's made; MUTANT HATS and MUTANT
 PERC: every hit a new sound around the knobs, WILD how far, LOCK how much is kept; BASS: SUB, 808, ACID, FM and REESE,
 its steps' notes in GLO > KEY, SLIDE, HOLD, the keys playing it; NOISE FX: CRACKLE, IMPACT, ZAP, in time; VOX: a
-voice singing the notes, its vowels moving; GLITCH: every hit a new glitch; 172 sounds, a LAYER per lane) beside the
-classic drums. Its plan:
+voice singing the notes, its vowels moving; GLITCH: every hit a new glitch; 172 sounds, a LAYER per lane; the older
+classic drums are gone, a set with them loads as the machines' nearest), HOME > DICE (a black key rolls its lane) and
+GLO > SETTINGS' START FRESH. Its plan:
 [docs/RECESS.md](docs/RECESS.md).
 The two keep time with each other over Bluetooth (GLO > LINK: one leads, one follows): [docs/LINK.md](docs/LINK.md).
-So far: 16 lanes of up to 64 steps on a grid, mutes at the bar, SOLO, FILL, PADS that record, 12 voices; the builds
+So far: 16 lanes of up to 64 steps on a grid, mutes at the bar, SOLO, FILL, PADS that record, 14 drum machines; the builds
 branch has `recess.fwsc` and `recess.dock`.
 
 **The latest build in the emulator** (every screen, the default set playing; updated on every push):
@@ -30,8 +31,9 @@ Render load and sound: [the branch builds](https://github.com/holyymelon/oldscho
 
 ## The sequencer
 
-1 to 8 **tracks** (GLO > TRACKS), each 1 to 128 steps long with its own clock divider, output (its voice, MIDI
-out, both, or off: [MIDI out](#midi-out)) and mute. A track is three small **stacks**, read left to right:
+1 to 8 **tracks** (GLO > TRACKS), each 1 to 128 steps long with its own clock divider (1/4, 1/3, 1/2 and 2/3 play
+faster: 4, 3, 2 and 1.5 steps a 16th; 1 to 8 slower), output (its voice, MIDI out, both, or off:
+[MIDI out](#midi-out)) and mute. A track is three small **stacks**, read left to right:
 
 ```
 RHYTHM  [EUCLID] XOR [RANDOM] +      which steps play
@@ -164,7 +166,9 @@ until you play a new chord. Stopped, the keys play as keys. Sets saved before: 2
   SEQ's first pages are the selected step's: NOTE, VELOCITY, LENGTH, ACCENT (louder, the filter's envelope deeper);
   then SLIDE (glides into it without starting again), CHANCE, LATE (up to half a step); then its own CUTOFF and
   DECAY. No key needs holding (hold several steps to set them together). SELECT on: the track's STEPS, DIVIDER,
-  OUTPUT, MUTE, then the VIEW.
+  OUTPUT, MUTE, then the VIEW. **SEL + STEPS** right: twice as long, the steps (their locks, conditions, retrigs)
+  copied after (16 to 32 to 64...); left: half (the rest kept, unheard). One turn, once; SEL + OCT+ (undo) brings it
+  back.
 - **Step record**: REC in SEQ. Every key (or MIDI note) writes the selected step and moves on to the next; SEL
   tapped leaves a rest; OCT- / OCT+ move the keys' octave; REC again (or leaving SEQ) is done.
 - **PRESETS in SEQ moves the selected step**, one at a time, the page following (stopped: each heard as it's
@@ -360,7 +364,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | black keys | what the page has: tracks 1-8 (HOME, SEQ); mutes (PERFORM, ORACLE); scenes (SCENES); slots (CHAIN: rhythm on the first group of three, pitch on the second, FX on the groups of two; EDIT the six; FX: the first four, the fifth the track's KEY); tracks kept (GENERATE); modulators 1-8 (LFO). Their lights: bright = chosen, dim = in use |
 | other keys | play (with REC, all of them) |
 | OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); with steps held, OCT- removes them; in step record and elsewhere the octave |
-| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time; + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute (held 1 s: SOLO, the rest muted; again: as they were); on SCENES + a black key, keep the scene; + OCT- held, clear (1 s the steps, 2 s the track); + OCT+, undo the last change to the track; on HOME + ALGO, the whole track copied into the next empty one; in CHAIN, EDIT and FX + SELECT moves the module, + ALGO copies it to the next track; in CHAIN + PRESETS copies it to an empty slot; on EDIT and FX + PRESETS, DICE, + a black key marks that slot for it; on GENERATE, SEL alone builds; on ENV + PRESETS, DICE; on MORPH + ENV, the OTHER is the sound as it is |
+| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time (+ STEPS: twice as long, the steps copied after; left: half); + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute (held 1 s: SOLO, the rest muted; again: as they were); on SCENES + a black key, keep the scene; + OCT- held, clear (1 s the steps, 2 s the track); + OCT+, undo the last change to the track; on HOME + ALGO, the whole track copied into the next empty one; in CHAIN, EDIT and FX + SELECT moves the module, + ALGO copies it to the next track; in CHAIN + PRESETS copies it to an empty slot; on EDIT and FX + PRESETS, DICE, + a black key marks that slot for it; on GENERATE, SEL alone builds; on ENV + PRESETS, DICE; on MORPH + ENV, the OTHER is the sound as it is |
 | ARP | the chosen track's arpeggiator in FX (added if it has none); it glows when the track has one |
 | LFO held + a knob | route the modulator shown to that knob, as deep as you turn (the screen says so while LFO is held) |
 | HOME held | fm1-dock's picker |

@@ -181,6 +181,42 @@ int slot_before(uint32_t t, uint32_t kind, uint32_t i)  /* the filled slot a lin
 }
 
 uint32_t track_len(uint32_t t) { uint32_t l = TR(t)->len; return l < 1u ? 1u : l > MAXSTEP ? MAXSTEP : l; }
+void seq_twice(uint32_t t)
+{
+    track_t *tr = TR(t);
+    uint8_t *st = (uint8_t *)tr + offsetof(track_t, note);   /* (each step's fields: one array each, MAXSTEP long, note .. */
+    uint32_t n = track_len(t), f, s, nf = (uint32_t)(offsetof(track_t, xtra) - offsetof(track_t, note)) / MAXSTEP;   /* .. xtra) */
+    if (n * 2u > MAXSTEP) return;
+    for (f = 0; f < nf; f++) for (s = 0; s < n; s++) st[f * MAXSTEP + n + s] = st[f * MAXSTEP + s];
+#ifdef RECESS
+    if (t >= NTRACK) {                                  /* (a lane's locks: theirs too) */
+        lock_copy(t - NTRACK, n);
+    }
+#endif
+    tr->len = (uint8_t)(n * 2u);
+}
+static const uint8_t DIV_CODE[DIV_N] = {0x84, 0x83, 0x81, 0x82, 1, 2, 3, 4, 5, 6, 7, 8};
+uint32_t div_pos(uint32_t code)
+{
+    uint32_t i;
+    for (i = 0; i < DIV_N; i++) if (DIV_CODE[i] == code) return i;
+    return 4u;                                          /* (anything else: 1) */
+}
+uint32_t div_code(uint32_t pos) { return DIV_CODE[pos < DIV_N ? pos : DIV_N - 1u]; }
+void div_ratio(uint32_t code, uint32_t *ticks, uint32_t *steps)
+{
+    static const uint8_t TK[5] = {1, 1, 2, 1, 1}, SP[5] = {1, 2, 3, 3, 4};   /* (0x81 .. 0x84) */
+    if (code >= 0x81u && code <= 0x84u) { *ticks = TK[code - 0x80u]; *steps = SP[code - 0x80u]; return; }
+    *ticks = code >= 1u && code <= 8u ? code : 1u; *steps = 1u;
+}
+char *div_name(uint32_t code, char *b)
+{
+    uint32_t tk, sp;
+    div_ratio(code, &tk, &sp);
+    b[0] = (char)('0' + tk); b[1] = 0;
+    if (sp > 1u) { b[1] = '/'; b[2] = (char)('0' + sp); b[3] = 0; }
+    return b;
+}
 
 /* a knob's byte: 0-7 in p[], more (WEIGHTS) at the end of notes[] */
 static const uint8_t *cell_c(const slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[MAXSTEP - 13u + i]; }
@@ -1103,7 +1139,8 @@ static void take_len(uint32_t t)                        /* length and divider fo
 {
     set_len[t] = TR(t)->len;
     cur_len[t] = (uint8_t)live_u(0x2000u | t << 4, (int32_t)track_len(t), 1, MAXSTEP);
-    cur_div[t] = (uint8_t)live_u(0x2001u | t << 4, TR(t)->div < 1u ? 1 : TR(t)->div, 1, 8);
+    cur_div[t] = (uint8_t)div_code(live_u(0x2001u | t << 4, (int32_t)div_pos(TR(t)->div), 0, DIV_N - 1u));   /* (moved by its
+                                                         * places on the knob: 1/4 .. 8) */
 }
 float seq_clock(void) { return mclk; }
 
@@ -1161,7 +1198,8 @@ static int cond_ok(uint32_t t, uint32_t c, uint32_t pass)
 const uint8_t RT_RATE[8] = {96, 64, 48, 32, 24, 16, 12, 8};
 const char *const RT_NAME[8] = {"1/8", "1/12", "1/16", "1/24", "1/32", "1/48", "1/64", "1/96"};
 static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out);
-static void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, float step_samples, uint32_t out)   /* a step's retrigs */
+static void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, uint32_t per, float step_samples, uint32_t out)   /* a step's
+                                                         * retrigs (its step: div / per 16ths) */
 {
     const lane_t *ln = &lanes[(t - NTRACK) % NLANE];
     uint32_t rt = ln->rtrig[st % MAXSTEP], n = rt & 7u, j;
@@ -1169,7 +1207,7 @@ static void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, floa
     for (j = 1; j <= n; j++) {
         note_t r = *nt;
         int32_t v = (int32_t)nt->vel * (100 + fade * (int32_t)j / (int32_t)n) / 100;
-        r.at = (uint16_t)(nt->at + j * RT_RATE[(rt >> 3) & 7u] / (div ? div : 1u));
+        r.at = (uint16_t)(nt->at + j * RT_RATE[(rt >> 3) & 7u] * (per ? per : 1u) / (div ? div : 1u));
         r.vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
         r.gate = 2u;
         schedule(t, &r, step_samples, out);
@@ -1190,20 +1228,75 @@ char *cond_name(uint32_t c, char *b)
 }
 #endif
 
+static step_out_t tt_o;
+static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint32_t off, float sl, uint32_t div, uint32_t per,
+                      uint32_t *said)           /* a step of t's that plays now (off: 48ths of a step on), sl samples a step */
+{
+    step_out_t *o = &tt_o;
+    uint32_t i, out, kit = kit_track();
+    run_step(t, k % len, hits_of[t], pass, 0, o);
+#ifdef RECESS
+    if (t >= NTRACK && o->n.n && lanes[t - NTRACK].cond[o->st % MAXSTEP] && !cond_ok(t, lanes[t - NTRACK].cond[o->st % MAXSTEP], pass)) {
+        o->n.n = 0; o->hit = 0; o->d.kind = K_DROPPED;  /* (its condition not met: not this time) */
+    }
+#endif
+    pos[t] = (uint8_t)o->st;                            /* (PATH...: the step that plays, where it is) */
+    disp[t][o->st] = o->d;
+    hits_of[t] += o->hit;
+    if (!o->n.n) return;
+#ifdef RECESS
+    if (rec_skip[t] && rec_skip[t] - 1u == k % len) { rec_skip[t] = 0; return; }   /* (played as it was recorded) */
+#endif
+    last_pitch[t] = o->n.nt[0].pitch;
+    if (t < NHR && !*said) {
+        heard[t][tick_n % NHEARD] = o->n.nt[0].pitch;  /* (muted or not: others may follow it) */
+        heard_vel[t] = o->n.nt[0].vel;
+        heard_cnt[t]++; *said = 1u;
+    }
+    mod_hit(t < NTRACK ? t : kit, o->n.nt[0].vel);      /* (a lane's hit: the drum machine's track played) */
+    if (!(out = out_of(t)) || live_u(0x2002u | t << 4, TR(t)->mute != 0, 0, 1)) return;   /* (a lane: its machine's OUTPUT too) */
+    if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) return;
+    sched_pass = pass;
+    for (i = 0; i < o->n.n; i++)
+        if (!(o->n.nt[i].flags & N_MUTE)) {             /* (HOCKET: not its turn, heard but not played) */
+            note_t nt = o->n.nt[i];
+            nt.at = (uint16_t)(nt.at + off);
+            schedule(t, &nt, sl, out);
+#ifdef RECESS
+            if (t >= NTRACK) retrig(t, o->st, &nt, div, per, sl, out);
+#else
+            (void)div; (void)per;
+#endif
+        }
+}
+
 static void track_tick(uint32_t t, float last)
 {
     track_t *tr = TR(t);
-    uint32_t div, st, pass, i, out, kit = kit_track();
-    static step_out_t o;
+    uint32_t div, st, pass, said = 0;
     if (t < NHR) heard[t][tick_n % NHEARD] = REST;
     if (tr->len != set_len[t]) {                        /* the steps knob turned: now, not at the next pass */
         take_len(t);
         if (stp[t] >= cur_len[t]) stp[t] = 0;
     }
+    if (cur_div[t] > 8u) {                              /* DIVIDER under 1: per steps a tick (or two), each at its place */
+        uint32_t tk, per, j, len;
+        div_ratio(cur_div[t], &tk, &per);
+        if (!stack_used(t, KIND_RH) || tick_n % tk) return;
+        for (j = 0; j < per; j++) {
+            len = cur_len[t] ? cur_len[t] : 1u;
+            st = stp[t] % MAXSTEP;
+            pass = pass_of[t];
+            if (st == 0u) pass_begins(t, pass);
+            step_play(t, st, len, pass, 48u * j, last * (float)tk / (float)per, tk, per, &said);
+            if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
+        }
+        return;
+    }
     div = cur_div[t] < 1u ? 1u : cur_div[t];
     if (!stack_used(t, KIND_RH) || tick_n % div) return;
     {
-        uint32_t num = 1u, den = 1u, k, k1, len = cur_len[t] ? cur_len[t] : 1u, said = 0;
+        uint32_t num = 1u, den = 1u, k, k1, len = cur_len[t] ? cur_len[t] : 1u;
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
         if (st == 0u) pass_begins(t, pass);
@@ -1211,38 +1304,7 @@ static void track_tick(uint32_t t, float last)
         k = (st * num + den - 1u) / den; k1 = ((st + 1u) * num + den - 1u) / den;
         for (; k < k1; k++) {
             uint32_t off = 48u * (k * den - st * num) / den;   /* (in 48ths of a played step: den/num of a step) */
-            run_step(t, k % len, hits_of[t], pass, 0, &o);
-#ifdef RECESS
-            if (t >= NTRACK && o.n.n && lanes[t - NTRACK].cond[o.st % MAXSTEP] && !cond_ok(t, lanes[t - NTRACK].cond[o.st % MAXSTEP], pass)) {
-                o.n.n = 0; o.hit = 0; o.d.kind = K_DROPPED;   /* (its condition not met: not this time) */
-            }
-#endif
-            pos[t] = (uint8_t)o.st;                     /* (PATH...: the step that plays, where it is) */
-            disp[t][o.st] = o.d;
-            hits_of[t] += o.hit;
-            if (!o.n.n) continue;
-#ifdef RECESS
-            if (rec_skip[t] && rec_skip[t] - 1u == k % len) { rec_skip[t] = 0; continue; }   /* (played as it was recorded) */
-#endif
-            last_pitch[t] = o.n.nt[0].pitch;
-            if (t < NHR && !said) {
-                heard[t][tick_n % NHEARD] = o.n.nt[0].pitch;   /* (muted or not: others may follow it) */
-                heard_vel[t] = o.n.nt[0].vel;
-                heard_cnt[t]++; said = 1u;
-            }
-            mod_hit(t < NTRACK ? t : kit, o.n.nt[0].vel);   /* (a lane's hit: the drum machine's track played) */
-            if (!(out = out_of(t)) || live_u(0x2002u | t << 4, tr->mute != 0, 0, 1)) continue;   /* (a lane: its machine's OUTPUT too) */
-            if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) continue;
-            sched_pass = pass;
-            for (i = 0; i < o.n.n; i++)
-                if (!(o.n.nt[i].flags & N_MUTE)) {     /* (HOCKET: not its turn, heard but not played) */
-                    note_t nt = o.n.nt[i];
-                    nt.at = (uint16_t)(nt.at + off);
-                    schedule(t, &nt, last * (float)div * (float)den / (float)num, out);
-#ifdef RECESS
-                    if (t >= NTRACK) retrig(t, o.st, &nt, div, last * (float)div * (float)den / (float)num, out);
-#endif
-                }
+            step_play(t, k, len, pass, off, last * (float)div * (float)den / (float)num, div, 1u, &said);
         }
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
     }
@@ -2068,7 +2130,7 @@ void seq_fresh(uint32_t beat)
     rcs_defaults();
     mod_defaults();
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
-    kit_load(0, kit_count() - mach_nkits());            /* (the drum machines' first kit, MICRO) */
+    kit_load(0, 0);                                     /* (the machines' first kit, MICRO) */
     for (s = 0; s < 16u && beat; s++) {
         static const struct { uint8_t lane, vel; uint16_t on; } BEAT[] = {
             {0, 112, 0x1111u}, {1, 104, 0x1010u}, {4, 84, 0x5555u}, {4, 56, 0x2222u}, {5, 80, 0x8000u}, {12, 40, 0x0480u}};

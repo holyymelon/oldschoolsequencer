@@ -258,6 +258,11 @@ void lock_drop_lane(uint32_t lane)
     uint32_t i = 0;
     while (i < plk_n) { if (plk[i].lane == lane) { plk[i] = plk[plk_n - 1u]; plk_n = (uint16_t)(plk_n - 1u); } else i++; }
 }
+void lock_copy(uint32_t lane, uint32_t n)
+{
+    uint32_t i, m = plk_n;
+    for (i = 0; i < m; i++) if (plk[i].lane == lane && plk[i].step < n) lock_set(lane, plk[i].step + n, plk[i].p, plk[i].v);
+}
 uint32_t lock_count(void) { return plk_n; }
 uint32_t lock_take(uint32_t lane, uint32_t step, uint8_t *p, uint8_t *v, uint32_t max)   /* render: a note's */
 {
@@ -477,6 +482,15 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
                 if (i < NLANE) for (l = 0; l < sizeof g; l++) mut_gen[i][l] = g[l];
                 n -= 1u + sizeof mut_gen[0];
             }
+        }
+    }
+    for (l = 0; l < NLANE; l++) {                       /* (the classics, gone: as the machines' nearest, the lanes' and scenes') */
+        uint32_t sc, k;
+        mach_unclassic(lanes[l].snd);
+        for (sc = 0; sc < NSCENE; sc++) {
+            uint8_t q[NS];
+            for (k = 0; k < NS; k++) q[k] = k < KSND ? kscenes[sc].snd[l][k] : lanes[l].snd[k];
+            if (mach_unclassic(q)) for (k = 0; k < KSND; k++) kscenes[sc].snd[l][k] = q[k];
         }
     }
     pat_cur = (uint8_t)(head[4] % NPAT);

@@ -30,7 +30,11 @@
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
 enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_GRAINS, GP_GPITCH, GP_STUTTER,
        GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
+#ifdef RECESS
+enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_DICE, HP_FREE, HP_N };   /* HOME's pages (RECESS: DICE) */
+#else
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_FREE, HP_N };   /* HOME's pages */
+#endif
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 #ifdef RECESS
 enum { KP_STEP, KP_MORE, KP_TRIG, KP_LANE, KP_N };                      /* (RECESS: TRIG, a step's condition and retrig) */
@@ -58,6 +62,7 @@ static void rcs_glo_pump(void);
 static void rcs_glo_later(void);
 static void rcs_macros(void);
 static void rcs_gen_page(void);
+static void rcs_dice_page(void);
 #endif
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
@@ -935,6 +940,7 @@ static void paint_home(void)
     else if (page == HP_PERFORM) paint_perform();
     else if (page == HP_SCENES) paint_scenes();
     else if (page == HP_GENERATE) rcs_gen_page();
+    else if (page == HP_DICE) rcs_dice_page();
     else rcs_macros();
     return;
 #endif
@@ -1203,7 +1209,7 @@ static void paint_kit_seq(void)
     } else {
         names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
         num(vals[0], len, 0);
-        num(vals[1], tr->div < 1u ? 1u : tr->div, 0);
+        div_name(tr->div, vals[1]);
         cat(vals[2], DEST_NAME[tr->dest & 3u]);
         cat(vals[3], tr->mute ? "ON" : "OFF");
     }
@@ -1274,7 +1280,7 @@ static void paint_seq(void)
         } else if (page == SP_TRACK) {
             names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
             num(vals[0], len, 0);
-            num(vals[1], tr->div < 1u ? 1u : tr->div, 0);
+            div_name(tr->div, vals[1]);
             cat(vals[2], DEST_NAME[tr->dest & 3u]);
             cat(vals[3], tr->mute ? "ON" : "OFF");
         } else {
@@ -2662,15 +2668,24 @@ static void paint_glo(void)
         say_wrap(4, 100, "GLO AGAIN: MIDI, LINK, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
+#ifdef RECESS
+            say(6, 130, "CLEAR EVERY PATTERN, SOUND AND SONG?", C3);   /* (RECESS: the whole set, as new) */
+            say(6, 141, "SEL: YES. THE SAVED SETS STAY.", C3);
+#else
             say(6, 130, glo_pick == 1u ? "START A PLAIN SET: TRACK 1 AS WRITTEN?" : "LOAD THE DEMO SET: 4 TRACKS?", C3);
             say(6, 141, "SEL: YES. UNSAVED CHANGES GO.", C3);
+#endif
         } else {
             char b[40], *q = cat(b, "BUILT "), d[] = __DATE__;
             uint32_t i;
             for (i = 0; d[i]; i++) if (d[i] >= 'a' && d[i] <= 'z') d[i] = (char)(d[i] - 32);   /* (the font: capitals) */
             q = cat(cat(q, d), " ");
             cat(q, __TIME__);
+#ifdef RECESS
+            say(4, 130, "PRESETS: START FRESH (ALL OF IT CLEARED)", C1);
+#else
             say(4, 130, "PRESETS: A PLAIN SET, OR THE DEMO", C1);
+#endif
             say(4, 150, b, C1);
             {                                           /* the load: the sound's share of its time, and if it has eased */
                 static const char *const EASED[4] = {"", ". EASED: SWARMS THINNER", ". EASED: 8 AT MOST", ". EASED: 6 AT MOST"};
@@ -2740,7 +2755,15 @@ static void paint_sel(void)
     uint32_t n = 0, i;
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
     if (sec == S_SEQ && on_kit()) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE LANE 1-8"; }
+#ifdef RECESS
+    else if (sec == S_HOME && page == HP_DICE) { r[n++] = "BLACK KEY"; r[n++] = "ROLL LANE 9-16"; }
+#endif
     else if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
+    if ((sec == S_SEQ && page == (on_kit() ? (uint32_t)KP_LANE : (uint32_t)SP_TRACK))
+#ifdef RECESS
+        || (sec == S_HOME && page == HP_TRACKS)
+#endif
+       ) { r[n++] = "STEPS KNOB"; r[n++] = "TWICE AS LONG; LEFT: HALF"; }
     if (sec == S_HOME && page == HP_GENERATE) { r[n++] = "NOTHING"; r[n++] = "LET GO: BUILD THE TRACKS"; }
     if (sec == S_ENV && !on_kit() && sel < NTRACK) {
         r[n++] = "PRESETS"; r[n++] = env_is_morph() ? "DICE AN OTHER, LEFT: BACK" : "DICE THIS PAGE, LEFT: BACK";
@@ -3470,7 +3493,7 @@ static void kit_knob(uint32_t k, int32_t arg)          /* SEQ on the drum machin
     if (page >= KP_N) page = KP_STEP;
     if (page == KP_LANE) {
         if (k == 0u) { tr->len = (uint8_t)clampi((int32_t)track_len(t) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(t)) step_page = (track_len(t) - 1u) / 16u; }
-        else if (k == 1u) tr->div = (uint8_t)clampi((int32_t)tr->div + arg, 1, 8);
+        else if (k == 1u) tr->div = (uint8_t)div_code((uint32_t)clampi((int32_t)div_pos(tr->div) + arg, 0, DIV_N - 1u));
         else if (k == 2u) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
         else tr->mute = arg > 0;
     } else {
@@ -3506,10 +3529,38 @@ static void kit_knob(uint32_t k, int32_t arg)          /* SEQ on the drum machin
     seq_preview();
 }
 
+static void steps_twice(int32_t arg)                    /* SEL + STEPS: twice as long, the steps copied after; left: half */
+{
+    static uint32_t last_ms;
+    uint32_t now = H->ms(), t = ed(), n = track_len(t), m;
+    char b[48];
+    sel_used = 1u;
+    if (now - last_ms < 300u) return;                   /* (a turn's clicks: once) */
+    last_ms = now;
+    seq_keep(t);
+    if (arg > 0) {
+        if (n * 2u > MAXSTEP) { num(cat(b, "AT MOST "), MAXSTEP, 0); cat(b, " STEPS"); toast(b); return; }
+        seq_twice(t);
+        cat(num(cat(num(b, n * 2u, 0), " STEPS: THE "), n, 0), " COPIED AFTER");
+    } else {
+        m = n / 2u ? n / 2u : 1u;
+        TR(t)->len = (uint8_t)m;
+        cat(num(b, m, 0), " STEPS (THE REST KEPT, UNHEARD)");
+    }
+    if (step_page * 16u >= track_len(t)) step_page = (track_len(t) - 1u) / 16u;
+    seq_preview();
+    toast(b);
+    dirty = 1u;
+}
+
 static void knob(uint32_t k, int32_t arg)
 {
     track_t *tr = TR(ed());
     if (lfo_held) { route_knob(k, arg); dirty = 1u; return; }
+    if (sel_held && k == 0u && sec == S_SEQ && page == (on_kit() ? (uint32_t)KP_LANE : (uint32_t)SP_TRACK)) { steps_twice(arg); return; }
+#ifdef RECESS
+    if (sel_held && k == 0u && sec == S_HOME && page == HP_TRACKS) { steps_twice(arg); return; }   /* (the grid's STEPS too) */
+#endif
     if (sel_held) { arg *= 10; sel_used = 1u; }        /* SEL: ten at a time */
     switch (sec) {
     case S_HOME: {
@@ -3588,7 +3639,7 @@ static void knob(uint32_t k, int32_t arg)
             held_turned |= held_steps;
         } else if (page == SP_TRACK) {
             if (k == 0u) { tr->len = (uint8_t)clampi((int32_t)track_len(ed()) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(ed())) step_page = (track_len(ed()) - 1u) / 16u; }
-            else if (k == 1u) tr->div = (uint8_t)clampi((int32_t)tr->div + arg, 1, 8);
+            else if (k == 1u) tr->div = (uint8_t)div_code((uint32_t)clampi((int32_t)div_pos(tr->div) + arg, 0, DIV_N - 1u));
             else if (k == 2u) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
             else tr->mute = arg > 0;
         } else if (k == 0u) set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
@@ -3641,7 +3692,7 @@ static void knob(uint32_t k, int32_t arg)
         int32_t v;
         if (i >= NS) break;
 #ifdef RECESS
-        if (i == D_DRUM) {                              /* (the machines first, then the classics; a machine: its first sound) */
+        if (i == D_DRUM) {                              /* (the machines; one: its first sound) */
             uint32_t was = tr->snd[D_DRUM], nd = drum_step(was, arg);
             if (nd != was) {
                 tr->snd[D_DRUM] = (uint8_t)nd;
@@ -3907,7 +3958,11 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         else set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);   /* SEL: the view */
         break;
     case S_GLO:
+#ifdef RECESS
+        if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 1);   /* (RECESS: START FRESH) */
+#else
         if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2);
+#endif
         else if (page == GP_SKIN) ui_skin_set(wrap((int32_t)skin + arg, NSKIN), pulse);
         break;
     case S_ENV: {                                       /* a factory sound for the chosen track, or a kit (the drum machine, here) */
@@ -4159,8 +4214,14 @@ static void button(uint32_t id, int down)
             }
             if (sec == S_GLO && page == 0u && glo_pick && !sel_used) {   /* a new set, as PRESETS chose */
                 seq_stop();
+#ifdef RECESS
+                seq_fresh(0);                           /* (every pattern, sound, module, the song, the scenes: as new) */
+                lane = 0; held_steps = 0;
+                toast("A FRESH START: ALL OF IT CLEARED");
+#else
                 if (glo_pick == 1u) seq_plain(); else seq_demo();
                 toast(glo_pick == 1u ? "A PLAIN SET: TRACK 1 AS WRITTEN" : "THE DEMO SET");
+#endif
                 glo_pick = 0; sel = 0; cursor = 0; step_page = 0;
             }
             if (sec == S_SEQ && rec_on && !sel_used) {     /* step record: a rest, and on (the drum machine: on) */

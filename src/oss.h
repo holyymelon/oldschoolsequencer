@@ -394,6 +394,8 @@ extern const char *const GEN_STYLE[4];
 #define GEN_ST rcs.spare[0]                             /* (GENERATE's STYLE, DENSITY, WILD: kept with the set) */
 #define GEN_DEN rcs.spare[1]
 #define GEN_WILD rcs.spare[2]
+#define DICE_OFF rcs.spare[3]                           /* (HOME > DICE: what it leaves, 1 steps, 2 modules, 4 FX; WILD / 5 above) */
+uint32_t rcs_dice_lane(uint32_t l, uint32_t what, uint32_t wild);   /* main loop: a lane rolled (1 steps, 2 modules, 4 FX); what it did */
 void bus_block(float *l, float *r, uint32_t n);         /* render: the lanes' sum, the drum bus (recess/rcs_fx.c) */
 void pump_block(uint32_t n);                            /* render: each lane's PUMP for this block (oss_voice.c) */
 extern float pumpg[NSEQ];
@@ -412,6 +414,7 @@ extern const char *const RT_NAME[8];
 typedef struct { uint8_t lane, step, p, v; } lock_t;
 int lock_set(uint32_t lane, uint32_t step, uint32_t p, int32_t v);   /* main loop: v < 0 removes it; -1 full */
 int32_t lock_val(uint32_t lane, uint32_t step, uint32_t p);         /* -1: none */
+void lock_copy(uint32_t lane, uint32_t n);              /* main loop: steps 0..n-1's locks onto n..2n-1 (EXPAND) */
 uint32_t lock_any(uint32_t lane, uint32_t step);
 void lock_drop_lane(uint32_t lane);
 uint32_t lock_take(uint32_t lane, uint32_t step, uint8_t *p, uint8_t *v, uint32_t max);   /* render */
@@ -465,6 +468,14 @@ int slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type);   /* type 0
                                                          * room (a lane: the kit's pool is full) */
 int slot_add(uint32_t t, uint32_t kind);                /* the stack's first empty slot, a default type; -1 full */
 uint32_t track_len(uint32_t t);
+void seq_twice(uint32_t t);                             /* main loop: twice as long, its steps (and a lane's locks) copied after */
+/* a track's (or lane's) DIVIDER: 1-8 (16ths a step), or under 1: 0x81 1/2, 0x82 2/3, 0x83 1/3, 0x84 1/4 (steps faster
+ * than the 16ths). On the knob, in order: 1/4, 1/3, 1/2, 2/3, 1 .. 8 (div_pos) */
+#define DIV_N 12u
+uint32_t div_pos(uint32_t code);
+uint32_t div_code(uint32_t pos);
+void div_ratio(uint32_t code, uint32_t *ticks, uint32_t *steps);   /* steps in so many 16ths */
+char *div_name(uint32_t code, char *b);
 
 /* ---- the drum machine: one a set, on any track (it plays its 8 lanes, not its own stacks). A lane is a sequence of
  * its own (NTRACK + lane: steps, length, divider, mute, a DRUMS sound) whose modules come from a pool of NKIT the
@@ -495,6 +506,7 @@ uint32_t mach_preset_of(uint32_t code);                 /* a sound's S_PRESET: w
                                                          * first 128: MP_BASE + it; past them, 64 + (it - 128): RECESS has no
                                                          * sounds of your own there */
 uint32_t mach_nkits(void);
+uint32_t mach_unclassic(uint8_t *snd);                  /* a classic drum as the machines' nearest sound (1: it was one) */
 const char *mach_kit_name(uint32_t k);
 void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd);
 const char *lane_label(uint32_t l, char *b);            /* a lane's name on the grid: its sound's, short */

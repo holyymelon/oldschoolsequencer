@@ -520,16 +520,17 @@ int main(int argc, char **argv)
     run_ms(3000.0);
     {
         int32_t dry, bus;
-        kit_load(0, 0);                                 /* (the 808 kit from here: these were written for it) */
+        double edry, ebus;
+        kit_load(0, 0);                                 /* (the machines' first kit from here) */
         run_ms(500.0);
-        peak = 0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); dry = peak;
+        peak = 0; esum = 0.0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); dry = peak; edry = esum;
         run_ms(2500.0);
         btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 3u)) btn(HB_BTN_GLO);   /* (GLO > BUS: the KEY's place) */
         enc(HB_ENC_KNOB1, 100); enc(HB_ENC_KNOB3, -30);
         CHECK(rcs.comp == 100u && rcs.attack == 0u, "GLO > BUS: COMPRESS 100, ATTACK 0");
         M.draw(1); shot("bus");
-        peak = 0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); bus = peak;
-        CHECK(bus < dry * 85 / 100, "compressed: the peak down (%d from %d)", bus, dry);
+        peak = 0; esum = 0.0; voice_lane_hit(0, 48, 127); voice_lane_hit(1, 48, 127); run_ms(200.0); bus = peak; ebus = esum;
+        CHECK(ebus < edry * 0.6, "compressed: the loudness down (%.0f%% of it; the peak %d from %d)", ebus * 100.0 / edry, bus, dry);
         rcs.comp = 0; rcs.attack = 30;
     }
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);   /* (GLO > PUMP: the SHIMMER's place) */
@@ -644,8 +645,8 @@ int main(int argc, char **argv)
     M.draw(1); shot("generated");
 
     /* 21. MACROS: every lane (MACROS on) at once; REC writes them; a lane with MACROS off untouched */
-    while (ui_where() != 6u) btn(HB_BTN_HOME);
-    CHECK(ui_where() == 6u, "HOME > MACROS (%x)", ui_where());
+    while (ui_where() != 7u) btn(HB_BTN_HOME);
+    CHECK(ui_where() == 7u, "HOME > MACROS (%x)", ui_where());
     for (l = 0; l < NLANE; l++) { lanes[l].len = 16u; for (s = 0; s < MAXSTEP; s++) { lanes[l].note[s] = REST; lanes[l].cond[s] = lanes[l].rtrig[s] = 0; } lock_drop_lane(l); }
     for (l = 0; l < NLANE; l++) while (stack_used(LN(l), KIND_FX)) slot_type(LN(l), KIND_FX, 0, 0);
     seq_preview();
@@ -1190,6 +1191,129 @@ int main(int argc, char **argv)
         bdown(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); bup(HB_BTN_SEL);
         CHECK(!slot_of(LN(5), KIND_FX, 1)->type && kit_used() == NKIT && !memcmp(was, slot_of(LN(5), KIND_FX, 0)->p, 8),
               "an empty FX, the pool full: nothing taken, nothing else rolled");
+    }
+
+    /* 34. GLO > SETTINGS: START FRESH (the saved sets stay); the classics gone (the machines' kits only, an old set's
+     * classic lanes as the machines' nearest); DIVIDER under 1 (1/2, 2/3, 1/3, 1/4: so many more hits, evenly);
+     * SEL + STEPS: twice as long, the steps (conditions, retrigs, locks) copied after, left: half; HOME > DICE */
+    {
+        uint32_t l, s, d, ok, n1, n2, h, i, k;
+        uint8_t q[NS];
+        char nm[24];
+        if (running) btn(HB_BTN_PLAY);
+        lanes[3].snd[D_DRUM] = DR_COWBELL; lanes[3].snd[S_LEVEL] = 77u; lanes[3].note[2] = 48u;
+        CHECK(set_save(2) == 0, "set 3 kept, a classic COWBELL on lane 4");
+        btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 0u)) btn(HB_BTN_GLO);
+        enc(HB_ENC_PRESETS, 1);
+        M.draw(1); shot("fresh");
+        btn(HB_BTN_SEL);
+        for (l = 0, ok = 1; l < NLANE; l++) for (s = 0; s < MAXSTEP; s++) ok &= lanes[l].note[s] > 127u;
+        CHECK(ok && !rsong_n && lanes[3].snd[D_DRUM] >= DR_MHATS && kit_used() <= NLANE * 2u && set_used(2),
+              "START FRESH: every lane empty, no song, the machines' first kit; set 3 still kept (%u)", kit_used());
+        CHECK(kit_count() == mach_nkits(), "the kits: the machines' only (%u)", kit_count());
+        for (d = DR_MHATS, ok = 1; d < DR_MHATS + NMACH; d++) ok &= drum_step(d, -1) >= DR_MHATS && drum_step(d, 1) >= DR_MHATS;
+        CHECK(ok && drum_step(DR_MHATS, -1) == DR_MHATS, "DRUM: the machines only");
+        for (d = 0, ok = 1; d < DR_MHATS; d++) {
+            for (k = 0; k < NS; k++) q[k] = lanes[0].snd[k];
+            q[D_DRUM] = (uint8_t)d; q[S_LEVEL] = 55u;
+            ok &= mach_unclassic(q) && q[D_DRUM] >= DR_MHATS && q[S_LEVEL] == 55u && (d == DR_HAT || mach_preset_of(q[S_PRESET]) != 0u);
+        }
+        CHECK(ok, "every classic: a machine's sound of its name, the mix kept");
+        CHECK(set_load(2) == 0 && lanes[3].snd[D_DRUM] >= DR_MHATS && lanes[3].snd[S_LEVEL] == 77u && lanes[3].note[2] == 48u
+              && !strcmp(mach_preset_name(mach_preset_of(lanes[3].snd[S_PRESET])), "COWBELL"),
+              "set 3 loaded: the classic COWBELL now the machines' COWBELL, its level and steps kept");
+        btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 0u)) btn(HB_BTN_GLO);
+        enc(HB_ENC_PRESETS, 1); btn(HB_BTN_SEL);
+
+        /* DIVIDER: lane 1 all 16 on; the hits in 4 s at 1, then each under 1 */
+        for (s = 0; s < 16u; s++) { lanes[0].note[s] = 48u; lanes[0].vel[s] = 100u; lanes[0].gate[s] = 2u; }
+        seq_preview();
+        btn(HB_BTN_PLAY); run_ms(500.0);
+        h = heard_n; run_ms(4000.0); n1 = heard_since(h, LN(0));
+        {
+            static const uint8_t CODE[4] = {0x81, 0x82, 0x83, 0x84};
+            static const float WANT[4] = {2.0f, 1.5f, 3.0f, 4.0f};
+            for (i = 0; i < 4u; i++) {
+                uint32_t g, a, b, j, m, spread = 0;
+                lanes[0].div = CODE[i];
+                run_ms(2500.0);                         /* (the lane's next pass: the new DIVIDER) */
+                h = heard_n; run_ms(4000.0); n2 = heard_since(h, LN(0));
+                for (j = h, g = 0, a = 0, m = 0xFFFFFFFFu; j < heard_n; j++)   /* (the gaps: even) */
+                    if (heard_log[j % NHEARD_LOG].t == LN(0)) {
+                        b = heard_log[j % NHEARD_LOG].at;
+                        if (g) { uint32_t dd = b - a; if (dd < m) m = dd; if (dd > spread) spread = dd; }
+                        a = b; g++;
+                    }
+                CHECK((float)n2 > (float)n1 * WANT[i] * 0.92f && (float)n2 < (float)n1 * WANT[i] * 1.08f && spread - m <= 16u,                 /* (a block of 16: when it was given) */
+                      "DIVIDER %s: %.2f x the hits (%u, %u), evenly (%u..%u samples)", div_name(CODE[i], nm), (double)n2 / n1, n1, n2, m, spread);
+            }
+        }
+        btn(HB_BTN_PLAY);
+        lanes[0].div = 1u;
+        CHECK(div_code(div_pos(0x83)) == 0x83 && div_code(0) == 0x84 && div_pos(1) == 4u && div_pos(8) == DIV_N - 1u, "the DIVIDER's 12 places");
+
+        /* EXPAND: SEL + STEPS on the grid */
+        btn(HB_BTN_HOME); while (ui_where() != 0u) btn(HB_BTN_HOME);
+        enc(HB_ENC_ALGORITHM, -40);
+        for (s = 0; s < MAXSTEP; s++) lanes[0].note[s] = REST;
+        lanes[0].note[0] = 48u; lanes[0].note[5] = 50u; lanes[0].vel[5] = 77u; lanes[0].cond[5] = CD_NOTFIRST; lanes[0].rtrig[5] = (uint8_t)(2u | 5u << 3);
+        lanes[0].len = 16u;
+        lock_set(0, 5, S_LEVEL, 33);
+        bdown(HB_BTN_SEL); enc(HB_ENC_KNOB1, 1); bup(HB_BTN_SEL);
+        CHECK(lanes[0].len == 32u && lanes[0].note[16] == 48u && lanes[0].note[21] == 50u && lanes[0].vel[21] == 77u
+              && lanes[0].cond[21] == CD_NOTFIRST && lanes[0].rtrig[21] == lanes[0].rtrig[5] && lock_val(0, 21, S_LEVEL) == 33,
+              "SEL + STEPS right: 32 steps, the 16 copied after (note, velocity, condition, retrig, lock) (%u)", lanes[0].len);
+        M.draw(1); shot("expand");
+        run_ms(400.0);
+        bdown(HB_BTN_SEL); enc(HB_ENC_KNOB1, 1); bup(HB_BTN_SEL);
+        CHECK(lanes[0].len == 64u && lanes[0].note[53] == 50u, "again: 64 (%u)", lanes[0].len);
+        run_ms(400.0);
+        bdown(HB_BTN_SEL); enc(HB_ENC_KNOB1, 1); bup(HB_BTN_SEL);
+        CHECK(lanes[0].len == 64u, "at 64: no further");
+        run_ms(400.0);
+        bdown(HB_BTN_SEL); enc(HB_ENC_KNOB1, -1); bup(HB_BTN_SEL);
+        CHECK(lanes[0].len == 32u, "left: half (%u)", lanes[0].len);
+        run_ms(400.0);
+        bdown(HB_BTN_SEL); enc(HB_ENC_KNOB1, -3); enc(HB_ENC_KNOB1, -3); bup(HB_BTN_SEL);
+        CHECK(lanes[0].len == 16u, "a turn's clicks: once (%u)", lanes[0].len);
+        enc(HB_ENC_KNOB1, 1);
+        CHECK(lanes[0].len == 17u, "STEPS alone: one at a time, as ever (%u)", lanes[0].len);
+        lanes[0].len = 16u;
+
+        /* HOME > DICE */
+        while (ui_where() != 6u) btn(HB_BTN_HOME);
+        CHECK(ui_where() == 6u, "HOME > DICE (%x)", ui_where());
+        mach_defaults(lanes[8].snd, DR_MBASS);
+        set.key_root = 2u; set.mood = 0;
+        {
+            uint8_t was[MAXSTEP], was8[MAXSTEP];
+            uint32_t pcs = pcs_of(2u, 0), bad = 0, hits = 0;
+            for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
+            tap(BK[0]);
+            CHECK(lanes[0].note[0] <= 127u && memcmp(was, lanes[0].note, MAXSTEP) && lanes[0].mute == 0u && ui_edit() == LN(0),
+                  "black key 1: lane 1's steps rolled (a kick on the one), not muted, chosen");
+            M.draw(1); shot("dice");
+            enc(HB_ENC_PRESETS, -1);
+            CHECK(!memcmp(was, lanes[0].note, MAXSTEP), "PRESETS left: back as it was");
+            enc(HB_ENC_PRESETS, 1);
+            CHECK(memcmp(was, lanes[0].note, MAXSTEP) != 0, "PRESETS right: the lane again");
+            for (i = 0; i < 20u; i++) {                 /* SEL + black key 1: lane 9, a BASS: its notes in D major */
+                bdown(HB_BTN_SEL); tap(BK[0]); bup(HB_BTN_SEL);
+                for (s = 0; s < 16u; s++) if (lanes[8].note[s] <= 127u) { hits++; bad += !(pcs >> (lanes[8].note[s] % 12u) & 1u); }
+            }
+            CHECK(!bad && hits > 40u && slot_of(LN(8), KIND_FX, 0)->type, "SEL + black key: lane 9's BASS notes all in D major (%u of %u off), an FX",
+                  bad, hits);
+            for (s = 0; s < MAXSTEP; s++) was8[s] = lanes[8].note[s];
+            enc(HB_ENC_KNOB1, -1);
+            CHECK(DICE_OFF & 1u, "STEPS knob: OFF");
+            bdown(HB_BTN_SEL); tap(BK[0]); bup(HB_BTN_SEL);
+            CHECK(!memcmp(was8, lanes[8].note, MAXSTEP), "STEPS OFF: its steps kept");
+            enc(HB_ENC_KNOB1, 1);
+            enc(HB_ENC_KNOB4, 20);
+            CHECK(!(DICE_OFF & 1u) && (DICE_OFF >> 3) == 20u, "STEPS on, WILD 100%%");
+            for (i = 0, k = 0; i < 20u; i++) { tap(BK[4]); for (s = 0; s < 16u; s++) k += lanes[4].rtrig[s] != 0u || lanes[4].cond[s] != 0u; }
+            CHECK(k > 0u, "WILD: retrigs, conditions (%u)", k);
+        }
     }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }

@@ -227,7 +227,7 @@ int dest_range(uint32_t d, int32_t *lo, int32_t *hi)
     }
     case 2:
         if (c == 0u) { *lo = 1; *hi = MAXSTEP; }
-        else if (c == 1u) { *lo = 1; *hi = 8; }
+        else if (c == 1u) { *lo = 0; *hi = DIV_N - 1; }   /* (the DIVIDER's places on its knob: 1/4 .. 8) */
         else { *lo = 0; *hi = 1; }
         return 1;
     case 3:
@@ -261,7 +261,7 @@ int32_t dest_set(uint32_t d)
         if (c == DP_EVERY) return s->every < 1u ? 1 : s->every;
         return s->chance;
     }
-    case 2: return c == 0u ? (int32_t)track_len(b) : c == 1u ? (TR(b)->div < 1u ? 1 : TR(b)->div) : TR(b)->mute != 0;
+    case 2: return c == 0u ? (int32_t)track_len(b) : c == 1u ? (int32_t)div_pos(TR(b)->div) : TR(b)->mute != 0;
     case 3: return c == 0u ? set.tempo : set.swing;
     case 4: return TR((d >> 6) & 63u)->snd[d & 63u];
     case 5: return mod_get(b, c);

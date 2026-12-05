@@ -16,6 +16,7 @@
 
 static uint8_t rfx_held, rfx_used, rfill_k = 0xFFu, rsolo_on, rsolo_now, rkey_lane[27];
 static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg);
+static void rcs_dice_roll(uint32_t l);
 static void rcs_lock_knob(uint32_t k, int32_t arg);
 static void rcs_glo_knob(uint32_t k, int32_t arg);
 static void rcs_macro_knob(uint32_t k, int32_t arg);
@@ -106,7 +107,7 @@ static void rcs_grid(void)
         if (n > 1u) for (s = 0; s < n; s++) box(221 + (int32_t)s * 4, y + 3, 3, 3, s == pg ? C0 : C1);   /* its pages */
     }
     num(vals[0], track_len(ed()), 0);
-    num(vals[1], ch->div < 1u ? 1u : ch->div, 0);
+    div_name(ch->div, vals[1]);
     sound_value(E_DRUMS, S_LEVEL, ch->snd[S_LEVEL], vals[2]);
     sound_value(E_DRUMS, D_TUNE, ch->snd[D_TUNE], vals[3]);
     knob_row(KNOB_Y, N, values);
@@ -120,7 +121,7 @@ static void rcs_knob(uint32_t k, int32_t arg)           /* the grid's knobs: the
         tr->len = (uint8_t)clampi((int32_t)track_len(ed()) + arg, 1, MAXSTEP);
         if (step_page * 16u >= rcs_maxlen()) step_page = (rcs_maxlen() - 1u) / 16u;
         seq_preview();
-    } else if (k == 1u) tr->div = (uint8_t)clampi((int32_t)(tr->div < 1u ? 1u : tr->div) + arg, 1, 8);
+    } else if (k == 1u) tr->div = (uint8_t)div_code((uint32_t)clampi((int32_t)div_pos(tr->div) + arg, 0, DIV_N - 1u));
     else if (k == 2u) tr->snd[S_LEVEL] = (uint8_t)clampi((int32_t)tr->snd[S_LEVEL] + arg, 0, 127);
     else tr->snd[D_TUNE] = (uint8_t)clampi((int32_t)tr->snd[D_TUNE] + arg, 0, 127);
     dirty = 1u;
@@ -228,6 +229,12 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
     if (b == 10) { if (sec != S_HOME) go(S_HOME); page = HP_SONG; key_role[k] = KR_PICK; dirty = 1u; return 1; }
     if (w >= 0 && k < 27u && IS_NOTES(lanes[lane % NLANE].snd[D_DRUM]) && !rpads && !rfx_held && sec != S_HOME && sec != S_SEQ
         && sec != S_GLO && sec != S_ENV) { bass_key(k, (uint32_t)w, vel); return 1; }
+    if (b >= 0 && b < 8 && sec == S_HOME && page == HP_DICE) {   /* DICE: that lane rolled (SEL: 9-16) */
+        if (sel_held) sel_used = 1u;
+        rcs_dice_roll((uint32_t)b + (sel_held ? 8u : 0u));
+        key_role[k] = KR_PICK;
+        return 1;
+    }
     if (b >= 0 && b < 8 && (sec == S_HOME || sec == S_SEQ) && !(sec == S_HOME && page == HP_SCENES)) {
         uint32_t l = (uint32_t)b + (sel_held ? 8u : 0u), now = rfx_held || !running;
         char t[48], nm[16], *p;
@@ -296,6 +303,10 @@ static uint32_t rcs_led(uint32_t k)                     /* a key's light; 0xFF: 
     if (b == 8) return FILLING ? 1u : (uint8_t)(fill_req - fill_seen) ? blink : 2u;
     if (b == 9) return rpads ? 1u : 2u;
     if (b == 10) return sec == S_HOME && page == HP_SONG ? 1u : 2u;
+    if (b >= 0 && b < 8 && sec == S_HOME && page == HP_DICE) {   /* (DICE: the lane rolled last, lit) */
+        uint32_t l = (uint32_t)b + (sel_held ? 8u : 0u);
+        return l == lane % NLANE ? 1u : now_gate[NTRACK + l] ? 1u : 2u;
+    }
     if (b >= 0 && b < 8 && (sec == S_HOME || sec == S_SEQ) && !(sec == S_HOME && page == HP_SCENES)) {
         uint32_t l = (uint32_t)b + (sel_held ? 8u : 0u);
         if (rcs_queued(l)) return blink;
@@ -472,9 +483,23 @@ static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's con
     }
     if (kind == HB_EV_BTN_DOWN && id == HB_BTN_OCT_DOWN && pats && sel_held) { rclr_ms = H->ms() | 1u; sel_used = 1u; return 1; }
     if (kind == HB_EV_BTN_UP && id == HB_BTN_OCT_DOWN && pats && rclr_ms) { rclr_ms = 0; toast("HOLD A SECOND TO CLEAR IT"); return 1; }
+    if (kind == HB_EV_ENC && id == HB_ENC_PRESETS && sec == S_HOME && page == HP_DICE && !sel_held && !lfo_held) {
+        if (arg > 0) rcs_dice_roll(lane % NLANE);       /* PRESETS: right, the lane again; left, back as it was */
+        else if (seq_undo() >= 0) toast("BACK AS IT WAS (LEFT AGAIN: THE ROLL)");
+        else toast("NOTHING TO GO BACK TO");
+        dirty = 1u;
+        return 1;
+    }
     if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_HOME && !sel_held && !lfo_held) {
         if (page == HP_ORACLE) { rcs_pat_knob(id - HB_ENC_KNOB1, arg); return 1; }
         if (page == HP_SONG) { rcs_song_knob(id - HB_ENC_KNOB1, arg); return 1; }
+        if (page == HP_DICE) {
+            uint32_t k = id - HB_ENC_KNOB1, w = DICE_OFF >> 3;
+            if (k < 3u) { if ((arg > 0) == !!(DICE_OFF >> k & 1u)) DICE_OFF = (uint8_t)(DICE_OFF ^ 1u << k); }   /* (right: on) */
+            else DICE_OFF = (uint8_t)((DICE_OFF & 7u) | (uint32_t)clampi((int32_t)w + arg, 0, 20) << 3);
+            dirty = 1u;
+            return 1;
+        }
         if (page == HP_GENERATE) {
             uint32_t k = id - HB_ENC_KNOB1;
             if (k == 0u) GEN_ST = (uint8_t)clampi((int32_t)GEN_ST + arg, 0, 3);
@@ -681,6 +706,57 @@ static void rcs_macro_knob(uint32_t k, int32_t arg)
             else lock_set(l, st, S_CRUSH, clampi(ln->snd[S_CRUSH] + rcs.mcrush, 0, 127));
         }
     dirty = 1u;
+}
+
+/* ---- HOME > DICE: a lane at a time ---- */
+static void rcs_dice_roll(uint32_t l)
+{
+    uint32_t what = ~DICE_OFF & 7u, did;
+    char b[56], nm[16], *p;
+    l %= NLANE;
+    if (!what) { toast("DICE: STEPS, MODULES, FX ALL OFF"); return; }
+    if (lane % NLANE != l) choose_lane(l);
+    seq_keep(NTRACK + l);                               /* (PRESETS left: back) */
+    did = rcs_dice_lane(l, what, (DICE_OFF >> 3) * 5u);
+    p = cat(cat(num(cat(b, "LANE "), l + 1u, 0), " "), drum_of(l, nm));
+    p = cat(p, ":");
+    if (did & 1u) p = cat(p, " STEPS");
+    if (did & 2u) p = cat(p, " MODULES");
+    if (did & 4u) p = cat(p, " FX");
+    if (!did) cat(p, " NOTHING TO ROLL");
+    toast(b);
+    dirty = 1u;
+}
+
+static void rcs_dice_page(void)
+{
+    static const char *const F[] = {"BLACK", "ROLL", "PRESETS", "AGAIN/BACK"};
+    static const char *const N[4] = {"STEPS", "MODULES", "FX", "WILD"};
+    char vals[4][24], nm[16];
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t l, s, k;
+    header("HOME > DICE");
+    pagedots(14, HP_N, page);
+    say_wrap(4, 30, "A BLACK KEY ROLLS ITS LANE (SEL: LANES 9-16) BY WHAT PLAYS ON IT: A KICK ON THE BEATS, HATS ON THE 8THS, "
+                    "BASS AND VOX IN GLO > KEY. THE SOUND STAYS. PRESETS RIGHT: THE LANE AGAIN; LEFT: BACK.", C1, 38);
+    l = lane % NLANE;
+    cat(cat(num(cat(vals[3], "LANE "), l + 1u, 0), " "), drum_of(l, nm));
+    say(4, 100, vals[3], C0);
+    for (s = 0; s < 16u; s++) {                         /* (its first 16 steps) */
+        k = disp[NTRACK + l][s].kind;
+        box(4 + (int32_t)s * 14 + (int32_t)(s / 4u) * 3, 112, 12, 8,
+            s >= track_len(NTRACK + l) ? C3 : k == K_WRITTEN || k == K_CHANGED || k == K_ADDED ? C0 : C2);
+    }
+    for (l = 0; l < NLANE; l++)                         /* (every lane, small) */
+        for (s = 0; s < 16u; s++) {
+            k = disp[NTRACK + l][s].kind;
+            box(4 + (int32_t)s * 14 + (int32_t)(s / 4u) * 3, 126 + (int32_t)l * 4, 12, 3,
+                s >= track_len(NTRACK + l) ? C3 : k == K_WRITTEN || k == K_CHANGED || k == K_ADDED ? (l == lane % NLANE ? C0 : C1) : C2);
+        }
+    for (k = 0; k < 3u; k++) cat(vals[k], DICE_OFF >> k & 1u ? "OFF" : "ON");
+    vals[3][0] = 0; cat(num(vals[3], (DICE_OFF >> 3) * 5u, 0), "%");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
 }
 
 /* ---- step 6: HOME > GENERATE ---- */

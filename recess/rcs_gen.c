@@ -80,4 +80,75 @@ void rcs_generate(uint32_t style, uint32_t density, uint32_t wild)
     seq_lanes_top();
     seq_preview();
 }
+
+/* ---- DICE (HOME > DICE): a lane's steps anew by what plays on it (a kick on the beats, a snare on 2 and 4, hats on
+ * the 8ths, a crash on the one ...; BASS and VOX their notes in GLO > KEY, a slide and an accent here and there), WILD
+ * further from the habit (strays; past half, retrigs and conditions); its modules' knobs and FX rolled as the module
+ * DICE does (a lane with no FX gets one). 1 steps, 2 modules, 4 FX: what it did ---- */
+static uint32_t role_pc(uint32_t d, uint32_t b)       /* the chance (%) of a hit at the bar's 16th b, by the drum */
+{
+    switch (d) {
+    case DR_MKICK: case DR_KICK: return b == 0u ? 100u : b % 4u == 0u ? 80u : b % 2u == 0u ? 12u : 6u;
+    case DR_MSNARE: case DR_SNARE: case DR_MCLAP: case DR_CLAP: return b == 4u || b == 12u ? 95u : 7u;
+    case DR_MHATS: case DR_HAT: case DR_MSHAKER: case DR_MXHATS: return b % 2u == 0u ? 85u : 30u;
+    case DR_MCYMBAL: case DR_CYMBAL: return b == 0u ? 70u : 3u;
+    case DR_MNOISE: return b == 0u ? 60u : 2u;
+    case DR_MBASS: return b % 4u == 0u ? 70u : b % 2u == 0u ? 35u : 25u;
+    case DR_MVOX: return b % 4u == 0u ? 40u : b % 2u == 0u ? 20u : 10u;
+    case DR_MTOM: case DR_MPERC: case DR_MXPERC: case DR_MGLITCH: return b % 2u ? 20u : b % 4u == 2u ? 15u : 8u;
+    default: return b % 4u == 0u ? 50u : 15u;
+    }
+}
+static uint32_t key_note(uint32_t base)                 /* a note of GLO > KEY's scale near base (the root and fifth most) */
+{
+    uint32_t pcs = pcs_of(set.key_root % 12u, set.mood % NSCALE), r = rnd() % 100u, p, d, n = 0, want;
+    want = r < 35u ? 0u : r < 55u ? 4u : r < 65u ? 7u : rnd() % 7u;   /* (degrees: the root, the fifth, the octave, any) */
+    p = base + set.key_root % 12u;
+    for (d = 0; d < 24u && n < want; d++) { p++; if (pcs >> (p % 12u) & 1u) n++; }
+    while (!(pcs >> (p % 12u) & 1u)) p++;
+    return p > 127u ? 127u : p;
+}
+uint32_t rcs_dice_lane(uint32_t l, uint32_t what, uint32_t wild)
+{
+    lane_t *ln = &lanes[l % NLANE];
+    uint32_t d = ln->snd[D_DRUM], len = ln->len < 1u ? 1u : ln->len > MAXSTEP ? MAXSTEP : ln->len, s, k, did = 0, n = 0;
+    uint32_t notes = IS_NOTES(d);
+    l %= NLANE;
+    if (what & 1u) {
+        for (s = 0; s < MAXSTEP; s++) {
+            ln->note[s] = REST; ln->vel[s] = 100u; ln->gate[s] = 8u; ln->flags[s] = 0; ln->miss[s] = 0; ln->late[s] = 0;
+            ln->lockc[s] = 0; ln->lockd[s] = 0; ln->cond[s] = 0; ln->rtrig[s] = 0; ln->rfade[s] = 0;
+        }                                               /* (its locks kept: PRESETS left brings it all back) */
+        for (s = 0; s < len; s++) {
+            uint32_t b = s % 16u, pc = role_pc(d, b);
+            pc += (100u - pc) * wild / 300u;            /* (WILD: strays) */
+            if (rnd() % 100u >= pc) continue;
+            n++;
+            ln->note[s] = notes ? (uint8_t)key_note(d == DR_MVOX ? 48u : 36u + (rnd() % 10u == 0u ? 12u : 0u)) : 48u;
+            ln->vel[s] = (uint8_t)((b % 4u == 0u ? 105u : b % 2u == 0u ? 85u : 65u) + rnd() % 13u - 6u);
+            ln->gate[s] = (uint8_t)(notes ? 6u + rnd() % 8u : 4u);
+            if (notes && rnd() % 100u < 20u) ln->flags[s] |= ST_ACCENT;
+            if (notes && s && ln->note[s - 1u] <= 127u && rnd() % 100u < 15u + wild / 5u) {   /* (a slide: tied over from the last) */
+                ln->flags[s] |= ST_SLIDE; ln->gate[s - 1u] = 20u;
+            }
+            if (!notes && wild > 50u && rnd() % 100u < (wild - 50u) / 3u) ln->rtrig[s] = (uint8_t)((1u + rnd() % 3u) | (4u + rnd() % 3u) << 3);
+            if (wild > 60u && rnd() % 100u < (wild - 60u) / 4u) ln->cond[s] = (uint8_t)(rnd() & 1u ? CD_AB + rnd() % 9u : CD_NOTFIRST);
+        }
+        if (!n) { ln->note[0] = notes ? (uint8_t)key_note(d == DR_MVOX ? 48u : 36u) : 48u; ln->vel[0] = 100u; ln->gate[0] = notes ? 8u : 4u; }
+        did |= 1u;
+    }
+    if (what & 2u)                                      /* its modules' knobs (not STEPS) */
+        for (k = 0; k < NRH + NPI; k++) {
+            uint32_t kind = k < NRH ? KIND_RH : KIND_PI, i = k < NRH ? k : k - NRH;
+            const slot_t *sl = slot_of(NTRACK + l, kind, i);
+            if (!sl->type || (kind == KIND_RH && sl->type == R_STEPS) || (kind == KIND_PI && sl->type == P_STEPS)) continue;
+            if (slot_dice(NTRACK + l, kind, i) >= 0) did |= 2u;
+        }
+    if (what & 4u) {                                    /* its FX (none: one, new) */
+        for (k = 0; k < NFX; k++) if (slot_of(NTRACK + l, KIND_FX, k)->type && slot_dice(NTRACK + l, KIND_FX, k) >= 0) did |= 4u;
+        if (!(did & 4u) && slot_dice(NTRACK + l, KIND_FX, 0) >= 0) did |= 4u;
+    }
+    seq_preview();
+    return did;
+}
 #endif

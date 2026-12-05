@@ -26,20 +26,20 @@ for later.
 | ARP | PATTERN: held + a white key queues that pattern; SEL too: at once |
 | FX held | The perform layer. FX + white key 1-16: that lane goes to the delay while held (GLO > THROW: DELAY, REVERB or BOTH). FX + black key: mute at once. FX tapped alone opens FX |
 | OCT- / OCT+ | The 16-step pages of a lane (up to 64 steps) |
-| HOME | GRID (all 16 lanes), PERFORM, MACROS, SCENES, SONG, GENERATE |
+| HOME | GRID (all 16 lanes), PERFORM, PATTERNS, SCENES, SONG, GENERATE, DICE, MACROS |
 | SEQ | The lane's steps, locks, conditions, retrigs |
 | EDIT | The lane's modules |
 | FX | The lane's FX modules |
 | LFO | Modulators |
 | ENV | The drum: model, its knobs, filter, choke, mix, PUMP amount, MACROS ON or OFF |
-| GLO | Settings, effects, drum bus, PUMP, THROW, RESLICE's ORDER |
+| GLO | Settings (PRESETS: START FRESH), effects, drum bus, PUMP, THROW, RESLICE's ORDER, KEY |
 
 ## Patterns and song
 
 | | |
 | --- | --- |
 | Patterns | 16 per set; 3 sets saved |
-| Lanes | 1 to 64 steps each, own length and speed |
+| Lanes | 1 to 64 steps each, own length and DIVIDER (1/4, 1/3, 1/2, 2/3, 1 to 8). SEL + STEPS: twice as long, the steps copied after; left: half |
 | Storage | Patterns as hits (and their locks); sounds per set |
 | SONG | Patterns in order, each for so many bars |
 
@@ -56,9 +56,9 @@ for later.
 
 | | |
 | --- | --- |
-| Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 12 classic drums at once (48 units), a classic 4; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
+| Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 48 units at once; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
 | Drum machines | 14 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made; the two MUTANTs and GLITCH a new sound every hit; BASS and VOX play notes) and 172 sounds between them (below) |
-| Drum models | The classics: OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
+| Classics | Gone: the 24 older drums (OLDSCHOOL's kit and the 13 added for RECESS) clipped. A set kept with them loads each as the machines' nearest sound, its mix and steps kept (KICK: ROUND KICK, COWBELL: COWBELL, CONGA: LOG DRUM ...: recess/rcs_mach.c UNCLASSIC) |
 | Filter | Per lane: TYPE (LOW, HIGH, BAND), CUTOFF, RESO; skipped when fully open; lockable |
 | Chokes | Groups A-D |
 | Layering | One LAYER per lane, under any drum: BODY, NOISE, CLICK or METAL, with LEVEL, TUNE, DECAY |
@@ -69,7 +69,7 @@ for later.
 
 ### The drum machines
 
-DRUM's list starts with them; the older drums follow, named CLASSIC (CLASSIC KICK, CLASSIC 808 BOOM, ...). Each
+DRUM's list is the 14 machines (the older CLASSIC drums are gone). Each
 machine's knobs: page 1 DRUM and the first three, page 2 the next four, page 3 the last, VELOCITY (how much a harder hit
 changes the sound: brighter, snappier, a little longer) and two more, page 4 its MODEL (HATS and CYMBALS: their TYPE, on
 page 2, has 8) and what shapes it. Then LAYER, FILTER, MIX, FX and GROUP, as every lane. A MODEL changes how the sound
@@ -124,7 +124,7 @@ noise, long or short), BUZZ (a pulse jumping pitch at RATE, JITTER how far), MOD
 STUTTER (a blip again and again, SWEEP moving each); CRUSH, CHOP (never quite all), COLOUR, DRIVE.
 
 On a lane's ENV, PRESETS steps through the 124 sounds, machine by machine (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
-kit for all 16 lanes: the 4 classic kits (808, 909, IDM, LO-FI), then 5 of machines: MICRO, DUB, GLITCH, WOOD, MUTANT
+kit for all 16 lanes: MICRO, DUB, GLITCH, WOOD, MUTANT
 (none with a BASS: pick it on a lane's DRUM).
 
 ## Performing
@@ -230,7 +230,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 7 | A throw sends the lane's whole sound into the delay, the reverb or both (GLO > THROWS, in GRAINS' place) while held, on top of its dry sound; the echoes ring on after |
 | 7 | RESLICE is PERFORM's white key 10. It keeps the last 2 s of the mix at 22 kHz, 8 bits (43 KB, in the RAM GRAINS and SHIMMER used: they are not in RECESS); held, the last bar's 16ths replay re-ordered by ORDER (GLO > RESLICE): SHUFFLE, BACKWARDS, STEPS (each twice), DICE. The lanes play on underneath, unheard; let go and they are back, in time |
 | 7 | PERFORM's black-keys line shows the 16 lanes (filled: sounding) |
-| DRUMS | The drum machines replace nothing: the 24 older drums stay, as CLASSIC, after the machines in DRUM's list; sets made before keep theirs |
+| DRUMS | The drum machines replaced nothing at first: the 24 older drums stayed, as CLASSIC (until QOL, below) |
 | DRUMS | A fresh start (and a new set) is the MICRO kit: ROUND KICK, TIGHT SNARE, FINGER SNAP, RIM, TIGHT HAT, OPEN HAT, TINY SPLASH, WOOD; LOW, MID, HIGH TOM, CLICKY, GHOST, BLIP, FM TICK, TINY SHAKE (the lane order as before) |
 | DRUMS | PRESETS on ENV without SEL is the lane's sound now, not the kit; from a sound that is none of the 58, it starts at its machine's first |
 | DRUMS | VELOCITY (page 3) is the knob every lane had (how much velocity changes the loudness); on a machine it also reaches into the sound. At 0 every hit is the same |
@@ -248,6 +248,11 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | MODELS | The host test plays every MODEL and TYPE with pages 3 and 4 at 0, at 127 and between, soft and hard: heard, clear of clipping, and over |
 | MODELS | CPU with the MICRO kit (strict mode): 16 busy lanes 64-69 %, with FX 75-78 %, everything on 89-95 %, none over; each MODEL's heaviest, 16 lanes of it held long, 72-95 %: the voices' weights stand. The new parts cost nothing when off (BEND's fall worked out every 16 samples, KICK's BOOM where it was, TAIL only when up, SNARE's ROOM, GATED, TRASH and GRIT in a loop of their own, HATS' CHIP, BELL, PULSE and GLASS in one in the flash: the RAM code has 776 B left) |
 | DICE | SEL + PRESETS on EDIT and FX rolls the chosen module (as OLDSCHOOL's, README: A module's DICE); SEL + black keys mark more slots. An empty slot's module comes from the kit's pool: with the pool full, it says so and nothing else changes; going back gives the modules back to the pool. In CHAIN, SEL + PRESETS still copies |
+| QOL | The classic drums are gone (on the FM-1 they clipped): DRUM and the kits (SEL + PRESETS on ENV) offer the machines only. Loading a set turns each classic lane, and each scene's, into the machines' nearest sound by its name; its level, pan, sends, filter and steps stay. Their code stays (OLDSCHOOL plays them) |
+| QOL | GLO > SETTINGS: PRESETS picks START FRESH, SEL clears it all (every pattern, sound, module, the song, the scenes; the MICRO kit), as an empty set loads. The 3 saved sets stay |
+| QOL | DIVIDER 1/4, 1/3, 1/2 and 2/3 (OLDSCHOOL too): 4, 3, 2 and 1.5 steps a 16th, evenly (2/3: 3 steps every two 16ths). Its 12 places run 1/4 .. 2/3, 1 .. 8; a DIVIDER modulated (a link to it) moves through the same 12. Step record still writes at the lane's whole-number speed |
+| QOL | SEL + STEPS (the grid's knob 1, SEQ's lane page, OLDSCHOOL's TRACK page): right doubles (16 to 32 to 64), steps 1-16 copied onto 17-32 with all of theirs (velocity, length, conditions, retrigs, locks); left halves (the rest kept, unheard). One turn of the knob does it once; SEL + OCT+ undoes it. SEL's ten-at-a-time stays on every other knob |
+| QOL | HOME > DICE (after GENERATE): a black key rolls its lane (SEL: 9-16), never mutes it; PRESETS right rolls the chosen lane again, left goes back (SEL + OCT+'s one undo: the lane's steps and modules; its locks are never touched). The knobs: STEPS, MODULES, FX (ON or OFF: what a roll changes) and WILD (0-100 %, kept with the set). STEPS: each 16th's chance by what plays on the lane (a kick: the one, then the beats; snare and clap: 2 and 4; hats, shaker, mutant hats: the 8ths, some 16ths; cymbals: the one; NOISE FX: the one; BASS and VOX: notes in GLO > KEY's scale, the root and fifth most, a slide and an accent here and there; toms, perc, glitch: off the beat); WILD adds strays, past 50 % retrigs, past 60 % conditions. MODULES: each one's knobs (not STEPS), as the module DICE does. FX: each one's; a lane with none gets one from the pool. The sound itself is never rolled |
 | BASS | Its notes an octave under the steps' (BASS_DOWN): a step's default C3 sounds C2; RANDOM's 60-72 sounds C3-C4 (its LOW and HIGH lower for deeper lines). ACID and REESE through two state-variable filters (24 dB, the resonance on the second), FM and the rest through one; PolyBLEP saws; FM's feedback the mean of its last two (one alone rings at the top of the band); a DC blocker after (FM's sidebands reach 0 Hz). A lane's voice is one, so a BASS is one note at a time; a SLIDE moves it on at its block, not its sample (1.45 ms). CPU, 16 lanes of one model held long (strict mode): REESE 85-91 %, ACID 82-88, FM 83-89, 808 79-84; its weight 4 |
 | NOISE FX, VOX, GLITCH | GLITCH's seed and in-hit noise both from LOCK's byte: LOCK 100% the very same glitch. NOISE FX's LENGTH reads the tempo each block (a change mid-hit moves its end). VOX: each formant x its frequency over 500 Hz (the saw's 1/n undone), each vowel's level evened out. GLO > MIDI's fourth knob is NOTES now: BASS and VOX lanes both on its channel. CPU, 16 lanes of one held long (strict mode): NOISE FX 66-73 %, VOX 69-74, GLITCH 73-78; their weights 4, 5 and 3 |
 | BASS | GLO > KEY uses the set's ROOT and MOOD (OLDSCHOOL's GLO > THE KEY fields, kept with the set): no WALK, no track KEYs. The white keys play its scale's notes, not the piano's; the black keys keep their jobs (EDIT, FX: slots) |

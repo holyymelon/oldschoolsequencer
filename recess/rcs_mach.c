@@ -237,8 +237,7 @@ uint32_t drum_step(uint32_t drum, int32_t arg)
     uint8_t order[DR_N];
     uint32_t n = 0, d, pos = 0;
     int32_t p;
-    for (d = 0; d < NMACH; d++) order[n++] = (uint8_t)(DR_MHATS + d);
-    for (d = 0; d < DR_MHATS; d++) if (d != DR_KIT) order[n++] = (uint8_t)d;
+    for (d = 0; d < NMACH; d++) order[n++] = (uint8_t)(DR_MHATS + d);   /* (the machines only: the classics are gone) */
     for (d = 0; d < n; d++) if (order[d] == drum) pos = d;
     p = (int32_t)pos + arg;
     return order[p < 0 ? 0 : p >= (int32_t)n ? n - 1u : (uint32_t)p];
@@ -532,6 +531,19 @@ static const uint8_t KPAN[NLANE] = {64, 64, 58, 56, 74, 74, 84, 46, 48, 64, 80, 
 static const int8_t KTUNE[NLANE] = {0, 0, 0, 0, 0, 0, 0, 0, -5, 0, 6, 7, 4, 0, 0, 0};
 uint32_t mach_nkits(void) { return NMKIT; }
 const char *mach_kit_name(uint32_t k) { return MKIT[k % NMKIT].name; }
+/* a classic drum (gone: they clipped) as the machines' nearest sound, its mix kept */
+static const char *const UNCLASSIC[DR_MHATS] = {
+    "ROUND KICK", "SNAPPY", "TIGHT HAT", "CLAP", "MID TOM", "ROUND KICK", "OPEN HAT", "RIM", "COWBELL", "SPLASH", "BLIP",
+    "BELL", "SHAKER", "LOG DRUM", "HIGH TOM", "CLAVE", "JINGLE", "CRISP HAT", "RIDE", "SUB KICK", "GATED SNARE", "BRUSHED",
+    "SOFT KICK", "RIDE BELL", "FLOOR TOM"};
+uint32_t mach_unclassic(uint8_t *snd)                   /* 1: it was a classic */
+{
+    uint32_t d = snd[D_DRUM];
+    if (d >= DR_MHATS) return 0;
+    mach_preset(snd, pre_of(UNCLASSIC[d]));
+    return 1u;
+}
+
 void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)   /* (on a fresh drums sound) */
 {
     const mkit_t *kt = &MKIT[k % NMKIT];
