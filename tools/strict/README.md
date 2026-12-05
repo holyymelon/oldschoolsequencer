@@ -57,6 +57,7 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 | each new MODEL's heaviest (16 lanes of it, DECAY 127, pages 3 and 4 up: the weights as they were) | | HATS GLASS 92, BELL 90, CHIP 78, PULSE 79, METAL with TAIL 87; SNARE GATED 86, TRASH 87; CLAP CROWD 80, PALM 80; KICK SKIN 93, FM 94, FOLD 95; SHAKER BELLS 74, SEEDS 74; CYMBALS GONG 87, TRASH 88; TOM HOLLOW 77, ELECTRO 72; PERC MODAL 91, TICK 92 %; none over (2f3baa3) |
 | the MUTANTs, 16 lanes of one (WILD 127, LOCK 0: each hit new; DECAY 127) | HATS GLASS 87-90, PERC MODAL 84-91 % (d02ef5b) | MUTANT HATS ANY 84-93, GLASS 87-95; MUTANT PERC ANY 85-93, MODAL 85-95 %; none over (d02ef5b: a hit's knobs worked out as it begins; fbc7d2d, each block: up to 98) |
 | BASS, 16 lanes of one model (HOLD on, DECAY 127) | | REESE 85-91, ACID 82-88, FM 83-89, 808 79-84 %; none over (dec3b13) |
+| NOISE FX, VOX, GLITCH, 16 lanes of one (DECAY 127; GLITCH WILD 127, LOCK 0) | | CRACKLE 66-68, IMPACT 70-73, ZAP 67-71; VOX CHOIR 69-71, SH 71-74; GLITCH ANY 73-78 %; none over (449b55a) |
 
 The drum machines: what a machine kit cost over the classic kit was mostly the flash cache (misses 11-14 % of the
 time, the classic kit's 8 %): each kind of machine is code fetched again every block (everything on, a kit of two
