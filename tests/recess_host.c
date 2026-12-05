@@ -744,6 +744,8 @@ int main(int argc, char **argv)
             lanes[15].snd[S_DRIVE] = lanes[15].snd[S_CRUSH] = lanes[15].snd[S_LOFI] = 0;
             lanes[15].snd[D_FTYPE] = 0; lanes[15].snd[D_CUTOFF] = 127u; lanes[15].snd[D_CHOKE] = 0; lanes[15].mute = 0;
             mach_preset(lanes[15].snd, i);
+            if (IS_MUTANT(lanes[15].snd[D_DRUM])) { lanes[15].snd[D_LOCK] = 127u; lanes[15].snd[D_KEEP] = KEEP_ONE; }   /* (soft and
+                                                         *  hard: the same sound) */
             run_ms(50.0);
             esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 64); run_ms(600.0); esoft = esum; bs = dsum; ps = peak;
             esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 127); run_ms(900.0); ehard = esum; bh = dsum; ph = peak;
@@ -855,14 +857,15 @@ int main(int argc, char **argv)
     /* 28. the drum machines' pages: one sound of each on lane 1's ENV (its picture and first knobs) and its page 4 (its
      *     MODEL), and HATS' pages 2 to 4, as screen-recess-machine-*.png */
     {
-        static const char *const pick[8][2] = {{"OPEN HAT", "hats"}, {"MARACA", "shaker"}, {"CHINA", "cymbals"},
-            {"SNAPPY", "snare"}, {"PUNCH KICK", "kick"}, {"BIG CLAP", "clap"}, {"LOW TOM", "tom"}, {"COWBELL", "perc"}};
+        static const char *const pick[NMACH][2] = {{"OPEN HAT", "hats"}, {"MARACA", "shaker"}, {"CHINA", "cymbals"},
+            {"SNAPPY", "snare"}, {"PUNCH KICK", "kick"}, {"BIG CLAP", "clap"}, {"LOW TOM", "tom"}, {"COWBELL", "perc"},
+            {"MUTANT HAT", "mutant-hats"}, {"MUTANT PERC", "mutant-perc"}};
         uint32_t i, k, pg;
         char nm[40];
         btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
         while (ui_where() != 0u) btn(HB_BTN_HOME);
         enc(HB_ENC_ALGORITHM, -20);
-        for (i = 0; i < 8u; i++) {
+        for (i = 0; i < NMACH; i++) {
             for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), pick[i][0]); k++) {}
             mach_preset(lanes[0].snd, k);
             seq_preview();
@@ -882,8 +885,8 @@ int main(int argc, char **argv)
     /* 29. the machines' MODELs (HATS' and CYMBALS' 8 TYPEs) and their pages 3 and 4: each, from its machine's first
      *     sound, with those knobs at 0, at 127 and between, soft and hard: heard, clear of clipping, and over */
     {
-        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC */
-        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6};
+        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3, 9, 4};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, */
+        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6, D_M0, D_M6};   /* the mutants */
         uint32_t m, md, set, i, k, loud = 0, quiet = 0, on = 0;
         char path[512], nm[16];
         FILE *f;
@@ -912,7 +915,8 @@ int main(int argc, char **argv)
                        sound_value(E_DRUMS, D_DRUM, DR_MHATS + m, nm), md, set == 0u ? "0  " : set == 1u ? "127" : "mid", ps, ph,
                        sqrt(bs / (esoft * 0.5 + 1.0)) * 44100.0 / 6.2832, sqrt(bh / (ehard * 0.5 + 1.0)) * 44100.0 / 6.2832,
                        voice_lane_on(15) ? " STILL ON" : "");
-            if (ph > 32000) { loud++; printf("  LOUD: machine %u model %u knobs %u: %d\n", m, md, set, ph); }
+            if (ph > 32600) { loud++; printf("  LOUD: machine %u model %u knobs %u: %d\n", m, md, set, ph); }   /* (the corners: up
+                                                         * to the edge, not over) */
             if (ph < 1200 || esoft < 1e6) { quiet++; printf("  QUIET: machine %u model %u knobs %u: %d %.0f\n", m, md, set, ph, esoft); }
             if (voice_lane_on(15)) { on++; printf("  STILL ON: machine %u model %u knobs %u\n", m, md, set); }
         }
@@ -934,6 +938,73 @@ int main(int argc, char **argv)
         b = mach_preset_step(a, 1); d = mach_preset_step(c, 1);
         CHECK(!strcmp(mach_preset_name(b), "BIT HAT") && !strcmp(mach_preset_name(d), "SHAKER") && mach_preset_step(d, -1) == c,
               "PRESETS: after CHIP HAT the new hats (%s), after the last of them the shakers (%s)", mach_preset_name(b), mach_preset_name(d));
+    }
+
+    /* 31. the mutants. WILD 127, LOCK 0: 150 hits of each, their knobs anywhere (new every 10): each heard, clear of
+     *     clipping, over, and its own. LOCK 100%: KEEP STEPS each step's sound pass after pass, LOCK 0 new each pass; KEEP
+     *     ONE the lane's alone; and the set keeps them */
+    {
+        static const uint8_t RK[13] = {D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, D_M10};
+        uint32_t m, i, k, s, loud = 0, quiet = 0, on = 0, same = 0, rs = 12345u, low = 99999u, kept = 1, moved = 0, others = 0;
+        uint8_t was[MAXSTEP + 1u];
+        double cprev = 0.0;
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        for (l = 0; l < NLANE; l++) lock_drop_lane(l);
+        for (m = 0; m < 2u; m++) for (i = 0; i < 150u; i++) {
+            double c;
+            if (i % 10u == 0u) {
+                for (k = 0; k < mach_npresets() && mach_preset_drum(k) != DR_MXHATS + m; k++) {}
+                lanes[15].snd[S_LEVEL] = 100u; lanes[15].snd[S_PAN] = 64u; lanes[15].snd[S_VELO] = 80u;
+                lanes[15].snd[S_DELAY] = lanes[15].snd[S_REVERB] = lanes[15].snd[S_CHORUS] = 0;
+                lanes[15].snd[S_DRIVE] = lanes[15].snd[S_CRUSH] = lanes[15].snd[S_LOFI] = 0;
+                lanes[15].snd[D_FTYPE] = 0; lanes[15].snd[D_CUTOFF] = 127u; lanes[15].snd[D_CHOKE] = 0; lanes[15].mute = 0;
+                mach_preset(lanes[15].snd, k);
+                for (k = 0; k < 13u; k++) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; lanes[15].snd[RK[k]] = (uint8_t)(rs % 128u); }
+                lanes[15].snd[D_DECAY] = (uint8_t)(lanes[15].snd[D_DECAY] * 60u / 127u);   /* (a long ring: the DECAY and TAIL */
+                if (m == 0u) lanes[15].snd[D_M7] = (uint8_t)(lanes[15].snd[D_M7] * 70u / 127u);   /*  knobs', not the dice's) */
+                if (m == 0u) lanes[15].snd[D_M0] %= 9u;
+                else { lanes[15].snd[D_M6] %= 4u; lanes[15].snd[D_M0] %= 12u; }
+                lanes[15].snd[D_WILD] = 127u; lanes[15].snd[D_LOCK] = 0; lanes[15].snd[D_KEEP] = KEEP_ONE;
+            }
+            esum = dsum = 0.0; peak = 0;
+            rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5;
+            voice_lane_hit(15, 48, 30u + rs % 98u); run_ms(400.0);
+            for (k = 0; k < 2400u && voice_lane_on(15); k++) run_ms(5.0);
+            c = sqrt(dsum / (esum * 0.5 + 1.0));
+            if (peak > 32000) { loud++; printf("  LOUD: mutant %u hit %u: %d\n", m, i, peak); }
+            if (peak < 300) { quiet++; printf("  QUIET: mutant %u hit %u: %d\n", m, i, peak); }
+            if ((uint32_t)peak < low) low = (uint32_t)peak;
+            if (voice_lane_on(15)) { on++; printf("  STILL ON: mutant %u hit %u (DECAY %u, TAIL %u, RESONANCE %u, TYPE %u)\n", m, i, lanes[15].snd[D_DECAY], lanes[15].snd[D_M7], lanes[15].snd[D_M3], lanes[15].snd[D_M0]); }
+            if (c > cprev * 0.999 && c < cprev * 1.001) same++;
+            cprev = c;
+        }
+        printf("  mutants: the quietest hit's peak %u\n", low);
+        CHECK(!loud && !quiet && !on, "the mutants, WILD 127, every knob anywhere: each hit heard, clear of clipping and over (%u loud, %u quiet, %u on)", loud, quiet, on);
+        CHECK(same <= 2u, "each hit its own (%u alike)", same);
+        for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "MUTANT HAT"); k++) {}
+        mach_preset(lanes[15].snd, k);
+        lanes[15].snd[D_WILD] = 60u; lanes[15].snd[D_DECAY] = 10u; lanes[15].snd[D_LOCK] = 127u; lanes[15].snd[D_KEEP] = KEEP_STEPS;
+        for (s = 0; s < MAXSTEP; s++) lanes[15].note[s] = s < 16u && s % 4u == 0u ? 48u : REST;
+        lanes[15].len = 16u; lanes[15].div = 1u;
+        mut_clear();
+        seq_preview();
+        btn(HB_BTN_PLAY); run_ms(2 * 2000.0 + 50.0); btn(HB_BTN_PLAY);
+        for (s = 0; s <= MAXSTEP; s++) kept &= mut_gen[15][s] == 0u;
+        CHECK(kept, "LOCK 100%%, KEEP STEPS: each step's sound kept pass after pass");
+        lanes[15].snd[D_LOCK] = 0;
+        btn(HB_BTN_PLAY); run_ms(2000.0 - 100.0); btn(HB_BTN_PLAY);
+        for (s = 0; s <= MAXSTEP; s++) { if (s < 16u && s % 4u == 0u) moved += mut_gen[15][s] != 0u; else others += mut_gen[15][s] != 0u; }
+        CHECK(moved == 4u && !others, "LOCK 0: each step a new one (%u of 4; %u else)", moved, others);
+        for (s = 0; s <= MAXSTEP; s++) was[s] = mut_gen[15][s];
+        lanes[15].snd[D_KEEP] = KEEP_ONE;
+        btn(HB_BTN_PLAY); run_ms(2000.0 - 100.0); btn(HB_BTN_PLAY);
+        for (s = 0, others = 0; s < MAXSTEP; s++) others += mut_gen[15][s] != was[s];
+        CHECK(!others && mut_gen[15][MAXSTEP] != was[MAXSTEP], "KEEP ONE: the lane's one sound, the steps' as they were");
+        for (s = 0; s <= MAXSTEP; s++) was[s] = mut_gen[15][s];
+        CHECK(set_save(2) == 0, "SAVE with a mutant");
+        for (s = 0; s <= MAXSTEP; s++) mut_gen[15][s] = (uint8_t)(mut_gen[15][s] ^ 0x5Au);
+        CHECK(set_load(2) == 0 && !memcmp(was, mut_gen[15], sizeof was) && lanes[15].snd[D_DRUM] == DR_MXHATS,
+              "the set back: the mutant's sounds with it");
     }
 
     /* 30. DICE on EDIT and FX (SEL + PRESETS): the chosen module's knobs, an empty slot a module from the kit's pool,

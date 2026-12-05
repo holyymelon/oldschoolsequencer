@@ -162,9 +162,9 @@ static char *num(char *d, uint32_t v, uint32_t digits)
 
 static void header(const char *left)
 {
-    char r[32], *p = r;
+    char r[32], *p = r, cut[64];
+    uint32_t i, last = 0, n = 0;
     box(0, 0, 240, 11, C0);
-    say(4, 2, left, C3);
     r[0] = 0;
     if (rec_on) p = cat(p, "REC ");
 #ifdef RECESS
@@ -180,6 +180,15 @@ static void header(const char *left)
     if (octave) { p = cat(p, octave > 0 ? "OCT +" : "OCT -"); p = num(p, (uint32_t)(octave > 0 ? octave : -octave), 0); p = cat(p, " "); }
     cat(p, running ? "PLAY" : "STOP");
     say_r(236, 2, r, C3);
+    for (n = 0; left[n] && n + 1u < sizeof cut; n++) { cut[n] = left[n]; if (n >= 2u && left[n - 2u] == ' ' && left[n - 1u] == '>' && left[n] == ' ') last = n - 2u; }
+    cut[n] = 0;
+    if (width(cut) + width(r) + 10 > 236 && last) {     /* (too long: the part before the last " > " shorter, the page's name whole) */
+        while (last > 0u && (width(cut) + width(r) + 10 > 236 || cut[last - 1u] == ' ')) {   /* (and no space left before it) */
+            for (i = last - 1u; cut[i]; i++) cut[i] = cut[i + 1u];
+            last--;
+        }
+    }
+    say(4, 2, cut, C3);
 }
 
 static void footer(const char *const *items, uint32_t n)   /* pairs: a button's printed name, what it does */

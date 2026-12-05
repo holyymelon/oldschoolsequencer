@@ -11,9 +11,10 @@ Any track can play out over MIDI too (the drum machine as General MIDI drums), a
 The plan, step by step: [SPEC.md](SPEC.md).
 
 **RECESS**, its drum-sequencer sibling, is built from the same files (`recess/`, `-DRECESS`): 16 lanes of drums with
-OLDSCHOOL's modules, patterns, step locks and a song, for a second FM-1, with 8 drum machines of its own (HATS, SHAKER,
-CYMBALS, SNARE, KICK, CLAP, TOM, PERC: 12 or 13 knobs each, a MODEL that changes how it's made, 100 sounds, a LAYER per
-lane) beside the classic drums. Its plan:
+OLDSCHOOL's modules, patterns, step locks and a song, for a second FM-1, with 10 drum machines of its own (HATS, SHAKER,
+CYMBALS, SNARE, KICK, CLAP, TOM, PERC: 12 or 13 knobs each, a MODEL that changes how it's made; MUTANT HATS and MUTANT
+PERC: every hit a new sound around the knobs, WILD how far, LOCK how much is kept; 124 sounds, a LAYER per lane)
+beside the classic drums. Its plan:
 [docs/RECESS.md](docs/RECESS.md).
 The two keep time with each other over Bluetooth (GLO > LINK: one leads, one follows): [docs/LINK.md](docs/LINK.md).
 So far: 16 lanes of up to 64 steps on a grid, mutes at the bar, SOLO, FILL, PADS that record, 12 voices; the builds

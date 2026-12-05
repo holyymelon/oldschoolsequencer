@@ -57,7 +57,7 @@ for later.
 | | |
 | --- | --- |
 | Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 12 classic drums at once (48 units), a classic 4; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
-| Drum machines | 8 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made) and 100 sounds between them (below) |
+| Drum machines | 10 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made; the two MUTANTs a new sound every hit) and 124 sounds between them (below) |
 | Drum models | The classics: OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
 | Filter | Per lane: TYPE (LOW, HIGH, BAND), CUTOFF, RESO; skipped when fully open; lockable |
 | Chokes | Groups A-D |
@@ -85,9 +85,18 @@ is made, not just its level or length; pages 3 and 4 at 0 are each machine's sou
 | CLAP | DECAY, COLOUR, CLAPS (1-6), SPREAD, TAIL, RESONANCE, TUNE, ROOM; LOOSE, BURST, PALM, HANDS | ANALOG, CROWD, CLEAN | CLAP, TIGHT CLAP, BIG CLAP, FINGER SNAP, CROWD, APPLAUSE, CLEAN CLAP, PALM CLAP, LOOSE CLAP |
 | TOM | TUNE, DECAY, DROP, SPEED, SKIN, SHAPE, RING, CLICK; HEAD, BEND, GROWL, MODES | SKIN, ELECTRO, HOLLOW | LOW TOM, MID TOM, HIGH TOM, SYNTH TOM, FLOOR TOM, ELECTRO TOM, SLIT DRUM, TUBE TOM, LOG DRUM, BENT TOM |
 | PERC | TUNE, DECAY, RATIO (0.5-11), DEPTH, DROP, SPEED, NOISE, SHAPE; CLICK, COLOUR, OVERTONES, RATIO 2 | FM, MODAL, TICK | RIM, WOOD, COWBELL, BLIP, CLAVE, BELL, ZAP, KNOCK, MARIMBA, WOOD BLOCK, CHIME, TICK, RING TICK, CLICK RIM |
+| MUTANT HATS | WILD, LOCK, KEEP, TUNE, DECAY, COLOUR, TYPE, METAL; NOISE, RESONANCE, ATTACK, GRIT, TAIL | TYPE: ANY (each hit its own) or HATS' 8 | MUTANT HAT, DRIFT HAT, CHAOS HAT, FOUND HAT, GLASS SPRAY, CHIP RAIN, TICK SWARM, DUST CLOUD, BENT OPEN, RUST HAT, RING SPRAY, BELL SHIMMER |
+| MUTANT PERC | WILD, LOCK, KEEP, TUNE, DECAY, COLOUR, MODEL, RATIO; DEPTH, DROP, NOISE, SHAPE, OVERTONES | ANY, FM, MODAL, TICK | MUTANT PERC, DRIFT PERC, CHAOS PERC, FOUND PERC, WOOD SPRAY, METAL RAIN, CLICK SWARM, ZAP STORM, BELL GARDEN, KNOCK BOX, GAMELAN, BLIP CLOUD |
 
-On a lane's ENV, PRESETS steps through the 100 sounds, machine by machine (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
-kit for all 16 lanes: the 4 classic kits (808, 909, IDM, LO-FI), then 4 of machines: MICRO, DUB, GLITCH, WOOD.
+**The MUTANTs**: every hit a new sound, made from a seed: each knob moved from where it's set by up to WILD (DECAY and
+TAIL only a little longer), TYPE or MODEL ANY picking its own, and what the page doesn't show (CHICK, SWEEP, the hats'
+tones' spacing; PERC's SPEED, CLICK, RATIO 2 and its tones' spacing) too. KEEP STEPS: each step's sound as it was the
+last pass, LOCK the chance it stays (100%: the same sounds bar after bar; 0: new every pass); KEEP ONE: one sound for
+the lane, LOCK the chance the next hit keeps it. A key's hit is the lane's one. WILD 0: exactly HATS or PERC as set.
+The sounds are kept with the set (SAVE), each mutant lane's 65 bytes.
+
+On a lane's ENV, PRESETS steps through the 124 sounds, machine by machine (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
+kit for all 16 lanes: the 4 classic kits (808, 909, IDM, LO-FI), then 5 of machines: MICRO, DUB, GLITCH, WOOD, MUTANT.
 
 ## Performing
 
@@ -204,6 +213,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | DRUMS | The load guard eases the lanes sooner in RECESS: a block nearly over, room for 11 classics; one over, 10 |
 | DRUMS | The host test plays every machine sound soft and hard and checks each is heard, stays clear of clipping, stops, and that harder is louder and no duller; it writes `recess-machines.wav` locally only (not to the builds branch) |
 | MODELS | Each machine got a page 4 and two more knobs on page 3, in five new sound slots (D_M6..D_M10, after the LAYER's): 0 in each is the sound as it was, so sets kept before load unchanged (their scenes with them: a lane's 38 knobs then, 43 now). The 58 sounds before keep their numbers; the 42 new ones sit after them, PRESETS goes machine by machine |
+| MUTANTS | MUTANT HATS and MUTANT PERC are HATS and PERC with each hit's knobs worked out from a seed (recess/rcs_drum.inc mut_q): the same loops, so the same CPU; their WILD, LOCK and KEEP sit in D_M5, D_SNAP and D_PUNCH (no machine's knobs there). Each hit's sound eased past a level no single sound reaches (some corners of HATS' knobs ring hard: RESONANCE with the squares), its noise never quite 0 (GRIT's fold of the squares alone can null). 1.2 KB of RAM: each lane's 65 bytes and each voice's seed. A sound's number (S_PRESET) is MP_BASE + 124 of 255 now: more machines will need it in two bytes |
 | MODELS | KICK, TOM and PERC share one loop: GROWL is its second sine moving the first, BEND a second, slower fall of the pitch, FOLD its shaping folded; KICK's BOOM moved to the third sine so the second is free for GROWL |
 | MODELS | HATS' 4 new TYPEs (CHIP, BELL, PULSE, GLASS) are new cases in the metal loop; CYMBALS' (CRASH, GONG, SIZZLE, TRASH) are table rows. TAIL is a second, slower fade in that loop |
 | MODELS | The host test plays every MODEL and TYPE with pages 3 and 4 at 0, at 127 and between, soft and hard: heard, clear of clipping, and over |

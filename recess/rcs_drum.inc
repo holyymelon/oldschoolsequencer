@@ -249,8 +249,8 @@ RAMCODE static void metal_run(voice_t *v, uint32_t n, const metal_t *P, float *y
 static void metal_run2(voice_t *v, uint32_t n, const metal_t *P, float *y) { metal_loop(v, n, P, y, 1u); }   /* (CHIP, BELL,
                                                          * PULSE, GLASS: the RAM had no room for them) */
 
-static __attribute__((noinline)) int m_hats(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
-{
+static __attribute__((noinline)) int m_hats(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y, const float *mul)
+{                                                       /* (mul: MUTANT HATS' tones each moved its own way; 0: none) */
     uint32_t k;
     float me = (float)q[D_M1] * (1.0f / 127.0f), nz = (float)q[D_M2] * (1.0f / 127.0f), r = (float)q[D_M3] * (1.0f / 127.0f);
     float a = (float)q[D_M4] * (1.0f / 127.0f), c = (float)q[D_TONE] * (1.0f / 127.0f), bm = inc_of(57.0f + up) / inc_of(57.0f), chick, tg;
@@ -290,6 +290,7 @@ static __attribute__((noinline)) int m_hats(voice_t *v, uint32_t n, const uint8_
         P.inc[2] = P.inc[0] * 1.73f; P.inc[3] = P.inc[2] * (1.19f + me * 0.9f);
     } else for (k = 0; k < 6u; k++)                     /* (METAL's squares, and PULSE's: METAL their width there) */
         P.inc[k] = 380.0f * bm * (1.0f + (HAT_R[k] - 1.0f) * (P.type == 6u ? 0.87f : 0.35f + 1.3f * me)) * (1.0f / 44100.0f);
+    if (mul) for (k = 1; k < 6u; k++) P.inc[k] *= mul[k];
     if (P.type >= 4u) metal_run2(v, n, &P, y);
     else FAR(metal_run)(v, n, &P, y);
     return v->aenv > 0.0004f || v->penv * chick > 0.0004f || v->ms[5] * P.gt > 0.0004f;
@@ -656,8 +657,8 @@ static __attribute__((noinline)) int m_tom(voice_t *v, uint32_t n, const uint8_t
     return v->aenv > 0.0004f || v->nenv * (P.w1 + P.w2) > 0.0004f;
 }
 
-static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
-{
+static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y, const float *mul)
+{                                                       /* (mul: MUTANT PERC's second and third tones moved; 0: none) */
     float spd = (float)q[D_M3] * (1.0f / 127.0f), sh = (float)q[D_M5] * (1.0f / 127.0f), nz = (float)q[D_M4] * (1.0f / 127.0f);
     float ck = (float)q[D_M7] * (1.0f / 127.0f), col = (float)q[D_M8] * (1.0f / 127.0f), ov = (float)q[D_M9] * (1.0f / 127.0f);
     uint32_t md = q[D_M6] % 3u;                         /* MODEL: FM, MODAL, TICK */
@@ -681,8 +682,64 @@ static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_
         P.a2 = (0.36f + nz * 0.2f); P.rs = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.8f)];
     }
     if (v->choke) P.rs += 0.004f;
+    if (mul) { P.r1 *= mul[0]; P.r2 *= mul[1]; }
     FAR(body_run)(v, n, &P, y);
     return v->aenv > 0.0004f || v->ms[1] * P.a2 * (md == 2u ? 10.0f : 1.0f) > 0.0004f || v->nenv * (P.w1 + P.w2) > 0.0004f;
+}
+
+/* ---- the MUTANTS: HATS' and PERC's sound, each hit's knobs from its seed (oss_voice.c mut_roll): WILD how far from
+ * the lane's knobs (0: as set), TYPE or MODEL ANY each its own, the knobs they don't show and the tones' spacing too.
+ * Worked out again each block from the seed (a few hashes): nothing kept but it ---- */
+static float mut_u(uint32_t s, uint32_t k) { return (float)(mut_hash(s, k) >> 8) * (2.0f / 16777216.0f) - 1.0f; }   /* -1 .. 1 */
+static uint8_t mut_j(uint32_t s, uint32_t k, uint32_t c, float w)   /* the knob c, moved up to w of its range */
+{
+    float x = (float)c + mut_u(s, k) * w * 127.0f;
+    return (uint8_t)(x < 0.0f ? 0.0f : x > 127.0f ? 127.0f : x + 0.5f);
+}
+static uint8_t mut_h(uint32_t s, uint32_t k, float w, float most)   /* a knob not shown: from 0, up to w x most */
+{
+    float x = mut_u(s, k);
+    return (uint8_t)((x < 0.0f ? -x : x) * w * most);
+}
+static void mut_q(const voice_t *v, const uint8_t *q, uint32_t m, uint8_t *qm, float *mul)
+{
+    uint32_t s = v->mseed, k;
+    float w = (float)q[D_WILD] * (1.0f / 127.0f);
+    for (k = 0; k < NS; k++) qm[k] = q[k];
+    qm[D_TUNE] = mut_j(s, 0, q[D_TUNE], w * 0.3f);
+    qm[D_DECAY] = mut_j(s, 1, q[D_DECAY], w * 0.35f);
+    if (qm[D_DECAY] > q[D_DECAY] + 16u) qm[D_DECAY] = (uint8_t)(q[D_DECAY] + 16u);   /* (shorter than the knob, or a little longer:
+                                                         * how long it rings is the knob's) */
+    if (m == 8u) {                                      /* MUTANT HATS: in HATS' places */
+        qm[D_TONE] = mut_j(s, 2, q[D_TONE], w * 0.8f);
+        qm[D_M0] = (uint8_t)(q[D_M0] ? (q[D_M0] - 1u) & 7u : mut_hash(s, 3) % 8u);
+        qm[D_M1] = mut_j(s, 4, q[D_M1], w); qm[D_M2] = mut_j(s, 5, q[D_M2], w); qm[D_M3] = mut_j(s, 6, q[D_M3], w);
+        if (qm[D_M2] < 8u) qm[D_M2] = 8u;              /* (a little noise always: GRIT's fold of the squares alone can null) */
+        qm[D_M4] = mut_j(s, 7, q[D_M4], w * 0.4f);
+        qm[D_M6] = mut_h(s, 8, w, 90.0f);              /* (CHICK) */
+        qm[D_M7] = mut_j(s, 9, q[D_M7], w * 0.7f);     /* (TAIL: likewise) */
+        if (qm[D_M7] > q[D_M7] + 16u) qm[D_M7] = (uint8_t)(q[D_M7] + 16u);
+        qm[D_M8] = mut_j(s, 10, q[D_M8], w * 0.6f);    /* (GRIT, short of its last fold) */
+        if (qm[D_M8] > 110u) qm[D_M8] = 110u;
+        qm[D_M9] = mut_h(s, 11, w, 100.0f);            /* (SWEEP) */
+        mul[0] = 1.0f;
+        for (k = 1; k < 6u; k++) mul[k] = 1.0f + mut_u(s, 12u + k) * w * 0.45f;
+    } else {                                            /* MUTANT PERC: in PERC's */
+        int32_t r = (int32_t)(q[D_M0] < 12u ? q[D_M0] : 11u) + (int32_t)(mut_u(s, 3) * w * 6.5f);
+        int32_t r2 = 7 + (int32_t)(mut_u(s, 4) * w * 7.5f);
+        qm[D_M8] = mut_j(s, 2, q[D_TONE], w * 0.8f);   /* (COLOUR) */
+        qm[D_M6] = (uint8_t)(q[D_M6] ? (q[D_M6] - 1u) % 3u : mut_hash(s, 5) % 3u);
+        qm[D_M0] = (uint8_t)(r < 0 ? 0 : r > 11 ? 11 : r);
+        qm[D_M10] = (uint8_t)(r2 < 0 ? 0 : r2 > 11 ? 11 : r2);   /* (RATIO 2) */
+        qm[D_M1] = mut_j(s, 6, q[D_M1], w);            /* (DEPTH) */
+        qm[D_M2] = mut_j(s, 7, q[D_M2], w * 0.7f);     /* (DROP) */
+        qm[D_M3] = mut_j(s, 8, 30u, w * 0.6f);         /* (SPEED, not shown) */
+        qm[D_M4] = mut_j(s, 9, q[D_M4], w);            /* (NOISE) */
+        qm[D_M5] = mut_j(s, 10, q[D_M7], w);           /* (SHAPE, shown in D_M7) */
+        qm[D_M7] = mut_h(s, 11, w, 80.0f);             /* (CLICK, not shown) */
+        qm[D_M9] = mut_j(s, 12, q[D_M9], w);           /* (OVERTONES) */
+        mul[0] = 1.0f + mut_u(s, 13) * w * 0.3f; mul[1] = 1.0f + mut_u(s, 14) * w * 0.4f;
+    }
 }
 
 /* a machine's block into the lane's bus: the choke's cut, the lane's filter, its level */
@@ -703,8 +760,9 @@ static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *
 
 static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
-    uint32_t k, m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH;
-    float yb[BLK], level, up, hd;
+    uint32_t k, m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH, mb = m == 8u ? 0u : m == 9u ? 7u : m;   /* (mb: the mutants' */
+    float yb[BLK], level, up, hd, mul[6];               /*  own machine) */
+    uint8_t qm[NS];
     int alive;
     up = semis(q[S_TUNE]) + semis(q[D_TUNE]) + v->pofs + (float)v->note - 48.0f;
     if (m == 1u || m == 5u) up = semis(q[S_TUNE]) + v->pofs + (float)v->note - 48.0f + (m == 5u ? semis(q[D_TUNE]) * 0.5f : 0.0f);
@@ -712,6 +770,8 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     hd = hd < -1.0f ? -1.0f : hd > 1.0f ? 1.0f : hd;
     if (v->fresh) {
         v->fresh = 0;
+        if (m >= 8u) v->mseed = mut_now[(v->trk - NTRACK) % NLANE];
+        m = mb;
         v->astage = 1u; v->aenv = 1.0f; v->penv = 1.0f; v->nenv = 1.0f; v->clock = 0.0f; v->choke = 0; v->cph = 1.0f;
         for (k = 0; k < 8u; k++) { v->ph[k] = 0.0f; v->ms[k] = 0.0f; }
         v->f[0] = v->f[1] = v->f[2] = v->f[3] = 0.0f;
@@ -727,15 +787,25 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     }
     if (!v->astage) return;
     level = level_of(v, q) * 0.8f;
-    switch (m) {
-    case 0: alive = m_hats(v, n, q, up, hd, yb); break;
+    m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH;
+    if (m >= 8u) {                                      /* the mutants: this hit's knobs */
+        mut_q(v, q, m, qm, mul);
+        up += semis(qm[D_TUNE]) - semis(q[D_TUNE]);
+        level *= 0.85f;                                 /* (room for the knobs' corners no one sound would sit in) */
+        alive = m == 8u ? m_hats(v, n, qm, up, hd, yb, mul) : m_perc(v, n, qm, up, hd, yb, mul);
+        for (k = 0; k < n; k++) {                       /* (past 2, eased: a corner's ringing kept from clipping) */
+            float a = yb[k] < 0.0f ? -yb[k] : yb[k];
+            if (a > 2.0f) { a -= 2.0f; yb[k] = (yb[k] < 0.0f ? -1.0f : 1.0f) * (2.0f + a / (1.0f + a)); }
+        }
+    } else switch (m) {
+    case 0: alive = m_hats(v, n, q, up, hd, yb, 0); break;
     case 1: alive = m_shaker(v, n, q, up, hd, yb); break;
     case 2: alive = m_cymbals(v, n, q, up, hd, yb); break;
     case 3: alive = m_snare(v, n, q, up, hd, yb); break;
     case 4: alive = m_kick(v, n, q, up, hd, yb); break;
     case 5: alive = m_clap(v, n, q, up, hd, yb); break;
     case 6: alive = m_tom(v, n, q, up, hd, yb); break;
-    default: alive = m_perc(v, n, q, up, hd, yb); break;
+    default: alive = m_perc(v, n, q, up, hd, yb, 0); break;
     }
     {                                                   /* the choke's cut, the lane's filter (low, high, band; fully open: none) */
         uint32_t ft = q[D_FTYPE] % 3u, fc = q[D_CUTOFF];
@@ -759,7 +829,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
  * 5.2, SNARE and TOM ~5.6, CYMBALS ~8 */
 static uint32_t drum_weight(const uint8_t *s)
 {
-    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC */
+    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3, 4, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, the mutants */
     uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 4u;
     return w + (s[D_LKIND] && s[D_LKIND] < LK_N && s[D_LLEVEL] ? 1u : 0u);
 }

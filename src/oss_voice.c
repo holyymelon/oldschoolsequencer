@@ -64,6 +64,7 @@ typedef struct {
     uint8_t pd_on, pd_at, pd_note, pd_acc, pd_lkn, pd_lockc, pd_lockd, pd_lkp[6], pd_lkv[6];
     int32_t pd_gate;
     float pd_vel;
+    uint32_t mseed;                                     /* (a mutant: the hit's sound) */
 #endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */
@@ -768,6 +769,32 @@ static int tuned_by_note(uint32_t drum)                /* on a track: the note t
 {
     return drum != DR_HAT && drum != DR_OHAT && drum != DR_CLAP && drum != DR_CYMBAL;
 }
+#ifdef RECESS
+/* the mutants (MUTANT HATS, MUTANT PERC): each hit its sound from a seed. KEEP STEPS: each step's, as it was the last
+ * pass; ONE (and a key's hit): the lane's one. LOCK: the chance it's kept; else a new one. The seed: the lane, the
+ * step (or one), and a byte for each that a new sound changes (render writes it, the set keeps it) */
+uint8_t mut_gen[NLANE][MAXSTEP + 1u];
+static uint32_t mut_now[NLANE], mut_rng = 0x6D2B79F5u;
+void mut_clear(void)
+{
+    uint32_t l, s;
+    for (l = 0; l < NLANE; l++) for (s = 0; s <= MAXSTEP; s++) mut_gen[l][s] = 0;
+}
+static uint32_t mut_hash(uint32_t s, uint32_t k)
+{
+    s ^= k * 0x9E3779B9u; s ^= s >> 16; s *= 0x85EBCA6Bu; s ^= s >> 13; s *= 0xC2B2AE35u; s ^= s >> 16;
+    return s;
+}
+static void mut_roll(uint32_t l, uint32_t st)
+{
+    const uint8_t *q = lanes[l].snd;
+    uint32_t at = q[D_KEEP] == KEEP_STEPS && st < MAXSTEP ? st : MAXSTEP;
+    uint8_t *g = &mut_gen[l][at];
+    mut_rng ^= mut_rng << 13; mut_rng ^= mut_rng >> 17; mut_rng ^= mut_rng << 5;
+    if (mut_rng % 127u >= q[D_LOCK]) *g = (uint8_t)(*g + 1u + (mut_rng >> 8) % 255u);   /* (a new one: never the same byte) */
+    mut_now[l] = mut_hash(mut_hash(l * 131u + at, *g), 0x5EEDu);
+}
+#endif
 #ifdef RECESS
 #include "rcs_drum.inc"                                 /* (RECESS's drum machines and the LAYER) */
 #endif
@@ -1662,6 +1689,7 @@ void voice_at(uint32_t at) { (void)at; }
 void voice_at_in(uint32_t p) { (void)p; }
 #endif
 
+
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd)
 {
     voice_t *v;
@@ -1676,7 +1704,7 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
         if (!lane_room(v, (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f))) return;
 #endif
 #ifdef RECESS
-        (void)drum;
+        if (IS_MUTANT(drum)) mut_roll(l, rcs_ev_step);
         if (lanes[l].snd[D_CHOKE])                      /* its choke group: the others in it, still ringing, cut */
             for (u = 0; u < NLANE; u++) if (u != l && lanes[u].snd[D_CHOKE] == lanes[l].snd[D_CHOKE] && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
         if (vn_base + vn_in > 0u && vn_base + vn_in < BLK) {   /* from its own sample in this block: what sounds plays on till then */

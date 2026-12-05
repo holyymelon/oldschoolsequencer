@@ -1743,6 +1743,9 @@ static void kit_blank(void)                             /* no drum machine: ever
     set.spare[0] = 0;
     for (l = 0; l < NLANE; l++) for (i = 0; i < NSLOT; i++) lane_slot[l][i] = 0;
     for (i = 0; i < NKIT; i++) { kit_slot[i].type = 0; kit_own[i] = 0xFFu; }
+#ifdef RECESS
+    mut_clear();                                        /* (the mutants' sounds: as new) */
+#endif
     for (l = 0; l < NLANE; l++) {
         track_t *tr = TR(NTRACK + l);
         uint32_t s;

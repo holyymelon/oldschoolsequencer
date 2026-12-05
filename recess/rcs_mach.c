@@ -22,6 +22,9 @@ static const char *const CMODEL_NAME[3] = {"ANALOG", "CROWD", "CLEAN"};
 static const char *const TMODEL_NAME[3] = {"SKIN", "ELECTRO", "HOLLOW"};
 static const char *const PMODEL_NAME[3] = {"FM", "MODAL", "TICK"};
 static const char *const SHMODEL_NAME[3] = {"SAND", "SEEDS", "BELLS"};
+static const char *const XTYPE_NAME[9] = {"ANY", "METAL", "NOISE", "RING", "FM", "CHIP", "BELL", "PULSE", "GLASS"};
+static const char *const XMODEL_NAME[4] = {"ANY", "FM", "MODAL", "TICK"};
+static const char *const KEEP_NAME[KEEP_N] = {"STEPS", "ONE"};
 #define PT(n) {n, SF_PCT, 127, 0}
 #define NM(n) {n, SF_NUM, 127, 0}
 #define SM(n) {n, SF_SEMI, 127, 0}
@@ -54,6 +57,13 @@ static const mach_t MACH[NMACH] = {
     {"PERC", {D_TUNE, D_DECAY, D_M0, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, D_M9, D_M10},
      {SM("TUNE"), NM("DECAY"), LS("RATIO", PRATIO_NAME, 12), PT("DEPTH"), NM("DROP"), PT("SPEED"), PT("NOISE"), PT("SHAPE"),
       LS("MODEL", PMODEL_NAME, 3), PT("CLICK"), PT("COLOUR"), PT("OVERTONES"), LS("RATIO 2", PRATIO_NAME, 12)}},
+    /* the mutants: WILD, LOCK, KEEP first (each hit's sound: recess/rcs_drum.inc mut_q), then where the hits center */
+    {"MUTANT HATS", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M8, D_M7},
+     {PT("WILD"), PT("LOCK"), LS("KEEP", KEEP_NAME, KEEP_N), SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("TYPE", XTYPE_NAME, 9),
+      PT("METAL"), PT("NOISE"), PT("RESONANCE"), PT("ATTACK"), PT("GRIT"), PT("TAIL")}},
+    {"MUTANT PERC", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M6, D_M0, D_M1, D_M2, D_M4, D_M7, D_M9},
+     {PT("WILD"), PT("LOCK"), LS("KEEP", KEEP_NAME, KEEP_N), SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("MODEL", XMODEL_NAME, 4),
+      LS("RATIO", PRATIO_NAME, 12), PT("DEPTH"), NM("DROP"), PT("NOISE"), PT("SHAPE"), PT("OVERTONES")}},
 };
 
 static uint32_t ctx = DR_KICK;
@@ -150,6 +160,22 @@ static const spage_t MPAGE[NMACH][NMPAGE] = {
            "MODEL: FM, MODAL (TONES SIDE BY SIDE: WOOD, BARS, BELLS) OR TICK (NOISE RINGING AT ITS PITCH). OVERTONES: THE "
            "OTHER TONES HEARD; RATIO 2: THE THIRD TONE'S PITCH",
            D_TUNE, D_DECAY, D_M0, D_M1, D_M2, D_M3, D_M4, D_M5, D_M7, D_M8, D_M6, D_M9, D_M10),
+    MPAGES("MUTANT", "EVERY HIT A NEW HAT, AROUND THE KNOBS. WILD: HOW FAR A HIT STRAYS; LOCK: HOW MUCH IS KEPT; KEEP: "
+           "EACH STEP'S SOUND FROM THE LAST PASS (STEPS) OR ONE SOUND (ONE). PRESETS: A MUTANT",
+           "TUNE, DECAY, COLOUR: WHERE THE HITS CENTER. TYPE: ANY (EACH HIT ITS OWN) OR ONE OF HATS' EIGHT",
+           "METAL: HOW FAR APART ITS TONES, EACH HIT SPREADING THEM ITS OWN WAY. VELOCITY: HARDER HITS LOUDER, BRIGHTER. "
+           "NOISE: HOW MUCH HISS; RESONANCE: A RING IN THE SIZZLE",
+           "ATTACK: SHARP TO SOFT; GRIT: FOLDED, DIRTIER; TAIL: A SLOWER SECOND FADE. LOCK 100%: THE SOUNDS STAY, KEPT WITH "
+           "THE SET",
+           D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M8, D_M7),
+    MPAGES("MUTANT", "EVERY HIT A NEW PERCUSSION SOUND, AROUND THE KNOBS. WILD: HOW FAR A HIT STRAYS; LOCK: HOW MUCH IS "
+           "KEPT; KEEP: EACH STEP'S SOUND FROM THE LAST PASS (STEPS) OR ONE SOUND (ONE). PRESETS: A MUTANT",
+           "TUNE, DECAY, COLOUR: WHERE THE HITS CENTER. MODEL: ANY (EACH HIT ITS OWN), FM, MODAL OR TICK",
+           "RATIO: THE SECOND TONE'S PITCH, EACH HIT BENDING IT ITS OWN WAY. VELOCITY: HARDER HITS LOUDER, BRIGHTER. "
+           "DEPTH: HOW HARD IT MOVES THE FIRST; DROP: THE PITCH FALLING",
+           "NOISE: A BURST IN IT; SHAPE: A KNOCK TO A BELL; OVERTONES: THE OTHER TONES HEARD. LOCK 100%: THE SOUNDS STAY, "
+           "KEPT WITH THE SET",
+           D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M6, D_M0, D_M1, D_M2, D_M4, D_M7, D_M9),
 };
 const spage_t *mach_pages(uint32_t drum, uint32_t *n) { *n = NMPAGE; return MPAGE[(IS_MACH(drum) ? drum - DR_MHATS : 0u) % NMACH]; }
 
@@ -288,6 +314,33 @@ static const mpre_t PRE[] = {
     {"TICK", DR_MPERC,             {70, 25, 3, 20, 0, 20, 40, 20, 2, 30, 30, 0, 0}, NOLY},
     {"RING TICK", DR_MPERC,        {74, 60, 3, 0, 0, 20, 60, 20, 2, 15, 0, 0, 0}, NOLY},
     {"CLICK RIM", DR_MPERC,        {78, 14, 4, 40, 10, 20, 50, 20, 0, 90, 40, 20, 6}, NOLY},
+    /* ---- the mutants (TYPE and MODEL: 0 ANY, then HATS' and PERC's in their order) ---- */
+    /*                              WILD LOCK KEEP TUNE DECAY COLOUR TYPE METAL NOISE RESON ATTACK GRIT TAIL */
+    {"MUTANT HAT", DR_MXHATS,      {40, 127, 0, 64, 20, 95, 0, 60, 30, 40, 0, 0, 0}, NOLY},
+    {"DRIFT HAT", DR_MXHATS,       {25, 110, 0, 64, 22, 95, 1, 60, 30, 40, 0, 0, 0}, NOLY},
+    {"CHAOS HAT", DR_MXHATS,       {110, 0, 0, 64, 24, 100, 0, 70, 30, 50, 0, 10, 0}, NOLY},
+    {"FOUND HAT", DR_MXHATS,       {60, 127, 1, 64, 22, 95, 0, 60, 30, 40, 0, 0, 0}, NOLY},
+    {"GLASS SPRAY", DR_MXHATS,     {70, 60, 0, 66, 40, 105, 8, 60, 15, 50, 4, 0, 30}, NOLY},
+    {"CHIP RAIN", DR_MXHATS,       {60, 40, 0, 70, 14, 115, 5, 80, 0, 40, 0, 0, 0}, NOLY},
+    {"TICK SWARM", DR_MXHATS,      {90, 20, 0, 72, 10, 115, 4, 85, 10, 60, 0, 0, 0}, NOLY},
+    {"DUST CLOUD", DR_MXHATS,      {50, 80, 0, 62, 30, 80, 2, 20, 100, 30, 10, 0, 20}, NOLY},
+    {"BENT OPEN", DR_MXHATS,       {50, 100, 0, 62, 66, 90, 0, 60, 30, 40, 4, 0, 30}, NOLY},
+    {"RUST HAT", DR_MXHATS,        {45, 100, 0, 64, 20, 95, 1, 70, 30, 40, 0, 70, 0}, NOLY},
+    {"RING SPRAY", DR_MXHATS,      {80, 50, 0, 64, 25, 100, 3, 70, 20, 50, 0, 0, 0}, NOLY},
+    {"BELL SHIMMER", DR_MXHATS,    {55, 90, 0, 66, 45, 100, 6, 50, 10, 50, 0, 0, 40}, NOLY},
+    /*                              WILD LOCK KEEP TUNE DECAY COLOUR MODEL RATIO DEPTH DROP NOISE SHAPE OVERTONES */
+    {"MUTANT PERC", DR_MXPERC,     {45, 127, 0, 70, 30, 60, 0, 4, 40, 20, 20, 30, 30}, NOLY},
+    {"DRIFT PERC", DR_MXPERC,      {25, 110, 0, 70, 30, 60, 1, 4, 40, 20, 20, 30, 20}, NOLY},
+    {"CHAOS PERC", DR_MXPERC,      {110, 0, 0, 70, 30, 60, 0, 5, 50, 30, 20, 40, 30}, NOLY},
+    {"FOUND PERC", DR_MXPERC,      {70, 127, 1, 70, 30, 60, 0, 4, 40, 20, 20, 30, 30}, NOLY},
+    {"WOOD SPRAY", DR_MXPERC,      {50, 60, 0, 72, 20, 40, 2, 6, 20, 5, 20, 20, 40}, NOLY},
+    {"METAL RAIN", DR_MXPERC,      {60, 50, 0, 80, 60, 70, 1, 9, 60, 0, 0, 80, 50}, NOLY},
+    {"CLICK SWARM", DR_MXPERC,     {90, 20, 0, 74, 20, 60, 3, 3, 20, 0, 40, 20, 0}, NOLY},
+    {"ZAP STORM", DR_MXPERC,       {80, 30, 0, 66, 35, 50, 1, 3, 90, 100, 10, 40, 10}, NOLY},
+    {"BELL GARDEN", DR_MXPERC,     {50, 100, 0, 78, 75, 50, 2, 8, 30, 0, 0, 90, 70}, NOLY},
+    {"KNOCK BOX", DR_MXPERC,       {40, 110, 0, 62, 18, 50, 0, 0, 50, 30, 40, 10, 20}, NOLY},
+    {"GAMELAN", DR_MXPERC,         {45, 100, 0, 72, 70, 60, 2, 9, 30, 0, 0, 80, 80}, NOLY},
+    {"BLIP CLOUD", DR_MXPERC,      {70, 40, 0, 72, 25, 50, 1, 3, 70, 50, 0, 30, 10}, NOLY},
 };
 #define NPRE (sizeof PRE / sizeof PRE[0])
 uint32_t mach_npresets(void) { return NPRE; }
@@ -356,6 +409,8 @@ static const mkit_t MKIT[] = {
                 "SYNTH TOM", "SYNTH TOM", "SYNTH TOM", "CLICKY", "PICCOLO", "ZAP", "CHIP HAT", "CABASA"}, 10, 40},
     {"WOOD", {"SOFT KICK", "BRUSHED", "CLAP", "WOOD", "DUST HAT", "OPEN HAT", "RIDE", "CLAVE",
               "LOW TOM", "MID TOM", "HIGH TOM", "ROUND KICK", "GHOST", "KNOCK", "BELL TINK", "MARACA"}, 14, 0},
+    {"MUTANT", {"ROUND KICK", "TIGHT SNARE", "CLAP", "MUTANT PERC", "MUTANT HAT", "BENT OPEN", "SPLASH", "WOOD SPRAY",
+                "LOW TOM", "MID TOM", "HIGH TOM", "CLICKY", "GHOST", "BLIP CLOUD", "CHIP RAIN", "TINY SHAKE"}, 12, 0},
 };
 #define NMKIT (sizeof MKIT / sizeof MKIT[0])
 static const uint8_t KLEVEL[NLANE] = {112, 96, 88, 84, 82, 74, 68, 76, 94, 92, 90, 100, 66, 78, 70, 80};

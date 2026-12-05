@@ -72,11 +72,19 @@ enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_C
        DR_SHAKER, DR_CONGA, DR_BONGO, DR_CLAVE, DR_TAMB, DR_909HAT, DR_909RIDE, DR_BOOM, DR_80SNARE, DR_BRUSH, DR_FELT,
        DR_BELL, DR_SKIN,
        DR_MHATS, DR_MSHAKER, DR_MCYMBAL, DR_MSNARE, DR_MKICK, DR_MCLAP, DR_MTOM, DR_MPERC,   /* the drum machines */
+       DR_MXHATS, DR_MXPERC,                            /* (MUTANT HATS, MUTANT PERC: each hit a new sound) */
 #endif
        DR_N };
 #ifdef RECESS
-#define NMACH 8u                                        /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
+#define NMACH 10u                                       /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
 #define IS_MACH(d) ((d) >= DR_MHATS && (d) < DR_MHATS + NMACH)
+#define IS_MUTANT(d) ((d) == DR_MXHATS || (d) == DR_MXPERC)
+/* the mutants: WILD, LOCK and KEEP in slots no other machine knob of theirs uses */
+#define D_WILD D_M5
+#define D_LOCK D_SNAP
+#define D_KEEP D_PUNCH
+enum { KEEP_STEPS, KEEP_ONE, KEEP_N };
+
 enum { LK_NONE, LK_BODY, LK_NOISE, LK_CLICK, LK_METAL, LK_N };   /* the LAYER's kinds */
 #endif
 enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_TIME };   /* TIME: an envelope's, 1 MS .. 30 S */
@@ -199,7 +207,12 @@ void midi_live(uint32_t t, uint32_t key, uint32_t vel); /* main loop: a key on t
 #define NLANE 8u                                        /* the drum machine's lanes (one machine a set, on any track) */
 #define MAXSTEP 128u
 #endif
-#define NSEQ (NTRACK + NLANE)                           /* what the sequencer plays: 0-7 the tracks, 8-15 the lanes */
+#define NSEQ (NTRACK + NLANE)
+#ifdef RECESS
+extern uint8_t mut_gen[NLANE][MAXSTEP + 1u];             /* (oss_voice.c) the mutants: each step's sound, the lane's one at
+                                                         * [MAXSTEP] (KEEP ONE, a key's hit); kept with the set */
+void mut_clear(void);
+#endif                           /* what the sequencer plays: 0-7 the tracks, 8-15 the lanes */
 /* a module knob's destination (0x1000 | t << 8 | slot << 4 | knob) holds 4 bits of t: RECESS's 17 sequences, the lane's
  * number (only lanes have modules there). DS_T: the sequence it names; DS_TBITS: what is written */
 #ifdef RECESS
