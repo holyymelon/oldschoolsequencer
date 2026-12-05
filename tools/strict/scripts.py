@@ -46,7 +46,7 @@ def generated(style, complexity=100, density=70, endless=0, tracks=8):
     COMPLEX and DENSITY as given, ENDLESS (0 off, 1: every 4 bars...); SEL builds all of them; it plays on"""
     s = S(1500)
     s.press(GLO); s.enc(0, -9); s.enc(4, tracks - 4, 600)      # (GLO's first page) TRACKS
-    s.press(HOME, 800); s.enc(0, -9); s.enc(0, 5, 600)          # GENERATE
+    s.press(HOME, 800); s.enc(0, -9); s.enc(0, 6, 600)          # GENERATE (after LANES)
     s.enc(2, -9, 600); s.enc(2, style, 600)
     s.enc(3, 100, 600)
     if complexity != 100:
