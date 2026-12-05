@@ -64,7 +64,6 @@ typedef struct {
     uint8_t pd_on, pd_at, pd_note, pd_acc, pd_lkn, pd_lockc, pd_lockd, pd_lkp[6], pd_lkv[6];
     int32_t pd_gate;
     float pd_vel;
-    uint32_t mseed;                                     /* (a mutant: the hit's sound) */
 #endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */

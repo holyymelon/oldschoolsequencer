@@ -689,7 +689,8 @@ static __attribute__((noinline)) int m_perc(voice_t *v, uint32_t n, const uint8_
 
 /* ---- the MUTANTS: HATS' and PERC's sound, each hit's knobs from its seed (oss_voice.c mut_roll): WILD how far from
  * the lane's knobs (0: as set), TYPE or MODEL ANY each its own, the knobs they don't show and the tones' spacing too.
- * Worked out again each block from the seed (a few hashes): nothing kept but it ---- */
+ * Worked out as the hit begins and kept in the voice's RESONATOR states, unused here (m2: the knobs, three bytes to a
+ * float; m1: the tones' spacing), so a block only reads them back ---- */
 static float mut_u(uint32_t s, uint32_t k) { return (float)(mut_hash(s, k) >> 8) * (2.0f / 16777216.0f) - 1.0f; }   /* -1 .. 1 */
 static uint8_t mut_j(uint32_t s, uint32_t k, uint32_t c, float w)   /* the knob c, moved up to w of its range */
 {
@@ -701,9 +702,9 @@ static uint8_t mut_h(uint32_t s, uint32_t k, float w, float most)   /* a knob no
     float x = mut_u(s, k);
     return (uint8_t)((x < 0.0f ? -x : x) * w * most);
 }
-static void mut_q(const voice_t *v, const uint8_t *q, uint32_t m, uint8_t *qm, float *mul)
+static void mut_q(uint32_t s, const uint8_t *q, uint32_t m, uint8_t *qm, float *mul)
 {
-    uint32_t s = v->mseed, k;
+    uint32_t k;
     float w = (float)q[D_WILD] * (1.0f / 127.0f);
     for (k = 0; k < NS; k++) qm[k] = q[k];
     qm[D_TUNE] = mut_j(s, 0, q[D_TUNE], w * 0.3f);
@@ -739,11 +740,37 @@ static void mut_q(const voice_t *v, const uint8_t *q, uint32_t m, uint8_t *qm, f
         qm[D_M7] = mut_h(s, 11, w, 80.0f);             /* (CLICK, not shown) */
         qm[D_M9] = mut_j(s, 12, q[D_M9], w);           /* (OVERTONES) */
         mul[0] = 1.0f + mut_u(s, 13) * w * 0.3f; mul[1] = 1.0f + mut_u(s, 14) * w * 0.4f;
+        for (k = 2; k < 6u; k++) mul[k] = 1.0f;
+    }
+}
+#define MUT_N 15u                                       /* (the knobs a hit moves, in HATS' places and PERC's) */
+static const uint8_t MUT_AT[2][MUT_N] = {
+    {D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, D_TUNE, D_TUNE, D_TUNE},
+    {D_TUNE, D_DECAY, D_M8, D_M6, D_M0, D_M10, D_M1, D_M2, D_M3, D_M4, D_M5, D_M7, D_M9, D_TUNE, D_TUNE}};
+static void mut_keep(voice_t *v, uint32_t s, const uint8_t *q, uint32_t m)   /* the hit begins: its knobs into the voice */
+{
+    uint8_t qm[NS];
+    float mul[6];
+    uint32_t k;
+    const uint8_t *at = MUT_AT[m - 8u];
+    mut_q(s, q, m, qm, mul);
+    for (k = 0; k < 6u; k++) v->m1[k] = mul[k];
+    for (k = 0; k < MUT_N / 3u; k++)
+        v->m2[k] = (float)((uint32_t)qm[at[3u * k]] | (uint32_t)qm[at[3u * k + 1u]] << 8 | (uint32_t)qm[at[3u * k + 2u]] << 16);
+}
+static void mut_get(const voice_t *v, const uint8_t *q, uint32_t m, uint8_t *qm)   /* a block: the hit's knobs back */
+{
+    uint32_t k;
+    const uint8_t *at = MUT_AT[m - 8u];
+    for (k = 0; k < NS / 4u; k++) ((uint32_t *)qm)[k] = ((const uint32_t *)q)[k];
+    for (k = 0; k < MUT_N / 3u; k++) {
+        uint32_t u = (uint32_t)v->m2[k];
+        qm[at[3u * k]] = (uint8_t)u; qm[at[3u * k + 1u]] = (uint8_t)(u >> 8); qm[at[3u * k + 2u]] = (uint8_t)(u >> 16);
     }
 }
 
 /* a machine's block into the lane's bus: the choke's cut, the lane's filter, its level */
-typedef struct { sk_t cf; float fk, level; uint32_t ft; } mout_t;   /* (ft 3: no filter) */
+typedef struct { sk_t cf; float fk, level; uint32_t ft, lim; } mout_t;   /* (ft 3: no filter; lim: a mutant's, eased past 2) */
 static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *bus)
 {
     uint32_t i, ft = P->ft;
@@ -754,7 +781,11 @@ static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *
         float lo = svk(yb[i], cf, &l1, &l2, &fbp);
         yb[i] = ft == 0u ? lo : ft == 1u ? yb[i] - lo - fk * fbp : fbp * fk;
     }
-    for (i = 0; i < n; i++) bus[i] += yb[i] * level;
+    if (P->lim) for (i = 0; i < n; i++) {              /* (a mutant: past 2, eased, a corner's ringing kept from clipping) */
+        float y = yb[i], a = y < 0.0f ? -y : y;
+        if (a > 2.0f) { a -= 2.0f; y = (y < 0.0f ? -1.0f : 1.0f) * (2.0f + a / (1.0f + a)); }
+        bus[i] += y * level;
+    } else for (i = 0; i < n; i++) bus[i] += yb[i] * level;
     v->lf1 = l1; v->lf2 = l2; v->cph = cph;
 }
 
@@ -762,7 +793,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
     uint32_t k, m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH, mb = m == 8u ? 0u : m == 9u ? 7u : m;   /* (mb: the mutants' */
     float yb[BLK], level, up, hd, mul[6];               /*  own machine) */
-    uint8_t qm[NS];
+    uint8_t qm[NS] __attribute__((aligned(4)));
     int alive;
     up = semis(q[S_TUNE]) + semis(q[D_TUNE]) + v->pofs + (float)v->note - 48.0f;
     if (m == 1u || m == 5u) up = semis(q[S_TUNE]) + v->pofs + (float)v->note - 48.0f + (m == 5u ? semis(q[D_TUNE]) * 0.5f : 0.0f);
@@ -770,7 +801,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     hd = hd < -1.0f ? -1.0f : hd > 1.0f ? 1.0f : hd;
     if (v->fresh) {
         v->fresh = 0;
-        if (m >= 8u) v->mseed = mut_now[(v->trk - NTRACK) % NLANE];
+        if (m >= 8u) mut_keep(v, mut_now[(v->trk - NTRACK) % NLANE], q, m);
         m = mb;
         v->astage = 1u; v->aenv = 1.0f; v->penv = 1.0f; v->nenv = 1.0f; v->clock = 0.0f; v->choke = 0; v->cph = 1.0f;
         for (k = 0; k < 8u; k++) { v->ph[k] = 0.0f; v->ms[k] = 0.0f; }
@@ -789,14 +820,11 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     level = level_of(v, q) * 0.8f;
     m = (uint32_t)(q[D_DRUM] - DR_MHATS) % NMACH;
     if (m >= 8u) {                                      /* the mutants: this hit's knobs */
-        mut_q(v, q, m, qm, mul);
+        mut_get(v, q, m, qm);
+        for (k = 0; k < 6u; k++) mul[k] = v->m1[k];
         up += semis(qm[D_TUNE]) - semis(q[D_TUNE]);
         level *= 0.85f;                                 /* (room for the knobs' corners no one sound would sit in) */
         alive = m == 8u ? m_hats(v, n, qm, up, hd, yb, mul) : m_perc(v, n, qm, up, hd, yb, mul);
-        for (k = 0; k < n; k++) {                       /* (past 2, eased: a corner's ringing kept from clipping) */
-            float a = yb[k] < 0.0f ? -yb[k] : yb[k];
-            if (a > 2.0f) { a -= 2.0f; yb[k] = (yb[k] < 0.0f ? -1.0f : 1.0f) * (2.0f + a / (1.0f + a)); }
-        }
     } else switch (m) {
     case 0: alive = m_hats(v, n, q, up, hd, yb, 0); break;
     case 1: alive = m_shaker(v, n, q, up, hd, yb); break;
@@ -813,7 +841,7 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         P.ft = !(ft == 0u && fc >= 127u) && !(ft == 1u && fc == 0u) ? ft : 3u;
         P.fk = 2.0f - (float)q[D_RESO] * (1.85f / 127.0f);
         P.cf = sk_of(lerp_tab(OSS_G, 143u, 24.0f + (float)fc * 0.88f), P.fk);
-        P.level = level;
+        P.level = level; P.lim = m >= 8u;
         mach_out(v, n, &P, yb, bus);
     }
     run_layer(v, n, q, bus, level);
