@@ -102,6 +102,7 @@ typedef struct {
 static voice_t VO[NVO];
 #ifndef RECESS
 static void lane_keys(void);
+static uint8_t lane_sw;                                 /* (a voice of the ten playing a lane's SWARM) */
 #endif
 static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
 static volatile uint8_t lane_off_req[NLANE];            /* (a held lane's key let go: its note let go; main loop counts) */
@@ -1540,7 +1541,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     }
 #define NSWV (NPOOL + 1u)                               /* (a HOLD lane's swarm, on its own voice: never thinned) */
 #ifndef RECESS
-    for (t = NTRACK; t < NSEQ; t++) swarms |= q_ok[t] && Q[t][S_ENGINE] == E_SWARM;   /* (LANES: a synth lane's notes, the ten's) */
+    swarms |= lane_sw;                                  /* (LANES: a synth lane's swarm notes, the ten's: lane_keys found them) */
 #endif
     if (swarms) {                                       /* SWARM: 28 oscillators in all, the quietest swarms thinned first */
         uint32_t nsw = 0, sum = 0, idx[NSWV], j;
@@ -1872,6 +1873,8 @@ static void lane_keys(void)                             /* (render) the keys' la
             for (j = 0; j < NPOOL; j++) if (VO[j].trk == NTRACK + i && VO[j].gate_left > 44100 * 20) VO[j].gate_left = 0;
         }
     }
+    for (j = 0, lane_sw = 0; j < NPOOL; j++)             /* (the swarms' budget: a lane's notes count too) */
+        if (VO[j].trk >= NTRACK && (VO[j].astage || VO[j].fresh) && lanes[(VO[j].trk - NTRACK) % NLANE].snd[S_ENGINE] == E_SWARM) lane_sw = 1u;
 }
 #endif
 void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel)
