@@ -33,6 +33,10 @@ uint32_t midi_ch(uint32_t t)
 #ifdef RECESS
     if (t >= NTRACK && IS_NOTES(lanes[t - NTRACK].snd[D_DRUM])) return midi_cfg.ch[1] & 15u;   /* (BASS, VOX: their notes) */
 #endif
+#ifndef RECESS
+    if (t >= NTRACK && LANE_SYNTH(t - NTRACK)) return kit_track() < NTRACK ? midi_cfg.ch[kit_track()] & 15u : 0u;   /* (LANES: a
+                                                         * synth lane's notes, on the LANES track's channel) */
+#endif
     if (t >= NTRACK || t == kit_track()) return midi_cfg.drums & 15u;
     return midi_cfg.ch[t] & 15u;
 }
@@ -79,9 +83,18 @@ static void off_at(uint32_t i)
     offs[i] = offs[--noff];
 }
 
+void midi_t_off(uint32_t t)                             /* (render) every note of t still on: off now (a HOLD lane let go) */
+{
+    uint32_t i;
+    for (i = 0; i < noff;) { if (offs[i].t == (uint8_t)t) { off_at(i); continue; } i++; }
+}
+
 void midi_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags)
 {
     uint32_t ch = midi_ch(t), note = t % NSEQ >= NTRACK ? LANE_GM[(t % NSEQ - NTRACK) % NLANE] : pitch, i;
+#ifndef RECESS
+    if (t % NSEQ >= NTRACK && LANE_SYNTH(t % NSEQ - NTRACK)) note = pitch;
+#endif
 #ifdef RECESS
     if (t % NSEQ >= NTRACK && IS_BASS(lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM])) note = pitch >= BASS_DOWN ? pitch - BASS_DOWN : 0u;
     if (t % NSEQ >= NTRACK && lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM] == DR_MVOX) note = pitch;
@@ -139,6 +152,9 @@ void midi_release(void)                                 /* (render has stopped, 
 void midi_live(uint32_t t, uint32_t key, uint32_t vel)
 {
     uint32_t note = t % NSEQ >= NTRACK ? LANE_GM[(t % NSEQ - NTRACK) % NLANE] : key, ch;
+#ifndef RECESS
+    if (t % NSEQ >= NTRACK && LANE_SYNTH(t % NSEQ - NTRACK)) note = key;
+#endif
 #ifdef RECESS
     if (t % NSEQ >= NTRACK && IS_BASS(lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM])) note = key >= BASS_DOWN ? key - BASS_DOWN : 0u;
     if (t % NSEQ >= NTRACK && lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM] == DR_MVOX) note = key;

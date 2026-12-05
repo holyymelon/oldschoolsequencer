@@ -163,9 +163,7 @@ uint32_t voice_idle(void);                              /* every voice silent */
 void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags, uint32_t lockc, uint32_t lockd);
 void voice_all_off(void);                               /* render only */
 void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel);   /* main loop: a drum lane hit now (a key; C3: as set) */
-#ifdef RECESS
-void voice_lane_off(uint32_t lane);                     /* main loop: a BASS lane's key let go: its note too */
-#endif
+void voice_lane_off(uint32_t lane);                     /* main loop: a held lane's key let go (BASS; a synth lane): its note too */
 void voice_key(uint32_t t, uint32_t key, uint32_t vel); /* main loop only: the keys, with track t's sound */
 void voice_keys_off(void);                              /* main loop only */
 void voice_hush(void);                                  /* main loop: every voice silent at once, tails too (ALL SOUND OFF) */
@@ -205,6 +203,7 @@ uint32_t out_of(uint32_t t);                            /* what track (or lane) 
 void midi_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags);   /* render: on now, off after gate */
 void midi_block(uint32_t n);                            /* render: the notes due off */
 void midi_all_off(void);                                /* render: every note still on, off */
+void midi_t_off(uint32_t t);                            /* render: every note of t still on, off */
 void midi_rt(uint32_t st);                              /* render: clock, START, STOP (0xF8, 0xFA, 0xFC) */
 void midi_flush(void);                                  /* main loop: what render queued (a dock without midi_out) */
 void midi_release(void);                                /* main loop, the module going: every note off */
@@ -364,6 +363,12 @@ const char *mod_group(uint32_t kind, uint32_t pos, uint32_t *start, uint32_t *ne
 extern const char *const RLINK_NAME[L_RN], *const PLINK_NAME[L_PN], *const WHEN_NAME[W_N];
 extern track_t tracks[NTRACK];
 extern lane_t lanes[NLANE];
+#ifndef RECESS                                          /* LANES (the drum machine): a lane plays a drum, or any engine's sound */
+#define LANE_HOLD 4u                                    /* (a lane's dest, above DEST_*: HOLD, a synth lane's one voice held, gliding) */
+#define LANE_SYNTH(l) (lanes[(l) % NLANE].snd[S_ENGINE] != E_DRUMS)
+#define LANE_HELD(l) (LANE_SYNTH(l) && (lanes[(l) % NLANE].dest & LANE_HOLD))
+extern volatile uint8_t mq_set, mq_seen;                /* (HOME > LANES: mutes for the next bar, the main loop's ^ render's) */
+#endif
 extern disp_t disp[NSEQ][MAXSTEP];
 extern volatile uint8_t pos[NSEQ];                      /* the step each track (and lane) played last */
 static inline track_t *TR(uint32_t t)                  /* track t, or (t >= NTRACK) drum lane t - NTRACK: its slots, never */
@@ -471,7 +476,7 @@ uint32_t track_len(uint32_t t);
 void seq_twice(uint32_t t);                             /* main loop: twice as long, its steps (and a lane's locks) copied after */
 /* a track's (or lane's) DIVIDER: 1-8 (16ths a step), or under 1: 0x81 1/2, 0x82 2/3, 0x83 1/3, 0x84 1/4 (steps faster
  * than the 16ths). On the knob, in order: 1/4, 1/3, 1/2, 2/3, 1 .. 8 (div_pos) */
-#define DIV_N 12u
+#define DIV_N 16u
 uint32_t div_pos(uint32_t code);
 uint32_t div_code(uint32_t pos);
 void div_ratio(uint32_t code, uint32_t *ticks, uint32_t *steps);   /* steps in so many 16ths */
@@ -674,6 +679,13 @@ uint32_t lock_note(uint32_t p, uint32_t pcs, uint32_t was);   /* p into pcs: the
 uint32_t lock_move(uint32_t p, int32_t k, uint32_t pcs);      /* k notes of pcs up (or down) from p */
 uint32_t lock_of(uint32_t lock, uint32_t root, uint32_t mood, uint32_t *r2, uint32_t *m2);   /* a lock's key: its root, mood */
 uint32_t pcs_of(uint32_t root, uint32_t mood);          /* a key's notes (bit pc) */
+#ifndef RECESS
+#define DICE_WHAT set.spare[2]                          /* (HOME > DICE: what it leaves, 1 steps, 2 modules, 4 FX; WILD / 5 above) */
+#define AUTO_DICE set.spare[3]                          /* (its EVERY: AUTO_BARS's place) */
+#define AUTO_N 6u
+extern const uint8_t AUTO_BARS[AUTO_N];
+uint32_t lane_dice(uint32_t l, uint32_t what, uint32_t wild);   /* main loop: a lane rolled (1 steps, 2 modules, 4 FX); what it did */
+#endif
 uint32_t pcs_pent(uint32_t root, uint32_t mood);        /* its five safest (no half steps) */
 void key_walk_to(uint32_t *root, uint32_t *mood, uint32_t dir, uint32_t home_r, uint32_t home_m, uint32_t r);   /* a walk */
 extern const char *const SCALE_NAME[], *const ROOT_NAME[];                   /* the keys' aftertouch, 0..127, for PRESSURE */

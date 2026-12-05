@@ -58,7 +58,8 @@ uint8_t trk_lock[NTRACK], trk_spice[NTRACK], trk_live[NTRACK];
 static uint32_t lock_pcs_at(uint32_t t, uint32_t root, uint32_t mood, uint32_t chord)
 {
     uint32_t r2, m2, l;
-    if (t >= NTRACK || tracks[t].snd[S_ENGINE] == E_DRUMS) return 0;   /* (drums: never) */
+    if (t >= NTRACK || (tracks[t].snd[S_ENGINE] == E_DRUMS && t != kit_track())) return 0;   /* (drums: never; LANES: its synth
+                                                         * lanes are pulled into its KEY, never its drums) */
     l = trk_lock[t] % KY_N;
     if (l == KY_FREE) return 0;
     if (l == KY_CHORD) return chord ? chord : 1u;
@@ -195,7 +196,7 @@ void seq_twice(uint32_t t)
 #endif
     tr->len = (uint8_t)(n * 2u);
 }
-static const uint8_t DIV_CODE[DIV_N] = {0x84, 0x83, 0x81, 0x82, 1, 2, 3, 4, 5, 6, 7, 8};
+static const uint8_t DIV_CODE[DIV_N] = {0x84, 0x83, 0x81, 0x82, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32};   /* (bit 7: under 1) */
 uint32_t div_pos(uint32_t code)
 {
     uint32_t i;
@@ -207,14 +208,16 @@ void div_ratio(uint32_t code, uint32_t *ticks, uint32_t *steps)
 {
     static const uint8_t TK[5] = {1, 1, 2, 1, 1}, SP[5] = {1, 2, 3, 3, 4};   /* (0x81 .. 0x84) */
     if (code >= 0x81u && code <= 0x84u) { *ticks = TK[code - 0x80u]; *steps = SP[code - 0x80u]; return; }
-    *ticks = code >= 1u && code <= 8u ? code : 1u; *steps = 1u;
+    *ticks = code >= 1u && code <= 32u ? code : 1u; *steps = 1u;
 }
 char *div_name(uint32_t code, char *b)
 {
-    uint32_t tk, sp;
+    uint32_t tk, sp, n = 0;
     div_ratio(code, &tk, &sp);
-    b[0] = (char)('0' + tk); b[1] = 0;
-    if (sp > 1u) { b[1] = '/'; b[2] = (char)('0' + sp); b[3] = 0; }
+    if (tk >= 10u) b[n++] = (char)('0' + tk / 10u);
+    b[n++] = (char)('0' + tk % 10u);
+    if (sp > 1u) { b[n++] = '/'; b[n++] = (char)('0' + sp); }
+    b[n] = 0;
     return b;
 }
 
@@ -920,8 +923,14 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         else if (had && o->n.n && o->n.nt[0].pitch != before) chg_by = BY(KIND_FX, s->type);
     }
 
+#ifdef RECESS
     if (o->n.n && t < NTRACK) {                         /* the track's KEY: the last word on pitch */
         uint32_t pcs = lock_pcs(t), was = lock_was(t), sp = trk_spice[t] > 100u ? 100u : trk_spice[t];
+#else
+    if (o->n.n && (t < NTRACK ? t != kit_track() : LANE_SYNTH(t - NTRACK))) {   /* the track's KEY: the last word on pitch (a
+                                                         * synth lane: the LANES track's) */
+        uint32_t kt = t < NTRACK ? t : kit_track(), pcs = lock_pcs(kt), was = lock_was(kt), sp = trk_spice[kt % NTRACK] > 100u ? 100u : trk_spice[kt % NTRACK];
+#endif
         for (k = 0; pcs && k < o->n.n; k++) {
             uint32_t q = o->n.nt[k].pitch;
             if (pcs >> (q % 12u) & 1u) continue;
@@ -1035,6 +1044,9 @@ static void events(uint32_t n)
         voice_at_in((uint32_t)((int32_t)n + e->due > 0 ? (int32_t)n + e->due : 0));
 #else
         if (e->due > 0) { i++; continue; }
+#endif
+#ifndef RECESS
+        if (e->t >= NTRACK && LANE_HELD(e->t - NTRACK) && running) { e->gate = 44100 * 60; e->flags |= N_SLIDE; }   /* (HOLD: tied on) */
 #endif
         if (e->out & DEST_MIDI) midi_note(e->t, e->pitch, e->vel, e->gate, e->flags);
         if (!(e->out & DEST_VOICE)) { evq[i] = evq[--nev]; continue; }
@@ -1279,7 +1291,7 @@ static void track_tick(uint32_t t, float last)
         take_len(t);
         if (stp[t] >= cur_len[t]) stp[t] = 0;
     }
-    if (cur_div[t] > 8u) {                              /* DIVIDER under 1: per steps a tick (or two), each at its place */
+    if (cur_div[t] & 0x80u) {                           /* DIVIDER under 1: per steps a tick (or two), each at its place */
         uint32_t tk, per, j, len;
         div_ratio(cur_div[t], &tk, &per);
         if (!stack_used(t, KIND_RH) || tick_n % tk) return;
@@ -1310,6 +1322,9 @@ static void track_tick(uint32_t t, float last)
     }
 }
 
+#ifndef RECESS
+volatile uint8_t mq_set, mq_seen;
+#endif
 static void tick(void)
 {
     uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, l[NTRACK], kit = kit_track();
@@ -1317,6 +1332,13 @@ static void tick(void)
     since = 0.0f;
     if (set.clock) step_n = last;
     eng_tick = tick_n;
+#ifndef RECESS
+    if (tick_n % 16u == 0u && (mq_set ^ mq_seen)) {     /* a bar begins: the lanes' mutes asked for (HOME > LANES) */
+        uint8_t m = (uint8_t)(mq_set ^ mq_seen);
+        for (t = 0; t < NLANE; t++) if (m >> t & 1u) lanes[t].mute = (uint8_t)!lanes[t].mute;
+        mq_seen = (uint8_t)(mq_seen ^ m);
+    }
+#endif
     if (tick_n && tick_n % 16u == 0u) {                 /* a bar begins: the key may walk */
         uint32_t bars = WALK_BARS[set.walk % 5u];
         if (bars && (tick_n / 16u) % bars == 0u) {
@@ -1542,8 +1564,9 @@ void seq_lanes_top(void)
 
 uint32_t seq_rec_step(uint32_t t, uint32_t *ahead)      /* (render's counts, read as they are: a step off at worst) */
 {
-    uint32_t len = cur_len[t % NSEQ] ? cur_len[t % NSEQ] : 1u, div = cur_div[t % NSEQ] < 1u ? 1u : cur_div[t % NSEQ];
+    uint32_t len = cur_len[t % NSEQ] ? cur_len[t % NSEQ] : 1u, div, per;
     float sl = set.clock ? step_n : step_len(), el;
+    div_ratio(cur_div[t % NSEQ], &div, &per);          /* (under 1: the ticks its steps come in; near enough) */
     *ahead = 0;
     if (!running || !tick_n) return stp[t % NSEQ] % len;
     el = (float)((tick_n - 1u) % div) * sl + since;     /* (since the lane's last step) */
@@ -1645,6 +1668,7 @@ typedef struct {
     uint8_t spare[96];                                  /* (room to grow without another version) */
 } head_t;
 #define FX_MARK 0xF1u
+#define LANES_MARK 0xA5u
 typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
 typedef char midi_fits[sizeof(struct oss_midi) <= 15u ? 1 : -1];
 typedef struct {                                        /* a track as OSQ7 kept it: its slots before its steps */
@@ -1721,6 +1745,7 @@ int seq_save(void)
         for (sc = 0; sc < NSCENE; sc++) head.h.keys[24u + sc * NTRACK + t] = scene_lock[sc][t];
     }
     head.h.keys[63] = FX_MARK;
+    head.h.keys[62] = LANES_MARK;                       /* (LANES: each lane's engine and HOLD, as kept) */
     for (i = 0; i < sizeof head.h.fx; i++) head.h.fx[i] = i < X_N ? fxs[i] : 0u;
     head.h.fx[30] = X_N; head.h.fx[31] = FX_MARK;
     copy(head.h.gen, &gen, sizeof gen);
@@ -1909,8 +1934,9 @@ int seq_load(void)
         {
             const kitpart_t *kp = &tb.n.kp;
             copy(&lanes[t], &kp->lane, sizeof(lane_t));
-            lanes[t].snd[S_ENGINE] = E_DRUMS;
-            lanes[t].dest &= 3u;
+            if (head.h.keys[62] != LANES_MARK || lanes[t].snd[S_ENGINE] >= E_N) lanes[t].snd[S_ENGINE] = E_DRUMS;   /* (a set
+                                                         * from before LANES: drums, as it played) */
+            lanes[t].dest &= head.h.keys[62] == LANES_MARK ? 7u : 3u;
             if (head.h.midi[15] != FX_MARK && lanes[t].dest == DEST_VOICE) lanes[t].dest = DEST_BOTH;   /* (before MIDI out: as new) */
             for (k = 0; k < KPER; k++) { copy(&kit_slot[t * KPER + k], &kp->slot[k], sizeof(slot_t)); kit_slot[t * KPER + k].type = 0; }
             for (k = 0; k < NSLOT; k++) lane_slot[t][k] = kp->map[k];

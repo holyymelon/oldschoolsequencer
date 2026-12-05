@@ -64,6 +64,8 @@ typedef struct {
     uint8_t pd_on, pd_at, pd_note, pd_acc, pd_lkn, pd_lockc, pd_lockd, pd_lkp[6], pd_lkv[6];
     int32_t pd_gate;
     float pd_vel;
+#else
+    float vel_to;                                       /* (a HOLD lane's: the velocity it swells or softens to) */
 #endif
     uint8_t astage, fstage, op_up;                      /* envelopes' stages: 0 idle, 1 attack, 2 decay, 3 release */
     int32_t gate_left;                                  /* samples until it lets go; 0 let go */
@@ -96,11 +98,12 @@ typedef struct {
     uint8_t cn[4], cnn;
 } voice_t;
 static voice_t VO[NVO];
-static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
-#ifdef RECESS
-static volatile uint8_t lane_off_req[NLANE];            /* (a BASS key let go: its note let go; main loop counts) */
-static uint8_t lane_off_seen[NLANE];
+#ifndef RECESS
+static void lane_let_go(uint32_t l);
 #endif
+static volatile uint8_t lane_req[NLANE], lane_req_vel[NLANE], lane_req_note[NLANE];   /* the keys' lane hits (main loop counts) */
+static volatile uint8_t lane_off_req[NLANE];            /* (a held lane's key let go: its note let go; main loop counts) */
+static uint8_t lane_off_seen[NLANE];
 static uint8_t lane_seen[NLANE];
 static volatile uint32_t hush_req;                       /* (main loop counts: every voice silent at once) */
 static uint32_t hush_seen;
@@ -1087,6 +1090,14 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     const uint8_t *src = Q[t];
     begin(v, &gate, &target);
     if (vi != KEYV && v->gate_left > 0) v->gate_left -= (int32_t)n;
+#ifndef RECESS
+    if (vi >= LV0 && v->gate_left > 0x40000000) {       /* a HOLD lane: let go when it no longer holds (muted, HOLD off, a drum,
+                                                         * stopped, LANES gone or muted) */
+        uint32_t l = vi - LV0, k = kit_track();
+        if (!LANE_HELD(l) || lanes[l].mute || !running || k >= NTRACK || tracks[k].mute) { v->gate_left = 0; midi_t_off(NTRACK + l); }
+        else if (v->vel_to > 0.0f) v->vel += (v->vel_to - v->vel) * (float)n * (1.0f / 22050.0f);   /* (its swell: half a second) */
+    }
+#endif
     if (v->dk_n) {                                      /* a note it played before this one: its last sample, fading out */
         uint32_t m = v->dk_n < n ? v->dk_n : n;
         float *db = bus[v->dk_t % NSEQ];
@@ -1096,7 +1107,9 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     if (!v->astage && !gate && !v->fresh) { v->pitch = target; return; }   /* silent: costs nothing */
     for (i = 0; i < NS / 4u; i++) ((uint32_t *)q)[i] = ((const uint32_t *)src)[i];   /* (Q's rows: word aligned) */
     engine = q[S_ENGINE] < E_N ? q[S_ENGINE] : E_ANALOG;
+#ifdef RECESS
     if (vi >= LV0) engine = E_DRUMS;                    /* (a lane: always a drum) */
+#endif
     if (v->fresh && v->eng != engine) {                 /* another engine than it played last: its states from nothing */
         for (i = 0; i < 6u; i++) v->m1[i] = v->m2[i] = 0.0f;
         for (i = 0; i < 4u; i++) v->f[i] = 0.0f;
@@ -1485,7 +1498,10 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         }
     }
 #else
-        if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], 64, 0, 0, 0); }
+    {                                                   /* (a synth lane: held till its key is let go) */
+        if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], LANE_SYNTH(i) ? 44100 * 60 : 64, 0, 0, 0); }
+        if (lane_off_req[i] != lane_off_seen[i]) { lane_off_seen[i] = lane_off_req[i]; FAR(lane_let_go)(i); }
+    }
 #endif
 #ifdef RECESS
     for (t = 0; t < NSEQ; t++) q_ok[t] = 0;
@@ -1523,9 +1539,15 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE));
         if (side_on[t]) swarms |= e == E_SWARM;
     }
+#ifdef RECESS
+#define NSWV (NPOOL + 1u)
+#else
+#define NSWV NVO                                        /* (LANES: a synth lane's swarm too) */
+    for (t = NTRACK; t < NSEQ; t++) swarms |= q_ok[t] && Q[t][S_ENGINE] == E_SWARM;
+#endif
     if (swarms) {                                       /* SWARM: 28 oscillators in all, the quietest swarms thinned first */
-        uint32_t nsw = 0, sum = 0, idx[NPOOL + 1u], j;
-        for (i = 0; i <= NPOOL; i++) {
+        uint32_t nsw = 0, sum = 0, idx[NSWV], j;
+        for (i = 0; i < NSWV; i++) {
             voice_t *v = &VO[i];
             if ((v->astage || v->fresh || (i == KEYV && v->k_gate)) && Q[v->trk % NSEQ][S_ENGINE] == E_SWARM) { v->uni_n = 7u; idx[nsw++] = i; sum += 7u; }
         }
@@ -1750,8 +1772,25 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
         }
         v->pd_on = 0;                                   /* (one from the block's top: a waiting one gives way) */
 #else
-        if (drum == DR_HAT)                             /* a closed hat cuts the kit's open ones */
-            for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
+        if (lanes[l].snd[S_ENGINE] != E_DRUMS) {        /* LANES: a synth lane */
+            float vl = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
+            if (!(lanes[l].dest & LANE_HOLD) || !running) goto pooled;   /* (a note of its own from the tracks' voices: it rings
+                                                         * on; HOLD stopped, a key: the same) */
+            if (v->trk == t && (v->astage || v->fresh) && v->gate_left > 0x40000000 && v->eng == lanes[l].snd[S_ENGINE]) {
+                v->note = (uint8_t)pitch; v->slide = 1u; v->cn[0] = (uint8_t)pitch; v->vel_to = vl;   /* HOLD: on to its note */
+                v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
+                played[t] = 1u;
+                voice_count[t] = voice_count[t] + 1u;
+                return;
+            }
+            if (v->astage) steal(v);                    /* (from silence: its one voice, held till it no longer holds) */
+            v->pitch = (float)pitch; v->cn[0] = (uint8_t)pitch; v->cnn = 1u; v->vel_to = vl;
+            gate = 0x7FFFFFFF;
+        } else {
+            v->vel_to = 0.0f;
+            if (drum == DR_HAT)                         /* a closed hat cuts the kit's open ones */
+                for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
+        }
 #endif
         v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
         v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
@@ -1766,9 +1805,16 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
         voice_count[t] = voice_count[t] + 1u;
         return;
     }
+#ifndef RECESS
+pooled:
+    snd = TR(t)->snd;
+    if (t >= NTRACK) flags |= N_POLY;                   /* (a synth lane's note: a voice of its own) */
+    i = t < NTRACK ? main_of[t] : NPOOL;
+#else
     snd = tracks[t].snd;
-    if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */
     i = main_of[t];
+#endif
+    if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */
     if (snd[S_ENGINE] == E_CHIP && snd[CP_ARP] % 7u) {   /* CHIP flickering: one voice a track, as a Game Boy's channel */
         if (i < NPOOL && VO[i].trk == t && VO[i].fresh && VO[i].cnn < 4u) { VO[i].cn[VO[i].cnn++] = (uint8_t)pitch; return; }
         flags &= ~N_POLY;                               /* (a chord's notes, as they start: into the one) */
@@ -1780,7 +1826,7 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     }
     if (flags & N_POLY || i >= NPOOL || VO[i].trk != t) i = take_voice();
     for (u = 0; u < NTRACK; u++) if (main_of[u] == i && u != t) main_of[u] = NPOOL;   /* (taken from another track) */
-    if (!(flags & N_POLY)) main_of[t] = (uint8_t)i;
+    if (!(flags & N_POLY) && t < NTRACK) main_of[t] = (uint8_t)i;
     v = &VO[i];
     if (v->trk != t || (v->eng != snd[S_ENGINE] && snd[S_ENGINE] < E_N)) steal(v);   /* (the same sound: it carries on) */
     if (!v->astage || v->trk != t) v->pitch = (float)pitch;   /* from silence (or another track): no glide */
@@ -1808,8 +1854,22 @@ void voice_all_off(void)
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
 }
 
-#ifdef RECESS
 void voice_lane_off(uint32_t lane) { if (lane < NLANE) lane_off_req[lane] = (uint8_t)(lane_off_req[lane] + 1u); }
+#ifdef OSS_TEST
+uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v)   /* (the tests) voices given t's notes and still held */
+{
+    uint32_t i, n = 0;
+    *lane_v = 0;
+    for (i = 0; i < NVO; i++) if (i != KEYV && VO[i].trk == t && VO[i].gate_left > 0) { n++; *note = VO[i].note; if (i >= LV0) *lane_v = 1u; }
+    return n;
+}
+#endif
+#ifndef RECESS
+static void lane_let_go(uint32_t l)                     /* (render) a synth lane's key let go: its notes the key holds */
+{
+    uint32_t j;
+    for (j = 0; j < NPOOL; j++) if (VO[j].trk == NTRACK + l && VO[j].gate_left > 44100 * 20) VO[j].gate_left = 0;
+}
 #endif
 void voice_lane_hit(uint32_t lane, uint32_t note, uint32_t vel)
 {

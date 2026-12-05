@@ -274,10 +274,44 @@ static void build_kit(uint32_t style)                   /* every lane: the kick,
     for (i = 0; i < NLANE; i++) build_lane(ord[i], style, i);
 }
 
+#ifndef RECESS
+static void ambient_lanes(void);
+static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chord every two bars, held three, moving */
+{
+    slot_t *s;
+    uint32_t k;
+    T = t % NTRACK; MASK = B_SOUND | B_RH | B_PI | B_FX;
+    for (k = 0; k < NRH; k++) slot_type(T, KIND_RH, k, 0);
+    for (k = 0; k < NPI; k++) slot_type(T, KIND_PI, k, 0);
+    for (k = 0; k < NFX; k++) slot_type(T, KIND_FX, k, 0);
+    if (!(tracks[T].dest & 3u)) tracks[T].dest = DEST_VOICE;
+    tracks[T].mute = 0; tracks[T].len = 4u; tracks[T].div = (uint8_t)div_code(13);   /* (a step a bar) */
+    trk_lock[T] = KY_KEY;
+    sound("DRONE", "HALO", "HOVER");
+    sends(30, 110, 60);
+    if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
+    s = euclid(1, 2, 0); feel(s, XR_LENGTH, 6);          /* (300%: each chord rings into the next) */
+    s = put(KIND_PI, P_CHORDS);
+    kn(s, KIND_PI, 0, rr(0, 7)); kn(s, KIND_PI, 1, rr(1, 2)); kn(s, KIND_PI, 2, rr(0, 3)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
+    if (cx(60)) put(KIND_FX, F_TIDES);
+}
+#endif
 static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 {
     uint32_t k;
+#ifndef RECESS
+    if (gen.style % GS_N == GS_AMBIENT && mask == (B_SOUND | B_RH | B_PI | B_FX)) {   /* AMBIENT: the LANES' loops, or the pad */
+        if (t % NTRACK == kit_track()) { ambient_lanes(); gen.part[t % NTRACK] = PART_KIT; }
+        else { drone_pad(t); gen.part[t % NTRACK] = PART_PAD; }
+        (void)part; (void)style;
+        return;
+    }
+#endif
     if (t % NTRACK == kit_track() && mask == (B_SOUND | B_RH | B_PI | B_FX)) {   /* the drum machine: its lanes */
+#ifndef RECESS
+        for (k = 0; k < NLANE && !LANE_SYNTH(k); k++) {}
+        if (k < NLANE) kit_load(t % NTRACK, set.spare[1] < kit_count() ? set.spare[1] : 0u);   /* (synth lanes: drums again, the kit's) */
+#endif
         build_kit(style);
         gen.part[t % NTRACK] = PART_KIT;
         return;
@@ -325,6 +359,26 @@ void gen_build_all(void)
     if (style == GS_RANDOM)                             /* shuffled, the first one rhythmic */
         for (t = NTRACK - 1u; t > 0u; t--) { uint32_t j = rn(t + 1u); uint8_t q = parts[t]; parts[t] = parts[j]; parts[j] = q; }
     if (!(gen.lock & ((1u << n) - 1u))) style_world(style == GS_RANDOM ? 1u + rn(GS_N - 1u) : style);
+#ifndef RECESS
+    if (style == GS_AMBIENT) {                          /* the LANES (8 loops) on the first track not kept, a pad on the next;
+                                                         * the rest left empty. LANES on a kept track stay as they are */
+        uint32_t k = kit_track(), lt = NTRACK, pt = NTRACK;
+        if (k < n && gen.lock >> k & 1u) lt = k;
+        else for (t = 0; t < n && lt == NTRACK; t++) if (!(gen.lock >> t & 1u)) lt = t;
+        if (lt < NTRACK && !(gen.lock >> lt & 1u)) { if (kit_track() != lt) kit_load(lt, 0); build(lt, PART_KIT, style, B_SOUND | B_RH | B_PI | B_FX); }
+        for (t = 0; t < n && pt == NTRACK; t++) if (t != lt && !(gen.lock >> t & 1u)) pt = t;
+        if (pt < NTRACK) build(pt, PART_PAD, style, B_SOUND | B_RH | B_PI | B_FX);
+        for (t = 0; t < n; t++)
+            if (t != lt && t != pt && !(gen.lock >> t & 1u)) {   /* (empty: no modules, no steps) */
+                seq_clear_track(t);
+                slot_type(t, KIND_RH, 0, 0); slot_type(t, KIND_PI, 0, 0);
+                tracks[t].dest = DEST_VOICE;
+            }
+        seq_preview();
+        gen_n = gen_n + 1u;
+        return;
+    }
+#endif
     for (t = 0; t < n; t++) if (!(gen.lock >> t & 1u)) build(t, parts[t], style_of(t), B_SOUND | B_RH | B_PI | B_FX);
     seq_preview();
     gen_n = gen_n + 1u;
@@ -398,6 +452,156 @@ void gen_write(uint32_t t)                              /* new steps, in the key
     seq_preview();
 }
 
+#ifndef RECESS
+/* ---- LANES: HOME > DICE (a lane rolled), its AUTO DICE, and GENERATE's AMBIENT lanes ----
+ * A roll writes a lane's steps by what plays on it: a drum by its kind (a kick on the beats, a snare on 2 and 4, hats
+ * the 8ths...); a synth lane by its sound: a pad a few long notes, a bell or a pluck sparse short ones, a HOLD lane a
+ * few glides; all in the LANES track's KEY (else the key). WILD: further from the habit (strays, chances). Its
+ * modules' knobs and FX rolled as the module DICE does (a lane with no FX gets one). Its locks are never touched */
+enum { LK_DRUM, LK_PAD, LK_BELL, LK_DRONE };
+const uint8_t AUTO_BARS[AUTO_N] = {0, 4, 8, 16, 32, 64};
+static uint32_t lane_kind(uint32_t l)
+{
+    const uint8_t *s = lanes[l % NLANE].snd;
+    uint32_t e = s[S_ENGINE];
+    if (e == E_DRUMS) return LK_DRUM;
+    if (lanes[l % NLANE].dest & LANE_HOLD) return LK_DRONE;
+    if (e == E_TEXTURE) return LK_PAD;
+    if (e == E_RESON) return s[R_EXCITER] == RX_BOW || s[R_EXCITER] == RX_BREATH ? LK_PAD : LK_BELL;
+    if (e == E_CHIP) return LK_BELL;
+    if (e == E_FM) return s[F_AA] > 30u ? LK_PAD : LK_BELL;
+    return s[A_AA] > 30u || (s[A_AS] > 60u && s[A_AR] > 60u) ? LK_PAD : LK_BELL;   /* (ANALOG, SWARM, WAVETABLE: by the amp's envelope) */
+}
+static uint32_t drum_pc(uint32_t d, uint32_t b)        /* a drum's chance (%) of a hit at the bar's 16th b */
+{
+    switch (d) {
+    case DR_KICK: return b == 0u ? 100u : b % 4u == 0u ? 75u : b % 2u == 0u ? 10u : 5u;
+    case DR_SNARE: case DR_CLAP: return b == 4u || b == 12u ? 95u : 6u;
+    case DR_HAT: return b % 2u == 0u ? 85u : 30u;
+    case DR_OHAT: return b % 4u == 2u ? 70u : 3u;
+    case DR_CYMBAL: return b == 0u ? 70u : 2u;
+    default: return b % 2u ? 20u : b % 4u == 2u ? 15u : 8u;   /* (toms, rim, cowbell, blips, metal: off the beat) */
+    }
+}
+static uint32_t lane_pcs(void)                          /* the notes a synth lane is written in */
+{
+    uint32_t k = kit_track(), p = k < NTRACK ? lock_pcs(k) : 0u;
+    return p && p != 1u ? p : pcs_of(key_now, mood_now);
+}
+static uint32_t deg_note(uint32_t pcs, uint32_t lo, uint32_t deg)   /* the key's deg-th note above its root at or above lo */
+{
+    uint32_t p = lo + (key_now % 12u + 12u - lo % 12u) % 12u, n = 0;
+    if (!(pcs >> (p % 12u) & 1u)) { while (!(pcs >> (p % 12u) & 1u)) p++; }
+    while (n < deg && p < 127u) { p++; if (pcs >> (p % 12u) & 1u) n++; }
+    return p > 127u ? 127u : p;
+}
+static void lane_steps(uint32_t l, uint32_t wild)
+{
+    lane_t *ln = &lanes[l % NLANE];
+    uint32_t len = ln->len < 1u ? 1u : ln->len > MAXSTEP ? MAXSTEP : ln->len, k = lane_kind(l), pcs = lane_pcs(), s, i, n, lo;
+    static const uint8_t PAD_DEG[4] = {0, 2, 4, 6}, DRONE_DEG[4] = {0, 4, 7, 3};
+    for (s = 0; s < MAXSTEP; s++) {
+        ln->note[s] = REST; ln->vel[s] = 100u; ln->gate[s] = 4u; ln->flags[s] = 0; ln->miss[s] = 0; ln->late[s] = 0;
+        ln->lockc[s] = 0; ln->lockd[s] = 0;
+    }
+    if (k == LK_DRUM) {
+        for (s = 0; s < len; s++) {
+            uint32_t b = s % 16u, pc = drum_pc(ln->snd[D_DRUM], b);
+            pc += (100u - pc) * wild / 300u;            /* (WILD: strays) */
+            if (urnd() % 100u >= pc) continue;
+            ln->note[s] = 48u; ln->gate[s] = 4u;
+            ln->vel[s] = (uint8_t)((b % 4u == 0u ? 105u : b % 2u == 0u ? 85u : 65u) + urnd() % 13u - 6u);
+            if (wild > 50u && urnd() % 100u < (wild - 50u) / 2u) ln->miss[s] = (uint8_t)(20u + urnd() % 40u);
+        }
+        if (ln->note[0] > 127u && drum_pc(ln->snd[D_DRUM], 0) >= 70u) { ln->note[0] = 48u; ln->vel[0] = 105u; }
+        return;
+    }
+    lo = k == LK_DRONE ? 36u : k == LK_PAD ? 48u : 60u;
+    n = k == LK_DRONE ? 2u + rn(2) : k == LK_PAD ? 1u + rn(2) : 2u + rn(3);
+    n += wild / (k == LK_BELL ? 25u : 50u);
+    if (n > len) n = len;
+    for (i = 0; i < n; i++) {
+        uint32_t at = k == LK_BELL ? rn(len) : i * len / n, deg;   /* (a bell anywhere; pads and glides spread out) */
+        if (k != LK_BELL && wild > 30u && i) at = (at + rn(1u + wild * len / 400u)) % len;
+        if (ln->note[at] <= 127u) continue;
+        deg = k == LK_DRONE ? DRONE_DEG[(i + (wild > 60u ? rn(4) : 0u)) % 4u] : k == LK_PAD ? PAD_DEG[rn(wild > 50u ? 4u : 3u)] : rn(7) + (rn(4) ? 0u : 7u);
+        ln->note[at] = (uint8_t)deg_note(pcs, lo, deg);
+        ln->vel[at] = (uint8_t)(55u + rn(45));
+        ln->gate[at] = (uint8_t)(k == LK_BELL ? 4u + rn(6) : k == LK_DRONE ? 16u : (len / n * 16u > 80u ? 80u : len / n * 16u < 16u ? 16u : len / n * 16u));
+        if (k == LK_BELL && wild > 20u) ln->miss[at] = (uint8_t)rn(wild / 2u);   /* (WILD: some passes without it) */
+    }
+    if (k == LK_DRONE && ln->note[0] > 127u) { ln->note[0] = (uint8_t)deg_note(pcs, lo, 0); ln->vel[0] = 80u; ln->gate[0] = 16u; }   /* (a drone: from the first step) */
+}
+static void lane_has_steps(uint32_t t)                  /* (its steps play: STEPS in its rhythm stack) */
+{
+    uint32_t k;
+    int i;
+    for (k = 0; k < NRH; k++) if (slot_of(t, KIND_RH, k)->type == R_STEPS) return;
+    if ((i = slot_add(t, KIND_RH)) < 0) return;
+    slot_type(t, KIND_RH, (uint32_t)i, R_STEPS);
+    slot_of(t, KIND_RH, (uint32_t)i)->link = L_OR;
+}
+uint32_t lane_dice(uint32_t l, uint32_t what, uint32_t wild)
+{
+    uint32_t t = NTRACK + l % NLANE, k, did = 0;
+    if (what & 1u) { lane_steps(l, wild); lane_has_steps(t); did |= 1u; }
+    if (what & 2u)                                      /* its modules' knobs (not STEPS) */
+        for (k = 0; k < NRH + NPI; k++) {
+            uint32_t kind = k < NRH ? KIND_RH : KIND_PI, i = k < NRH ? k : k - NRH;
+            const slot_t *sl = slot_of(t, kind, i);
+            if (!sl->type || (kind == KIND_RH && sl->type == R_STEPS) || (kind == KIND_PI && sl->type == P_STEPS)) continue;
+            if (slot_dice(t, kind, i) >= 0) did |= 2u;
+        }
+    if (what & 4u) {                                    /* its FX (none: one, new) */
+        for (k = 0; k < NFX; k++) if (slot_of(t, KIND_FX, k)->type && slot_dice(t, KIND_FX, k) >= 0) did |= 4u;
+        if (!(did & 4u) && slot_dice(t, KIND_FX, 0) >= 0) did |= 4u;
+    }
+    seq_preview();
+    return did;
+}
+
+/* GENERATE's AMBIENT, on the LANES track: 8 loops of odd lengths at slow dividers, drifting in and out of phase (Eno's
+ * airport tapes): bells, pads, a HOLD drone, a voice, a texture; each one or a few notes of the key */
+static void ambient_lanes(void)
+{
+    static const struct { const char *a, *b, *c; uint8_t hold, divlo, divhi; } A[NLANE] = {
+        {"BOWL", "CHIMES", "BELL", 0, 5, 7}, {"CHIMES", "GLASS", "MARIMBA", 0, 6, 8}, {"HALO", "GLASS PAD", "HOVER", 0, 9, 11},
+        {"HOVER", "HALO", "PAD", 0, 9, 11}, {"DRONE", "BOWED", "HALO", 1, 13, 15}, {"VOX", "BREATH", "BOWED", 0, 8, 10},
+        {"WIND", "OCEAN", "RAIN", 0, 11, 13}, {"E.PIANO", "BELL", "GLASS", 0, 6, 8}};
+    static const uint8_t ODD[13] = {7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31};
+    uint32_t l, k, used = 0;
+    for (l = 0; l < NLANE; l++) {                       /* (first every lane emptied: the pool's slots back) */
+        for (k = 0; k < NFX; k++) slot_type(NTRACK + l, KIND_FX, k, 0);
+        for (k = 0; k < NPI; k++) slot_type(NTRACK + l, KIND_PI, k, 0);
+        for (k = 0; k < NRH; k++) slot_type(NTRACK + l, KIND_RH, k, 0);
+    }
+    for (l = 0; l < NLANE; l++) {
+        lane_t *ln = &lanes[l];
+        const char *n = rn(3) == 2u ? A[l].c : rn(2) ? A[l].b : A[l].a;
+        uint32_t len, j;
+        slot_t *s;
+        sound_preset(ln->snd, sound_preset_of(n));
+        if (ln->snd[S_ENGINE] == E_DRUMS) sound_engine(ln->snd, E_SWARM);   /* (never a drum here) */
+        ln->snd[S_LEVEL] = (uint8_t)(ln->snd[S_LEVEL] * 11u / 20u);   /* (eight at once, their tails over each other: quieter) */
+        ln->snd[S_REVERB] = (uint8_t)(80u + rn(40)); ln->snd[S_DELAY] = (uint8_t)(20u + rn(50));
+        ln->snd[S_PAN] = (uint8_t)(24u + rn(80));
+        do { j = rn(13); } while (used >> j & 1u && used != 0x1FFFu);   /* (each its own length: they never line up again soon) */
+        used |= 1u << j;
+        len = ODD[j];
+        if (A[l].hold) len = 3u + rn(3);
+        ln->len = (uint8_t)len;
+        ln->div = (uint8_t)div_code(A[l].divlo + rn((uint32_t)(A[l].divhi - A[l].divlo + 1u)));
+        ln->mute = 0;
+        ln->dest = (uint8_t)((ln->dest & 3u ? ln->dest & 3u : DEST_BOTH) | (A[l].hold ? LANE_HOLD : 0u));
+        T = NTRACK + l; MASK = B_RH | B_PI | B_FX;
+        put(KIND_RH, R_STEPS);
+        lane_steps(l, gen.density / 2u);
+        if (cx(55) && !A[l].hold) { s = put(KIND_FX, rn(2) ? F_MUTATE : F_ECHO); (void)s; }   /* (it changes itself, or echoes) */
+        if (cx(75)) put(KIND_FX, F_HUMAN);
+    }
+}
+#endif
+
 /* ---- every bar, from the main loop: ENDLESS, and FREE's WRITE ---- */
 void gen_poll(void)
 {
@@ -409,11 +613,33 @@ void gen_poll(void)
     last = bar;
     for (t = 0; t < n; t++)
         if (gen.free[t] == FREE_WRITE && t != kit_track() && bar % EVERY_BARS[gen.every[t] % EVERY_N] == 0u) gen_write(t);
+#ifndef RECESS
+    if (AUTO_DICE % AUTO_N && kit_track() < n && bar % AUTO_BARS[AUTO_DICE % AUTO_N] == 0u) {   /* AUTO DICE: a lane rolls itself */
+        uint32_t l = 0, k, cand = 0, m;
+        char *p = gen_said, nm[16];
+        const char *q = "AUTO DICE: LANE ";
+        for (k = 0; k < NLANE; k++) if (!lanes[k].mute) cand |= 1u << k;
+        if (cand) {
+            for (m = rn(8), k = 0; k < 64u; k++) { l = (m + k) % NLANE; if (cand >> l & 1u) break; }
+            seq_keep(NTRACK + l);
+            lane_dice(l, ~DICE_WHAT & 7u, (DICE_WHAT >> 3) * 5u);
+            while (*q) *p++ = *q++;
+            *p++ = (char)('1' + l);
+            *p++ = ' ';
+            if (lanes[l].snd[S_ENGINE] == E_DRUMS) q = sound_value(E_DRUMS, D_DRUM, lanes[l].snd[D_DRUM], nm);
+            else q = lanes[l].snd[S_PRESET] ? sound_preset_name(lanes[l].snd[S_PRESET] - 1u) : "";
+            while (*q && p < gen_said + 38) *p++ = *q++;
+            *p = 0;
+            gen_n = gen_n + 1u;
+        }
+    }
+#endif
     if (gen.endless % ENDLESS_N && bar % ENDLESS_BARS[gen.endless % ENDLESS_N] == 0u) {   /* one track again, in turn */
         uint32_t k;
         for (k = 0; k < n; k++) {
             t = (gen.next + k) % n;
-            if (!(gen.lock >> t & 1u)) break;
+            if (!(gen.lock >> t & 1u) && !(gen.style % GS_N == GS_AMBIENT && t != kit_track() && !stack_used(t, KIND_RH))) break;   /* (AMBIENT:
+                                                         * the empty ones stay empty) */
         }
         if (k < n) {
             char *p = gen_said;

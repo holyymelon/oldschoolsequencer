@@ -1250,7 +1250,8 @@ int main(int argc, char **argv)
         }
         btn(HB_BTN_PLAY);
         lanes[0].div = 1u;
-        CHECK(div_code(div_pos(0x83)) == 0x83 && div_code(0) == 0x84 && div_pos(1) == 4u && div_pos(8) == DIV_N - 1u, "the DIVIDER's 12 places");
+        CHECK(div_code(div_pos(0x83)) == 0x83 && div_code(0) == 0x84 && div_pos(1) == 4u && div_pos(8) == 11u && div_pos(32) == DIV_N - 1u
+              && !strcmp(div_name(24, nm), "24") && !strcmp(div_name(0x82, nm), "2/3"), "the DIVIDER's 16 places, 1/4 to 32");
 
         /* EXPAND: SEL + STEPS on the grid */
         btn(HB_BTN_HOME); while (ui_where() != 0u) btn(HB_BTN_HOME);
@@ -1284,10 +1285,10 @@ int main(int argc, char **argv)
         while (ui_where() != 6u) btn(HB_BTN_HOME);
         CHECK(ui_where() == 6u, "HOME > DICE (%x)", ui_where());
         mach_defaults(lanes[8].snd, DR_MBASS);
-        set.key_root = 2u; set.mood = 0;
+        set.key_root = 2u; set.mood = 1u;                /* (D major) */
         {
             uint8_t was[MAXSTEP], was8[MAXSTEP];
-            uint32_t pcs = pcs_of(2u, 0), bad = 0, hits = 0;
+            uint32_t pcs = pcs_of(2u, 1u), bad = 0, hits = 0;
             for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
             tap(BK[0]);
             CHECK(lanes[0].note[0] <= 127u && memcmp(was, lanes[0].note, MAXSTEP) && lanes[0].mute == 0u && ui_edit() == LN(0),

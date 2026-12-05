@@ -811,7 +811,7 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
     case R_STEPS:
         o.hit = (uint8_t)((tr->note[st] <= 127u) ^ bit(s, st));
         o.vel = tr->vel[st] ? tr->vel[st] : 100u;
-        o.gate = tr->gate[st] < 1u ? 1u : tr->gate[st] > 16u ? 16u : tr->gate[st];
+        o.gate = tr->gate[st] < 1u ? 1u : tr->gate[st] > 80u ? 80u : tr->gate[st];   /* (up to 5 steps: a LANES synth lane's long notes) */
         break;
     case R_EUCLID: {
         uint32_t cyc = (uint32_t)KN(c, s, KIND_RH, 1);

@@ -3,10 +3,11 @@
 A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock):
 up to 8 tracks of stacked rhythm, pitch and FX modules (79 of them) that mutate each other, a generator that builds
 tracks from them in a style (and keeps doing so), 8 modulators routed to any knob, a key that walks, scenes and a
-song, a performance page, a drum machine (8 synthesized drums, each lane with its own steps and modules), and a
+song, a performance page, **LANES** (8 lanes on one track, each a synthesized drum or any synth sound, each its own
+steps, length, speed and modules: a drum machine, or ambient loops drifting in and out of phase), and a
 sound for every track on seven engines (analog, FM, drums, and for ambient: a swarm, a resonator, textures, wavetables),
 with 42 factory sounds, 48 slots of your own, 4 kits and a shared delay, reverb (with a shimmer) and chorus.
-Any track can play out over MIDI too (the drum machine as General MIDI drums), and send the clock. 16 skins.
+Any track can play out over MIDI too (LANES' drums as General MIDI drums), and send the clock. 16 skins.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -32,7 +33,7 @@ Render load and sound: [the branch builds](https://github.com/holyymelon/oldscho
 ## The sequencer
 
 1 to 8 **tracks** (GLO > TRACKS), each 1 to 128 steps long with its own clock divider (1/4, 1/3, 1/2 and 2/3 play
-faster: 4, 3, 2 and 1.5 steps a 16th; 1 to 8 slower), output (its voice, MIDI out, both, or off:
+faster: 4, 3, 2 and 1.5 steps a 16th; 1 to 8, 12, 16, 24 and 32 slower: 32 is a step every two bars), output (its voice, MIDI out, both, or off:
 [MIDI out](#midi-out)) and mute. A track is three small **stacks**, read left to right:
 
 ```
@@ -208,21 +209,27 @@ longer).
 
 **HOME > GENERATE** builds tracks from the modules, in a **STYLE**: RANDOM, AMBIENT, IDM, TECHNO or ACID. Each track
 gets a part by its place (TECHNO: kick, hats, bass, clap, percussion, stabs, pad, bells; ACID swaps the bass for a
-303 line; IDM starts with a whole kit on MAPS ALL; AMBIENT with pads and bells), a sound for that part, rhythm and
+303 line; IDM starts with a whole kit on MAPS ALL), a sound for that part, rhythm and
 pitch modules, FX (SCALE keeps the notes in the key), and its sends. **COMPLEX** sets how many modules and how
 strange (high: links, MUTATE, WARP, ERODE); **DENSITY** how many notes. **SEL** builds. The black keys **keep** a
 track as it is (lit); with none kept, the key and the shared effects come from the style too. **ENDLESS** (4-32
 bars) builds one track again every so many bars while playing, in turn, so the piece keeps changing.
+
+**AMBIENT** builds otherwise: **LANES** on the first track not kept, as 8 loops (bells, pads, a voice, a texture,
+one a HOLD drone), each one or a few notes of the key, each its own odd length (7, 9, 11 ... 31 steps) at a slow
+divider, so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next (a chord every two
+bars, held three, moving); the rest left empty. ENDLESS rebuilds those two only.
 
 **HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
 
 - **SKIP** plays without its STEPS modules; a stack with nothing else gets modules in the style.
 - **WRITE** writes it new steps in the key every 1-32 bars (EVERY), as its part would play them.
 
-## The drum machine
+## LANES (the drum machine)
 
-One track of the set can be **a drum machine**: 8 lanes, each a synthesized drum on a voice of its own, each with its
-own steps, its own length (the hats over 12 against the kick over 16) and its own stack of modules.
+One track of the set can be **LANES**: 8 lanes, each a synthesized drum on a voice of its own **or any synth sound**,
+each with its own steps, its own length (the hats over 12 against the kick over 16), its own DIVIDER and its own
+stack of modules.
 
 - **Make one**: ENV on a track, PRESETS past the last sound: the kits, **808 KIT, 909 KIT, IDM KIT, LO-FI KIT**. A kit
   on another track moves the drum machine there (its lanes and all); on the drum machine, PRESETS changes the kit
@@ -230,14 +237,33 @@ own steps, its own length (the hats over 12 against the kick over 16) and its ow
   kept for later). The first time, each lane gets its STEPS and a beat: kick, snare, hats.
 - **The lanes** start as KICK, SNARE, CLAP, CLOSED HAT, OPEN HAT, LOW TOM, HIGH TOM, RIM. Any lane can be any drum:
   KICK, SNARE, CLOSED HAT, OPEN HAT (a closed hat in the kit cuts it), CLAP, TOM, RIM, COWBELL, CYMBAL, FM BLIP,
-  METAL. ENV shows the chosen lane: DRUM (the drum, TUNE, DECAY, TONE), HIT (SNAP, PUNCH, VELOCITY), MIX (LEVEL,
-  PAN, the DELAY and REVERB sends), FX (DRIVE, CRUSH, LO-FI, CHORUS).
+  METAL. ENV shows the chosen lane: DRUM (ENGINE, the drum, TUNE, DECAY), HIT (TONE, SNAP, PUNCH, VELOCITY), MIX
+  (LEVEL, PAN, the DELAY and REVERB sends), FX (DRIVE, CRUSH, LO-FI, CHORUS).
+- **A synth lane**: ENGINE turned from DRUMS: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE or CHIP, with that
+  engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind (never a drum;
+  SEL + PRESETS: the kits). Its steps are notes (NOTE, and a LENGTH of up to 5 steps on the second page). Each note
+  takes a voice of its own from the tracks' ten, so a long release rings on under the next. Its notes are pulled into
+  the LANES track's **KEY** (FX, the black key after FX 4, when a synth lane is chosen); drums never are. MIDI: on the
+  LANES track's channel, as notes. With a synth lane chosen the keys play it, as notes (REC: into its steps).
+- **HOLD** (SEQ's lane page, in MUTE's place; a synth lane's): the lane's one voice held while it plays, each step
+  gliding it on to that step's note and swelling or softening to its velocity: a drone. Muted, stopped, HOLD off: let
+  go.
 - **SEQ** shows all 8 lanes, a row each, the steps the lane played (written: solid, a module's own: small, dropped: an
   outline), the playhead in each. **PRESETS** moves the selected step, **SEL + PRESETS** chooses the lane; the
 **white keys** are its steps, as on a synth track
   (a tap: on, the chosen one again: off); its pages: TUNE (semitones against the lane's own), VELOCITY, ACCENT,
-  CHANCE; LATE, a step's own TONE and DECAY; the lane's STEPS, DIVIDER, OUTPUT and MUTE. **SEL + a black key 1-8**
+  CHANCE; LATE, a step's own TONE and DECAY; the lane's STEPS, DIVIDER, OUTPUT and HOLD. **SEL + a black key 1-8**
   mutes a lane (the black keys alone still choose tracks).
+- **HOME > LANES** (after TRACKS): the 8 at once, RECESS-style: each lane's name, length and divider, its 32 steps
+  (from the page its playhead is on) and playhead, so the phasing shows. ALGO picks the lane; the knobs: STEPS,
+  DIVIDER, LEVEL, TUNE (SEL + STEPS: twice as long, the steps copied after). The **black keys mute a lane at the next
+  bar** (blinking till then; again: as it was; stopped: at once). No LANES yet: PRESETS puts them on the chosen
+  track.
+- **HOME > DICE** (after GENERATE): a **black key rolls its lane** by what plays on it: a drum by its kind (a kick on
+  the beats, a snare on 2 and 4, hats the 8ths...), a pad a few long notes, a bell or pluck sparse short ones, a HOLD
+  lane a few glides; in the key; the sound stays. STEPS (ON, OFF), MODULES (OFF, MODULES, FX, BOTH: their knobs, as
+  the module DICE; a lane with no FX gets one), WILD (strays, chances), **EVERY** (OFF, 4-64 bars: AUTO DICE, a lane
+  not muted rolls itself). PRESETS right: the lane again; left: back as it was.
 - **Everywhere else** on the drum machine, the **first 8 white keys (F3-F4)** hit the lanes (and choose one: EDIT,
   FX and ENV show the lane chosen). With REC on, they record where they play. MIDI in plays the lanes on the General
   MIDI drum notes: 36 kick, 38 snare, 39 clap, 42 closed hat, 46 open hat, 45 low tom, 50 high tom, 37 rim.
@@ -305,11 +331,13 @@ beats' notes; a new chord only when it's clear). It stays till you play a new on
 | Page | |
 | --- | --- |
 | TRACKS | every track; the knobs: the chosen track's main knobs |
+| LANES | LANES' 8 lanes at once, their phasing; mutes at the bar (see LANES) |
 | PERFORM | ENERGY (every DENSITY knob: more notes or fewer), STEER (LOCK knobs down and WILD knobs up: wilder or calmer), WEATHER (both drift on their own), HEARTBEAT (the tempo breathes over 8 bars). White keys held: STUTTER, REVERSE, HALF (on the sound itself: GLO > STUTTER), JUMP, RE-ROLL, FREEZE, BURST, INVERT, FILL. Black keys: mute the tracks (held 1 s: SOLO, the rest muted; again: as they were) |
 | ORACLE | every 4-32 bars a card: a knob turned (GENTLE), a track in or out (BOLD), a new FX (WILD), shown as it happens; TRANSPOSE every track; KEYS TRANSPOSE: a key sets it, from C4 |
 | SCENES | SEL + a black key keeps the set in scene 1-4, a black key brings it back; FADE crossfades every knob from scene A to scene B |
 | SONG | 16 entries, a scene for so many bars each; SONG ON plays them through, and round again |
 | GENERATE | tracks built in a style; ENDLESS (see Generating) |
+| DICE | a black key rolls its lane; AUTO DICE (see LANES) |
 | FREE | SKIP or WRITE, a track at a time |
 
 **SEL + REC** captures what the chosen track just played into the next empty track, as written steps.
@@ -452,7 +480,8 @@ the delay into the reverb) and the pages after it:
 | GRAINS | the last 0.56 s of what the tracks send it, in short overlapping pieces: a cloud. LEVEL, SIZE (10 ms to 0.4 s), DENSITY (1 to 50 a second), SCATTER (from further back, further apart, a little out of tune); GRAIN PITCH: PITCH (2 octaves down to 2 up, or OCTAVES, FIFTHS at random), BACKWARDS (how many), FREEZE (nothing new comes in: it plays what it has, forever), WASH (into the reverb) |
 | STUTTER | SLICE (1/4, 1/8, 1/16, 1/32, or SHRINK: 1/4 down to 1/32 while held) for PERFORM's held keys 1-3 (HOME > PERFORM), which act on the sound itself: the whole mix kept for 0.65 s; STUTTER: the slice playing as the key went down, round and round, in time; REVERSE: the one before, backwards; HALF: at half speed, an octave down. The steps run on underneath, so letting go lands in time. Too long for 0.65 s (a beat under 92 BPM): half |
 
-The drum machine's 8 lanes play on 8 more voices (four on each core), outside the ten.
+LANES' 8 lanes play on 8 more voices (four on each core), outside the ten: a drum, or a HOLD lane's drone; a synth
+lane's notes take voices from the ten, as a track's chord does.
 A track's notes are mono (each cuts the one before) unless they are a chord's, an echo's or a kit's. Velocity,
 ACCENT, SLIDE and a step's own cutoff and decay shape each note. The voices are summed, then softly clipped. MIDI CC
 74, 71, 73 and 72 set the chosen track's brightness, resonance, attack and release, whatever the engine.

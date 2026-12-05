@@ -175,7 +175,7 @@ static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
 static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 #define LK(k) leds[14 + (k)]
 static void tap(uint32_t k) { key(k, 1); run_ms(10, 0); key(k, 0); run_ms(10, 0); }
-static float cap_l[44100 * 6], cap_r[44100 * 6];
+static float cap_l[44100 * 40], cap_r[44100 * 40];   /* (up to 40 s: AMBIENT's WAV) */
 static uint32_t run_cap(double ms);
 extern volatile uint8_t oss_split;
 static double rms(const float *x, uint32_t from, uint32_t to);
@@ -573,8 +573,8 @@ static void m8_test(void)                               /* FORM, ERODE, scenes, 
     CHECK(ps[5][0] == 8 && ps[5][1] > 0 && ps[5][1] < 8 && ps[5][2] == 0, "ERODE: 8 notes, then %u, then none", ps[5][1]);
 
     /* scenes: keep, fade, bring back */
-    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
-    CHECK(ui_where() == 3u, "HOME again, three times: SCENES");
+    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    CHECK(ui_where() == 4u, "HOME again, four times (LANES, PERFORM, ORACLE): SCENES");
     f = &tracks[0].fx[0];                               /* track 1's SHIFT: SEMITONES */
     slot_set(f, KIND_FX, 0, 0);
     down(HB_BTN_SEL); tap(BK[0]); up(HB_BTN_SEL);
@@ -660,8 +660,8 @@ static void m9_test(void)                               /* HOME > PERFORM and OR
     pass_kinds(7, a, 0);
     for (n = 0, k = 0; n < 4 && !k; n++) { pass_kinds(7, a, 0); pass_kinds(7, na, 0); for (s = 0; s < 16; s++) k += a[s] != na[s]; }
     CHECK(k > 0, "STEER +100%%: a locked RANDOM changes");
-    home(); btn(HB_BTN_HOME);
-    CHECK(ui_where() == 1u, "HOME again: PERFORM");
+    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    CHECK(ui_where() == 2u, "HOME again, twice (LANES): PERFORM");
     shot("home-perform");
     key(WK[PF_FREEZE], 1); run_ms(20, 0);
     CHECK(LK(WK[PF_FREEZE]) == 1 && LK(WK[PF_STUTTER]) == 2 && LK(WK[12]) == 0, "white keys: actions, lit while held");
@@ -718,7 +718,7 @@ static void m9_test(void)                               /* HOME > PERFORM and OR
     CHECK(!tracks[7].mute && LK(BK[7]) == 1, "again: playing");
 
     btn(HB_BTN_HOME);                                   /* ORACLE: TRANSPOSE, KEYS, the cards */
-    CHECK(ui_where() == 2u, "HOME again: ORACLE");
+    CHECK(ui_where() == 3u, "HOME again: ORACLE");
     enc(HB_ENC_KNOB3, 5);
     btn(HB_BTN_PLAY);
     pass_kinds(7, 0, na);
@@ -733,7 +733,7 @@ static void m9_test(void)                               /* HOME > PERFORM and OR
     CHECK(set.transpose == 66, "D4: +2 (%u)", set.transpose);
     set.transpose = 64;
     set.keys_mode = 0;
-    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
     set.oracle_every = 1;                               /* every 4 bars, GENTLE */
     t8(R_EUCLID, P_RANDOM, F_ECHO);
     k = oracle_n;
@@ -1160,7 +1160,7 @@ static void write_test(void)                            /* writing a line: tap, 
     home();
 }
 
-static uint32_t run_cap(double ms)                      /* render, and keep both channels (up to 6 s) */
+static uint32_t run_cap(double ms)                      /* render, and keep both channels (up to 40 s) */
 {
     uint32_t n = 0;
     double end = sim_ms + ms;
@@ -1169,7 +1169,7 @@ static uint32_t run_cap(double ms)                      /* render, and keep both
         uint32_t i;
         memset(buf, 0, sizeof buf);
         M.render(buf, FRAMES);
-        for (i = 0; i < FRAMES && n < 44100u * 6u; i++, n++) { cap_l[n] = (float)buf[2u * i]; cap_r[n] = (float)buf[2u * i + 1u]; }
+        for (i = 0; i < FRAMES && n < 44100u * 40u; i++, n++) { cap_l[n] = (float)buf[2u * i]; cap_r[n] = (float)buf[2u * i + 1u]; }
         sim_ms += FRAMES * 1000.0 / FS;
         M.draw(0);
     }
@@ -1512,8 +1512,8 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
 
     /* GENERATE: TECHNO, track 2 kept */
     set.ntracks = 4;
-    home(); for (k = 0; k < 5; k++) btn(HB_BTN_HOME);
-    CHECK(ui_where() == (0u << 8 | 5u), "HOME, five more: GENERATE (%04X)", ui_where());
+    home(); for (k = 0; k < 6; k++) btn(HB_BTN_HOME);
+    CHECK(ui_where() == (0u << 8 | 6u), "HOME, six more: GENERATE (%04X)", ui_where());
     enc(HB_ENC_KNOB1, -9); enc(HB_ENC_KNOB1, 3);
     CHECK(gen.style == GS_TECHNO, "STYLE: TECHNO");
     tap(BK[1]);
@@ -1538,7 +1538,28 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     for (k = 0; k < GS_N * 3u; k++) {
         gen.style = (uint8_t)(k % GS_N); gen.complexity = (uint8_t)(k / GS_N * 50u); gen.density = (uint8_t)(k / GS_N * 50u);
         gen_build_all();
-        for (t = 0, total = 0; t < 8; t++) total += stack_used(t, KIND_RH) > 0;
+        if (gen.style == GS_AMBIENT) {                  /* AMBIENT: LANES on track 1 (8 loops), a pad on 2, the rest empty */
+            uint32_t empty = 0, hl = 0, odd = 0, hold = 0, l;
+            for (t = 2; t < 8; t++) empty += !stack_used(t, KIND_RH);
+            for (l = 0; l < NLANE; l++) { odd += lanes[l].len % 2u == 1u || LANE_HELD(l); hold += LANE_HELD(l); }
+            btn(HB_BTN_PLAY);
+            for (t = 0; t < NSEQ; t++) voice_count[t] = 0;
+            if (getenv("OSS_STYLE_WAV") && k / GS_N == 1u) {
+                char path[128];
+                snprintf(path, sizeof path, "%s/generate-AMBIENT.wav", getenv("OSS_STYLE_WAV"));
+                wav_out(path, run_cap(30000));
+            } else run_ms(16000, 0);
+            btn(HB_BTN_PLAY);
+            for (l = 0; l < NLANE; l++) hl += voice_count[NTRACK + l] > 0;
+            if (kit_track() != 0u || !stack_used(1, KIND_RH) || empty != 6u || hl < 5u || !voice_count[1] || odd != NLANE || hold != 1u) {
+                quiet++;
+                printf("  AMBIENT: LANES on %u, pad %u, empty %u, lanes heard %u, pad heard %u, odd %u, hold %u\n", kit_track(),
+                       stack_used(1, KIND_RH), empty, hl, voice_count[1], odd, hold);
+            }
+            voice_all_off(); run_ms(200, 0);
+            continue;
+        }
+        for (t = 0, total = 0; t < 8; t++) total += stack_used(t, KIND_RH) > 0 || t == kit_track();
         btn(HB_BTN_PLAY);
         for (t = 0; t < 8; t++) voice_count[t] = 0;
         if (getenv("OSS_STYLE_WAV") && k / GS_N == 1u) {   /* (each style at COMPLEX 50, as a WAV to hear) */
@@ -1551,7 +1572,18 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         if (total < 8u || n < 6u) quiet++;
         voice_all_off(); run_ms(200, 0);
     }
-    CHECK(!quiet, "every style, simple to strange: eight tracks with rhythms, most of them heard (%u quiet)", quiet);
+    CHECK(!quiet, "every style, simple to strange: eight tracks with rhythms, most of them heard; AMBIENT: LANES' loops, a pad (%u quiet)", quiet);
+    {                                                   /* (AMBIENT's LANES gone again: the kit's tests start from none) */
+        uint32_t l, i;
+        for (l = 0; l < NLANE; l++) {
+            for (i = 0; i < NRH; i++) slot_type(NTRACK + l, KIND_RH, i, 0);
+            for (i = 0; i < NPI; i++) slot_type(NTRACK + l, KIND_PI, i, 0);
+            for (i = 0; i < NFX; i++) slot_type(NTRACK + l, KIND_FX, i, 0);
+            for (i = 0; i < MAXSTEP; i++) { lanes[l].note[i] = REST; lanes[l].miss[i] = 0; lanes[l].late[i] = 0; lanes[l].flags[i] = 0; lanes[l].lockc[i] = lanes[l].lockd[i] = 0; }
+            lanes[l].len = 16; lanes[l].div = 1; lanes[l].dest = DEST_BOTH; lanes[l].mute = 0;
+        }
+        kit_park();
+    }
 
     /* ENDLESS: every 4 bars, one track again */
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; set.ntracks = 4;
@@ -1566,8 +1598,8 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     enc(HB_ENC_KNOB4, -1);
 
     /* FREE: SKIP, WRITE */
-    btn(HB_BTN_HOME);
-    CHECK(ui_where() == (0u << 8 | 6u), "HOME again: FREE");
+    btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    CHECK(ui_where() == (0u << 8 | 8u), "HOME again, twice (DICE): FREE");
     clear_track(3);
     slot_type(3, KIND_RH, 0, R_STEPS); slot_type(3, KIND_PI, 0, P_STEPS);
     tracks[3].dest = DEST_VOICE;
@@ -2072,6 +2104,158 @@ static double lane_rms(uint32_t l, uint32_t model, uint32_t ms)   /* one hit of 
     n = run_cap(ms);
     return rms(cap_l, 0, n);
 }
+uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v);
+static void lanes_test(void)                            /* LANES: a lane any engine, ringing on; HOLD; the KEY; MIDI; HOME > LANES, DICE */
+{
+    uint32_t l, s, n, i, note, lv, k, bad, hits, pcs;
+    uint8_t was[MAXSTEP];
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    seq_plain(); free_keys();
+    set.ntracks = 4; set.tempo = 120; set.key_root = 0; set.mood = 1;   /* (C major) */
+    CHECK(kit_load(0, 0) == 0 && kit_track() == 0u, "LANES on track 1");
+    for (l = 1; l < NLANE; l++) lanes[l].mute = 1;
+    home(); enc(HB_ENC_ALGORITHM, -9);
+    btn(HB_BTN_ENV); enc(HB_ENC_SELECT, -20);
+    CHECK(ui_edit() == NTRACK + 0u && ui_where() == (5u << 8 | 0u), "ENV: lane 1, its first page (%04X)", ui_where());
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(lanes[0].snd[S_ENGINE] == E_SWARM && LANE_SYNTH(0), "ENGINE, turned up from DRUMS: SWARM, a synth lane");
+    shot("lanes-env");
+    for (i = 0; i < 6u; i++) { enc(HB_ENC_PRESETS, 1); CHECK(lanes[0].snd[S_ENGINE] != E_DRUMS && lanes[0].snd[S_PRESET], "PRESETS: a factory sound, never a drum"); }
+    k = sound_preset_of("HALO");
+    sound_preset(lanes[0].snd, k);
+    CHECK(lanes[0].snd[S_ENGINE] != E_DRUMS && lanes[0].snd[A_AR] > 40u, "HALO on lane 1: a long release");
+    enc(HB_ENC_SELECT, 30);
+    CHECK((ui_where() & 255u) < 20u, "its engine's pages (no MORPH)");
+
+    /* a synth lane: its notes ring on, each its own voice; in the LANES track's KEY; MIDI on its channel */
+    for (s = 0; s < MAXSTEP; s++) lanes[0].note[s] = REST;
+    lanes[0].len = 8; lanes[0].div = 1;
+    lanes[0].note[0] = 60; lanes[0].note[1] = 61; lanes[0].note[2] = 67; lanes[0].gate[0] = lanes[0].gate[1] = lanes[0].gate[2] = 64;   /* (4 steps each) */
+    lanes[0].vel[0] = lanes[0].vel[1] = lanes[0].vel[2] = 100;
+    trk_lock[0] = KY_KEY;
+    midi_cfg.ch[0] = 4; tracks[0].dest = DEST_BOTH; lanes[0].dest = DEST_BOTH;
+    mrec_n = 0;
+    btn(HB_BTN_PLAY);
+    while (pos[NTRACK] != 2u) run_ms(2, 0);
+    run_ms(30, 0);
+    n = voice_held_of(NTRACK, &note, &lv);
+    CHECK(n >= 3u && !lv, "three notes held at once, each its own voice from the pool (%u)", n);
+    for (i = 0, bad = 0, hits = 0; i < heard_n && i < NHEARD_LOG; i++) {
+        const heard_t *g = &heard_log[(heard_n - 1u - i) % NHEARD_LOG];
+        if (g->t != NTRACK) continue;
+        hits++; bad += g->pitch == 61u;
+        if (hits >= 3u) break;
+    }
+    CHECK(hits >= 3u && !bad, "C#: pulled into the LANES track's KEY, C major (%u of %u)", bad, hits);
+    for (i = 0, k = 0; i < mrec_n; i++) if (mrec[i].st == (0x90u | 4u) && mrec[i].d1 == 60u) k++;
+    CHECK(k >= 1u, "MIDI: its real notes, on the LANES track's channel (5)");
+    btn(HB_BTN_PLAY);
+    hush();
+
+    /* HOLD: one voice, held, gliding to each step's note */
+    btn(HB_BTN_SEQ); enc(HB_ENC_SELECT, 9);
+    CHECK(ui_where() == (1u << 8 | 2u), "SEQ: the lane's page (%04X)", ui_where());
+    enc(HB_ENC_KNOB4, 1);
+    CHECK(LANE_HELD(0), "HOLD on (MUTE's place)");
+    shot("lanes-hold");
+    lanes[0].note[1] = REST;
+    btn(HB_BTN_PLAY);
+    while (pos[NTRACK] != 0u) run_ms(2, 0);
+    run_ms(30, 0);
+    n = voice_held_of(NTRACK, &note, &lv);
+    CHECK(n == 1u && lv && note == 60u, "a held lane: its one voice, held (%u, %u)", n, note);
+    while (pos[NTRACK] != 2u) run_ms(2, 0);
+    run_ms(30, 0);
+    n = voice_held_of(NTRACK, &note, &lv);
+    CHECK(n == 1u && lv && note == 67u, "the next note: the same voice, gliding on to it (%u, %u)", n, note);
+    while (pos[NTRACK] != 5u) run_ms(2, 0);
+    n = voice_held_of(NTRACK, &note, &lv);
+    CHECK(n == 1u, "past its gate: still held (%u)", n);
+    lanes[0].mute = 1; run_ms(40, 0);
+    CHECK(voice_held_of(NTRACK, &note, &lv) == 0u, "muted: let go");
+    lanes[0].mute = 0;
+    btn(HB_BTN_PLAY);
+    run_ms(40, 0);
+    CHECK(voice_held_of(NTRACK, &note, &lv) == 0u, "stopped: let go");
+    enc(HB_ENC_KNOB4, -1);
+    hush();
+
+    /* a synth lane chosen: the keys play it */
+    btn(HB_BTN_ENV);
+    key(4, 1); run_ms(40, 0);                           /* (key 4: A3) */
+    n = voice_held_of(NTRACK, &note, &lv);
+    CHECK(n == 1u && note == 57u, "a key: lane 1's sound, its note (%u, %u)", n, note);
+    key(4, 0); run_ms(40, 0);
+    CHECK(voice_held_of(NTRACK, &note, &lv) == 0u, "let go: its note too");
+
+    /* the DIVIDER, slower: 16, a step a bar */
+    for (s = 0; s < 16u; s++) { lanes[0].note[s] = 60; lanes[0].gate[s] = 2; }
+    lanes[0].len = 16; lanes[0].div = 16;
+    btn(HB_BTN_PLAY); run_ms(300, 0);
+    k = heard_n; run_ms(8000, 0);
+    for (i = k, n = 0; i != heard_n; i++) n += heard_log[i % NHEARD_LOG].t == NTRACK;
+    btn(HB_BTN_PLAY);
+    CHECK(n >= 3u && n <= 5u, "DIVIDER 16: a step a bar (%u in 4 bars)", n);
+    lanes[0].div = 1;
+
+    /* HOME > LANES: the 8 at once; mutes at the next bar; STEPS twice */
+    for (l = 1; l < NLANE; l++) lanes[l].mute = 0;
+    home(); btn(HB_BTN_HOME);
+    CHECK(ui_where() == 1u && ui_track() == 0u, "HOME again: LANES, the LANES track chosen (%04X)", ui_where());
+    enc(HB_ENC_ALGORITHM, 2);
+    CHECK(ui_edit() == NTRACK + 2u, "ALGO: lane 3");
+    k = lanes[2].len;
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(lanes[2].len == k + 1u, "STEPS: one more (%u)", lanes[2].len);
+    run_ms(400, 0);
+    down(HB_BTN_SEL); enc(HB_ENC_KNOB1, 1); up(HB_BTN_SEL);
+    CHECK(lanes[2].len == (k + 1u) * 2u, "SEL + STEPS: twice as long (%u)", lanes[2].len);
+    lanes[2].len = 16;
+    btn(HB_BTN_PLAY);
+    while (pos[NTRACK + 2] != 3u) run_ms(2, 0);
+    tap(BK[2]);
+    CHECK(!lanes[2].mute && (mq_set ^ mq_seen) == 4u, "black key 3: lane 3 muted at the bar, not yet");
+    shot("home-lanes");
+    while (pos[NTRACK + 2] != 1u) run_ms(2, 0);
+    CHECK(lanes[2].mute && (mq_set ^ mq_seen) == 0u, "the bar: muted");
+    tap(BK[2]);
+    tap(BK[2]);
+    while (pos[NTRACK + 2] != 1u) run_ms(2, 0);
+    CHECK(lanes[2].mute, "pressed twice: back as it was (still muted)");
+    btn(HB_BTN_PLAY);
+    tap(BK[2]);
+    CHECK(!lanes[2].mute, "stopped: at once");
+
+    /* HOME > DICE: a lane rolled by what plays on it, back; AUTO DICE */
+    for (k = 0; k < 6u; k++) btn(HB_BTN_HOME);
+    CHECK(ui_where() == 7u, "HOME, six more: DICE (%04X)", ui_where());
+    for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
+    tap(BK[0]);
+    pcs = pcs_of(0, 1);
+    for (s = 0, bad = 0, hits = 0; s < 16u; s++) if (lanes[0].note[s] <= 127u) { hits++; bad += !(pcs >> (lanes[0].note[s] % 12u) & 1u); }
+    CHECK(hits >= 1u && !bad && memcmp(was, lanes[0].note, MAXSTEP), "black key 1: lane 1 (a pad) rolled, its notes in C major (%u, %u off)", hits, bad);
+    shot("home-dice");
+    enc(HB_ENC_PRESETS, -1);
+    CHECK(!memcmp(was, lanes[0].note, MAXSTEP), "PRESETS left: back as it was");
+    for (s = 0; s < MAXSTEP; s++) was[s] = lanes[1].note[s];
+    for (i = 0, k = 0, n = 0; i < 6u; i++) { tap(BK[1]); k += lanes[1].note[4] == 48u || lanes[1].note[12] == 48u; n += memcmp(was, lanes[1].note, 16) != 0; }
+    CHECK(k == 6u && n >= 1u, "lane 2, the snare: its beat rolled, on 2 or 4 every time (%u, %u)", k, n);
+    enc(HB_ENC_KNOB4, 1);
+    CHECK(AUTO_DICE == 1u, "EVERY: 4 bars");
+    gen_said[0] = 0;
+    btn(HB_BTN_PLAY); run_ms(9000, 0); btn(HB_BTN_PLAY);
+    CHECK(!strncmp(gen_said, "AUTO DICE", 9) || gen_n, "AUTO DICE: a lane rolled itself");
+    enc(HB_ENC_KNOB4, -1);
+
+    /* kept: each lane's engine and HOLD */
+    lanes[3].dest = (uint8_t)(DEST_BOTH | LANE_HOLD); sound_engine(lanes[3].snd, E_RESON);
+    CHECK(seq_save() == 0, "saved");
+    lanes[3].dest = DEST_VOICE; lanes[3].snd[S_ENGINE] = E_DRUMS;
+    CHECK(seq_load() == 0 && lanes[3].snd[S_ENGINE] == E_RESON && LANE_HELD(3), "loaded: lane 4 a RESONATOR, HOLD on");
+    hush();
+}
+
 static void kit_test(void)
 {
     static track_t was[NTRACK];
@@ -2239,7 +2423,8 @@ static void kit_test(void)
     tap(WK[6]);                                         /* outside SEQ: a white key hits its lane, and picks it */
     CHECK(ui_edit() == NTRACK + 6 && voice_count[NTRACK + 6] > 0, "a white key outside SEQ: lane 7 hit, and chosen");
     k = lanes[6].snd[D_DRUM];
-    for (i = 0; i < 20u; i++) { enc(HB_ENC_KNOB1, 1); CHECK(lanes[6].snd[D_DRUM] != DR_KIT, "a lane's DRUM: never KIT"); }
+    for (i = 0; i < 20u; i++) { enc(HB_ENC_KNOB2, 1); CHECK(lanes[6].snd[D_DRUM] != DR_KIT, "a lane's DRUM: never KIT"); }   /* (knob 2:
+                                                         * ENGINE before it) */
     CHECK(lanes[6].snd[D_DRUM] == DR_METAL, "turned up: the last drum, METAL (%u)", lanes[6].snd[D_DRUM]);
     lanes[6].snd[D_DRUM] = (uint8_t)k;
     shot("kit-env-lane");
@@ -4910,6 +5095,7 @@ int main(int argc, char **argv)
     run_ms(9000, 0);
     CHECK(voice_idle(), "the voice falls silent");
 
+    lanes_test();                                       /* (after the WAV's last: its own sounds) */
     snprintf(wavpath, sizeof wavpath, "%s/oldschool.wav", outdir);
     f = fopen(wavpath, "wb");
     if (f) {
