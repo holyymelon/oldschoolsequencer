@@ -2730,7 +2730,8 @@ static void paint_sel(void)
     r[n++] = "OCT+"; r[n++] = "UNDO THE LAST CLEAR";
     if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
         r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
-        r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT";
+        if (sec == S_CHAIN) { r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT"; }
+        else { r[n++] = "PRESETS"; r[n++] = "DICE IT, LEFT: BACK"; r[n++] = "BLACK KEY"; r[n++] = "MARK MORE TO DICE TOGETHER"; }
         r[n++] = "ALGO"; r[n++] = on_kit() ? "COPY IT TO THE NEXT LANE" : "COPY IT TO THE NEXT TRACK";
     }
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
@@ -2751,7 +2752,8 @@ static void paint_sel(void)
         else say(10, 39, clr_stage >= 2u ? "THE WHOLE TRACK: CLEARED" : clr_stage ? "THE STEPS: CLEARED. ON: THE TRACK" : "THE STEPS AT 1 S, THE TRACK AT 2 S", C0);
     }
     for (i = 0; i + 1u < n; i += 2u) {
-        int32_t y = 48 + (int32_t)(i / 2u) * 17, bw = width(r[i]) + 4;
+        int32_t rows = (int32_t)(n / 2u), gap = rows > 10 ? 166 / (rows - 1) : 17;   /* (more than 10: closer) */
+        int32_t y = 48 + (int32_t)(i / 2u) * gap, bw = width(r[i]) + 4;
         box(10, y, bw, 11, C0);
         say(12, y + 2, r[i], C3);
         say(80, y + 2, r[i + 1u], C0);
@@ -3239,6 +3241,23 @@ static void step_up(uint32_t w)
     if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on the selected note: off */
 }
 
+static uint32_t dice_marks, dice_kept;                 /* (EDIT's slots 0-5, FX's 0-3: marked while SEL is held; the track kept) */
+static uint32_t page_slot(uint32_t i, uint32_t *kind, uint32_t *idx);
+static void dice_mark(uint32_t i)                      /* SEL + a black key on EDIT or FX: that slot marked for DICE, or not */
+{
+    uint32_t j, kind, idx;
+    char b[64], *q;
+    sel_used = 1u;
+    dice_marks ^= 1u << i;
+    q = cat(b, "DICE ON: ");
+    if (!dice_marks) cat(q, "THE CHOSEN ONE");
+    for (j = 0; j < 6u; j++) if (dice_marks >> j & 1u && page_slot(j, &kind, &idx)) {
+        if (q != b + 9) q = cat(q, ", ");
+        q = num(cat(q, kind == KIND_RH ? "RHYTHM " : kind == KIND_PI ? "PITCH " : "FX "), idx + 1u, 0);
+    }
+    toast(b);
+}
+
 static void key_down(uint32_t k, uint32_t vel)
 {
     int b = BLACK_OF[k], w = WHITE_OF[k];
@@ -3299,9 +3318,13 @@ static void key_down(uint32_t k, uint32_t vel)
         if (page == 0u && w >= 0 && !set.keys_mode) { tap_tempo(); role = KR_PICK; }   /* SETTINGS: the white keys tap the tempo (KEYS TRANSPOSE: theirs) */
         break;
     case S_EDIT:
-        for (i = 0; i < 6u; i++) if (b >= 0 && EDIT_BLACK[i] == (uint8_t)b) { if (e_slot != i) { e_slot = i; page = 0; } role = KR_PICK; }
+        for (i = 0; i < 6u; i++) if (b >= 0 && EDIT_BLACK[i] == (uint8_t)b) {
+            if (sel_held) { dice_mark(i); role = KR_PICK; break; }   /* (SEL: marked for DICE) */
+            if (e_slot != i) { e_slot = i; page = 0; } role = KR_PICK;
+        }
         break;
     case S_FX:
+        if (b >= 0 && sel_held && b < (int)NFX) { dice_mark((uint32_t)b); role = KR_PICK; break; }
         if (b >= 0 && (b < (int)NFX || (b == (int)NFX && !on_kit()))) { if (f_slot != (uint32_t)b) { f_slot = (uint32_t)b; page = 0; } role = KR_PICK; }
         break;
     case S_CHAIN:
@@ -3747,6 +3770,96 @@ static void dice(int32_t arg)
     dirty = 1u;
 }
 
+/* DICE on EDIT and FX (SEL + PRESETS): the slots marked with the black keys while SEL is held, or the chosen one; a
+ * module's knobs rolled, an empty slot a module of its kind at random, rolled (oss_seq.c slot_dice). Each roll kept,
+ * 8 back (and as it was): the page's modules, their knobs, an FX's WHEN, EVERY and CHANCE */
+typedef struct { uint8_t type, p[8], when, every, chance; } mdh_t;
+static mdh_t mdh[9][6];
+static uint32_t mdh_n, mdh_at, mdh_where = 0xFFFFFFFFu;
+static uint32_t page_slot(uint32_t i, uint32_t *kind, uint32_t *idx)   /* the page's slot i (EDIT 6, FX 4): 0 none */
+{
+    if (sec == S_FX) { if (i >= NFX) return 0; *kind = KIND_FX; *idx = i; return 1u; }
+    if (sec != S_EDIT || i >= 6u) return 0;
+    *kind = i < NRH ? KIND_RH : KIND_PI; *idx = i < NRH ? i : i - NRH;
+    return 1u;
+}
+static void mdh_take(mdh_t *d)
+{
+    uint32_t i, k, kind, idx;
+    for (i = 0; i < 6u; i++) {
+        const slot_t *s;
+        if (!page_slot(i, &kind, &idx)) { d[i].type = 0; continue; }
+        s = slot_of(ed(), kind, idx);
+        d[i].type = s->type; d[i].when = s->when; d[i].every = s->every; d[i].chance = s->chance;
+        for (k = 0; k < 8u; k++) d[i].p[k] = s->p[k];
+    }
+}
+static int mdh_differs(const mdh_t *d)
+{
+    mdh_t now[6];
+    mdh_take(now);
+    return memcmp_u8((const uint8_t *)now, (const uint8_t *)d, sizeof now);
+}
+static void mdh_put(const mdh_t *d)
+{
+    uint32_t i, k, kind, idx;
+    for (i = 0; i < 6u; i++) {
+        slot_t *s;
+        if (!page_slot(i, &kind, &idx)) continue;
+        s = slot_of(ed(), kind, idx);
+        if (s->type != d[i].type && slot_type(ed(), kind, idx, d[i].type) < 0) continue;
+        if (!d[i].type) continue;
+        s->when = d[i].when; s->every = d[i].every; s->chance = d[i].chance;
+        for (k = 0; k < 8u; k++) s->p[k] = d[i].p[k];
+    }
+    seq_preview();
+}
+static void mod_dice(int32_t arg)
+{
+    uint32_t where = ed() << 8 | sec, i, n = 0, made = 0, full = 0, kind, idx, one = 0;
+    char b[48], *q;
+    if (where != mdh_where || mdh_differs(mdh[mdh_at])) {   /* a new place, or edited since: here is where it starts */
+        if (where != mdh_where) mdh_n = 0;
+        else mdh_n = mdh_at + 1u;
+        if (mdh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8((uint8_t *)mdh[i], (const uint8_t *)mdh[i + 1u], sizeof mdh[0]); mdh_n = 8u; }
+        mdh_take(mdh[mdh_n]);
+        mdh_at = mdh_n++;
+        mdh_where = where;
+    }
+    if (arg < 0) {                                      /* back */
+        if (!mdh_at) { toast("DICE: AS IT WAS"); return; }
+        mdh_at--;
+        mdh_put(mdh[mdh_at]);
+        if (mdh_at) { num(cat(b, "DICE: BACK TO "), mdh_at, 0); toast(b); } else toast("DICE: AS IT WAS");
+        dirty = 1u;
+        return;
+    }
+    for (i = 0; i < 6u; i++) {                          /* the marked ones, or the chosen one */
+        int r;
+        if (dice_marks) { if (!(dice_marks >> i & 1u) || !page_slot(i, &kind, &idx)) continue; }
+        else { if (i) break; chosen(&kind, &idx); }
+        r = slot_dice(ed(), kind, idx);
+        if (r < 0) { full++; continue; }
+        made += (uint32_t)r; n++; one = slot_index(kind, idx);
+    }
+    if (!n) { toast("THE KIT'S MODULES ARE ALL IN USE"); return; }
+    mdh_n = mdh_at + 1u;                                /* (rolled from here: what was ahead goes) */
+    if (mdh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8((uint8_t *)mdh[i], (const uint8_t *)mdh[i + 1u], sizeof mdh[0]); mdh_n = 8u; }
+    mdh_take(mdh[mdh_n]);
+    mdh_at = mdh_n++;
+    if (n == 1u) {                                      /* one: its name; several: how many */
+        uint32_t k2 = one < NRH ? KIND_RH : one < NRH + NPI ? KIND_PI : KIND_FX, i2 = one < NRH ? one : one < NRH + NPI ? one - NRH : one - NRH - NPI;
+        q = cat(cat(b, made ? "DICE: NEW " : "DICE: "), slot_info(k2, slot_of(ed(), k2, i2)->type)->name);
+        if (!made) q = cat(q, "'S KNOBS");
+    } else {
+        q = cat(num(cat(b, "DICE: "), n, 0), " MODULES");
+        if (made) q = cat(num(cat(q, ", "), made, 0), " NEW");
+    }
+    if (full) cat(q, ", NO ROOM");
+    toast(b);
+    dirty = 1u;
+}
+
 static void browse(int32_t arg)                         /* PRESETS: what goes in the chosen place */
 {
     switch (sec) {
@@ -3854,6 +3967,12 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     case S_CHAIN: case S_EDIT: case S_FX: {
         uint32_t kind, idx;
         int32_t ty;
+        if (sel_held && sec != S_CHAIN && (dice_marks || arg < 0 || !keystage())) {   /* SEL: DICE (EDIT, FX; on the KEY, the FX marked) */
+            if (!dice_kept) { seq_keep(ed()); dice_kept = 1u; }   /* (as it was before the first roll: SEL + OCT+) */
+            sel_used = 1u;
+            mod_dice(arg);
+            break;
+        }
         if (keystage()) {                               /* PRESETS: what it pulls into */
             uint32_t t = ed() % NTRACK;
             if (sel_held) { sel_used = 1u; toast("ONE KEY A TRACK: SEL + ALGO COPIES IT"); break; }
@@ -3862,7 +3981,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             break;
         }
         chosen(&kind, &idx);
-        if (sel_held) {                                 /* SEL: a copy, into the next empty slot of its stack */
+        if (sel_held) {                                 /* SEL: a copy, into the next empty slot of its stack (CHAIN) */
             int j;
             seq_keep(ed());
             j = slot_copy(ed(), kind, idx, ed());
@@ -4004,7 +4123,7 @@ static void button(uint32_t id, int down)
 {
     if (!down) {
         if (id == HB_BTN_SEL) {
-            sel_held = 0; clip_has = 0;
+            sel_held = 0; clip_has = 0; dice_marks = 0;
 #ifdef RECESS
             if (0) {                                    /* (RECESS: its own GENERATE, recess/rcs_ui.inc) */
 #else
@@ -4096,7 +4215,7 @@ static void button(uint32_t id, int down)
     case HB_BTN_ENV: if (sel_held && sec == S_ENV && env_is_morph()) { take_other(); sel_used = 1u; } else go(S_ENV); break;
     case HB_BTN_GLO: go(S_GLO); break;
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */
-    case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; break;   /* (let go untouched in step record: a rest) */
+    case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; dice_kept = 0; break;   /* (let go untouched in step record: a rest) */
     case HB_BTN_SAVE:
         if (picking) {                                  /* the slots: SAVE stores the sound there, SEL + SAVE empties it */
             char b[40];

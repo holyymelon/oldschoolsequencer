@@ -936,6 +936,56 @@ int main(int argc, char **argv)
               "PRESETS: after CHIP HAT the new hats (%s), after the last of them the shakers (%s)", mach_preset_name(b), mach_preset_name(d));
     }
 
+    /* 30. DICE on EDIT and FX (SEL + PRESETS): the chosen module's knobs, an empty slot a module from the kit's pool,
+     * the marked ones (SEL + black keys); left: back; the pool full: a word, nothing lost */
+    {
+        uint32_t i, j, bad = 0, wb = 0;
+        uint8_t was[8];
+        slot_t *f;
+        btn(HB_BTN_HOME); while (ui_where() != 0u) btn(HB_BTN_HOME);
+        enc(HB_ENC_ALGORITHM, -40); enc(HB_ENC_ALGORITHM, 5);
+        CHECK(ui_edit() == LN(5), "lane 6 (%u)", ui_edit());
+        for (i = 0; i < NSLOT; i++) slot_type(LN(5), i < NRH ? KIND_RH : i < NRH + NPI ? KIND_PI : KIND_FX, i < NRH ? i : i < NRH + NPI ? i - NRH : i - NRH - NPI, 0);
+        slot_type(LN(5), KIND_RH, 0, R_RANDOM);
+        btn(HB_BTN_EDIT); btn(HB_BTN_EDIT);
+        CHECK(ui_where() >> 8 == 2u, "EDIT (%x)", ui_where());
+        tap(BK[0]);
+        memcpy(was, slot_of(LN(5), KIND_RH, 0)->p, 8);
+        bdown(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); bup(HB_BTN_SEL);
+        CHECK(slot_of(LN(5), KIND_RH, 0)->type == R_RANDOM && memcmp(was, slot_of(LN(5), KIND_RH, 0)->p, 8), "SEL + PRESETS: RANDOM's knobs rolled");
+        bdown(HB_BTN_SEL); enc(HB_ENC_PRESETS, -1); bup(HB_BTN_SEL);
+        CHECK(!memcmp(was, slot_of(LN(5), KIND_RH, 0)->p, 8), "left: back");
+        j = kit_used();
+        bdown(HB_BTN_SEL); tap(BK[1]); tap(BK[2]); enc(HB_ENC_PRESETS, 1); bup(HB_BTN_SEL);
+        CHECK(slot_of(LN(5), KIND_RH, 1)->type && slot_of(LN(5), KIND_RH, 1)->type != R_STEPS && slot_of(LN(5), KIND_RH, 2)->type
+              && kit_used() == j + 2u, "SEL + black keys 2 and 3: two new modules from the pool (%u)", kit_used() - j);
+        bdown(HB_BTN_SEL); enc(HB_ENC_PRESETS, -1); bup(HB_BTN_SEL);
+        CHECK(!slot_of(LN(5), KIND_RH, 1)->type && !slot_of(LN(5), KIND_RH, 2)->type && kit_used() == j, "back: empty again, the pool as it was");
+        slot_type(LN(5), KIND_FX, 0, F_RATCHET);
+        f = slot_of(LN(5), KIND_FX, 0);
+        btn(HB_BTN_FX); tap(BK[0]);
+        CHECK(ui_where() >> 8 == 3u, "FX (%x)", ui_where());
+        bdown(HB_BTN_SEL);
+        for (i = 0; i < 40u; i++) {
+            enc(HB_ENC_PRESETS, 1);
+            bad += f->type != F_RATCHET || f->when == W_FILL || f->chance < 30u || f->chance > 90u || !f->every || f->every > 8u;
+            wb |= 1u << (f->when % 8u);
+        }
+        bup(HB_BTN_SEL);
+        CHECK(!bad && (wb & 0x17u) == 0x17u, "FX: WHEN, EVERY and CHANCE rolled too (%u off, %02X)", bad, wb);
+        for (i = 0; i < NLANE && kit_used() < NKIT; i++) if (i != 5u) {   /* the pool full */
+            while (kit_used() < NKIT && slot_add(LN(i), KIND_RH) >= 0) {}
+            while (kit_used() < NKIT && slot_add(LN(i), KIND_PI) >= 0) {}
+            while (kit_used() < NKIT && slot_add(LN(i), KIND_FX) >= 0) {}
+        }
+        CHECK(kit_used() == NKIT, "the pool full (%u of %u)", kit_used(), NKIT);
+        tap(BK[1]);
+        memcpy(was, slot_of(LN(5), KIND_FX, 0)->p, 8);
+        bdown(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); bup(HB_BTN_SEL);
+        CHECK(!slot_of(LN(5), KIND_FX, 1)->type && kit_used() == NKIT && !memcmp(was, slot_of(LN(5), KIND_FX, 0)->p, 8),
+              "an empty FX, the pool full: nothing taken, nothing else rolled");
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

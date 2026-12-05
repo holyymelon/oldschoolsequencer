@@ -1359,6 +1359,54 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     CHECK(k == 3, "EDIT on, past its last page (LINK, HOW): the CHAIN again (%u)", k);
     home();
 
+    /* DICE on EDIT and FX: SEL + PRESETS rolls the chosen module's knobs (left: back), an empty slot gets a module at
+     * random; SEL + black keys mark slots, the roll theirs; an FX's WHEN, EVERY and CHANCE too; notes and key kept */
+    {
+        uint8_t was[8], lo0, hi0;
+        uint32_t i, bad = 0, wb = 0;
+        clear_track(6);
+        slot_type(6, KIND_RH, 0, R_RANDOM); slot_type(6, KIND_PI, 0, P_RANDOM); slot_type(6, KIND_FX, 0, F_RATCHET);
+        tracks[6].fx[0].when = W_ON; tracks[6].fx[0].every = 4u; tracks[6].fx[0].chance = 50u;
+        home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 6);
+        btn(HB_BTN_EDIT); btn(HB_BTN_EDIT);
+        CHECK(ui_where() >> 8 == 2u, "EDIT (%04X)", ui_where());
+        tap(BK[0]);
+        memcpy(was, tracks[6].rh[0].p, 8);
+        down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+        CHECK(tracks[6].rh[0].type == R_RANDOM && memcmp(was, tracks[6].rh[0].p, 8) && slot_get(&tracks[6].rh[0], KIND_RH, 0) >= 20
+              && slot_get(&tracks[6].rh[0], KIND_RH, 0) <= 80, "SEL + PRESETS on EDIT: RANDOM's knobs rolled, DENSITY 20-80 (%d)",
+              (int)slot_get(&tracks[6].rh[0], KIND_RH, 0));
+        down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, -1); enc(HB_ENC_PRESETS, -1); up(HB_BTN_SEL);
+        CHECK(!memcmp(was, tracks[6].rh[0].p, 8), "left: back to as it was");
+        tap(BK[1]);
+        down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+        CHECK(tracks[6].rh[1].type && tracks[6].rh[1].type != R_STEPS, "an empty slot: a module at random (%s)", slot_info(KIND_RH, tracks[6].rh[1].type)->name);
+        lo0 = tracks[6].pi[0].p[0]; hi0 = tracks[6].pi[0].p[1];
+        memcpy(was, tracks[6].rh[0].p, 8);
+        down(HB_BTN_SEL); tap(BK[0]); tap(BK[5]);
+        for (i = 0; i < 40u; i++) enc(HB_ENC_PRESETS, 1);
+        up(HB_BTN_SEL);
+        CHECK(memcmp(was, tracks[6].rh[0].p, 8) && tracks[6].pi[0].type == P_RANDOM && tracks[6].pi[0].p[0] == lo0 && tracks[6].pi[0].p[1] == hi0,
+              "SEL + black keys: rhythm 1 and pitch 1 marked, rolled; pitch RANDOM's LOW and HIGH kept");
+        down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(!memcmp(was, tracks[6].rh[0].p, 8), "SEL + OCT+: as before the marks' first roll");
+        down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        btn(HB_BTN_FX); tap(BK[0]);
+        down(HB_BTN_SEL);
+        for (i = 0; i < 40u; i++) {
+            const slot_t *f = &tracks[6].fx[0];
+            enc(HB_ENC_PRESETS, 1);
+            bad += f->type != F_RATCHET || f->when == W_FILL || f->chance < 30u || f->chance > 90u || !f->every || f->every > 8u;
+            wb |= 1u << (f->when % 8u);
+        }
+        up(HB_BTN_SEL);
+        CHECK(!bad && (wb & 0x17u) == 0x17u, "FX: RATCHET's WHEN (never FILL only), EVERY and CHANCE rolled too (%u off, %02X)", bad, wb);
+        down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(tracks[6].fx[0].when == 0 && tracks[6].fx[0].chance == 50u, "SEL + OCT+: back to before the first roll (%u %u)",
+              tracks[6].fx[0].when, tracks[6].fx[0].chance);
+        home();
+    }
+
     /* what they do: track 8 alone */
     for (k = 0; k < NTRACK; k++) tracks[k].mute = k != 7u;
     clear_track(7);

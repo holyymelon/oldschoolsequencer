@@ -428,6 +428,7 @@ extern struct oss_set {
 
 const mod_info_t *slot_info(uint32_t kind, uint32_t type);
 slot_t *slot_of(uint32_t t, uint32_t kind, uint32_t i);
+int slot_dice(uint32_t t, uint32_t kind, uint32_t i);  /* main loop: DICE (oss_seq.c): 1 a new module, 0 its knobs, -2 no room */
 uint32_t stack_size(uint32_t kind);
 uint32_t stack_used(uint32_t t, uint32_t kind);        /* how many of the stack's slots hold a module */
 int slot_before(uint32_t t, uint32_t kind, uint32_t i); /* the filled slot a link at i joins; -1: none */

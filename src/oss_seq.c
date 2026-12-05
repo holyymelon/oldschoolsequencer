@@ -288,6 +288,53 @@ int slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
     return 0;
 }
 
+/* DICE on a module (main loop, SEL + PRESETS on EDIT and FX): its knobs rolled near where they'd start (DENSITY
+ * 20-80 %, LOCK 40-100 %, a list anywhere), what it hears, its notes and its key as they are; an FX's WHEN (never
+ * FILL only), EVERY and CHANCE too. An empty slot: a module of its kind at random (never STEPS, LISTEN or TWELVE),
+ * rolled. 1 a new module, 0 its knobs rolled, -2 the kit's modules all in use */
+static int32_t dice_near(int32_t def, int32_t lo, int32_t hi)
+{
+    int32_t span = hi - lo, v;
+    if (span <= 0) return lo;
+    v = def + ((int32_t)(urnd() % 1001u) - (int32_t)(urnd() % 1001u)) * (span * 6 / 10 + 1) / 1000;   /* (two dice: near it most) */
+    while (v < lo || v > hi) v = v < lo ? 2 * lo - v : 2 * hi - v;   /* (off the end: back in) */
+    return v;
+}
+int slot_dice(uint32_t t, uint32_t kind, uint32_t i)
+{
+    slot_t *s = slot_of(t, kind, i);
+    const mod_info_t *mi;
+    uint32_t k, made = 0;
+    if (H && H->rand) { ui_rng ^= H->rand(); if (!ui_rng) ui_rng = 0x2545F491u; }   /* (not the same rolls each power-on) */
+    if (!s->type) {
+        uint32_t n = npick(kind), tries, ty = 0;
+        for (tries = 0; tries < 32u && n > 1u; tries++) {
+            ty = mod_at(kind, 1u + urnd() % (n - 1u));
+            if (!(kind == KIND_RH && ty == R_STEPS) && !(kind == KIND_PI && (ty == P_STEPS || ty == P_LISTEN || ty == P_TWELVE))) break;
+        }
+        if (!ty || slot_type(t, kind, i, ty) < 0) return -2;
+        made = 1u;
+    }
+    mi = slot_info(kind, s->type);
+    for (k = 0; k < mi->np && k < 8u; k++) {
+        const knob_info_t *p = &mi->p[k];
+        int32_t lo = p->lo, hi = p->hi, v;
+        if (p->fmt == F_TRACKN || p->fmt == F_NOTE || p->fmt == F_ROOT || p->fmt == F_SCALE_N) continue;
+        if (kind == KIND_FX && s->type == F_WEIGHTS && k) continue;   /* (its notes' weights: a scale of its own) */
+        if (p->fmt == F_LIST || p->fmt == F_OFFON || p->fmt == F_PMODE) v = lo + (int32_t)(urnd() % (uint32_t)(hi - lo + 1));
+        else if (p->role == ROLE_DENSITY) v = lo + (hi - lo) * (20 + (int32_t)(urnd() % 61u)) / 100;
+        else if (p->role == ROLE_LOCK) v = lo + (hi - lo) * (40 + (int32_t)(urnd() % 61u)) / 100;
+        else v = dice_near(p->def, lo, hi);
+        slot_set(s, kind, k, v);
+    }
+    if (kind == KIND_FX) {
+        static const uint8_t W[4] = {W_ON, W_SOMETIMES, W_EVERY, W_ALT}, E[5] = {2, 2, 3, 4, 8};
+        s->when = W[urnd() % 4u]; s->every = E[urnd() % 5u]; s->chance = (uint8_t)(30u + urnd() % 61u);
+    }
+    seq_preview();
+    return (int)made;
+}
+
 void seq_reroll(uint32_t t)
 {
     uint32_t kind, i, j;
