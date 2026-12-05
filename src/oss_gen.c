@@ -288,9 +288,10 @@ static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chor
     tracks[T].mute = 0; tracks[T].len = 4u; tracks[T].div = (uint8_t)div_code(13);   /* (a step a bar) */
     trk_lock[T] = KY_KEY;
     sound("HALO", "HOVER", "HALO");                     /* (a swarm: as the lanes' pads, no fourth engine) */
+    if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 1u;   /* (5 oscillators a note) */
     sends(30, 110, 60);
     if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
-    s = euclid(1, 2, 0); feel(s, XR_LENGTH, 6);          /* (300%: each chord rings into the next) */
+    s = euclid(1, 2, 0); feel(s, XR_LENGTH, 5);          /* (200%: each chord held to the next) */
     s = put(KIND_PI, P_CHORDS);
     kn(s, KIND_PI, 0, rr(0, 7)); kn(s, KIND_PI, 1, rr(1, 2)); kn(s, KIND_PI, 2, rr(0, 3)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
     if (cx(60)) put(KIND_FX, F_TIDES);
@@ -527,7 +528,8 @@ static void lane_steps(uint32_t l, uint32_t wild)
         deg = k == LK_DRONE ? DRONE_DEG[(i + (wild > 60u ? rn(4) : 0u)) % 4u] : k == LK_PAD ? PAD_DEG[rn(wild > 50u ? 4u : 3u)] : rn(7) + (rn(4) ? 0u : 7u);
         ln->note[at] = (uint8_t)deg_note(pcs, lo, deg);
         ln->vel[at] = (uint8_t)(55u + rn(45));
-        ln->gate[at] = (uint8_t)(k == LK_BELL ? 4u + rn(6) : k == LK_DRONE ? 16u : (len / n * 16u > 80u ? 80u : len / n * 16u < 16u ? 16u : len / n * 16u));
+        ln->gate[at] = (uint8_t)(k == LK_BELL ? 4u + rn(6) : k == LK_DRONE ? 16u : (len / n * 16u > 32u ? 32u : 16u));   /* (a pad: one or two
+                                                         * steps held; its release rings on) */
         if (k == LK_BELL && wild > 20u) ln->miss[at] = (uint8_t)rn(wild / 2u);   /* (WILD: some passes without it) */
     }
     if (k == LK_DRONE && ln->note[0] > 127u) { ln->note[0] = (uint8_t)deg_note(pcs, lo, 0); ln->vel[0] = 80u; ln->gate[0] = 16u; }   /* (a drone: from the first step) */
@@ -584,6 +586,8 @@ static void ambient_lanes(void)
         slot_t *s;
         sound_preset(ln->snd, sound_preset_of(n));
         if (ln->snd[S_ENGINE] == E_DRUMS) sound_engine(ln->snd, E_SWARM);   /* (never a drum here) */
+        if (ln->snd[S_ENGINE] == E_SWARM) ln->snd[W_VOICES] = (uint8_t)(A[l].hold ? 0u : 1u);   /* (3 or 5 oscillators, not 7: the
+                                                         * FM-1's time, many of them ringing at once) */
         ln->snd[S_LEVEL] = (uint8_t)(ln->snd[S_LEVEL] * 11u / 20u);   /* (eight at once, their tails over each other: quieter) */
         ln->snd[S_REVERB] = (uint8_t)(80u + rn(40)); ln->snd[S_DELAY] = (uint8_t)(20u + rn(50));
         ln->snd[S_PAN] = (uint8_t)(24u + rn(80));
