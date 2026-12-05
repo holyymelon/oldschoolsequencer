@@ -248,7 +248,7 @@ static const mpre_t PRE[] = {
     /*                              LENGTH GRAINS COLOUR SHAKES SPACING ACCENT SHELL RESON | MODEL LOOSE SWELL BEAD SPREAD */
     {"SEEDS", DR_MSHAKER,          {30, 70, 95, 1, 35, 50, 10, 50, 1, 20, 0, 30, 0}, NOLY},
     {"SLEIGH", DR_MSHAKER,         {50, 60, 90, 2, 30, 40, 0, 80, 2, 30, 0, 20, 40}, NOLY},
-    {"JINGLE", DR_MSHAKER,         {40, 45, 100, 0, 30, 40, 0, 90, 2, 10, 0, 10, 70}, NOLY},
+    {"JINGLE", DR_MSHAKER,         {40, 70, 100, 1, 30, 40, 0, 90, 2, 10, 0, 10, 70}, NOLY},
     {"SWELL SHAKE", DR_MSHAKER,    {60, 80, 90, 1, 50, 60, 10, 40, 0, 20, 90, 0, 0}, NOLY},
     {"LOOSE HAND", DR_MSHAKER,     {34, 75, 95, 3, 45, 50, 10, 40, 0, 100, 0, 0, 0}, NOLY},
     /*                              TUNE DECAY COLOUR TYPE SIZE BELL WASH SHIMMER | STICK TAIL GRIT DIP */
@@ -271,7 +271,7 @@ static const mpre_t PRE[] = {
     {"SOFT THUD", DR_MKICK,        {60, 50, 30, 60, 50, 0, 30, 0, 0, 0, 40, 0, 120}, NOLY},
     {"GROWL KICK", DR_MKICK,       {64, 60, 70, 35, 40, 30, 20, 20, 0, 0, 0, 90, 0}, NOLY},
     /*                              DECAY COLOUR CLAPS SPREAD TAIL RESON TUNE ROOM | MODEL LOOSE BURST PALM HANDS */
-    {"APPLAUSE", DR_MCLAP,         {70, 75, 5, 60, 60, 30, 64, 50, 1, 40, 30, 0, 60}, NOLY},
+    {"APPLAUSE", DR_MCLAP,         {70, 75, 5, 60, 60, 30, 64, 50, 1, 40, 30, 0, 30}, NOLY},
     {"CLEAN CLAP", DR_MCLAP,       {40, 85, 3, 30, 60, 50, 64, 20, 2, 0, 20, 0, 0}, NOLY},
     {"PALM CLAP", DR_MCLAP,        {50, 75, 3, 40, 70, 40, 62, 30, 0, 20, 20, 90, 0}, NOLY},
     {"LOOSE CLAP", DR_MCLAP,       {55, 80, 4, 50, 70, 40, 64, 30, 0, 110, 40, 0, 30}, NOLY},
