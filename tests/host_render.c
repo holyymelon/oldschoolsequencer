@@ -1468,6 +1468,7 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     voice_all_off(); run_ms(3000, 0);
 }
 
+uint32_t voice_n_sounding(uint32_t *per_eng);
 static void wav_out(const char *path, uint32_t n)      /* what run_cap kept, as a 16-bit stereo WAV */
 {
     FILE *f = fopen(path, "wb");
@@ -1544,6 +1545,17 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             for (l = 0; l < NLANE; l++) { odd += lanes[l].len % 2u == 1u || LANE_HELD(l); hold += LANE_HELD(l); }
             btn(HB_BTN_PLAY);
             for (t = 0; t < NSEQ; t++) voice_count[t] = 0;
+            if (getenv("OSS_AMB_DEBUG")) {
+                uint32_t pe[E_N] = {0}, mx = 0, sum = 0, j, e;
+                for (l = 0; l < NLANE; l++) printf("  lane %u eng %u preset %s len %u div %u hold %u lvl %u\n", l, lanes[l].snd[S_ENGINE], lanes[l].snd[S_PRESET] ? sound_preset_name(lanes[l].snd[S_PRESET] - 1u) : "-", lanes[l].len, lanes[l].div, LANE_HELD(l), lanes[l].snd[S_LEVEL]);
+                printf("  pad eng %u %s\n", tracks[1].snd[S_ENGINE], tracks[1].snd[S_PRESET] ? sound_preset_name(tracks[1].snd[S_PRESET] - 1u) : "-");
+                btn(HB_BTN_PLAY);
+                for (j = 0; j < 300; j++) { uint32_t c = voice_n_sounding(pe); run_ms(100, 0); sum += c; if (c > mx) mx = c; }
+                btn(HB_BTN_PLAY);
+                printf("  voices: max %u mean %u;", mx, sum / 300);
+                for (e = 0; e < E_N; e++) printf(" e%u:%u", e, pe[e] / 300);
+                printf("\n");
+            }
             if (getenv("OSS_STYLE_WAV") && k / GS_N == 1u) {
                 char path[128];
                 snprintf(path, sizeof path, "%s/generate-AMBIENT.wav", getenv("OSS_STYLE_WAV"));
@@ -2250,9 +2262,12 @@ static void lanes_test(void)                            /* LANES: a lane any eng
 
     /* kept: each lane's engine and HOLD */
     lanes[3].dest = (uint8_t)(DEST_BOTH | LANE_HOLD); sound_engine(lanes[3].snd, E_RESON);
+    for (i = 0; i < NFX; i++) slot_type(NTRACK + 5, KIND_FX, i, 0);
+    slot_type(NTRACK + 5, KIND_FX, 0, F_SPEED);         /* (an FX past the 32nd: a set with one was refused) */
     CHECK(seq_save() == 0, "saved");
     lanes[3].dest = DEST_VOICE; lanes[3].snd[S_ENGINE] = E_DRUMS;
-    CHECK(seq_load() == 0 && lanes[3].snd[S_ENGINE] == E_RESON && LANE_HELD(3), "loaded: lane 4 a RESONATOR, HOLD on");
+    CHECK(seq_load() == 0 && lanes[3].snd[S_ENGINE] == E_RESON && LANE_HELD(3) && slot_of(NTRACK + 5, KIND_FX, 0)->type == F_SPEED,
+          "loaded: lane 4 a RESONATOR, HOLD on; lane 6's SPEED (an FX past the 32nd) kept");
     hush();
 }
 

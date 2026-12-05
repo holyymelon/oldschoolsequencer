@@ -1854,6 +1854,12 @@ void voice_all_off(void)
 
 void voice_lane_off(uint32_t lane) { if (lane < NLANE) lane_off_req[lane] = (uint8_t)(lane_off_req[lane] + 1u); }
 #ifdef OSS_TEST
+uint32_t voice_n_sounding(uint32_t *per_eng)            /* (the tests) voices sounding now; per engine */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < NVO; i++) if (i != KEYV && (VO[i].astage || VO[i].fresh)) { n++; if (per_eng) per_eng[VO[i].eng % E_N]++; }
+    return n;
+}
 uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v)   /* (the tests) voices given t's notes and still held */
 {
     uint32_t i, n = 0;

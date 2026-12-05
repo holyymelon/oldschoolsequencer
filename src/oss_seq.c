@@ -1791,7 +1791,9 @@ static int kit_ok(const kitpart_t *kp)
     uint32_t i;
     for (i = 0; i < NS; i++) if (kp->lane.snd[i] > 127u) return 0;
     for (i = 0; i < NSLOT; i++) if (kp->map[i] > NKIT) return 0;
-    for (i = 0; i < KPER; i++) if (kp->slot[i].type >= 32u) return 0;   /* (its kind is its owner's: checked as it's taken) */
+    for (i = 0; i < KPER; i++)                          /* (its kind is its owner's: checked as it's taken; any kind's types: an
+                                                         * FX past the 32nd, ACCENTS, SPEED..., a set once refused) */
+        if (kp->slot[i].type >= (uint32_t)F_NTYPES && kp->slot[i].type >= (uint32_t)R_NTYPES && kp->slot[i].type >= (uint32_t)P_NTYPES) return 0;
     return 1;
 }
 

@@ -287,7 +287,7 @@ static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chor
     if (!(tracks[T].dest & 3u)) tracks[T].dest = DEST_VOICE;
     tracks[T].mute = 0; tracks[T].len = 4u; tracks[T].div = (uint8_t)div_code(13);   /* (a step a bar) */
     trk_lock[T] = KY_KEY;
-    sound("DRONE", "HALO", "HOVER");
+    sound("HALO", "HOVER", "HALO");                     /* (a swarm: as the lanes' pads, no fourth engine) */
     sends(30, 110, 60);
     if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
     s = euclid(1, 2, 0); feel(s, XR_LENGTH, 6);          /* (300%: each chord rings into the next) */
@@ -565,9 +565,11 @@ uint32_t lane_dice(uint32_t l, uint32_t what, uint32_t wild)
 static void ambient_lanes(void)
 {
     static const struct { const char *a, *b, *c; uint8_t hold, divlo, divhi; } A[NLANE] = {
-        {"BOWL", "CHIMES", "BELL", 0, 5, 7}, {"CHIMES", "GLASS", "MARIMBA", 0, 6, 8}, {"HALO", "GLASS PAD", "HOVER", 0, 9, 11},
-        {"HOVER", "HALO", "PAD", 0, 9, 11}, {"DRONE", "BOWED", "HALO", 1, 13, 15}, {"VOX", "BREATH", "BOWED", 0, 8, 10},
-        {"WIND", "OCEAN", "RAIN", 0, 11, 13}, {"E.PIANO", "BELL", "GLASS", 0, 6, 8}};
+        {"BOWL", "CHIMES", "BOWL", 0, 5, 7}, {"CHIMES", "BOWL", "CHIMES", 0, 6, 8}, {"HALO", "HOVER", "HALO", 0, 9, 11},
+        {"HOVER", "HALO", "HOVER", 0, 9, 11}, {"HALO", "HOVER", "HALO", 1, 13, 15}, {"BOWED", "BOWED", "BOWL", 0, 8, 10},
+        {"WIND", "OCEAN", "RAIN", 0, 11, 13}, {"BOWL", "CHIMES", "BOWED", 0, 6, 8}};   /* (three engines only: resonators,
+                                                         * swarms, a texture. Each engine's code is the flash cache's to keep:
+                                                         * more of them, and the FM-1 runs out of time) */
     static const uint8_t ODD[13] = {7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31};
     uint32_t l, k, used = 0;
     for (l = 0; l < NLANE; l++) {                       /* (first every lane emptied: the pool's slots back) */
