@@ -51,6 +51,10 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 | RECESS with its drum machines (a fresh start: the MICRO kit, 8 kinds of machine): RECESS_BUSY | | 82-86 %, none in 20 s (6afed1c); 59-63 % (ad1d275) |
 | the same, RECESS_FX | 97-107 %, 4 overruns (c845baf) | 89-97 %, none in 20 s (3efe8ed); 88-94 %, none in 16 s (2ec2154); 70-74 % (ad1d275) |
 | the same, everything on | 113-125 %, 72-145 overruns (c845baf) | 104-108 %, about one a second (3efe8ed; the classic kit poked in, the same build: 93-102 %, 1); 100-106 %, 4 in 16 s (2ec2154); 92-95 %, none (ad1d275) |
+| RECESS with the machines' page 4 (MODELs, 42 new sounds; the MICRO kit as before): RECESS_BUSY | 59-67 % (ad1d275, measured again beside it) | 65-70 % (f2a6c42); 64-69 %, none in 20 s (2f3baa3: the new parts cost nothing when off). The flash cache's misses 7.7 % of the time then, 12.9 % now: the machines' code is bigger |
+| the same, RECESS_FX | | 75-78 %, none (2f3baa3) |
+| the same, everything on | 90-94 % (ad1d275, again) | 90-97 % (f2a6c42); 89-95 %, none (2f3baa3) |
+| each new MODEL's heaviest (16 lanes of it, DECAY 127, pages 3 and 4 up: the weights as they were) | | HATS GLASS 92, BELL 90, CHIP 78, PULSE 79, METAL with TAIL 87; SNARE GATED 86, TRASH 87; CLAP CROWD 80, PALM 80; KICK SKIN 93, FM 94, FOLD 95; SHAKER BELLS 74, SEEDS 74; CYMBALS GONG 87, TRASH 88; TOM HOLLOW 77, ELECTRO 72; PERC MODAL 91, TICK 92 %; none over (2f3baa3) |
 
 The drum machines: what a machine kit cost over the classic kit was mostly the flash cache (misses 11-14 % of the
 time, the classic kit's 8 %): each kind of machine is code fetched again every block (everything on, a kit of two

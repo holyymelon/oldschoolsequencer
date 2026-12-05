@@ -207,6 +207,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | MODELS | KICK, TOM and PERC share one loop: GROWL is its second sine moving the first, BEND a second, slower fall of the pitch, FOLD its shaping folded; KICK's BOOM moved to the third sine so the second is free for GROWL |
 | MODELS | HATS' 4 new TYPEs (CHIP, BELL, PULSE, GLASS) are new cases in the metal loop; CYMBALS' (CRASH, GONG, SIZZLE, TRASH) are table rows. TAIL is a second, slower fade in that loop |
 | MODELS | The host test plays every MODEL and TYPE with pages 3 and 4 at 0, at 127 and between, soft and hard: heard, clear of clipping, and over |
+| MODELS | CPU with the MICRO kit (strict mode): 16 busy lanes 64-69 %, with FX 75-78 %, everything on 89-95 %, none over; each MODEL's heaviest, 16 lanes of it held long, 72-95 %: the voices' weights stand. The new parts cost nothing when off (BEND's fall worked out every 16 samples, KICK's BOOM where it was, TAIL only when up, SNARE's ROOM, GATED, TRASH and GRIT in a loop of their own, HATS' CHIP, BELL, PULSE and GLASS in one in the flash: the RAM code has 776 B left) |
 | 7 | At most 12 lanes sound at once; while the load guard eases (a block nearly over, or short of time for a while) 10, then 8. CPU after step 7, in fm1-emu's strict mode: 16 busy lanes 87-89 %, with FX 88-91 %; with everything on at once (every lane filtered and sent, the bus, PUMP, all four MACROS, every lane thrown, RESLICE held) 91-100 %, at most one block over, as PLAY starts (tools/strict/README.md) |
 
 ## Build order

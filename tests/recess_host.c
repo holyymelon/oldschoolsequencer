@@ -927,6 +927,14 @@ int main(int argc, char **argv)
         free(cap); cap = 0;
         CHECK(!loud && !quiet && !on, "every MODEL and TYPE, pages 3 and 4 at 0, 127 and between: heard, clear of clipping, and over (%u loud, %u quiet, %u on)", loud, quiet, on);
     }
+    {                                                   /* PRESETS: machine by machine, the new sounds with their own */
+        uint32_t a, b, c, d;
+        for (a = 0; a < mach_npresets() && strcmp(mach_preset_name(a), "CHIP HAT"); a++) {}
+        for (c = 0; c < mach_npresets() && strcmp(mach_preset_name(c), "DIRTY HAT"); c++) {}
+        b = mach_preset_step(a, 1); d = mach_preset_step(c, 1);
+        CHECK(!strcmp(mach_preset_name(b), "BIT HAT") && !strcmp(mach_preset_name(d), "SHAKER") && mach_preset_step(d, -1) == c,
+              "PRESETS: after CHIP HAT the new hats (%s), after the last of them the shakers (%s)", mach_preset_name(b), mach_preset_name(d));
+    }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
