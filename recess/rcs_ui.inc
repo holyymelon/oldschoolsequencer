@@ -226,7 +226,7 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
         return 1;
     }
     if (b == 10) { if (sec != S_HOME) go(S_HOME); page = HP_SONG; key_role[k] = KR_PICK; dirty = 1u; return 1; }
-    if (w >= 0 && k < 27u && IS_BASS(lanes[lane % NLANE].snd[D_DRUM]) && !rpads && !rfx_held && sec != S_HOME && sec != S_SEQ
+    if (w >= 0 && k < 27u && IS_NOTES(lanes[lane % NLANE].snd[D_DRUM]) && !rpads && !rfx_held && sec != S_HOME && sec != S_SEQ
         && sec != S_GLO && sec != S_ENV) { bass_key(k, (uint32_t)w, vel); return 1; }
     if (b >= 0 && b < 8 && (sec == S_HOME || sec == S_SEQ) && !(sec == S_HOME && page == HP_SCENES)) {
         uint32_t l = (uint32_t)b + (sel_held ? 8u : 0u), now = rfx_held || !running;

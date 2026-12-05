@@ -2554,7 +2554,7 @@ static void paint_midi(void)
 {
     static const char *const F[] = {"ALGO", "THE TRACK", "GLO", "NEXT PAGE"};
 #ifdef RECESS
-    static const char *const N[4] = {"CHANNEL", "OUTPUT", "CLOCK OUT", "BASS"};
+    static const char *const N[4] = {"CHANNEL", "OUTPUT", "CLOCK OUT", "NOTES"};
 #else
     static const char *const N[4] = {"CHANNEL", "OUTPUT", "CLOCK OUT", ""};
 #endif
@@ -2564,7 +2564,7 @@ static void paint_midi(void)
     header("GLO > MIDI");
     pagedots(14, GP_N, page);
 #ifdef RECESS
-    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS LANES ON THE BASS CHANNEL.", C1, 38);
+    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS AND VOX ON NOTES' CHANNEL.", C1, 38);
 #else
     say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. THE DRUM MACHINE SENDS GENERAL MIDI DRUMS.", C1, 38);
 #endif

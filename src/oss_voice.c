@@ -1476,7 +1476,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     {                                                   /* (a BASS: held till its key is let go) */
         if (lane_req[i] != lane_seen[i]) {
             lane_seen[i] = lane_req[i];
-            FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], IS_BASS(lanes[i].snd[D_DRUM]) ? 44100 * 60 : 64, 0, 0, 0);
+            FAR(voice_note)(NTRACK + i, lane_req_note[i], lane_req_vel[i], IS_NOTES(lanes[i].snd[D_DRUM]) ? 44100 * 60 : 64, 0, 0, 0);
         }
         if (lane_off_req[i] != lane_off_seen[i]) {
             lane_off_seen[i] = lane_off_req[i];
@@ -1722,7 +1722,7 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
 #endif
 #ifdef RECESS
         if (IS_MUTANT(drum)) mut_roll(l, rcs_ev_step);
-        if (IS_BASS(drum)) {                            /* BASS: a SLIDE glides on into its note, not again */
+        if (IS_NOTES(drum)) {                           /* BASS, VOX: a SLIDE glides on into its note, not again */
             if ((flags & N_SLIDE) && v->astage && !v->pd_on && !v->fresh) {
                 v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1; v->slide = 1u;
                 v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f); v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u);

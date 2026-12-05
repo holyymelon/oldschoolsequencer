@@ -72,7 +72,7 @@ static const char *outdir = "build/host";
 static void hit_for(uint32_t l, uint32_t vel, double ms)   /* a lane's key, held ms (a BASS: let go after 250 ms) */
 {
     voice_lane_hit(l, 48, vel);
-    if (IS_BASS(lanes[l].snd[D_DRUM])) { run_ms(250.0); voice_lane_off(l); run_ms(ms - 250.0); }
+    if (IS_NOTES(lanes[l].snd[D_DRUM])) { run_ms(250.0); voice_lane_off(l); run_ms(ms - 250.0); }
     else run_ms(ms);
 }
 static void shot(const char *name)
@@ -870,7 +870,8 @@ int main(int argc, char **argv)
     {
         static const char *const pick[NMACH][2] = {{"OPEN HAT", "hats"}, {"MARACA", "shaker"}, {"CHINA", "cymbals"},
             {"SNAPPY", "snare"}, {"PUNCH KICK", "kick"}, {"BIG CLAP", "clap"}, {"LOW TOM", "tom"}, {"COWBELL", "perc"},
-            {"MUTANT HAT", "mutant-hats"}, {"MUTANT PERC", "mutant-perc"}, {"ACID LINE", "bass"}};
+            {"MUTANT HAT", "mutant-hats"}, {"MUTANT PERC", "mutant-perc"}, {"ACID LINE", "bass"}, {"BOOM", "noise"},
+            {"OOH PAD", "vox"}, {"GLITCH", "glitch"}};
         uint32_t i, k, pg;
         char nm[40];
         btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
@@ -896,8 +897,9 @@ int main(int argc, char **argv)
     /* 29. the machines' MODELs (HATS' and CYMBALS' 8 TYPEs) and their pages 3 and 4: each, from its machine's first
      *     sound, with those knobs at 0, at 127 and between, soft and hard: heard, clear of clipping, and over */
     {
-        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3, 9, 4, BM_N};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, */
-        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6, D_M0, D_M6, D_M0};   /* the mutants, BASS */
+        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3, 9, 4, BM_N, NM_N, VW_N, GM_N};   /* HATS SHAKER CYMBALS SNARE KICK */
+        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6, D_M0, D_M6, D_M0, D_M0, D_M0, D_M0};   /* CLAP
+                                                         * TOM PERC, the mutants, BASS, NOISE FX, VOX (its VOWEL), GLITCH */
         uint32_t m, md, set, i, k, loud = 0, quiet = 0, on = 0;
         char path[512], nm[24];
         FILE *f;
@@ -961,10 +963,11 @@ int main(int argc, char **argv)
         double cprev = 0.0;
         btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
         for (l = 0; l < NLANE; l++) lock_drop_lane(l);
-        for (m = 0; m < 2u; m++) for (i = 0; i < 150u; i++) {
+        for (m = 0; m < 3u; m++) for (i = 0; i < 150u; i++) {   /* (MUTANT HATS, MUTANT PERC, GLITCH) */
             double c;
             if (i % 10u == 0u) {
-                for (k = 0; k < mach_npresets() && mach_preset_drum(k) != DR_MXHATS + m; k++) {}
+                uint32_t dr = m < 2u ? DR_MXHATS + m : DR_MGLITCH;
+                for (k = 0; k < mach_npresets() && mach_preset_drum(k) != dr; k++) {}
                 lanes[15].snd[S_LEVEL] = 100u; lanes[15].snd[S_PAN] = 64u; lanes[15].snd[S_VELO] = 80u;
                 lanes[15].snd[S_DELAY] = lanes[15].snd[S_REVERB] = lanes[15].snd[S_CHORUS] = 0;
                 lanes[15].snd[S_DRIVE] = lanes[15].snd[S_CRUSH] = lanes[15].snd[S_LOFI] = 0;
@@ -974,7 +977,8 @@ int main(int argc, char **argv)
                 lanes[15].snd[D_DECAY] = (uint8_t)(lanes[15].snd[D_DECAY] * 60u / 127u);   /* (a long ring: the DECAY and TAIL */
                 if (m == 0u) lanes[15].snd[D_M7] = (uint8_t)(lanes[15].snd[D_M7] * 70u / 127u);   /*  knobs', not the dice's) */
                 if (m == 0u) lanes[15].snd[D_M0] %= 9u;
-                else { lanes[15].snd[D_M6] %= 4u; lanes[15].snd[D_M0] %= 12u; }
+                else if (m == 1u) { lanes[15].snd[D_M6] %= 4u; lanes[15].snd[D_M0] %= 12u; }
+                else lanes[15].snd[D_M0] %= GM_N;
                 lanes[15].snd[D_WILD] = 127u; lanes[15].snd[D_LOCK] = 0; lanes[15].snd[D_KEEP] = KEEP_ONE;
             }
             esum = dsum = 0.0; peak = 0;
@@ -1093,6 +1097,49 @@ int main(int argc, char **argv)
         tracks[kit_track()].dest = DEST_VOICE;
         for (l = 0; l < NLANE; l++) lanes[l].mute = 0;
         btn(HB_BTN_HOME);
+    }
+
+    /* 33. NOISE FX's LENGTH in time: at 120 BPM a BAR's IMPACT still falling at 1.8 s, a 1/4's long over; VOX's vowels:
+     *     EE brighter than OO; GLITCH: LOCK 100%, KEEP ONE, the same glitch hit after hit, LOCK 0 a new one each */
+    {
+        uint32_t k, j;
+        double e1 = 0.0, e2 = 0.0, ee = 0.0, oo = 0.0, g[4];
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        for (l = 0; l < NLANE; l++) { lock_drop_lane(l); lanes[l].mute = l != 15u; }
+        set.tempo = 120u;
+        for (j = 0; j < 2u; j++) {
+            for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "BOOM"); k++) {}
+            mach_preset(lanes[15].snd, k);
+            lanes[15].snd[S_REVERB] = lanes[15].snd[S_DELAY] = 0; lanes[15].snd[D_DECAY] = 10u;
+            lanes[15].snd[D_M1] = j ? 2u : 4u;           /* (1 BAR, then 1/4) */
+            run_ms(300.0);
+            voice_lane_hit(15, 48, 100); run_ms(1700.0); esum = 0.0; run_ms(200.0);
+            if (j) e2 = esum; else e1 = esum;
+            for (k = 0; k < 2000u && voice_lane_on(15); k++) run_ms(5.0);
+        }
+        CHECK(e1 > 1e8 && e2 < e1 * 0.01, "NOISE FX: LENGTH 1 BAR still sounding at 1.8 s, 1/4 long over (%.3g, %.3g)", e1, e2);
+        for (j = 0; j < 2u; j++) {                       /* (VOX: AH CHOP sung on EE, then on OO; the share above 1.5 kHz) */
+            for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "AH CHOP"); k++) {}
+            mach_preset(lanes[15].snd, k);
+            lanes[15].snd[D_M0] = lanes[15].snd[D_M1] = (uint8_t)(j ? VW_OO : VW_EE); lanes[15].snd[D_M4] = 1u;
+            lanes[15].snd[S_REVERB] = lanes[15].snd[S_DELAY] = 0;
+            run_ms(200.0);
+            voice_lane_hit(15, 48, 100); run_ms(100.0); esum = dsum = 0.0; run_ms(300.0); voice_lane_off(15);
+            if (j) oo = dsum / (esum + 1.0); else ee = dsum / (esum + 1.0);
+            for (k = 0; k < 2000u && voice_lane_on(15); k++) run_ms(5.0);
+        }
+        CHECK(ee > oo * 3.0, "VOX: EE brighter than OO (%.4f, %.4f)", ee, oo);
+        for (k = 0; k < mach_npresets() && strcmp(mach_preset_name(k), "GLITCH"); k++) {}
+        mach_preset(lanes[15].snd, k);
+        lanes[15].snd[S_REVERB] = lanes[15].snd[S_DELAY] = 0; lanes[15].snd[D_LOCK] = 127u; lanes[15].snd[D_KEEP] = KEEP_ONE;
+        for (j = 0; j < 4u; j++) {
+            if (j == 2u) lanes[15].snd[D_LOCK] = 0;
+            run_ms(100.0);
+            esum = 0.0; voice_lane_hit(15, 48, 100); run_ms(400.0); g[j] = esum;
+            for (k = 0; k < 2000u && voice_lane_on(15); k++) run_ms(5.0);
+        }
+        CHECK(g[0] > 1e8 && g[0] == g[1] && g[2] != g[3] && g[2] != g[1], "GLITCH: LOCK 100%% the same glitch again, LOCK 0 new ones (%.6g %.6g %.6g %.6g)", g[0], g[1], g[2], g[3]);
+        for (l = 0; l < NLANE; l++) lanes[l].mute = 0;
     }
 
     /* 30. DICE on EDIT and FX (SEL + PRESETS): the chosen module's knobs, an empty slot a module from the kit's pool,

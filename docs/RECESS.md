@@ -57,7 +57,7 @@ for later.
 | | |
 | --- | --- |
 | Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 12 classic drums at once (48 units), a classic 4; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
-| Drum machines | 11 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made; the two MUTANTs a new sound every hit; BASS plays notes) and 136 sounds between them (below) |
+| Drum machines | 14 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made; the two MUTANTs and GLITCH a new sound every hit; BASS and VOX play notes) and 172 sounds between them (below) |
 | Drum models | The classics: OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
 | Filter | Per lane: TYPE (LOW, HIGH, BAND), CUTOFF, RESO; skipped when fully open; lockable |
 | Chokes | Groups A-D |
@@ -88,6 +88,9 @@ is made, not just its level or length; pages 3 and 4 at 0 are each machine's sou
 | MUTANT HATS | WILD, LOCK, KEEP, TUNE, DECAY, COLOUR, TYPE, METAL; NOISE, RESONANCE, ATTACK, GRIT, TAIL | TYPE: ANY (each hit its own) or HATS' 8 | MUTANT HAT, DRIFT HAT, CHAOS HAT, FOUND HAT, GLASS SPRAY, CHIP RAIN, TICK SWARM, DUST CLOUD, BENT OPEN, RUST HAT, RING SPRAY, BELL SHIMMER |
 | MUTANT PERC | WILD, LOCK, KEEP, TUNE, DECAY, COLOUR, MODEL, RATIO; DEPTH, DROP, NOISE, SHAPE, OVERTONES | ANY, FM, MODAL, TICK | MUTANT PERC, DRIFT PERC, CHAOS PERC, FOUND PERC, WOOD SPRAY, METAL RAIN, CLICK SWARM, ZAP STORM, BELL GARDEN, KNOCK BOX, GAMELAN, BLIP CLOUD |
 | BASS | MODEL, COLOUR, DECAY, HOLD, RESONANCE, ENV, GLIDE, DRIVE; SHAPE, SUB, CLICK, TUNE, ACCENT | SUB, 808, ACID, FM, REESE | SUB BASS, 808 BOOM, 808 DIST, ACID LINE, ACID SQUARE, SQUELCH, FM BASS, FM GROWL, REESE, DARK REESE, PLUCK BASS, DEEP SINE |
+| NOISE FX | MODEL, LENGTH, COLOUR, TUNE, DECAY, DENSITY, NOISE, BODY; SWEEP, RESONANCE, DRIVE, CURVE | CRACKLE, IMPACT, ZAP | VINYL, FIRE, DUST, RAIN CRACKLE, BOOM, DOWNLIFTER, SUB DROP, DEBRIS, LASER, PEW PEW, RISING ZAP, ZAP BURST |
+| VOX | VOWEL, TO, MORPH, START, HOLD, DECAY, COLOUR, BREATH; SIZE, VIBRATO, GLIDE, GRIT, TUNE | VOWEL: AH, EH, EE, OH, OO; START: H, T, K, SH | AH CHOP, OOH PAD, HEY, YEAH, TA TA, KA, SHH, ROBOT, CHOIR OO, GIANT, CHIPMUNK, VOCAL FRY |
+| GLITCH | WILD, LOCK, KEEP, MODEL, TUNE, DECAY, COLOUR, RATE; CRUSH, JITTER, CHOP, DRIVE, SWEEP | ANY, BITS, BUZZ, MODEM, STUTTER | GLITCH, BIT NOISE, BUZZ JUMP, MODEM, STUTTER, ERROR, DATA, FAX, CRUSHED, CHOPPED, BROKEN, BLEEPS |
 
 **The MUTANTs**: every hit a new sound, made from a seed: each knob moved from where it's set by up to WILD (DECAY and
 TAIL only a little longer), TYPE or MODEL ANY picking its own, and what the page doesn't show (CHICK, SWEEP, the hats'
@@ -103,8 +106,22 @@ HOLD on: the step's LENGTH holds it, then DECAY (ACID); off: one shot (808). A S
 GLIDE without starting again; ACCENT opens the filter more and rings. With a BASS lane chosen (PADS off), the white
 keys play it where they play the chosen lane (EDIT, FX, LFO, CHAIN): the key's notes from its root, an octave under
 the first white key's C3 (CHROMATIC: as the keys are); held, it holds; REC writes the note on the nearest step, its
-LENGTH as long as the key was held. MIDI out: its notes (as it sounds them) on GLO > MIDI's BASS channel (2 at
+LENGTH as long as the key was held. MIDI out: its notes (as it sounds them) on GLO > MIDI's NOTES channel (2 at
 first). THROWS and RESLICE's ORDER now share GLO > THROWS, so the KEY has a page.
+
+**NOISE FX**: LENGTH in time (1/16 to 4 bars of the tempo), then DECAY. CRACKLE: pops at DENSITY, each ringing at its
+own pitch (RESONANCE: how long), BODY their thump, NOISE a hiss, SWEEP under half fading over LENGTH, over half
+swelling. IMPACT: a boom falling SWEEP's 36 semitones and a noise falling with it, DENSITY debris. ZAP: 1 to 4 zaps over
+LENGTH (DENSITY), SWEEP's 48 semitones down (under half: up). CURVE: the sweep fast then slow, or slow then fast.
+
+**VOX**: a voice singing its steps' notes as BASS plays them (GLO > KEY, the keys, SLIDE, HOLD; no octave down; MIDI on
+NOTES' channel too): a saw for the throat (COLOUR dark to bright, BREATH air), three formants for the vowel (SIZE a
+bigger or smaller throat), from VOWEL to TO over MORPH; START: H (air, then the voice), T and K (a burst), SH (a hiss);
+VIBRATO comes in as it holds; GRIT every other period softer, a fry.
+
+**GLITCH**: as the mutants, each hit from a seed (WILD, LOCK, KEEP; MODEL ANY each its own): BITS (a shift register's
+noise, long or short), BUZZ (a pulse jumping pitch at RATE, JITTER how far), MODEM (two tones switching at RATE),
+STUTTER (a blip again and again, SWEEP moving each); CRUSH, CHOP (never quite all), COLOUR, DRIVE.
 
 On a lane's ENV, PRESETS steps through the 124 sounds, machine by machine (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
 kit for all 16 lanes: the 4 classic kits (808, 909, IDM, LO-FI), then 5 of machines: MICRO, DUB, GLITCH, WOOD, MUTANT
@@ -232,6 +249,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | MODELS | CPU with the MICRO kit (strict mode): 16 busy lanes 64-69 %, with FX 75-78 %, everything on 89-95 %, none over; each MODEL's heaviest, 16 lanes of it held long, 72-95 %: the voices' weights stand. The new parts cost nothing when off (BEND's fall worked out every 16 samples, KICK's BOOM where it was, TAIL only when up, SNARE's ROOM, GATED, TRASH and GRIT in a loop of their own, HATS' CHIP, BELL, PULSE and GLASS in one in the flash: the RAM code has 776 B left) |
 | DICE | SEL + PRESETS on EDIT and FX rolls the chosen module (as OLDSCHOOL's, README: A module's DICE); SEL + black keys mark more slots. An empty slot's module comes from the kit's pool: with the pool full, it says so and nothing else changes; going back gives the modules back to the pool. In CHAIN, SEL + PRESETS still copies |
 | BASS | Its notes an octave under the steps' (BASS_DOWN): a step's default C3 sounds C2; RANDOM's 60-72 sounds C3-C4 (its LOW and HIGH lower for deeper lines). ACID and REESE through two state-variable filters (24 dB, the resonance on the second), FM and the rest through one; PolyBLEP saws; FM's feedback the mean of its last two (one alone rings at the top of the band); a DC blocker after (FM's sidebands reach 0 Hz). A lane's voice is one, so a BASS is one note at a time; a SLIDE moves it on at its block, not its sample (1.45 ms). CPU, 16 lanes of one model held long (strict mode): REESE 85-91 %, ACID 82-88, FM 83-89, 808 79-84; its weight 4 |
+| NOISE FX, VOX, GLITCH | GLITCH's seed and in-hit noise both from LOCK's byte: LOCK 100% the very same glitch. NOISE FX's LENGTH reads the tempo each block (a change mid-hit moves its end). VOX: each formant x its frequency over 500 Hz (the saw's 1/n undone), each vowel's level evened out. GLO > MIDI's fourth knob is NOTES now: BASS and VOX lanes both on its channel |
 | BASS | GLO > KEY uses the set's ROOT and MOOD (OLDSCHOOL's GLO > THE KEY fields, kept with the set): no WALK, no track KEYs. The white keys play its scale's notes, not the piano's; the black keys keep their jobs (EDIT, FX: slots) |
 | 7 | At most 12 lanes sound at once; while the load guard eases (a block nearly over, or short of time for a while) 10, then 8. CPU after step 7, in fm1-emu's strict mode: 16 busy lanes 87-89 %, with FX 88-91 %; with everything on at once (every lane filtered and sent, the bus, PUMP, all four MACROS, every lane thrown, RESLICE held) 91-100 %, at most one block over, as PLAY starts (tools/strict/README.md) |
 

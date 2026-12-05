@@ -74,14 +74,20 @@ enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_C
        DR_MHATS, DR_MSHAKER, DR_MCYMBAL, DR_MSNARE, DR_MKICK, DR_MCLAP, DR_MTOM, DR_MPERC,   /* the drum machines */
        DR_MXHATS, DR_MXPERC,                            /* (MUTANT HATS, MUTANT PERC: each hit a new sound) */
        DR_MBASS,                                        /* (BASS: notes, an octave under the step's) */
+       DR_MNOISE, DR_MVOX, DR_MGLITCH,                  /* (NOISE FX; VOX: notes, sung; GLITCH: each hit a new glitch) */
 #endif
        DR_N };
 #ifdef RECESS
-#define NMACH 11u                                       /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
+#define NMACH 14u                                       /* (DR_MHATS ..: recess/rcs_mach.c, their sound recess/rcs_drum.inc) */
 #define IS_MACH(d) ((d) >= DR_MHATS && (d) < DR_MHATS + NMACH)
-#define IS_MUTANT(d) ((d) == DR_MXHATS || (d) == DR_MXPERC)
+#define IS_MUTANT(d) ((d) == DR_MXHATS || (d) == DR_MXPERC || (d) == DR_MGLITCH)   /* (each hit from a seed: LOCK, KEEP) */
 #define IS_BASS(d) ((d) == DR_MBASS)
+#define IS_NOTES(d) ((d) == DR_MBASS || (d) == DR_MVOX)   /* (lanes that play notes: GLO > KEY, the keys, SLIDE, HOLD) */
 enum { BM_SUB, BM_808, BM_ACID, BM_FM, BM_REESE, BM_N };   /* BASS's MODELs */
+enum { NM_CRACKLE, NM_IMPACT, NM_ZAP, NM_N };            /* NOISE FX's */
+enum { GM_ANY, GM_BITS, GM_BUZZ, GM_MODEM, GM_STUTTER, GM_N };   /* GLITCH's (ANY: each hit its own) */
+enum { VW_AH, VW_EH, VW_EE, VW_OH, VW_OO, VW_N };      /* VOX's vowels */
+enum { VS_NONE, VS_H, VS_T, VS_K, VS_SH, VS_N };        /* and how a note starts */
 #define BASS_DOWN 12                                    /* (a BASS lane sounds its step's note an octave under: 48 is C2) */
 /* the mutants: WILD, LOCK and KEEP in slots no other machine knob of theirs uses */
 #define D_WILD D_M5

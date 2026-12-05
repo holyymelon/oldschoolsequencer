@@ -31,7 +31,7 @@ uint32_t midi_ch(uint32_t t)
 {
     t %= NSEQ;
 #ifdef RECESS
-    if (t >= NTRACK && IS_BASS(lanes[t - NTRACK].snd[D_DRUM])) return midi_cfg.ch[1] & 15u;   /* (a BASS lane: its notes) */
+    if (t >= NTRACK && IS_NOTES(lanes[t - NTRACK].snd[D_DRUM])) return midi_cfg.ch[1] & 15u;   /* (BASS, VOX: their notes) */
 #endif
     if (t >= NTRACK || t == kit_track()) return midi_cfg.drums & 15u;
     return midi_cfg.ch[t] & 15u;
@@ -84,6 +84,7 @@ void midi_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t 
     uint32_t ch = midi_ch(t), note = t % NSEQ >= NTRACK ? LANE_GM[(t % NSEQ - NTRACK) % NLANE] : pitch, i;
 #ifdef RECESS
     if (t % NSEQ >= NTRACK && IS_BASS(lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM])) note = pitch >= BASS_DOWN ? pitch - BASS_DOWN : 0u;
+    if (t % NSEQ >= NTRACK && lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM] == DR_MVOX) note = pitch;
 #endif
     if (note > 127u) return;
     vel = flags & N_ACCENT ? 127u : vel < 1u ? 1u : vel > 127u ? 127u : vel;
@@ -140,6 +141,7 @@ void midi_live(uint32_t t, uint32_t key, uint32_t vel)
     uint32_t note = t % NSEQ >= NTRACK ? LANE_GM[(t % NSEQ - NTRACK) % NLANE] : key, ch;
 #ifdef RECESS
     if (t % NSEQ >= NTRACK && IS_BASS(lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM])) note = key >= BASS_DOWN ? key - BASS_DOWN : 0u;
+    if (t % NSEQ >= NTRACK && lanes[(t % NSEQ - NTRACK) % NLANE].snd[D_DRUM] == DR_MVOX) note = key;
 #endif
     if (note > 127u) return;
     if (live_on[note]) { H->midi_send(0x80u | (live_on[note] - 1u), note, 0); live_on[note] = 0; }

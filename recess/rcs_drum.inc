@@ -860,6 +860,235 @@ static void mut_get(const voice_t *v, const uint8_t *q, uint32_t m, uint8_t *qm)
     }
 }
 
+/* ---- NOISE FX: CRACKLE (pops at DENSITY, each ringing at its own pitch, RESONANCE how long; BODY their thump; NOISE a
+ * hiss; SWEEP: under half fading, over half swelling over LENGTH), IMPACT (a boom falling SWEEP's 36 semitones, a
+ * noise falling with it, debris at DENSITY), ZAP (1 to 4 zaps over LENGTH, SWEEP's 48 semitones down, under half up).
+ * LENGTH in 16ths of the tempo; then DECAY. CURVE: the sweep fast then slow, or slow then fast. Its states: ph[0] the
+ * tone, ms 0-3 a pop's level, the hiss, the thump, a pop's pitch; f the filter ---- */
+static const uint8_t NFX_LEN[7] = {1, 2, 4, 8, 16, 32, 64};
+static inline __attribute__((always_inline)) float curve_of(float t, float k) { return t + k * t * (1.0f - t); }   /* (k -1..1) */
+static __attribute__((noinline)) int m_noise(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
+{
+    uint32_t md = q[D_M0] % NM_N, i, nz = v->noise, reps = 1u + (uint32_t)((float)q[D_M2] * (3.99f / 127.0f));
+    float len = FAR(seq_sixteenth)() * (float)NFX_LEN[q[D_M1] % 7u], il, col = (float)q[D_TONE] * (1.0f / 127.0f);
+    float dens = (float)q[D_M2] * (1.0f / 127.0f), nl = (float)q[D_M3] * (1.0f / 127.0f), body = (float)q[D_M4] * (1.0f / 127.0f);
+    float sw = (float)q[D_M5] * (1.0f / 127.0f), res = (float)q[D_M6] * (1.0f / 127.0f), drv = (float)q[D_M7] * (1.0f / 127.0f);
+    float cv = ((float)q[D_M8] - 64.0f) * (1.0f / 64.0f), cd = OSS_DECAY[q[D_DECAY]], ae = v->aenv, clk = v->clock;
+    float pk = v->ms[0], hs = v->ms[1], th = v->ms[2], pn = v->ms[3], ph0 = v->ph[0], f0 = v->f[0], f1 = v->f[1], bp;
+    float pp = (3.0f + dens * dens * 600.0f) * (1.0f / 44100.0f), pd = 0.02f + (1.0f - col) * 0.05f, ha = 0.03f + col * col * 0.6f;
+    float kq = 2.0f - res * 1.8f, inc = 0.0f, lvl = 1.0f, dg = 1.0f + drv * 4.0f, dl = 1.0f / (1.0f + drv * 1.2f);
+    sk_t c = sk_of(gnote_i(pn), kq);
+    if (len < 64.0f) len = 64.0f;
+    il = 1.0f / len;
+    if (v->choke) cd += 0.004f;
+    for (i = 0; i < n; i++) {
+        float x = 0.0f, t = clk * il, w = rnd_i(&nz);
+        if (!(i & 15u)) {                               /* (each 16 samples: where the sweep is) */
+            float tt = t < 1.0f ? t : 1.0f, u;
+            if (md == NM_ZAP) { float zl = 1.0f / (float)reps, tz = tt >= 1.0f ? 1.0f : (tt - zl * (float)(uint32_t)(tt / zl)) / zl;
+                                u = curve_of(tz, cv); inc = inc_i(60.0f + up + (sw - 0.5f) * 96.0f * (1.0f - u)); lvl = 1.0f - tz * 0.7f;
+                                c = sk_of(gnote_i(72.0f + up + (sw - 0.5f) * 96.0f * (1.0f - u) + col * 24.0f), kq); }
+            else if (md == NM_IMPACT) { u = curve_of(tt, cv); inc = inc_i(34.0f + up + sw * 36.0f * (1.0f - u)); lvl = 1.0f - 0.6f * u;
+                                        c = sk_of(gnote_i(60.0f + col * 60.0f - sw * 50.0f * u + hd * 6.0f), kq); }
+            else { u = curve_of(tt, cv); lvl = 1.0f + (sw - 0.5f) * 2.0f * (u - 0.5f); if (lvl < 0.0f) lvl = 0.0f; }
+        }
+        switch (md) {
+        case NM_IMPACT:
+            ph0 += inc; WRAP(ph0);
+            x = sine_i(ph0) * body + svk(w, c, &f0, &f1, &bp) * nl * 1.2f;
+            if (dens > 0.0f && uni_f(v) < pp * 0.3f) pk = (w < 0.0f ? -w : w);   /* (debris) */
+            x += pk * w * dens * 2.0f; pk -= pk * 0.01f;
+            break;
+        case NM_ZAP:
+            ph0 += inc; WRAP(ph0);
+            x = (sine_i(ph0) * (1.0f - col * 0.6f) + sqw(ph0) * col * 0.4f) * body;
+            svk(w, c, &f0, &f1, &bp); x += bp * nl * 2.0f;
+            x *= lvl;
+            break;
+        default:                                        /* CRACKLE */
+            if (uni_f(v) < pp) {                        /* a pop: how loud (mostly small), its own pitch */
+                float a = uni_f(v);
+                pk = a * a * a * (w < 0.0f ? -1.0f : 1.0f) + w * 0.05f;
+                pn = 70.0f + col * 40.0f + uni_f(v) * 20.0f + up;
+                c = sk_of(gnote_i(pn), kq);
+            }
+            svk(pk, c, &f0, &f1, &bp);
+            th += (pk * body - th) * 0.02f;             /* (its thump) */
+            hs += (w - hs) * ha;
+            x = (bp * kq * 0.9f + pk * (1.0f - res) * 0.6f + th * 3.0f + hs * nl * 0.35f) * lvl;
+            pk -= pk * pd;
+            break;
+        }
+        if (md == NM_IMPACT) x *= lvl;
+        if (drv > 0.0f) x = softclip(x * dg) * dl;
+        if (clk < 44.0f) x *= clk * (1.0f / 44.0f);
+        y[i] = x * ae * 0.8f;
+        if (clk >= len) ae -= ae * cd;
+        clk += 1.0f;
+    }
+    v->aenv = ae; v->clock = clk; v->ms[0] = pk; v->ms[1] = hs; v->ms[2] = th; v->ms[3] = pn; v->ph[0] = ph0; v->noise = nz;
+    v->f[0] = f0; v->f[1] = f1;
+    return ae > 0.0004f;
+}
+
+/* ---- VOX: a voice: a saw for the throat (COLOUR: dark to bright; BREATH: air), three formants for the vowel (SIZE moves
+ * them: a bigger or smaller throat), moving from VOWEL to TO (MORPH: how slowly), the note's START before it (H: air
+ * through them, T and K: a burst, SH: a hiss), VIBRATO coming in, GRIT a rough fry. Notes as BASS's (no octave down),
+ * HOLD and SLIDE too. Its states: ph 0 the throat, 1 the vibrato; f, ms 6-7 the formants; ms 4-5 the START's filter; ms 3
+ * the throat's tone; ms 1 the fry's every other; fenv how far it has moved, penv the START ---- */
+static const float VXF[VW_N][3] = {{730.0f, 1090.0f, 2440.0f}, {530.0f, 1840.0f, 2480.0f}, {270.0f, 2290.0f, 3010.0f},
+                                   {570.0f, 840.0f, 2410.0f}, {300.0f, 870.0f, 2240.0f}};
+static const float VXA[VW_N][3] = {{1.0f, 0.5f, 0.25f}, {1.0f, 0.6f, 0.3f}, {1.0f, 0.3f, 0.3f}, {1.0f, 0.45f, 0.2f}, {1.0f, 0.3f, 0.15f}};
+static const float VXB[3] = {80.0f, 100.0f, 140.0f};
+static const float VXG[VW_N] = {1.3f, 1.2f, 1.1f, 1.0f, 0.9f};   /* (each vowel about as loud) */
+static inline __attribute__((always_inline)) sk_t sk_hz(float hz, float bw)   /* (a band at hz, so wide: tan's series) */
+{
+    float g = hz * (3.14159265f / 44100.0f);
+    if (g > 1.2f) g = 1.2f;
+    return sk_of(g * (1.0f + g * g * (1.0f / 3.0f)), bw / hz);
+}
+static __attribute__((noinline)) int m_vox(voice_t *v, uint32_t n, const uint8_t *q, float hd, float *y)
+{
+    uint32_t a = q[D_M0] % VW_N, b = q[D_M1] % VW_N, st = q[D_M3] % VS_N, hold = q[D_M4] != 0u, gate = v->gate_left > 0, i, j, k;
+    uint32_t nz = v->noise;
+    float col = (float)q[D_TONE] * (1.0f / 127.0f), br = (float)q[D_M5] * (1.0f / 127.0f), vib = (float)q[D_M7] * (1.0f / 127.0f);
+    float gr = (float)q[D_M9] * (1.0f / 127.0f), sz = 1.0f + ((float)q[D_M6] - 64.0f) * (0.55f / 64.0f), tun = semis(q[D_TUNE]) + semis(q[S_TUNE]) + v->pofs;
+    float mo = q[D_M2] ? OSS_DECAY[dk_at(30.0f + (float)q[D_M2] * 0.75f)] * 16.0f : 0.0f, mp = v->fenv, pe = v->penv;
+    float p0 = v->pitch, p1, rr = 1.0f, ae = v->aenv, clk = v->clock, cd = OSS_DECAY[q[D_DECAY]], ph0 = v->ph[0], ph1 = v->ph[1];
+    float s0 = v->f[0], s1 = v->f[1], s2 = v->f[2], s3 = v->f[3], s4 = v->ms[6], s5 = v->ms[7], c0 = v->ms[4], c1 = v->ms[5];
+    float tl = v->ms[3], fry = v->ms[1] != 0.0f ? v->ms[1] : 1.0f, tk = 0.1f + col * 0.85f, inc = 0.0f, dinc = 0.0f, bp;
+    float pr = st == VS_T ? 0.01f : st == VS_K ? 0.004f : st == VS_SH ? 0.0007f : 0.0012f, kv[3], av[3], vgn = VXG[a];
+    sk_t cf[3], cs = sk_of(0.5f, 1.0f);
+    if (v->slide) for (j = 0; j < n; j += 16u) rr *= 1.0f - OSS_GLIDE[q[D_M8]]; else rr = 0.0f;
+    p1 = (float)v->note + (p0 - (float)v->note) * rr;
+    v->pitch = p1;
+    if (v->choke) cd += 0.004f;
+    if (st == VS_T) cs = sk_hz(4500.0f, 3000.0f); else if (st == VS_K) cs = sk_hz(1700.0f, 900.0f); else if (st == VS_SH) cs = sk_hz(3200.0f, 1600.0f);
+    for (k = 0; k < 3u; k++) { kv[k] = 0.0f; av[k] = 0.0f; cf[k] = cs; }
+    for (i = 0; i < n; i++) {
+        float x, o, w = rnd_i(&nz), vg;
+        if (!(i & 15u)) {                               /* (each 16 samples: the pitch, the vowel where it's moved to) */
+            float d = vib * 0.6f * (clk < 11025.0f ? clk * (1.0f / 11025.0f) : 1.0f) * sine_i(ph1);
+            float at = p0 + (p1 - p0) * (float)i / (float)n + tun + d;
+            ph1 += 5.5f * 16.0f / 44100.0f; WRAP(ph1);
+            inc = inc_i(at); dinc = 0.0f;
+            mp += (1.0f - mp) * mo;
+            vgn = VXG[a] + (VXG[b] - VXG[a]) * mp;
+            for (k = 0; k < 3u; k++) {
+                float hz = (VXF[a][k] + (VXF[b][k] - VXF[a][k]) * mp) * sz;
+                av[k] = (VXA[a][k] + (VXA[b][k] - VXA[a][k]) * mp) * hz * (1.0f / 500.0f);   /* (x hz: the saw's 1/n undone) */
+                cf[k] = sk_hz(hz, VXB[k] * sz);
+                kv[k] = VXB[k] * sz / hz;
+            }
+        }
+        ph0 += inc * (1.0f + gr * 0.004f * w); inc += dinc;
+        if (ph0 >= 1.0f) { ph0 -= 1.0f; if (ph0 >= 1.0f) ph0 = 0.0f; fry = fry > 0.0f && gr > 0.0f ? -(1.0f - gr * 0.7f) : 1.0f; }   /* (GRIT: every other period softer) */
+        x = saw_b(ph0, inc) * (fry < 0.0f ? -fry : 1.0f);
+        tl += (x - tl) * tk; x = tl;                    /* (the throat's tone: COLOUR) */
+        vg = st == VS_H || st == VS_SH ? 1.0f - pe : 1.0f;   /* (H and SH: the voice comes in as the air goes) */
+        x = x * vg + w * (br * 0.5f + (st == VS_H ? pe * 1.5f : 0.0f));
+        svk(x, cf[0], &s0, &s1, &bp); o = bp * kv[0] * av[0];
+        svk(x, cf[1], &s2, &s3, &bp); o += bp * kv[1] * av[1];
+        svk(x, cf[2], &s4, &s5, &bp); o += bp * kv[2] * av[2] * (1.0f + hd * 0.5f);
+        o *= vgn;
+        if (st == VS_T || st == VS_K || st == VS_SH) { svk(w, cs, &c0, &c1, &bp); o += bp * pe * (st == VS_SH ? 0.45f : 1.4f); }
+        o *= 2.4f * ae;
+        if (clk < 441.0f) o *= clk * (1.0f / 441.0f);
+        y[i] = o;
+        if (hold && gate) ae += (1.0f - ae) * 0.01f; else ae -= ae * cd;
+        pe -= pe * pr; clk += 1.0f;
+    }
+    v->aenv = ae; v->fenv = mp; v->penv = pe; v->clock = clk; v->noise = nz; v->ph[0] = ph0; v->ph[1] = ph1;
+    v->f[0] = s0; v->f[1] = s1; v->f[2] = s2; v->f[3] = s3; v->ms[6] = s4; v->ms[7] = s5; v->ms[4] = c0; v->ms[5] = c1;
+    v->ms[3] = tl; v->ms[1] = fry;
+    return ae > 0.0004f || (hold && gate);
+}
+
+/* ---- GLITCH: each hit a new glitch from its seed (as the mutants: WILD how far, LOCK, KEEP). MODEL: BITS (a shift
+ * register's noise, long or short: hiss or a metal buzz), BUZZ (a pulse jumping pitch at RATE, JITTER how far), MODEM
+ * (two tones switching at RATE, a chirp between), STUTTER (a blip, again and again at RATE, each SWEEP further); CRUSH:
+ * held samples, fewer bits; CHOP: cut on and off at RATE; COLOUR: a low pass; DRIVE. A hit's own (from its seed, as it
+ * begins, in m1 and m2): its model, how far up, how much faster, more jitter, the chop's phase, more crush; the short
+ * register, more sweep, the pulse's width, the second tone, the blip's length ---- */
+static void glitch_keep(voice_t *v, uint32_t s, const uint8_t *q)
+{
+    float w = (float)q[D_WILD] * (1.0f / 127.0f);
+    v->m1[0] = (float)(q[D_M0] % GM_N ? q[D_M0] % GM_N : 1u + mut_hash(s, 1) % 4u);
+    v->m1[1] = mut_u(s, 2) * w * 12.0f;
+    v->m1[2] = 1.0f + mut_u(s, 3) * w * 0.8f;
+    v->m1[3] = (mut_u(s, 4) * 0.5f + 0.5f) * w * 0.5f;
+    v->m1[4] = mut_u(s, 5) * 0.5f + 0.5f;
+    v->m1[5] = (mut_u(s, 6) * 0.5f + 0.5f) * w * 0.4f;
+    v->m2[0] = mut_hash(s, 7) & 1u ? 1.0f : 0.0f;
+    v->m2[1] = mut_u(s, 8) * w * 24.0f;
+    v->m2[2] = 0.15f + (mut_u(s, 9) * 0.5f + 0.5f) * 0.35f;
+    v->m2[3] = 1.2f + (mut_u(s, 10) * 0.5f + 0.5f) * (0.6f + w * 1.2f);
+    v->m2[4] = 200.0f + (mut_u(s, 11) * 0.5f + 0.5f) * 1400.0f;
+    v->noise = s | 1u;
+    v->lfsr = (uint16_t)(s >> 8 | 1u);
+}
+static __attribute__((noinline)) int m_glitch(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
+{
+    uint32_t md = (uint32_t)v->m1[0] % GM_N, i, nz = v->noise, lf = v->lfsr, shorty = v->m2[0] > 0.5f;
+    float col = (float)q[D_TONE] * (1.0f / 127.0f), rate = (float)q[D_M1] * (1.0f / 127.0f), cr = (float)q[D_M2] * (1.0f / 127.0f) + v->m1[5];
+    float ji = (float)q[D_M3] * (1.0f / 127.0f) + v->m1[3], ch = (float)q[D_M4] * (1.0f / 127.0f), drv = (float)q[D_M6] * (1.0f / 127.0f);
+    float sw = ((float)q[D_M7] - 64.0f) * (24.0f / 64.0f) + v->m2[1], cd = OSS_DECAY[q[D_DECAY]], ae = v->aenv, clk = v->clock;
+    float ph0 = v->ph[0], ph1 = v->ph[1], ph2 = v->ph[2], gt = v->ph[3], hv = v->ms[0], hc = v->ms[1], hx = v->ms[2], nx = v->ms[3];
+    float jo = v->ms[4], lp = v->f[0], ival = 44100.0f / ((2.0f + rate * rate * 60.0f) * v->m1[2]), la = 0.02f + col * col * 0.98f;
+    float hold, qs, iqs;
+    float dg = 1.0f + drv * 5.0f, dl = 1.0f / (1.0f + drv * 1.5f), inc = 0.0f, pw = v->m2[2], r2 = v->m2[3], gl = v->m2[4];
+    float base = 60.0f + up + v->m1[1] + hd * 3.0f;
+    if (ch > 1.0f) ch = 1.0f;
+    if (cr > 1.0f) cr = 1.0f;                           /* (before its bits: 3 at most of them gone .. 12) */
+    hold = 1.0f + cr * cr * 40.0f; qs = cr > 0.0f ? (float)(1u << (uint32_t)(15.0f - cr * 12.0f)) : 0.0f; iqs = qs > 0.0f ? 1.0f / qs : 0.0f;
+    if (v->choke) cd += 0.004f;
+    for (i = 0; i < n; i++) {
+        float x;
+        if (!(i & 15u)) inc = inc_i(base + jo + sw * (clk * (1.0f / 44100.0f) < 1.0f ? clk * (1.0f / 44100.0f) : 1.0f));
+        if (clk >= nx) {                                /* (RATE: a jump, a switch, a blip again) */
+            nx = clk + ival * (1.0f - 0.5f * ji * uni_f(v));
+            jo = md == GM_STUTTER ? jo + sw * 0.15f : rnd_i(&nz) * ji * 24.0f;
+            if (md == GM_MODEM) ph2 = ph2 > 0.5f ? 0.0f : 1.0f;
+            gt = 0.0f;
+        }
+        switch (md) {
+        case GM_BUZZ:
+            ph0 += inc; WRAP(ph0); x = ph0 < pw ? 1.0f : -1.0f; break;
+        case GM_MODEM:                                  /* (two tones: which one, ph2) */
+            ph0 += inc * (ph2 > 0.5f ? r2 : 1.0f); WRAP(ph0); x = sine_i(ph0) * 0.7f + sqw(ph0) * 0.3f; break;
+        case GM_STUTTER:                                /* (a blip of gl samples, from each jump) */
+            ph0 += inc; WRAP(ph0);
+            x = gt < gl ? (sqw(ph0) * 0.6f + rnd_i(&nz) * 0.4f) * (1.0f - gt / gl) : 0.0f;
+            gt += 1.0f;
+            break;
+        default:                                        /* BITS: the register clocked at the pitch (x 8) */
+            ph0 += inc * 8.0f;
+            if (ph0 >= 1.0f) {
+                uint32_t bt = (lf ^ (lf >> (shorty ? 6u : 1u))) & 1u;
+                ph0 -= (float)(uint32_t)ph0;
+                lf = (lf >> 1) | bt << 14;
+            }
+            x = lf & 1u ? 0.8f : -0.8f;
+            break;
+        }
+        if (cr > 0.0f) {                                /* CRUSH: held, and fewer bits */
+            if (hc <= 0.0f) { hv = qs > 0.0f ? (float)(int32_t)(x * qs) * iqs : x; hc = hold; }
+            hc -= 1.0f; x = hv;
+        }
+        if (ch > 0.0f && ph1 < 0.5f) x *= 1.0f - ch * 0.92f;   /* CHOP (never quite all) */
+        ph1 += 1.0f / ival; if (ph1 >= 1.0f) ph1 -= 1.0f;
+        lp += (x - lp) * la; x = lp;
+        if (drv > 0.0f) x = softclip(x * dg) * dl;
+        hx = x;
+        if (clk < 44.0f) x *= clk * (1.0f / 44.0f);
+        y[i] = x * ae * 1.1f;
+        ae -= ae * cd; clk += 1.0f;
+    }
+    v->aenv = ae; v->clock = clk; v->ph[0] = ph0; v->ph[1] = ph1; v->ph[2] = ph2; v->ph[3] = gt; v->ms[0] = hv; v->ms[1] = hc;
+    v->ms[2] = hx; v->ms[3] = nx; v->ms[4] = jo; v->f[0] = lp; v->noise = nz; v->lfsr = (uint16_t)lf;
+    return ae > 0.0004f;
+}
+
 /* a machine's block into the lane's bus: the choke's cut, the lane's filter, its level */
 typedef struct { sk_t cf; float fk, level; uint32_t ft, lim; } mout_t;   /* (ft 3: no filter; lim: a mutant's, eased past 2) */
 static void mach_out(voice_t *v, uint32_t n, const mout_t *P, float *yb, float *bus)
@@ -907,6 +1136,10 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         if (m == 0u || m == 2u) v->ms[5] = 1.0f;        /* (TAIL's fade) */
         if (m == 5u) v->aenv = 0.0f;                    /* (no tail before the last burst) */
         if (bass) { v->ms[4] = 0.0f; v->fenv = 1.0f; v->ms[2] = 1.0f; v->pitch = (float)v->note; }   /* (BASS: on its note) */
+        if (m == 11u || m == 12u || m == 13u) { v->ms[4] = 0.0f; v->fenv = 0.0f; v->penv = 1.0f; v->pitch = (float)v->note; }
+        if (m == 12u) v->ms[3] = 0.0f;                  /* (VOX: the throat from nothing) */
+        if (m == 13u) { glitch_keep(v, mut_now[(v->trk - NTRACK) % NLANE], q); v->ms[3] = 0.0f; v->ph[1] = 0.5f + 0.49f * v->m1[4]; }   /* (CHOP:
+                                                         * from its open half) */
         ly_start(v, q);
     }
     if (!v->astage) return;
@@ -920,6 +1153,9 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
         alive = m == 8u ? m_hats(v, n, qm, up, hd, yb, mul) : m_perc(v, n, qm, up, hd, yb, mul);
     } else switch (m) {
     case 10: alive = m_bass(v, n, q, hd, yb); break;
+    case 11: alive = m_noise(v, n, q, up, hd, yb); break;
+    case 12: alive = m_vox(v, n, q, hd, yb); break;
+    case 13: alive = m_glitch(v, n, q, up, hd, yb); break;
     case 0: alive = m_hats(v, n, q, up, hd, yb, 0); break;
     case 1: alive = m_shaker(v, n, q, up, hd, yb); break;
     case 2: alive = m_cymbals(v, n, q, up, hd, yb); break;
@@ -951,8 +1187,8 @@ static void run_machine(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
  * 5.2, SNARE and TOM ~5.6, CYMBALS ~8 */
 static uint32_t drum_weight(const uint8_t *s)
 {
-    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3, 4, 3, 4};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, the mutants,
-                                                                         * BASS */
+    static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3, 4, 3, 4, 4, 5, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, the mutants,
+                                                                         * BASS, NOISE FX, VOX, GLITCH */
     uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 4u;
     return w + (s[D_LKIND] && s[D_LKIND] < LK_N && s[D_LLEVEL] ? 1u : 0u);
 }

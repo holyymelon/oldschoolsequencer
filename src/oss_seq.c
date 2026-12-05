@@ -895,7 +895,7 @@ static void run_step(uint32_t t, uint32_t posn, uint32_t h, uint32_t pass, int p
         }
     }
 #ifdef RECESS
-    if (o->n.n && t >= NTRACK && IS_BASS(lanes[(t - NTRACK) % NLANE].snd[D_DRUM])) {   /* a BASS lane: GLO > KEY */
+    if (o->n.n && t >= NTRACK && IS_NOTES(lanes[(t - NTRACK) % NLANE].snd[D_DRUM])) {   /* BASS, VOX: GLO > KEY */
         uint32_t pcs = pcs_of(set.key_root % 12u, set.mood % NSCALE);
         for (k = 0; pcs != 0xFFFu && k < o->n.n; k++) o->n.nt[k].pitch = (uint8_t)lock_note(o->n.nt[k].pitch, pcs, 0);
     }
