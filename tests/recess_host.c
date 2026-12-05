@@ -852,8 +852,8 @@ int main(int argc, char **argv)
         set.clock = 0; host.midi_rt_when = 0;
     }
 
-    /* 28. the drum machines' pages: one sound of each on lane 1's ENV (its picture and first knobs), and one machine's
-     *     three pages of knobs, as screen-recess-machine-*.png */
+    /* 28. the drum machines' pages: one sound of each on lane 1's ENV (its picture and first knobs) and its page 4 (its
+     *     MODEL), and HATS' pages 2 to 4, as screen-recess-machine-*.png */
     {
         static const char *const pick[8][2] = {{"OPEN HAT", "hats"}, {"MARACA", "shaker"}, {"CHINA", "cymbals"},
             {"SNAPPY", "snare"}, {"PUNCH KICK", "kick"}, {"BIG CLAP", "clap"}, {"LOW TOM", "tom"}, {"COWBELL", "perc"}};
@@ -870,12 +870,62 @@ int main(int argc, char **argv)
             btn(HB_BTN_ENV);
             voice_lane_hit(0, 48, 110); run_ms(60.0);
             snprintf(nm, sizeof nm, "machine-%s", pick[i][1]); shot(nm);
-            if (i == 0u) for (pg = 2; pg <= 3u; pg++) {
+            for (pg = 2; pg <= 4u; pg++) {              /* (HATS: pages 2 to 4; the rest: page 4, its MODEL) */
                 btn(HB_BTN_ENV); run_ms(20.0);
-                snprintf(nm, sizeof nm, "machine-%s-%u", pick[i][1], pg); shot(nm);
+                snprintf(nm, sizeof nm, "machine-%s-%u", pick[i][1], pg);
+                if (i == 0u || pg == 4u) shot(nm);
             }
         }
         while (ui_where() != 0u) btn(HB_BTN_HOME);
+    }
+
+    /* 29. the machines' MODELs (HATS' and CYMBALS' 8 TYPEs) and their pages 3 and 4: each, from its machine's first
+     *     sound, with those knobs at 0, at 127 and between, soft and hard: heard, clear of clipping, and over */
+    {
+        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC */
+        static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6};
+        uint32_t m, md, set, i, k, loud = 0, quiet = 0, on = 0;
+        char path[512], nm[16];
+        FILE *f;
+        btn(HB_BTN_PLAY); if (running) btn(HB_BTN_PLAY);
+        for (l = 0; l < NLANE; l++) lock_drop_lane(l);
+        cap_max = 44100u * 2u * 200u; cap = malloc(cap_max * sizeof *cap); cap_n = 0;
+        for (m = 0; m < NMACH; m++) for (md = 0; md < NMDL[m]; md++) for (set = 0; set < 3u; set++) {
+            double ehard, esoft, bh, bs;
+            int32_t ph, ps;
+            for (i = 0; i < mach_npresets() && mach_preset_drum(i) != DR_MHATS + m; i++) {}
+            lanes[15].snd[S_LEVEL] = 100u; lanes[15].snd[S_PAN] = 64u; lanes[15].snd[S_VELO] = 80u;
+            lanes[15].snd[S_DELAY] = lanes[15].snd[S_REVERB] = lanes[15].snd[S_CHORUS] = 0;
+            lanes[15].snd[S_DRIVE] = lanes[15].snd[S_CRUSH] = lanes[15].snd[S_LOFI] = 0;
+            lanes[15].snd[D_FTYPE] = 0; lanes[15].snd[D_CUTOFF] = 127u; lanes[15].snd[D_CHOKE] = 0; lanes[15].mute = 0;
+            mach_preset(lanes[15].snd, i);
+            lanes[15].snd[MSLOT[m]] = (uint8_t)md;
+            for (k = D_M6; k <= D_M10; k++) if (k != MSLOT[m])
+                lanes[15].snd[k] = (uint8_t)(set == 0u ? 0u : set == 1u ? 127u : (k * 37u + md * 19u) % 128u);
+            if (m == 7u) lanes[15].snd[D_M10] = (uint8_t)(lanes[15].snd[D_M10] % 12u);   /* (PERC's RATIO 2: a list) */
+            run_ms(50.0);
+            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 64); run_ms(600.0); esoft = esum; bs = dsum; ps = peak;
+            esum = dsum = 0.0; peak = 0; voice_lane_hit(15, 48, 127); run_ms(900.0); ehard = esum; bh = dsum; ph = peak;
+            for (k = 0; k < 4000u && voice_lane_on(15); k++) { uint32_t was = cap_n; run_ms(5.0); if (cap_n > was) cap_n = was; }
+            if (getenv("MODELS"))
+                printf("  %-7s model %u knobs %s: peak %5d / %5d, about %5.0f Hz soft, %5.0f hard%s\n",
+                       sound_value(E_DRUMS, D_DRUM, DR_MHATS + m, nm), md, set == 0u ? "0  " : set == 1u ? "127" : "mid", ps, ph,
+                       sqrt(bs / (esoft * 0.5 + 1.0)) * 44100.0 / 6.2832, sqrt(bh / (ehard * 0.5 + 1.0)) * 44100.0 / 6.2832,
+                       voice_lane_on(15) ? " STILL ON" : "");
+            if (ph > 32000) { loud++; printf("  LOUD: machine %u model %u knobs %u: %d\n", m, md, set, ph); }
+            if (ph < 1200 || esoft < 1e6) { quiet++; printf("  QUIET: machine %u model %u knobs %u: %d %.0f\n", m, md, set, ph, esoft); }
+            if (voice_lane_on(15)) { on++; printf("  STILL ON: machine %u model %u knobs %u\n", m, md, set); }
+        }
+        snprintf(path, sizeof path, "%s/recess-models.wav", outdir);
+        if (getenv("MODELS") && (f = fopen(path, "wb"))) {
+            uint32_t bytes = cap_n * 2u, v;
+            fwrite("RIFF", 1, 4, f); v = 36u + bytes; fwrite(&v, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f);
+            v = 16u; fwrite(&v, 4, 1, f); v = 1u | 2u << 16; fwrite(&v, 4, 1, f); v = 44100u; fwrite(&v, 4, 1, f);
+            v = 44100u * 4u; fwrite(&v, 4, 1, f); v = 4u | 16u << 16; fwrite(&v, 4, 1, f); fwrite("data", 1, 4, f); fwrite(&bytes, 4, 1, f);
+            fwrite(cap, 2, cap_n, f); fclose(f);
+        }
+        free(cap); cap = 0;
+        CHECK(!loud && !quiet && !on, "every MODEL and TYPE, pages 3 and 4 at 0, 127 and between: heard, clear of clipping, and over (%u loud, %u quiet, %u on)", loud, quiet, on);
     }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }

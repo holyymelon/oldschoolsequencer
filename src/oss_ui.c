@@ -3784,7 +3784,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             if (cur == npre) {                          /* (not one of them now: from its machine's first, or the first) */
                 for (cur = 0; cur < npre && mach_preset_drum(cur) != snd[D_DRUM]; cur++) ;
                 nx = cur < npre ? cur : 0u;
-            } else nx = (uint32_t)clampi((int32_t)cur + arg, 0, (int32_t)npre - 1);
+            } else nx = mach_preset_step(cur, arg);
             mach_preset(snd, nx);
             drum_ctx(snd[D_DRUM]);
             {

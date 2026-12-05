@@ -57,7 +57,7 @@ for later.
 | | |
 | --- | --- |
 | Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 12 classic drums at once (48 units), a classic 4; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
-| Drum machines | 8 synthesised machines, each with 8 knobs of its own and 58 sounds between them (below) |
+| Drum machines | 8 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made) and 100 sounds between them (below) |
 | Drum models | The classics: OLDSCHOOL's kit, plus hand percussion (SHAKER, CONGA, BONGO, CLAVE, TAMBOURINE), machine classics (909 hats and ride, 808 boom kick, a Linn-ish snare), acoustic-ish (brush snare, felt kick, ride bell, a physical tom) |
 | Filter | Per lane: TYPE (LOW, HIGH, BAND), CUTOFF, RESO; skipped when fully open; lockable |
 | Chokes | Groups A-D |
@@ -70,21 +70,23 @@ for later.
 ### The drum machines
 
 DRUM's list starts with them; the older drums follow, named CLASSIC (CLASSIC KICK, CLASSIC 808 BOOM, ...). Each
-machine's 8 knobs: page 1 DRUM and the first three, page 2 the next four, page 3 the last and VELOCITY (how much a
-harder hit changes the sound: brighter, snappier, a little longer). Then LAYER, FILTER, MIX, FX and GROUP, as every lane.
+machine's knobs: page 1 DRUM and the first three, page 2 the next four, page 3 the last, VELOCITY (how much a harder hit
+changes the sound: brighter, snappier, a little longer) and two more, page 4 its MODEL (HATS and CYMBALS: their TYPE, on
+page 2, has 8) and what shapes it. Then LAYER, FILTER, MIX, FX and GROUP, as every lane. A MODEL changes how the sound
+is made, not just its level or length; pages 3 and 4 at 0 are each machine's sound as it was before them.
 
-| Machine | Knobs | Sounds |
-| --- | --- | --- |
-| HATS | TUNE, DECAY, COLOUR, TYPE (METAL, NOISE, RING, FM), METAL, NOISE, RESONANCE, ATTACK | TIGHT HAT, CRISP HAT, DUST HAT, FM TICK, SOFT HAT, PEDAL HAT, OPEN HAT, WASHY OPEN, SIZZLE, CHIP HAT |
-| SHAKER | LENGTH, GRAINS, COLOUR, SHAKES (1-4), SPACING, ACCENT, SHELL, RESONANCE | SHAKER, TINY SHAKE, MARACA, SAND, BEADS, CABASA, GOURD, RATTLE |
-| CYMBALS | TUNE, DECAY, COLOUR, TYPE (SPLASH, BELL, CHINA, RIDE), SIZE, BELL, WASH, SHIMMER | TINY SPLASH, SPLASH, BELL TINK, RIDE BELL, CHINA, RIDE, MICRO CRASH, DARK WASH |
-| SNARE | TUNE, DECAY, SNARES, SNAP, TENSION, RATTLE, COLOUR, RING | SNAPPY, TIGHT SNARE, FAT SNARE, RIMMY, BRUSHED, PICCOLO, GHOST, ROOM SNARE |
-| KICK | TUNE, DECAY, DROP, SPEED, CLICK, SHAPE, BOOM, TIGHT | ROUND KICK, PUNCH KICK, SUB KICK, CLICKY, SOFT KICK, DIST KICK |
-| CLAP | DECAY, COLOUR, CLAPS (1-6), SPREAD, TAIL, RESONANCE, TUNE, ROOM | CLAP, TIGHT CLAP, BIG CLAP, FINGER SNAP, CROWD |
-| TOM | TUNE, DECAY, DROP, SPEED, SKIN, SHAPE, RING, CLICK | LOW TOM, MID TOM, HIGH TOM, SYNTH TOM, FLOOR TOM |
-| PERC | TUNE, DECAY, RATIO (0.5-11), DEPTH, DROP, SPEED, NOISE, SHAPE | RIM, WOOD, COWBELL, BLIP, CLAVE, BELL, ZAP, KNOCK |
+| Machine | Knobs (pages 1-2; 3-4) | Models | Sounds |
+| --- | --- | --- | --- |
+| HATS | TUNE, DECAY, COLOUR, TYPE, METAL, NOISE, RESONANCE, ATTACK; CHICK, TAIL, GRIT, SWEEP | TYPE: METAL, NOISE, RING, FM, CHIP, BELL, PULSE, GLASS | TIGHT HAT, CRISP HAT, DUST HAT, FM TICK, SOFT HAT, PEDAL HAT, OPEN HAT, WASHY OPEN, SIZZLE, CHIP HAT, BIT HAT, BELL HAT, PULSE HAT, GLASS OPEN, ZIP OPEN, DIRTY HAT |
+| SHAKER | LENGTH, GRAINS, COLOUR, SHAKES (1-4), SPACING, ACCENT, SHELL, RESONANCE; LOOSE, SWELL, BEAD, SPREAD | SAND, SEEDS, BELLS | SHAKER, TINY SHAKE, MARACA, SAND, BEADS, CABASA, GOURD, RATTLE, SEEDS, SLEIGH, JINGLE, SWELL SHAKE, LOOSE HAND |
+| CYMBALS | TUNE, DECAY, COLOUR, TYPE, SIZE, BELL, WASH, SHIMMER; STICK, TAIL, GRIT, DIP | TYPE: SPLASH, BELL, CHINA, RIDE, CRASH, GONG, SIZZLE, TRASH | TINY SPLASH, SPLASH, BELL TINK, RIDE BELL, CHINA, RIDE, MICRO CRASH, DARK WASH, CRASH, GONG, RIVET RIDE, TRASH HIT, STICK RIDE |
+| SNARE | TUNE, DECAY, SNARES, SNAP, TENSION, RATTLE, COLOUR, RING; WIRE LOW, ROOM, SHELL, GRIT | ACOUSTIC, ELECTRO, GATED, TRASH | SNAPPY, TIGHT SNARE, FAT SNARE, RIMMY, BRUSHED, PICCOLO, GHOST, ROOM SNARE, SYNTH SNARE, GATED SNARE, TRASH SNARE, STEEL SNARE, THICK SNARE |
+| KICK | TUNE, DECAY, DROP, SPEED, CLICK, SHAPE, BOOM, TIGHT; BEND, ATTACK, GROWL, BEATER | SINE, FM, SKIN, FOLD | ROUND KICK, PUNCH KICK, SUB KICK, CLICKY, SOFT KICK, DIST KICK, FM KICK, SKIN KICK, FOLD KICK, BENT KICK, SOFT THUD, GROWL KICK |
+| CLAP | DECAY, COLOUR, CLAPS (1-6), SPREAD, TAIL, RESONANCE, TUNE, ROOM; LOOSE, BURST, PALM, HANDS | ANALOG, CROWD, CLEAN | CLAP, TIGHT CLAP, BIG CLAP, FINGER SNAP, CROWD, APPLAUSE, CLEAN CLAP, PALM CLAP, LOOSE CLAP |
+| TOM | TUNE, DECAY, DROP, SPEED, SKIN, SHAPE, RING, CLICK; HEAD, BEND, GROWL, MODES | SKIN, ELECTRO, HOLLOW | LOW TOM, MID TOM, HIGH TOM, SYNTH TOM, FLOOR TOM, ELECTRO TOM, SLIT DRUM, TUBE TOM, LOG DRUM, BENT TOM |
+| PERC | TUNE, DECAY, RATIO (0.5-11), DEPTH, DROP, SPEED, NOISE, SHAPE; CLICK, COLOUR, OVERTONES, RATIO 2 | FM, MODAL, TICK | RIM, WOOD, COWBELL, BLIP, CLAVE, BELL, ZAP, KNOCK, MARIMBA, WOOD BLOCK, CHIME, TICK, RING TICK, CLICK RIM |
 
-On a lane's ENV, PRESETS steps through the 58 sounds (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
+On a lane's ENV, PRESETS steps through the 100 sounds, machine by machine (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
 kit for all 16 lanes: the 4 classic kits (808, 909, IDM, LO-FI), then 4 of machines: MICRO, DUB, GLITCH, WOOD.
 
 ## Performing
@@ -201,6 +203,10 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | DRUMS | The voices run 64 samples at a time (OLDSCHOOL's 16); the sequencer still looks every 16, and each note begins on its own sample in the 64 (a step's tick and its lateness, to the sample: before, on the 16-sample grid). Knobs and modulation reach a sound within 1.45 ms; the effects hear the sends 1.45 ms behind |
 | DRUMS | The load guard eases the lanes sooner in RECESS: a block nearly over, room for 11 classics; one over, 10 |
 | DRUMS | The host test plays every machine sound soft and hard and checks each is heard, stays clear of clipping, stops, and that harder is louder and no duller; it writes `recess-machines.wav` locally only (not to the builds branch) |
+| MODELS | Each machine got a page 4 and two more knobs on page 3, in five new sound slots (D_M6..D_M10, after the LAYER's): 0 in each is the sound as it was, so sets kept before load unchanged (their scenes with them: a lane's 38 knobs then, 43 now). The 58 sounds before keep their numbers; the 42 new ones sit after them, PRESETS goes machine by machine |
+| MODELS | KICK, TOM and PERC share one loop: GROWL is its second sine moving the first, BEND a second, slower fall of the pitch, FOLD its shaping folded; KICK's BOOM moved to the third sine so the second is free for GROWL |
+| MODELS | HATS' 4 new TYPEs (CHIP, BELL, PULSE, GLASS) are new cases in the metal loop; CYMBALS' (CRASH, GONG, SIZZLE, TRASH) are table rows. TAIL is a second, slower fade in that loop |
+| MODELS | The host test plays every MODEL and TYPE with pages 3 and 4 at 0, at 127 and between, soft and hard: heard, clear of clipping, and over |
 | 7 | At most 12 lanes sound at once; while the load guard eases (a block nearly over, or short of time for a while) 10, then 8. CPU after step 7, in fm1-emu's strict mode: 16 busy lanes 87-89 %, with FX 88-91 %; with everything on at once (every lane filtered and sent, the bus, PUMP, all four MACROS, every lane thrown, RESLICE held) 91-100 %, at most one block over, as PLAY starts (tools/strict/README.md) |
 
 ## Build order

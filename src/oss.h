@@ -64,6 +64,7 @@ enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH,   /* DRUMS */
        D_FTYPE, D_CUTOFF, D_RESO, D_CHOKE, D_PUMP, D_MACRO,
        D_M0, D_M1, D_M2, D_M3, D_M4, D_M5,              /* a drum machine's own knobs (recess/rcs_mach.c: each its meaning) */
        D_LKIND, D_LLEVEL, D_LTUNE, D_LDECAY,            /* the LAYER: what, how loud, its pitch or colour, how long */
+       D_M6, D_M7, D_M8, D_M9, D_M10,                   /* a machine's pages 3 and 4: its MODEL (most), the knobs that shape it */
 #endif
 };
 enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL,   /* (HAT: closed) */
@@ -461,6 +462,7 @@ void mach_defaults(uint8_t *snd, uint32_t drum);        /* a machine's first sou
 uint32_t mach_npresets(void);
 const char *mach_preset_name(uint32_t i);
 uint32_t mach_preset_drum(uint32_t i);
+uint32_t mach_preset_step(uint32_t i, int32_t arg);    /* PRESETS from sound i: arg on, machine by machine */
 void mach_preset(uint8_t *snd, uint32_t i);             /* a sound: the drum, its knobs, its LAYER (the mix kept) */
 uint32_t mach_nkits(void);
 const char *mach_kit_name(uint32_t k);
@@ -579,8 +581,9 @@ typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END:
 #define SONG_END 4u
 extern scene_t scenes[NSCENE];
 #ifdef RECESS
-#define KSND 38u                                        /* (RECESS: with its filter, choke, PUMP, MACROS, machine, LAYER) */
+#define KSND 43u                                        /* (RECESS: with its filter, choke, PUMP, MACROS, machine, LAYER, MODEL) */
 #define KSND_OLD 28u                                    /* (sets kept before the machines) */
+#define KSND_M8 38u                                     /* (sets kept before the machines' MODEL and page 4) */
 #else
 #define KSND 24u                                        /* a lane's sound in a scene: its first knobs (the common ones, the drum's) */
 #endif

@@ -398,18 +398,19 @@ int set_save(uint32_t s)                                /* 0 kept; -1 the flash 
 }
 
 static int kscenes_get(void)                            /* the scenes' drum machine: as kept, or kept before the machines */
-{
+{                                                       /* (28 knobs a lane) or before their page 4 (38) */
     uint8_t h[2];
-    uint32_t n, sc, t, k;
+    uint32_t n, sc, t, k, ks;
     if (s_get(h, 2)) return -1;
     n = (uint32_t)h[0] | (uint32_t)h[1] << 8;
     if (n == sizeof kscenes) return s_get(kscenes, n);
-    if (n != NSCENE * (NLANE + NLANE * KSND_OLD + NKIT * 8u)) { kscene_init(); return s_get(0, n); }
-    for (sc = 0; sc < NSCENE; sc++) {                   /* (each lane's first 28 knobs; the rest as the lane has them) */
+    ks = n == NSCENE * (NLANE + NLANE * KSND_OLD + NKIT * 8u) ? KSND_OLD : n == NSCENE * (NLANE + NLANE * KSND_M8 + NKIT * 8u) ? KSND_M8 : 0u;
+    if (!ks) { kscene_init(); return s_get(0, n); }
+    for (sc = 0; sc < NSCENE; sc++) {                   /* (each lane's first ks knobs; the rest as new: the sound as it was) */
         if (s_get(kscenes[sc].mute, NLANE)) return -1;
         for (t = 0; t < NLANE; t++) {
-            if (s_get(kscenes[sc].snd[t], KSND_OLD)) return -1;
-            for (k = KSND_OLD; k < KSND; k++) kscenes[sc].snd[t][k] = k == D_LTUNE ? 64u : k == D_LDECAY ? 40u : 0u;
+            if (s_get(kscenes[sc].snd[t], ks)) return -1;
+            for (k = ks; k < KSND; k++) kscenes[sc].snd[t][k] = k == D_LTUNE ? 64u : k == D_LDECAY ? 40u : 0u;
         }
         if (s_get(kscenes[sc].p, sizeof kscenes[sc].p)) return -1;
     }
