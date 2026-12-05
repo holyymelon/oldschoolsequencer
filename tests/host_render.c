@@ -2170,7 +2170,7 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     run_ms(30, 0);
     n = voice_held_of(NTRACK, &note, &lv);
     btn(HB_BTN_PLAY);
-    CHECK(n >= 4u && n <= 6u, "eight long notes: at most six of the ten ring for the lanes, the oldest taken (%u held)", n);
+    CHECK(n >= 3u && n <= 5u, "eight long notes: at most five of the ten ring for the lanes, the oldest taken (%u held)", n);
     lanes[0].note[3] = lanes[0].note[4] = lanes[0].note[5] = lanes[0].note[6] = lanes[0].note[7] = REST;
     lanes[0].note[0] = 60; lanes[0].note[1] = 61; lanes[0].note[2] = 67; lanes[0].gate[0] = lanes[0].gate[1] = lanes[0].gate[2] = 64;
     hush();

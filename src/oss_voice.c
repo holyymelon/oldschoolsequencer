@@ -47,7 +47,7 @@ static uint8_t held[NHELD], n_held;                     /* the keys held, oldest
 #define NPOOL 10u
 #endif
 #define KEYV NPOOL                                       /* the keys' voice */
-#define LANE_POOL 6u                                     /* (LANES: the most of the ten its synth lanes' notes ring on) */
+#define LANE_POOL 5u                                     /* (LANES: the most of the ten its synth lanes' notes ring on) */
 #define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
 #define NVO (LV0 + NLANE)
 typedef struct {
