@@ -3,11 +3,12 @@
 A sequencer firmware for the M-VAVE FM-1, built as a module for [fm1-dock](https://github.com/holyymelon/fm1-dock):
 up to 8 tracks of stacked rhythm, pitch and FX modules (79 of them) that mutate each other, a generator that builds
 tracks from them in a style (and keeps doing so), 8 modulators routed to any knob, a key that walks, scenes and a
-song, a performance page, **LANES** (8 lanes on one track, each a synthesized drum or any synth sound, each its own
-steps, length, speed and modules: a drum machine, or ambient loops drifting in and out of phase), and a
-sound for every track on seven engines (analog, FM, drums, and for ambient: a swarm, a resonator, textures, wavetables),
-with 42 factory sounds, 48 slots of your own, 4 kits and a shared delay, reverb (with a shimmer) and chorus.
-Any track can play out over MIDI too (LANES' drums as General MIDI drums), and send the clock. 16 skins.
+song, a performance page, **LANES** (8 lanes on one track, each any synth sound, each its own steps, length, speed
+and modules: ambient loops drifting in and out of phase, or eight parts on one track), and a sound for every track on
+seven engines (analog, FM, a Game Boy's chip, and for ambient: a swarm, a resonator, textures, wavetables), with 41
+factory sounds, 48 slots of your own, 4 sets of 8 for LANES and a shared delay, reverb (with a shimmer) and chorus.
+Any track can play out over MIDI too, and send the clock. 16 skins. No drums: RECESS (below) plays them, so the
+FM-1's time and room go to the synths.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -95,7 +96,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | LIFE | Conway's game of life on 8 rows of 16, a generation a pass: one row plays |
 | CELLS | a line of cells, each pass the next by Wolfram's RULE (90, 30, 110...) |
 | ANT | Langton's ant: it plays when it lights a cell |
-| MAPS | a drum map: 9 patterns, simple to busy and straight to broken, X and Y between them; KICK, SNARE, HAT, or ALL (each on its kit note: a whole beat on a KIT sound) |
+| MAPS | a drum map: 9 patterns, simple to busy and straight to broken, X and Y between them; KICK, SNARE, HAT, or ALL (each on its own note: C, D, F#) |
 | BYTES | bytebeat: a formula of time, its byte low enough plays |
 | TOMBOLA | balls bouncing between two walls at their own speeds; SPIN makes the speeds wander |
 | EVOLVE | a pattern evolving toward a TARGET (the steps, offbeat, steady, sparse, busy) |
@@ -173,7 +174,7 @@ until you play a new chord. Stopped, the keys play as keys. Sets saved before: 2
 - **Step record**: REC in SEQ. Every key (or MIDI note) writes the selected step and moves on to the next; SEL
   tapped leaves a rest; OCT- / OCT+ move the keys' octave; REC again (or leaving SEQ) is done.
 - **PRESETS in SEQ moves the selected step**, one at a time, the page following (stopped: each heard as it's
-  reached); **SEL + PRESETS** changes the view (on the drum machine: the lane).
+  reached); **SEL + PRESETS** changes the view (on LANES: the lane).
 - **The piano roll** (SEQ's view; SEL + PRESETS for LIST, GRID, BARS): a note name on every row, 16
   steps a page (OCT- / OCT+), the written note an outline and what played solid, joined by a line when a module moved
   it; under it the selected step spelled out: "STEP 3: C3 > G3 BY SHIFT".
@@ -202,14 +203,14 @@ the FM-1s up with Live's own sound: set it by ear, it goes with Live's buffer; N
 ±20 ms. On its own clock, a block of sound the FM-1 lost to a render that ran far over (counted
 by its 24 MHz timer) is still counted, so the tempo never drags.
 SAVE held keeps the whole set,
-scenes, song and drum machine included; sets saved by the version before (OSQ7) still load (the first versions', OSQ4-6, no
-longer).
+scenes, song and LANES included; sets saved by the version before (OSQ7) still load (the first versions', OSQ4-6, no
+longer). A set saved with drums loads with each drum track and lane a plain synth, muted, its steps kept.
 
 ## Generating
 
 **HOME > GENERATE** builds tracks from the modules, in a **STYLE**: RANDOM, AMBIENT, IDM, TECHNO or ACID. Each track
-gets a part by its place (TECHNO: kick, hats, bass, clap, percussion, stabs, pad, bells; ACID swaps the bass for a
-303 line; IDM starts with a whole kit on MAPS ALL), a sound for that part, rhythm and
+gets a melodic part by its place (TECHNO: bass, stabs, pad, bells, lead, stabs, bells, pad; ACID: a 303 line first
+and sixth; IDM starts with bells; no drums: RECESS plays them), a sound for that part, rhythm and
 pitch modules, FX (SCALE keeps the notes in the key), and its sends. **COMPLEX** sets how many modules and how
 strange (high: links, MUTATE, WARP, ERODE); **DENSITY** how many notes. **SEL** builds. The black keys **keep** a
 track as it is (lit); with none kept, the key and the shared effects come from the style too. **ENDLESS** (4-32
@@ -225,59 +226,53 @@ bars, held to the next, moving); the rest left empty. ENDLESS rebuilds those two
 - **SKIP** plays without its STEPS modules; a stack with nothing else gets modules in the style.
 - **WRITE** writes it new steps in the key every 1-32 bars (EVERY), as its part would play them.
 
-## LANES (the drum machine)
+## LANES
 
-One track of the set can be **LANES**: 8 lanes, each a synthesized drum on a voice of its own **or any synth sound**,
-each with its own steps, its own length (the hats over 12 against the kick over 16), its own DIVIDER and its own
-stack of modules.
+One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each with its own steps, its own length
+(one over 12 against another over 16), its own DIVIDER and its own stack of modules.
 
-- **Make one**: ENV on a track, PRESETS past the last sound: the kits, **808 KIT, 909 KIT, IDM KIT, LO-FI KIT**. A kit
-  on another track moves the drum machine there (its lanes and all); on the drum machine, PRESETS changes the kit
-  (the lanes keep their steps), and past the last kit the track plays its own sound and steps again (the lanes are
-  kept for later). The first time, each lane gets its STEPS and a beat: kick, snare, hats.
-- **The lanes** start as KICK, SNARE, CLAP, CLOSED HAT, OPEN HAT, LOW TOM, HIGH TOM, RIM. Any lane can be any drum:
-  KICK, SNARE, CLOSED HAT, OPEN HAT (a closed hat in the kit cuts it), CLAP, TOM, RIM, COWBELL, CYMBAL, FM BLIP,
-  METAL. ENV shows the chosen lane: DRUM (ENGINE, the drum, TUNE, DECAY), HIT (TONE, SNAP, PUNCH, VELOCITY), MIX
-  (LEVEL, PAN, the DELAY and REVERB sends), FX (DRIVE, CRUSH, LO-FI, CHORUS).
-- **A synth lane**: ENGINE turned from DRUMS: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE or CHIP, with that
-  engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind (never a drum;
-  SEL + PRESETS: the kits). Its steps are notes (NOTE, and a LENGTH of up to 5 steps on the second page). Each note
-  takes a voice of its own from the tracks' ten, so a long release rings on under the next (five at most for the
-  lanes: a sixth takes the oldest, so the tracks keep theirs and the FM-1 its time). Its notes are pulled into
-  the LANES track's **KEY** (FX, the black key after FX 4, when a synth lane is chosen); drums never are. MIDI: on the
-  LANES track's channel, as notes. With a synth lane chosen the keys play it, as notes (REC: into its steps).
-- **HOLD** (SEQ's lane page, in MUTE's place; a synth lane's): the lane's one voice held while it plays, each step
+- **Make one**: ENV on a track, PRESETS past the last sound: the sets of 8, **AIRPORT** (bowls, chimes, swarm pads,
+  a bowed string, a kalimba), **GLASS** (glass, bells, an electric piano, a marimba, an organ), **PLUCKS** (plucks,
+  a bass, a lead, pads, brass) and **CHIP** (the Game Boy's). A set on another track moves LANES there (its lanes and
+  all); on LANES, SEL + PRESETS changes the set (the lanes keep their steps), and past the last set the track plays
+  its own sound and steps again (the lanes are kept for later). The first time, each lane gets its STEPS and a few
+  notes, rolled by its sound (as HOME > DICE does).
+- **A lane**: ENV shows the chosen lane's sound, ENGINE first: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE or
+  CHIP, with that engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind.
+  Its steps are notes (NOTE, and a LENGTH of up to 5 steps on the second page). Each note takes a voice of its own
+  from the tracks' ten, so a long release rings on under the next (five at most for the lanes, fewer when the FM-1
+  is short of time: one more takes the oldest, so the tracks keep theirs and the FM-1 its time). Its notes are pulled
+  into the LANES track's **KEY** (FX, the black key after FX 4). MIDI: on the LANES track's channel, as notes. The
+  keys (and MIDI in) play the chosen lane, as notes (REC: into its steps).
+- **HOLD** (SEQ's lane page, in MUTE's place): the lane's one voice held while it plays, each step
   gliding it on to that step's note and swelling or softening to its velocity: a drone. Muted, stopped, HOLD off: let
   go.
 - **SEQ** shows all 8 lanes, a row each, the steps the lane played (written: solid, a module's own: small, dropped: an
   outline), the playhead in each. **PRESETS** moves the selected step, **SEL + PRESETS** chooses the lane; the
 **white keys** are its steps, as on a synth track
-  (a tap: on, the chosen one again: off); its pages: TUNE (semitones against the lane's own), VELOCITY, ACCENT,
-  CHANCE; LATE, a step's own TONE and DECAY; the lane's STEPS, DIVIDER, OUTPUT and HOLD. **SEL + a black key 1-8**
+  (a tap: on, the chosen one again: off); its pages: NOTE, VELOCITY, ACCENT, CHANCE; LATE, LENGTH, a step's own TONE
+  and DECAY; the lane's STEPS, DIVIDER, OUTPUT and HOLD. **SEL + a black key 1-8**
   mutes a lane (the black keys alone still choose tracks).
 - **HOME > LANES** (after TRACKS): the 8 at once, RECESS-style: each lane's name, length and divider, its 32 steps
   (from the page its playhead is on) and playhead, so the phasing shows. ALGO picks the lane; the knobs: STEPS,
   DIVIDER, LEVEL, TUNE (SEL + STEPS: twice as long, the steps copied after). The **black keys mute a lane at the next
   bar** (blinking till then; again: as it was; stopped: at once). No LANES yet: PRESETS puts them on the chosen
   track.
-- **HOME > DICE** (after GENERATE): a **black key rolls its lane** by what plays on it: a drum by its kind (a kick on
-  the beats, a snare on 2 and 4, hats the 8ths...), a pad a few long notes, a bell or pluck sparse short ones, a HOLD
-  lane a few glides; in the key; the sound stays. STEPS (ON, OFF), MODULES (OFF, MODULES, FX, BOTH: their knobs, as
+- **HOME > DICE** (after GENERATE): a **black key rolls its lane** by what plays on it: a pad a few long notes, a bell
+  or pluck sparse short ones, a HOLD lane a few glides; in the key; the sound stays. STEPS (ON, OFF), MODULES (OFF, MODULES, FX, BOTH: their knobs, as
   the module DICE; a lane with no FX gets one), WILD (strays, chances), **EVERY** (OFF, 4-64 bars: AUTO DICE, a lane
   not muted rolls itself). PRESETS right: the lane again; left: back as it was.
-- **Everywhere else** on the drum machine, the **first 8 white keys (F3-F4)** hit the lanes (and choose one: EDIT,
-  FX and ENV show the lane chosen). With REC on, they record where they play. MIDI in plays the lanes on the General
-  MIDI drum notes: 36 kick, 38 snare, 39 clap, 42 closed hat, 46 open hat, 45 low tom, 50 high tom, 37 rim.
-- **Modules**: every lane has a rhythm, a pitch (it tunes the drum: melodic toms, an 808 kick line) and an FX stack,
+- **Everywhere else** on LANES, the keys play the chosen lane (EDIT, FX and ENV show it). With REC on, they record
+  where they play.
+- **Modules**: every lane has a rhythm, a pitch and an FX stack,
   like a track, from a pool of **32 the lanes share** (each lane's STEPS is one of them; SEQ shows how many are in
   use). FORM and MUTATE remember whole passes: two lanes at a time can have each. SEL + ALGO copies a module to the
   next lane; modulation, scenes, the song, undo and SAVE take the lanes in too.
-- **GENERATE** builds the drum machine's lanes in the style, each by its drum (a kick by MAPS in IDM, four on the
-  floor in TECHNO, TURING or BYTES hats, CELLS toms...), the kick, snares and hats first.
-- The drum machine's track's own MUTE mutes all its lanes, and its OUTPUT (GLO > MIDI) is where they all go: a lane
-  plays to what both its own OUTPUT and the machine's have (the lanes start at BOTH, the machine at VOICE: the
-  machine's OUTPUT to MIDI sends every lane out; a lane's own to VOICE keeps it in). Its own steps and modules wait
-  while it's the drum machine. **SEL + REC** on a lane: what it played becomes its steps.
+- **GENERATE** builds LANES' lanes too, emptied and then each rolled by its sound (in IDM some of their own length);
+  AMBIENT makes LANES of its own (above).
+- The LANES track's own MUTE mutes all its lanes, and its OUTPUT (GLO > MIDI) is where they all go: a lane plays to
+  what both its own OUTPUT and the track's have (the lanes start at BOTH, the track at VOICE: the track's OUTPUT to
+  MIDI sends every lane out; a lane's own to VOICE keeps it in). Its own steps and modules wait while it's LANES. **SEL + REC** on a lane: what it played becomes its steps.
 
 ## MIDI out
 
@@ -287,14 +282,12 @@ A track's **OUTPUT** (SEQ's track page, or GLO > MIDI): **VOICE**, **MIDI** (its
 - **The notes** go out on the track's channel as they play, on the block they fall in: velocity, an ACCENT at 127,
   the note's length as its gate (LENGTH and all), a SLIDE tied over (the next note on before the last one off).
   Chords, echoes, ratchets, all of it.
-- **The drum machine** sends each lane as its General MIDI drum, on its own channel (10): 36 kick, 38 snare, 39
-  clap, 42 closed hat, 46 open hat, 45 low tom, 50 high tom, 37 rim, by the lane (whatever drum it is) so a drum
-  machine on the other end keeps its pads.
-- **GLO > MIDI**: every track's channel and OUTPUT, the chosen track's on the knobs (CHANNEL, OUTPUT; on the drum
-  machine, CHANNEL is the drums'), and **CLOCK OUT**: on its own clock, 24 a quarter, START with PLAY, STOP with stop
+- **LANES** sends each lane's notes on the LANES track's channel.
+- **GLO > MIDI**: every track's channel and OUTPUT, the chosen track's on the knobs (CHANNEL, OUTPUT), and **CLOCK
+  OUT**: on its own clock, 24 a quarter, START with PLAY, STOP with stop
   (on by default; none while it follows USB clock). The clock stays straight under SWING (the other end swings by its
   own) and breathes with HEARTBEAT; it never drifts from the steps.
-- **The keys** play out too, on a track set to MIDI or BOTH (and the drum machine's first 8 white keys, its drums). A
+- **The keys** play out too, on a track set to MIDI or BOTH (on LANES, as the chosen lane's notes). A
   note that came in over MIDI isn't sent out again, but a computer echoing OLDSCHOOL's own notes back in will play
   them: turn its MIDI through off for the FM-1.
 - Saved with the set. On an fm1-dock from before `midi_out`, it all goes out from the main loop instead (up to a
@@ -318,7 +311,7 @@ others' A flat), PENTATONIC (the key's five safest notes). **SPICE**: off the be
 outside (a passing note keeps its bite, the beats land in the key). **LIVE KEYS**: LOCKED (your keys play into it
 too, REC records what it played) or FREE. When the key changes, a note it no longer has goes a half step to the new
 key's own (C to G major: F to F#; C major to minor: E to E flat). On a track with a KEY, MUTATE moves notes by the
-key's notes, not semitones, so every change lands. Drum tracks are never pulled. New tracks start on THE KEY; sets
+key's notes, not semitones, so every change lands. New tracks start on THE KEY; sets
 saved before it play FREE, as they did. Scenes keep each track's KEY.
 
 **The chord now** (what THE CHORD, VOICE, BASSIST, SCALE and HARMONY's THE CHORD follow): a LISTEN's, if one has a
@@ -384,7 +377,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | GLO | settings (PRESETS: a plain set or the demo) / again: MIDI / again: THE KEY / again: EFFECTS, DELAY, REVERB, SHIMMER, CHORUS, GRAINS, GRAIN PITCH, STUTTER / again: SKIN / again: every control |
 | PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set (on ENV: the track's sound into one of your 48 slots) |
-| SEL + PRESETS | on ENV: DICE (right: a new roll, left: back); on EDIT and FX: the module's DICE (+ black keys: more slots at once); in CHAIN a copy into an empty slot; in SEQ the view (the drum machine: the lane) |
+| SEL + PRESETS | on ENV: DICE (right: a new roll, left: back); on EDIT and FX: the module's DICE (+ black keys: more slots at once); in CHAIN a copy into an empty slot; in SEQ the view (on LANES: the lane) |
 | SELECT | the page (the dots at the top right) |
 | ALGORITHM | the track |
 | PRESETS | what goes here: the module in a slot (EMPTY at the left end; a quick flick: the next group), a factory sound (ENV), the modulator's type, SEQ's selected step, GLO's new set |
@@ -402,7 +395,7 @@ The button you're in is lit.
 
 ## The voices
 
-Every track has its own sound (saved with the set), on one of eight **engines**. Ten voices play the tracks' notes,
+Every track has its own sound (saved with the set), on one of seven **engines** (no drums: RECESS plays them). Ten voices play the tracks' notes,
 shared between the FM-1's two cores block by block by what each costs, each with its note's track's sound, and one
 more plays the keys. **The load**: each block's sound is timed against the time it has; getting short (70%), the
 quietest tail goes at once (the next step's notes land on fewer); nearly over (95%) in one block, the swarms thin;
@@ -411,14 +404,13 @@ back. A tail too quiet to hear (54 dB down) ends by itself. GLO's first page sho
 voices sounding and how far it has eased; while it's busy the screen draws fewer frames, leaving the main loop more
 time for MIDI. **ENV** edits
 the chosen track's sound one section a page, each with a picture of what it does (a wave, a filter's curve, an
-envelope, an FM algorithm, a drum's decay, a swarm's spread, a body's modes, a texture's bands, a wavetable's frames, a chip's steps);
+envelope, an FM algorithm, a swarm's spread, a body's modes, a texture's bands, a wavetable's frames, a chip's steps);
 ENV again or SELECT turns the page. ENGINE (the first knob) changes the engine.
 
 | Engine | Pages |
 | --- | --- |
 | ANALOG | two oscillators (saw, square, triangle, sine; SHAPE: a square's width, the others folded; TUNE, DETUNE, SYNC), a sub an octave down and noise, a filter (low 12 or 24 dB, high, band) with DRIVE and KEYBOARD, a filter and an amp envelope, LFO 1 to the pitch and cutoff, LFO 2 to the loudness, the shapes and the mix |
 | FM | four sine operators in 8 algorithms (drawn as a diagram), FEEDBACK, BRIGHT and TOUCH (how hard they modulate, and with velocity), each operator's ratio, fine tune, level and decay, an amp envelope, vibrato, SWEEP (the brightness moving) and BLOOM (it comes in slowly) |
-| DRUMS | KICK, SNARE, CLOSED HAT, CLAP, TOM, OPEN HAT, RIM, COWBELL, CYMBAL, FM BLIP, METAL: TUNE, DECAY, TONE, SNAP, PUNCH; or KIT: the note picks the drum (C kick, D snare, F# hat, A# open hat, toms and claps between) |
 | SWARM | OSC 1 up to 7 times (VOICES 3, 5, 7), DETUNE apart, WIDTH spread left and right (each side its own filter), MOTION: the spread breathing; then ANALOG's filter, envelopes and LFOs (LFO 2 moves the spread). 28 oscillators in all: when many swarm notes sound, the quietest drop to 5, then 3, faded, so it never breaks up |
 | RESONATOR | a body of six modes: STRING, BAR, BELL, BOWL, GLASS, MEMBRANE, TUBE, CHORD; struck by a MALLET, PLUCKed, BOWed or BREATHed into; DECAY to 30 s, BRIGHT, DAMPING (the higher modes go first), HARDNESS, POSITION, NOISE (the strike heard), STRETCH, WIDTH. Struck, it rings on after the key; RELEASE damps it |
 | TEXTURE | noise (WHITE, PINK, RUMBLE, DUST: drops, by DENSITY) through three resonant bands on the note, or a CHORD on it (octaves, fifths, major, minor, sus, cluster, open); RESONANCE (high: they whistle), WIDTH; each band WANDERs as fast as MOTION; GUSTS: the whole rising and falling; TONE, AIR |
@@ -451,7 +443,7 @@ sound, so an LFO can sweep it and a scene keeps it; the OTHER is kept with the t
 you save the sound).
 
 **PRESETS** on ENV goes through the factory sounds kind by kind (the screen says which: "AMBIENT: HALO (1 OF 11)"),
-then your own, then the kits:
+then your own, then the sets of 8 for LANES:
 
 | Kind | Factory sounds |
 | --- | --- |
@@ -460,7 +452,6 @@ then your own, then the kits:
 | KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS |
 | PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD |
 | AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE |
-| DRUMS | KICK 808, KICK 909, SNARE, CLAP, CLOSED HAT, OPEN HAT, TOM, KIT |
 | CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT |
 
 **Your own sounds**: SAVE held on ENV shows 48 slots; PRESETS picks one (empty, or one to replace), SAVE puts the
@@ -481,9 +472,8 @@ the delay into the reverb) and the pages after it:
 | GRAINS | the last 0.56 s of what the tracks send it, in short overlapping pieces: a cloud. LEVEL, SIZE (10 ms to 0.4 s), DENSITY (1 to 50 a second), SCATTER (from further back, further apart, a little out of tune); GRAIN PITCH: PITCH (2 octaves down to 2 up, or OCTAVES, FIFTHS at random), BACKWARDS (how many), FREEZE (nothing new comes in: it plays what it has, forever), WASH (into the reverb) |
 | STUTTER | SLICE (1/4, 1/8, 1/16, 1/32, or SHRINK: 1/4 down to 1/32 while held) for PERFORM's held keys 1-3 (HOME > PERFORM), which act on the sound itself: the whole mix kept for 0.65 s; STUTTER: the slice playing as the key went down, round and round, in time; REVERSE: the one before, backwards; HALF: at half speed, an octave down. The steps run on underneath, so letting go lands in time. Too long for 0.65 s (a beat under 92 BPM): half |
 
-LANES' 8 lanes play on 8 more voices (four on each core), outside the ten: a drum, or a HOLD lane's drone; a synth
-lane's notes take voices from the ten, as a track's chord does.
-A track's notes are mono (each cuts the one before) unless they are a chord's, an echo's or a kit's. Velocity,
+LANES' notes take voices from the ten, as a track's chord does (a HOLD lane keeps one); eleven voices at most in all.
+A track's notes are mono (each cuts the one before) unless they are a chord's, an echo's or a lane's. Velocity,
 ACCENT, SLIDE and a step's own cutoff and decay shape each note. The voices are summed, then softly clipped. MIDI CC
 74, 71, 73 and 72 set the chosen track's brightness, resonance, attack and release, whatever the engine.
 
@@ -530,17 +520,17 @@ tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/old
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
-The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 79 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, a set from the first versions refused...), every link, FLIP evolving, WHEN, 128-step tracks, the drum machine (a kit from ENV, each lane's beat on its own voice, its modules and the shared pool, polymeter, mutes, the hats' choke, every drum sounding, MIDI's drum notes, REC, GENERATE, saving it), an audit of every module (the notes the voice is given match what
+The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 79 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, a set from the first versions refused...), every link, FLIP evolving, WHEN, 128-step tracks, LANES (a set of 8 from ENV, each lane's notes on the tracks' voices, its modules and the shared pool, polymeter, mutes, every lane of every set sounding, MIDI on its track's channel, REC, GENERATE, saving it; an old set's drums a plain synth, muted), an audit of every module (the notes the voice is given match what
 the screen shows, step by step, and what the module says it does: SHIFT +7 is a fifth up, SCALE lands every note in
 its scale, PATH BACKWARD plays from the end, ECHO's repeats come later and quieter, CHORDS plays the chord's notes,
-MARKOV only moves as the written line does...), the third lot (BOUNCE's hits closer and softer and off the grid, TUPLET 3 over 2, SIEVE's OR and AND, FRACTAL's Cantor dust, SHEPARD's octaves rising forever, TENSION home by the phrase's end and its question, GRAVITY's bounces, TWELVE's row and its KEY freed, REPEAT, its PITCH and SHRINK, HOCKET's turns across two tracks, ACCENTS, SPEED's HALF, DOUBLE, TRIPLETS and WHEN), the sound's STUTTER, REVERSE and HALF repeating exactly, GRAINS frozen an octave up and gone when not, CHIP's pitch, FADE, flickering chord on one voice and noise, the chord modules (LISTEN from the keys, one key's chord in the key, a seventh, MIDI on its channel only, a track's notes once clear; VOICE in the chord, led by a few semitones, never crossing; BASSIST's roots and LEAD-IN; COUNTER sweet on the beats, no parallel fifths; MOTIF's A, A', B and A again), the ARP (as saved before, 1 A HIT, 1/16, 1/8 and triplets through the rests, held keys in time, LATCH, stopped as keys, THUMB on THE CHORD), DUCK and GROOVE, removing steps, clearing, undo (a module chosen, DICE, a track copied), a module's DICE (its knobs in their limits, an FX's WHEN, EVERY and CHANCE, an empty slot a module, the black keys marking more, back, undo), PRESETS a step at a time and heard, the pickers' groups and flicks, tap tempo, SOLO and back, a step heard always let go (the NOTE knob turned quickly, a step held while its note, the track, the section or PLAY changes, a key held while the drum machine is chosen), the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time (a 1/4 at 90 too, not folded), the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB; a block lost to a long render caught up, a late one not; MIDI clock read in bunches, the steps still even; stamped pulses: two FM-1s together to 0.5 ms from their first step, 12 ms behind, late stamps, a clock running before START, 120 to 140 and 100 BPM, PLAY on a running clock), the load (the quietest tail cut when short of time, and sooner, at 70%, nothing eased; the swarms thinned at once by a block nearly over, then easing step by step to 6 voices, and back at ease; a quiet tail ending sooner), the key (the four new moods, PENTATONIC's five notes, RELATIVE and PARALLEL there and back, BRIGHTER and DARKER a note at a time and round the keys, MEDIANTS, NEAR HOME never more than a sharp or flat away, a walk while playing), each track's KEY (RANDOM's notes FREE and then in the key, PENTATONIC, BRIGHTER, THE CHORD, SPICE off the beats only, MUTATE moving in the key's notes, a walk to G major turning F to F#, drums never pulled, scenes keeping it and the crossfader switching it halfway, saved, an old set FREE with its SCALE's THE KEY kept, LIVE KEYS locked and free, the panel), the skins (each readable, the screen in its colours, a gradient, every swatch in its own, PULSE on the beat and harder on the bar, kept on the FM-1), DICE (only the page's knobs, within limits, 8 back and as it was, an edit kept, 12 rolls of three engines all playing) and MORPH (an OTHER picked of the same engine, taken, rolled as a relative and back; blended, the lists switching halfway, heard; kept with the set and in a slot, and back with it; none across engines), the ambient engines (a swarm wide and mono, ten at once, thinned and whole; a bowl ringing on and RELEASE damping it, a bow sustaining, the bell's hum; a texture's bands singing the note, wide wind; a wavetable brighter as it moves), envelopes to 30 s and an old set's times kept, DRIFT, TAPE's wow and flutter, SHIMMER an octave up and never running away, ALL SOUND OFF, PRESETS kind by kind, your own sounds saved, found, kept by a set's save and emptied, MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, the drums' General MIDI notes and the machine's OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
+MARKOV only moves as the written line does...), the third lot (BOUNCE's hits closer and softer and off the grid, TUPLET 3 over 2, SIEVE's OR and AND, FRACTAL's Cantor dust, SHEPARD's octaves rising forever, TENSION home by the phrase's end and its question, GRAVITY's bounces, TWELVE's row and its KEY freed, REPEAT, its PITCH and SHRINK, HOCKET's turns across two tracks, ACCENTS, SPEED's HALF, DOUBLE, TRIPLETS and WHEN), the sound's STUTTER, REVERSE and HALF repeating exactly, GRAINS frozen an octave up and gone when not, CHIP's pitch, FADE, flickering chord on one voice and noise, the chord modules (LISTEN from the keys, one key's chord in the key, a seventh, MIDI on its channel only, a track's notes once clear; VOICE in the chord, led by a few semitones, never crossing; BASSIST's roots and LEAD-IN; COUNTER sweet on the beats, no parallel fifths; MOTIF's A, A', B and A again), the ARP (as saved before, 1 A HIT, 1/16, 1/8 and triplets through the rests, held keys in time, LATCH, stopped as keys, THUMB on THE CHORD), DUCK and GROOVE, removing steps, clearing, undo (a module chosen, DICE, a track copied), a module's DICE (its knobs in their limits, an FX's WHEN, EVERY and CHANCE, an empty slot a module, the black keys marking more, back, undo), PRESETS a step at a time and heard, the pickers' groups and flicks, tap tempo, SOLO and back, a step heard always let go (the NOTE knob turned quickly, a step held while its note, the track, the section or PLAY changes, a key held while LANES is chosen), the CHAIN (moving and copying modules, their routes with them), the shared FEEL, REGISTER and REACH knobs, GENERATE in every style, ENDLESS, FREE SKIP and WRITE, every factory sound, PAN and CRUSH, the delay's echo landing on the right at the right time (a 1/4 at 90 too, not folded), the reverb's decay and FOREVER, modulation (what a route does to the notes, the voice, the tempo and a track's steps; VIA; ENV, S&H with LOCK, STEP; LFO + knob, ROUTES and WHERE; that nothing as set moves), the clock (internal and USB; a block lost to a long render caught up, a late one not; MIDI clock read in bunches, the steps still even; stamped pulses: two FM-1s together to 0.5 ms from their first step, 12 ms behind, late stamps, a clock running before START, 120 to 140 and 100 BPM, PLAY on a running clock), the load (the quietest tail cut when short of time, and sooner, at 70%, nothing eased; the swarms thinned at once by a block nearly over, then easing step by step to 6 voices, and back at ease; a quiet tail ending sooner), the key (the four new moods, PENTATONIC's five notes, RELATIVE and PARALLEL there and back, BRIGHTER and DARKER a note at a time and round the keys, MEDIANTS, NEAR HOME never more than a sharp or flat away, a walk while playing), each track's KEY (RANDOM's notes FREE and then in the key, PENTATONIC, BRIGHTER, THE CHORD, SPICE off the beats only, MUTATE moving in the key's notes, a walk to G major turning F to F#, scenes keeping it and the crossfader switching it halfway, saved, an old set FREE with its SCALE's THE KEY kept, LIVE KEYS locked and free, the panel), the skins (each readable, the screen in its colours, a gradient, every swatch in its own, PULSE on the beat and harder on the bar, kept on the FM-1), DICE (only the page's knobs, within limits, 8 back and as it was, an edit kept, 12 rolls of three engines all playing) and MORPH (an OTHER picked of the same engine, taken, rolled as a relative and back; blended, the lists switching halfway, heard; kept with the set and in a slot, and back with it; none across engines), the ambient engines (a swarm wide and mono, ten at once, thinned and whole; a bowl ringing on and RELEASE damping it, a bow sustaining, the bell's hum; a texture's bands singing the note, wide wind; a wavetable brighter as it moves), envelopes to 30 s and an old set's times kept, DRIFT, TAPE's wow and flutter, SHIMMER an octave up and never running away, ALL SOUND OFF, PRESETS kind by kind, your own sounds saved, found, kept by a set's save and emptied, MIDI out (each OUTPUT, the channels, the velocity and an accent's, every note's off at its gate, a slide tied over, LANES' notes on its track's channel and its OUTPUT over the lanes', the keys out but not MIDI in again, the clock: START, 24 a quarter and even under SWING, locked to the steps under HEARTBEAT, STOP; none when off or following USB; saved with the set, and an older fm1-dock's way, from the main loop), and the controls as a person uses them: the white keys as steps and their lights, the black keys, OCT's step pages, PRESETS filling and emptying slots, SEL's shortcuts, SAVE held, REC; and every screen (pictures in `build/host/`).
 
 **The render's time, as an FM-1 has it**: CI's emulator counts instructions, not the flash cache's misses or a taken
 branch's cost; `tools/strict/` runs the built firmware in fm1-emu's strict mode (as the FM-1 is timed) and shows the
 worst block, the misses, and where each core spends its cycles. The two cores share the voices block by block by what
 each cost last time (the effects and the modulators counted on the second); a voice that's silent isn't run; the
 render's own loops, the sharing and the effects run from RAM (`RAMCODE`, fm1-dock's 16 KiB .ram_text), off the cache
-the rest shares. A heavy drum machine (4 lanes, each RATCHET, ECHO, GRACE and GHOSTS, with the demo) went from
+the rest shares. A heavy drum machine (before the drums went to RECESS: 4 lanes, each RATCHET, ECHO, GRACE and GHOSTS, with the demo) went from
 172-185 % of a block at worst to 86-91 %.
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's

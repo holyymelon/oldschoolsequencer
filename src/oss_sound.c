@@ -655,10 +655,16 @@ static const preset_t PRESETS[] = {
 };
 #define NPRESET (sizeof PRESETS / sizeof PRESETS[0])
 uint32_t sound_kind(uint32_t i) { return PRESETS[i % NPRESET].kind; }
+#ifdef RECESS
+#define NO_KIND PK_N
+#else
+#define NO_KIND PK_DRUMS                                /* (OLDSCHOOL: no drums, RECESS plays them; the table keeps them, as a
+                                                         *  sound's PRESET is its place in it) */
+#endif
 uint32_t sound_order(uint32_t pos)                      /* PRESETS' order: kind by kind, each in the table's order */
 {
     uint32_t k, i, n = 0;
-    for (k = 0; k < PK_N; k++) for (i = 0; i < NPRESET; i++) if (PRESETS[i].kind == k && n++ == pos) return i;
+    for (k = 0; k < PK_N; k++) if (k != NO_KIND) for (i = 0; i < NPRESET; i++) if (PRESETS[i].kind == k && n++ == pos) return i;
     return 0;
 }
 uint32_t sound_pos(uint32_t idx)
@@ -669,7 +675,14 @@ uint32_t sound_pos(uint32_t idx)
 }
 
 uint32_t sound_engine_of(uint32_t i) { return PRESETS[i % NPRESET].engine; }
-uint32_t sound_npresets(void) { return NPRESET; }
+uint32_t sound_npresets(void)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < NPRESET; i++) n += PRESETS[i].kind != NO_KIND;
+    return n;
+}
+uint32_t sound_valid(uint32_t pv) { return pv >= 1u && pv <= NPRESET && PRESETS[pv - 1u].kind != NO_KIND; }   /* (a PRESET: in
+                                                         * PRESETS' order: OLDSCHOOL's drums not) */
 const char *sound_preset_name(uint32_t i) { return PRESETS[i % NPRESET].name; }
 
 void sound_preset(uint8_t *snd, uint32_t i)
@@ -693,38 +706,23 @@ uint32_t sound_preset_of(const char *name)
     return 0;
 }
 
-/* ---- the drum machine's kits: each lane's drum, its knobs and its mix ---- */
-#ifndef RECESS                                          /* (RECESS: the machines' kits only) */
-enum { KL_DRUM, KL_TUNE, KL_DECAY, KL_TONE, KL_SNAP, KL_PUNCH, KL_LEVEL, KL_PAN, KL_DELAY, KL_REVERB, KL_DRIVE, KL_CRUSH, KL_LOFI, KL_N };
-static const uint8_t KL_TO[KL_N] = {D_DRUM, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH, S_LEVEL, S_PAN, S_DELAY, S_REVERB, S_DRIVE,
-                                    S_CRUSH, S_LOFI};
-typedef struct { const char *name; uint8_t lane[8][KL_N]; } kit_t;   /* (OLDSCHOOL's 8 lanes; RECESS's 16 from them) */
-static const kit_t KITS[] = {
-    {"808 KIT", {{DR_KICK, 64, 95, 15, 15, 55, 112, 64, 0, 4, 0, 0, 0},     {DR_SNARE, 66, 45, 60, 80, 20, 92, 64, 0, 22, 0, 0, 0},
-                 {DR_CLAP, 64, 55, 50, 0, 0, 88, 70, 0, 30, 0, 0, 0},       {DR_HAT, 64, 18, 85, 30, 0, 80, 76, 0, 6, 0, 0, 0},
-                 {DR_OHAT, 64, 72, 85, 30, 0, 74, 76, 0, 10, 0, 0, 0},     {DR_TOM, 60, 72, 30, 30, 50, 95, 52, 0, 20, 0, 0, 0},
-                 {DR_TOM, 71, 62, 30, 30, 50, 90, 80, 0, 20, 0, 0, 0},     {DR_RIM, 64, 40, 60, 50, 0, 84, 58, 0, 12, 0, 0, 0}}},
-    {"909 KIT", {{DR_KICK, 64, 55, 70, 80, 90, 112, 64, 0, 4, 40, 0, 0},    {DR_SNARE, 68, 50, 80, 100, 30, 95, 64, 0, 18, 10, 0, 0},
-                 {DR_CLAP, 64, 50, 60, 0, 0, 90, 58, 0, 24, 0, 0, 0},       {DR_HAT, 64, 14, 100, 70, 0, 78, 74, 0, 4, 0, 0, 0},
-                 {DR_OHAT, 64, 66, 100, 70, 0, 72, 74, 0, 8, 0, 0, 0},     {DR_TOM, 62, 60, 50, 40, 60, 92, 50, 0, 14, 0, 0, 0},
-                 {DR_TOM, 69, 52, 50, 40, 60, 88, 78, 0, 14, 0, 0, 0},     {DR_CYMBAL, 64, 100, 70, 60, 0, 66, 84, 0, 16, 0, 0, 0}}},
-    {"IDM KIT", {{DR_KICK, 58, 45, 40, 50, 100, 112, 64, 0, 0, 30, 0, 0},   {DR_SNARE, 72, 30, 100, 110, 50, 88, 64, 18, 20, 0, 40, 0},
-                 {DR_BLIP, 64, 30, 40, 70, 40, 82, 40, 40, 30, 0, 0, 0},    {DR_HAT, 66, 10, 110, 90, 0, 76, 88, 10, 0, 0, 30, 0},
-                 {DR_OHAT, 60, 50, 90, 40, 0, 68, 36, 20, 20, 0, 0, 0},     {DR_METAL, 64, 55, 60, 30, 40, 76, 70, 30, 40, 0, 0, 0},
-                 {DR_BLIP, 76, 18, 90, 110, 80, 74, 90, 50, 20, 0, 0, 0},   {DR_RIM, 70, 28, 80, 80, 0, 80, 30, 60, 10, 0, 0, 0}}},
-    {"LO-FI KIT", {{DR_KICK, 62, 80, 30, 30, 60, 112, 64, 0, 8, 30, 70, 30}, {DR_SNARE, 64, 45, 50, 90, 20, 92, 64, 0, 24, 0, 80, 40},
-                   {DR_CLAP, 62, 55, 40, 0, 0, 88, 60, 0, 30, 0, 70, 50},    {DR_HAT, 64, 20, 70, 40, 0, 78, 72, 0, 8, 0, 90, 60},
-                   {DR_OHAT, 64, 66, 70, 40, 0, 72, 72, 0, 12, 0, 90, 60},  {DR_TOM, 60, 66, 30, 20, 50, 92, 54, 0, 24, 20, 70, 30},
-                   {DR_COWBELL, 64, 50, 50, 0, 0, 74, 80, 10, 16, 0, 60, 40}, {DR_CYMBAL, 64, 90, 50, 50, 0, 66, 48, 0, 30, 0, 90, 70}}},
+/* ---- LANES' sets: each lane's sound (OLDSCHOOL: no drums; each set in one or two engines, so the FM-1 keeps up) ---- */
+#ifndef RECESS
+typedef struct { const char *name; const char *sound[8]; uint8_t reverb; } lset_t;
+static const lset_t LSET[] = {
+    {"AIRPORT", {"BOWL", "CHIMES", "HALO", "HOVER", "BOWED", "KALIMBA", "BOWL", "CHIMES"}, 70},   /* (resonators, swarms) */
+    {"GLASS", {"GLASS", "BELL", "E.PIANO", "MARIMBA", "DRIFT KEYS", "GLASS", "BELL", "ORGAN"}, 50},   /* (FM) */
+    {"PLUCKS", {"PLUCK", "BASS", "LEAD", "PAD", "PLUCK", "TAPE PAD", "SUB", "BRASS"}, 30},   /* (ANALOG) */
+    {"CHIP", {"CHIP ARP", "CHIP LEAD", "CHIP BASS", "WAVE PAD", "CHIP KICK", "CHIP SNARE", "CHIP HAT", "CHIP ARP"}, 10},
 };
-#define NKITS (sizeof KITS / sizeof KITS[0])
+#define NLSET (sizeof LSET / sizeof LSET[0])
 #endif
 #ifdef RECESS
 uint32_t kit_count(void) { return mach_nkits(); }      /* (the machines' kits: the classics are gone) */
 const char *kit_name(uint32_t k) { return mach_kit_name(k); }
 #else
-uint32_t kit_count(void) { return NKITS; }
-const char *kit_name(uint32_t k) { return KITS[k % NKITS].name; }
+uint32_t kit_count(void) { return NLSET; }
+const char *kit_name(uint32_t k) { return LSET[k % NLSET].name; }
 #endif
 void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)
 {
@@ -735,12 +733,14 @@ void kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)
     sound_engine(snd, E_DRUMS);
     mach_kit_sound(k, lane, snd);
 #else
-    const uint8_t *l = KITS[k % NKITS].lane[lane % NLANE];
+    static const uint8_t PAN[NLANE] = {64, 40, 88, 52, 76, 30, 98, 64};
+    const lset_t *ls = &LSET[k % NLSET];
     for (i = 0; i < 16u; i++) snd[i] = DEF_COMMON[i];
-    snd[S_GRAINS] = 0;
-    sound_engine(snd, E_DRUMS);
-    for (i = 0; i < KL_N; i++) snd[KL_TO[i]] = l[i];
-    snd[S_PRESET] = 0;
+    sound_preset(snd, sound_preset_of(ls->sound[lane % NLANE]));
+    snd[S_LEVEL] = (uint8_t)(snd[S_LEVEL] * 7u / 10u);  /* (eight at once: each quieter) */
+    snd[S_PAN] = PAN[lane % NLANE];
+    snd[S_REVERB] = (uint8_t)(snd[S_REVERB] > ls->reverb ? snd[S_REVERB] : ls->reverb);
+    if (snd[S_ENGINE] == E_SWARM) snd[W_VOICES] = 1u;   /* (5 oscillators, not 7: the FM-1's time) */
 #endif
 }
 #ifdef RECESS                                           /* kick, snare, clap, rim, closed and open hat, crash, cowbell, low, mid */

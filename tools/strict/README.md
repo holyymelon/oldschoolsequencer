@@ -14,7 +14,7 @@ Build ossbench once (fm1-emu's machine without its GUI and audio crates, so it b
 Then, with the firmware and its symbols from `builds` (`oldschool.fwsc`, `oldschool.syms`, `oldschool-module_02200000.syms`):
 
     OSSBENCH=ws/target/release/ossbench FM1_DOCK=../fm1-dock OSS_SERIES=1000 tools/strict/run.py STRESS 21500 strict
-    OSS_SERIES=4000 tools/strict/run.py KIT_HEAVY 92000 strict          # the drum machine, four busy lanes (~4 min)
+    OSS_SERIES=4000 tools/strict/run.py KIT_HEAVY 92000 strict          # LANES, four busy lanes (~4 min)
     OSS_PROF=prof.txt OSS_PROF_FROM=15500 tools/strict/run.py STRESS 19000 strict
     FW_SYMS=oldschool.syms tools/strict/prof.py prof.txt oldschool-module_02200000.syms 25
     OSS_HEAVY=95 OSS_PROF=prof.txt OSS_PROF_FROM=69000 tools/strict/run.py RECESS_FX 81000 strict recess.fwsc

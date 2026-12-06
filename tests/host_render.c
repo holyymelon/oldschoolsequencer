@@ -1204,7 +1204,7 @@ static void fx_test(void)                               /* the shared effects: t
     voice_all_off(); run_ms(3000, 0);
     memcpy(keep, fxs, sizeof keep);
     for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = 1; }
-    sound_preset(tracks[7].snd, sound_preset_of("KICK 909"));
+    sound_preset(tracks[7].snd, sound_preset_of("CHIP KICK"));
     tracks[7].snd[S_PAN] = 0;                           /* (the hit: left only) */
     tracks[7].snd[S_DELAY] = 127; tracks[7].snd[S_REVERB] = tracks[7].snd[S_CHORUS] = 0;
     set.tempo = 120;
@@ -1461,7 +1461,7 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     CHECK(!tracks[7].xtra[6][XF_SKIP], "an emptied slot: its shared knobs as new");
     for (r = 0; r < NROUTE; r++) route_remove(r);
     clear_track(6); clear_track(7);
-    sound_preset(tracks[6].snd, sound_preset_of("CLOSED HAT")); sound_preset(tracks[7].snd, sound_preset_of("PAD"));
+    sound_preset(tracks[6].snd, sound_preset_of("STRINGS")); sound_preset(tracks[7].snd, sound_preset_of("PAD"));
     for (k = 0; k < NTRACK; k++) tracks[k].mute = mute[k];
     home(); enc(HB_ENC_ALGORITHM, -7);
     set.ntracks = ntr0;
@@ -1521,9 +1521,9 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     CHECK(gen.lock == 2u && LK(BK[1]) == 1 && LK(BK[0]) == 2, "black key 2: track 2 kept (lit)");
     memcpy(&keep, &tracks[1], sizeof keep);
     down(HB_BTN_SEL); up(HB_BTN_SEL);
-    CHECK(tracks[0].snd[S_ENGINE] == E_DRUMS && tracks[0].snd[D_DRUM] == DR_KICK && tracks[0].rh[0].type == R_EUCLID,
-          "SEL: built; TECHNO's track 1: a kick on EUCLID");
-    CHECK(tracks[2].snd[S_ENGINE] != E_DRUMS && stack_used(2, KIND_PI) && fx_in(2, F_SCALE), "track 3: a bass, notes, in the key");
+    CHECK(tracks[0].snd[S_ENGINE] != E_DRUMS && stack_used(0, KIND_RH) && stack_used(0, KIND_PI) && fx_in(0, F_SCALE),
+          "SEL: built; TECHNO's track 1: a bass, notes, in the key (no drums: RECESS plays them)");
+    CHECK(tracks[2].snd[S_ENGINE] != E_DRUMS && tracks[2].pi[0].type == P_CHORDS, "track 3: a pad's chords");
     CHECK(!memcmp(&keep, &tracks[1], sizeof keep), "track 2, kept: as it was");
     CHECK(set.key_root == key0, "a track kept: the key stays");
     shot("home-generate");
@@ -2106,16 +2106,6 @@ static uint32_t lane_hits(uint32_t l, uint32_t *steps)   /* a whole pass of lane
     for (st = 0; st < 32u; st++) if (hs[st].n) { n += hs[st].n; *steps |= 1u << st; }
     return n;
 }
-static double lane_rms(uint32_t l, uint32_t model, uint32_t ms)   /* one hit of lane l as model, its level over ms */
-{
-    uint32_t n;
-    lanes[l].snd[D_DRUM] = (uint8_t)model;
-    hush();
-    run_ms(400, 0);
-    voice_lane_hit(l, 48, 110);
-    n = run_cap(ms);
-    return rms(cap_l, 0, n);
-}
 uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v);
 static void lanes_test(void)                            /* LANES: a lane any engine, ringing on; HOLD; the KEY; MIDI; HOME > LANES, DICE */
 {
@@ -2130,8 +2120,12 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     home(); enc(HB_ENC_ALGORITHM, -9);
     btn(HB_BTN_ENV); enc(HB_ENC_SELECT, -20);
     CHECK(ui_edit() == NTRACK + 0u && ui_where() == (5u << 8 | 0u), "ENV: lane 1, its first page (%04X)", ui_where());
+    CHECK(lanes[0].snd[S_ENGINE] == E_RESON, "AIRPORT's lane 1: a RESONATOR");
+    enc(HB_ENC_KNOB1, -1);
+    CHECK(lanes[0].snd[S_ENGINE] == E_SWARM, "ENGINE, down one: SWARM");
+    enc(HB_ENC_KNOB1, -1);
+    CHECK(lanes[0].snd[S_ENGINE] == E_FM, "down again: FM, past the drums (none here)");
     enc(HB_ENC_KNOB1, 1);
-    CHECK(lanes[0].snd[S_ENGINE] == E_SWARM && LANE_SYNTH(0), "ENGINE, turned up from DRUMS: SWARM, a synth lane");
     shot("lanes-env");
     for (i = 0; i < 6u; i++) { enc(HB_ENC_PRESETS, 1); CHECK(lanes[0].snd[S_ENGINE] != E_DRUMS && lanes[0].snd[S_PRESET], "PRESETS: a factory sound, never a drum"); }
     k = sound_preset_of("HALO");
@@ -2261,8 +2255,13 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     enc(HB_ENC_PRESETS, -1);
     CHECK(!memcmp(was, lanes[0].note, MAXSTEP), "PRESETS left: back as it was");
     for (s = 0; s < MAXSTEP; s++) was[s] = lanes[1].note[s];
-    for (i = 0, k = 0, n = 0; i < 6u; i++) { tap(BK[1]); k += lanes[1].note[4] == 48u || lanes[1].note[12] == 48u; n += memcmp(was, lanes[1].note, 16) != 0; }
-    CHECK(k == 6u && n >= 1u, "lane 2, the snare: its beat rolled, on 2 or 4 every time (%u, %u)", k, n);
+    for (i = 0, k = 0, n = 0; i < 6u; i++) {
+        uint32_t m = 0;
+        tap(BK[1]);
+        for (s = 0; s < 16u; s++) if (lanes[1].note[s] <= 127u) { m++; k += !(pcs >> (lanes[1].note[s] % 12u) & 1u) || lanes[1].note[s] < 60u; }
+        n += memcmp(was, lanes[1].note, 16) != 0 && m >= 1u;
+    }
+    CHECK(!k && n == 6u, "lane 2, the chimes: a few short notes each roll, from C4 up, in the key (%u off, %u)", k, n);
     enc(HB_ENC_KNOB4, 1);
     CHECK(AUTO_DICE == 1u, "EVERY: 4 bars");
     gen_said[0] = 0;
@@ -2281,11 +2280,11 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     hush();
 }
 
-static void kit_test(void)
+static void kit_test(void)                              /* LANES (no drums: RECESS plays them): a set of 8 synth lanes on a track */
 {
     static track_t was[NTRACK];
     struct oss_set set0 = set;
-    uint32_t k, l, n, st, i, bits, before;
+    uint32_t k, l, n, st, i, bits, before, notes;
     uint8_t mute[NTRACK];
     double a, b;
     char why[80] = "";
@@ -2296,60 +2295,72 @@ static void kit_test(void)
     for (k = 0; k < NTRACK; k++) { mute[k] = tracks[k].mute; tracks[k].mute = k != 4u; }
     clear_track(4);
     tracks[4].dest = DEST_VOICE;
-    for (st = 0; st < 16; st++) tracks[4].note[st] = 60;   /* (its own steps: they must not play while it's the drum machine) */
+    for (st = 0; st < 16; st++) tracks[4].note[st] = 60;   /* (its own steps: they must not play while it's LANES) */
     slot_add(4, KIND_RH); slot_add(4, KIND_PI);
 
-    /* a kit, from ENV's PRESETS on track 5: past the sounds */
+    /* a set of 8, from ENV's PRESETS on track 5: past the sounds */
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 4);
     CHECK(ui_track() == 4, "ALGO: track 5");
     btn(HB_BTN_ENV);
     for (i = 0; i < 80u && kit_track() != 4u; i++) enc(HB_ENC_PRESETS, 1);
-    CHECK(kit_track() == 4 && lanes[0].snd[D_DRUM] == DR_KICK && lanes[3].snd[D_DRUM] == DR_HAT && lanes[4].snd[D_DRUM] == DR_OHAT,
-          "ENV, PRESETS past the sounds: a kit, the drum machine on track 5 (%u)", kit_track());
-    CHECK(kit_used() == NLANE && slot_of(NTRACK, KIND_RH, 0)->type == R_STEPS && lanes[0].note[0] == 48 && lanes[0].note[4] == 48
-          && lanes[0].note[1] == REST && lanes[1].note[4] == 48, "a first beat: each lane its STEPS (%u of the pool), kick, snare, hats", kit_used());
+    trk_lock[4] = KY_FREE;                              /* (the notes as written, for the checks below) */
+    for (l = 0, n = 0; l < NLANE; l++) n += lanes[l].snd[S_ENGINE] == E_DRUMS;
+    CHECK(kit_track() == 4 && !n && lanes[0].snd[S_ENGINE] == E_RESON && lanes[2].snd[S_ENGINE] == E_SWARM && !strcmp(kit_name(set.spare[1]), "AIRPORT"),
+          "ENV, PRESETS past the sounds: LANES, AIRPORT, on track 5: resonators and swarms, no drums (%u)", kit_track());
+    for (l = 0, n = 0, notes = 0; l < NLANE; l++) {
+        uint32_t m = 0;
+        for (st = 0; st < 16u; st++) m += lanes[l].note[st] <= 127u;
+        n += slot_of(NTRACK + l, KIND_RH, 0)->type == R_STEPS && m > 0u;
+        notes += m;
+    }
+    CHECK(kit_used() == NLANE && n == NLANE, "first: each lane its STEPS (%u of the pool) and a few notes, rolled by its sound (%u lanes, %u notes)",
+          kit_used(), n, notes);
     shot("kit-env");
 
-    /* it plays its lanes, on their own voices; not its own steps */
+    /* it plays its lanes, on the ten's voices; not its own steps */
+    for (l = 0; l < NLANE; l++) for (st = 0; st < MAXSTEP; st++) lanes[l].note[st] = REST;
+    for (st = 0; st < 16u; st += 4u) { lanes[0].note[st] = 48; lanes[0].gate[st] = 4; }
+    lanes[1].note[4] = 55; lanes[1].note[12] = 55;
+    for (st = 2; st < 16u; st += 4u) { lanes[3].note[st] = 60; lanes[3].gate[st] = 2; }
     played[4] = 0;
     n = lane_hits(0, &bits);
-    CHECK(n == 4 && bits == 0x1111u, "the kick: 4 hits, steps 1 5 9 13 (%u, %04X)", n, bits);
+    CHECK(n == 4 && bits == 0x1111u, "lane 1: 4 hits, steps 1 5 9 13 (%u, %04X)", n, bits);
     n = lane_hits(1, &bits);
-    CHECK(n == 2 && bits == 0x1010u, "the snare: steps 5 and 13 (%u, %04X)", n, bits);
+    CHECK(n == 2 && bits == 0x1010u, "lane 2: steps 5 and 13 (%u, %04X)", n, bits);
     n = lane_hits(3, &bits);
-    CHECK(n == 4 && bits == 0x4444u, "the closed hat: the offbeats (%u, %04X)", n, bits);
-    CHECK(!played[4], "the track's own steps: silent while it's the drum machine");
-    CHECK(screen_agrees(NTRACK + 3, why), "the hats: what the screen said is what the voice got: %s", why);
+    CHECK(n == 4 && bits == 0x4444u, "lane 4: the offbeats (%u, %04X)", n, bits);
+    CHECK(!played[4], "the track's own steps: silent while it's LANES");
+    CHECK(screen_agrees(NTRACK + 3, why), "lane 4: what the screen said is what the voice got: %s", why);
     lanes[0].mute = 1;
     n = lane_hits(0, &bits);
     CHECK(n == 0, "a lane muted: silent (%u)", n);
     lanes[0].mute = 0;
     tracks[4].mute = 1;
     n = lane_hits(3, &bits);
-    CHECK(n == 0, "the drum machine's track muted: every lane silent (%u)", n);
+    CHECK(n == 0, "the LANES track muted: every lane silent (%u)", n);
     tracks[4].mute = 0;
     btn(HB_BTN_PLAY);
 
-    /* modules on lanes: EUCLID on the clap, a RATCHET on the hats, a pitch module on a tom */
+    /* modules on lanes: EUCLID on lane 3, a RATCHET on lane 4, a pitch module on lane 6 */
     slot_type(NTRACK + 2, KIND_RH, 0, R_EUCLID);
     slot_set(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0, 5);
     n = lane_hits(2, &bits);
-    CHECK(n == 5, "the clap's EUCLID, 5 of 16: 5 hits (%u)", n);
+    CHECK(n == 5, "lane 3's EUCLID, 5 of 16: 5 hits (%u)", n);
     k = (uint32_t)slot_add(NTRACK + 3, KIND_FX);
     slot_type(NTRACK + 3, KIND_FX, k, F_RATCHET);
     slot_set(slot_of(NTRACK + 3, KIND_FX, k), KIND_FX, 0, 3); slot_set(slot_of(NTRACK + 3, KIND_FX, k), KIND_FX, 1, 100);
     n = lane_hits(3, &bits);
-    CHECK(n == 12, "the hats' RATCHET 3: 12 notes (%u)", n);
+    CHECK(n == 12, "lane 4's RATCHET 3: 12 notes (%u)", n);
     for (st = 0; st < 16; st += 4) lanes[5].note[st] = 48;
     k = (uint32_t)slot_add(NTRACK + 5, KIND_PI);
     slot_type(NTRACK + 5, KIND_PI, k, P_RANDOM);
     slot_set(slot_of(NTRACK + 5, KIND_PI, k), KIND_PI, 0, 53); slot_set(slot_of(NTRACK + 5, KIND_PI, k), KIND_PI, 1, 53);
     for (st = 0; st < MAXSTEP; st++) slot_of(NTRACK + 5, KIND_PI, k)->notes[st] = 53;
     lane_hits(5, &bits);
-    CHECK(hs[0].n == 1 && hs[0].p[0] == 53, "a pitch module on the low tom: it tunes the hits (+5: %u)", hs[0].n ? hs[0].p[0] : 0u);
+    CHECK(hs[0].n == 1 && hs[0].p[0] == 53, "a pitch module on lane 6: its notes (%u)", hs[0].n ? hs[0].p[0] : 0u);
     lanes[5].note[4] = 50; slot_type(NTRACK + 5, KIND_PI, k, 0);
     lane_hits(5, &bits);
-    CHECK(hs[4].n == 1 && hs[4].p[0] == 50 && hs[0].p[0] == 48, "no pitch module: each step's own tune (%u %u)", hs[4].p[0], hs[0].p[0]);
+    CHECK(hs[4].n == 1 && hs[4].p[0] == 50 && hs[0].p[0] == 48, "no pitch module: each step's own note (%u %u)", hs[4].p[0], hs[0].p[0]);
     lanes[1].len = 12;                                  /* polymeter */
     listen(NTRACK + 1);
     for (st = 0, n = 0; st < 16; st++) n += hs[st].n;
@@ -2377,16 +2388,16 @@ static void kit_test(void)
         for (k = 0; k < NSLOT; k++)
             if (!(k == 0u) && !(l == 2u && k == 0u)) slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX,
                                                               k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
-    CHECK(kit_used() == NLANE, "back to the STEPS (and the clap's EUCLID): %u", kit_used());
+    CHECK(kit_used() == NLANE, "back to the STEPS (and lane 3's EUCLID): %u", kit_used());
 
     /* moving and copying a lane's module; modulation to it; undo of a lane's clear */
-    k = (uint32_t)slot_add(NTRACK + 2, KIND_RH);       /* the clap: EUCLID, RANDOM */
+    k = (uint32_t)slot_add(NTRACK + 2, KIND_RH);       /* lane 3: EUCLID, RANDOM */
     slot_type(NTRACK + 2, KIND_RH, k, R_RANDOM);
     CHECK(slot_move(NTRACK + 2, KIND_RH, 0, 1) == 1 && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_RANDOM && slot_of(NTRACK + 2, KIND_RH, 1)->type == R_EUCLID,
           "a lane's module moves along its stack");
     CHECK(slot_copy(NTRACK + 2, KIND_RH, 1, NTRACK + 6) >= 0 && slot_of(NTRACK + 6, KIND_RH, 1)->type == R_EUCLID, "and copies to another lane");
     for (i = 0; i < NROUTE; i++) route_remove(i);
-    CHECK(route_turn(1, dest_slot(NTRACK + 2, 1, 0), 40) >= 0 && dest_range(dest_slot(NTRACK + 2, 1, 0), (int32_t *)&a, (int32_t *)&b), "a route to the clap's EUCLID PULSES");
+    CHECK(route_turn(1, dest_slot(NTRACK + 2, 1, 0), 40) >= 0 && dest_range(dest_slot(NTRACK + 2, 1, 0), (int32_t *)&a, (int32_t *)&b), "a route to lane 3's EUCLID PULSES");
     {
         char nm[48];
         dest_name(dest_slot(NTRACK + 2, 1, 0), nm);
@@ -2400,33 +2411,33 @@ static void kit_test(void)
     CHECK(seq_undo() == (int)(NTRACK + 2) && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_EUCLID && slot_of(NTRACK + 2, KIND_RH, 1)->type == R_RANDOM
           && routes[0].src, "undone: its modules and route back");
 
-    /* saved and loaded: the machine, its lanes, its pool, its route */
-    lanes[6].snd[D_TONE] = 99; lanes[7].late[3] = 7;
+    /* saved and loaded: LANES, their sounds, the pool, its route */
+    lanes[6].snd[S_PAN] = 99; lanes[7].late[3] = 7;
     CHECK(seq_save() == 0 && banks_n[1] > sizeof(track_t), "saved, each track's bank with a lane (%u bytes)", banks_n[1]);
     n = kit_used();
-    kit_park(); lanes[6].snd[D_TONE] = 0; lanes[7].late[3] = 0;
+    kit_park(); lanes[6].snd[S_PAN] = 0; lanes[7].late[3] = 0;
     for (l = 0; l < NLANE; l++) for (k = 0; k < NRH; k++) slot_type(NTRACK + l, KIND_RH, k, 0);
     for (i = 0; i < NROUTE; i++) route_remove(i);
-    CHECK(seq_load() == 0 && kit_track() == 4 && kit_used() == n && lanes[6].snd[D_TONE] == 99 && lanes[7].late[3] == 7
-          && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_EUCLID && slot_of(NTRACK + 6, KIND_RH, 1)->type == R_EUCLID
-          && routes[0].src && routes[0].dest == dest_slot(NTRACK + 2, 0, 0), "loaded: the drum machine on track 5, %u modules, its route", kit_used());
+    CHECK(seq_load() == 0 && kit_track() == 4 && kit_used() == n && lanes[6].snd[S_PAN] == 99 && lanes[7].late[3] == 7
+          && lanes[0].snd[S_ENGINE] == E_RESON && slot_of(NTRACK + 2, KIND_RH, 0)->type == R_EUCLID && slot_of(NTRACK + 6, KIND_RH, 1)->type == R_EUCLID
+          && routes[0].src && routes[0].dest == dest_slot(NTRACK + 2, 0, 0), "loaded: LANES on track 5, %u modules, its route", kit_used());
     for (i = 0; i < NROUTE; i++) route_remove(i);
 
     /* scenes: the lanes' sounds and mutes, the pool's knobs */
     scene_store(3);
-    lanes[0].snd[D_DECAY] = 5; lanes[3].mute = 1; slot_set(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0, 9);
+    lanes[0].snd[S_PAN] = 5; lanes[3].mute = 1; slot_set(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0, 9);
     scene_recall(3);
-    CHECK(lanes[0].snd[D_DECAY] != 5 && !lanes[3].mute && slot_get(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0) == 5, "a scene keeps the lanes and their modules' knobs");
+    CHECK(lanes[0].snd[S_PAN] != 5 && !lanes[3].mute && slot_get(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0) == 5, "a scene keeps the lanes and their modules' knobs");
     scenes[3].used = 0;
 
-    /* the panel: SEQ shows the lanes; PRESETS picks one; its steps on the white keys; SEL + a black key mutes a lane */
+    /* the panel: SEQ shows the lanes; SEL + PRESETS picks one; its steps on the white keys; SEL + a black key mutes a lane */
     btn(HB_BTN_SEQ);
-    CHECK(ui_edit() == NTRACK, "SEQ on the drum machine: lane 1 (%u)", ui_edit());
+    CHECK(ui_edit() == NTRACK, "SEQ on LANES: lane 1 (%u)", ui_edit());
     shot("kit-seq");
     down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 2); up(HB_BTN_SEL);
     CHECK(ui_edit() == NTRACK + 2 && kit_pic == 2, "SEL + PRESETS: lane 3");
     tap(WK[1]);
-    CHECK(lanes[2].note[1] == 48, "a white key: the lane's step 2 on");
+    CHECK(lanes[2].note[1] <= 127u, "a white key: the lane's step 2 on");
     tap(WK[1]);
     CHECK(lanes[2].note[1] == REST, "tapped again: off");
     down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);
@@ -2436,66 +2447,70 @@ static void kit_test(void)
     btn(HB_BTN_PLAY); run_ms(600, 0);
     shot("kit-seq-playing");
     btn(HB_BTN_PLAY);
-    enc(HB_ENC_KNOB1, 3);                               /* TUNE of the selected step (step 2: off; step 1) */
     tap(WK[0]);
     CHECK(lanes[2].note[0] <= 127u, "step 1 of lane 3 on");
+    k = lanes[2].note[0];
     enc(HB_ENC_KNOB1, 2);
-    CHECK(lanes[2].note[0] == 50, "TUNE: +2 (%u)", lanes[2].note[0]);
+    CHECK(lanes[2].note[0] == k + 2u, "NOTE: +2 (%u)", lanes[2].note[0]);
     btn(HB_BTN_EDIT);
     shot("kit-chain");
     CHECK(ui_where() >> 8 == 7u, "EDIT: the lane's CHAIN");
     btn(HB_BTN_ENV);
-    tap(WK[6]);                                         /* outside SEQ: a white key hits its lane, and picks it */
-    CHECK(ui_edit() == NTRACK + 6 && voice_count[NTRACK + 6] > 0, "a white key outside SEQ: lane 7 hit, and chosen");
-    k = lanes[6].snd[D_DRUM];
-    for (i = 0; i < 20u; i++) { enc(HB_ENC_KNOB2, 1); CHECK(lanes[6].snd[D_DRUM] != DR_KIT, "a lane's DRUM: never KIT"); }   /* (knob 2:
-                                                         * ENGINE before it) */
-    CHECK(lanes[6].snd[D_DRUM] == DR_METAL, "turned up: the last drum, METAL (%u)", lanes[6].snd[D_DRUM]);
-    lanes[6].snd[D_DRUM] = (uint8_t)k;
+    n = voice_count[NTRACK + 2];
+    tap(WK[6]);                                         /* outside SEQ: the keys play the chosen lane, as notes */
+    CHECK(ui_edit() == NTRACK + 2 && voice_count[NTRACK + 2] > n, "a white key outside SEQ: lane 3 plays it, as a note");
     shot("kit-env-lane");
-    n = voice_count[NTRACK + 1];
-    M.note(9, 38, 100); run_ms(30, 0);
-    CHECK(voice_count[NTRACK + 1] == n + 1u, "MIDI note 38 (General MIDI's snare): lane 2");
+    n = voice_count[NTRACK + 2];
+    M.note(0, 62, 100); run_ms(30, 0); M.note(0, 62, 0); run_ms(30, 0);
+    CHECK(voice_count[NTRACK + 2] == n + 1u, "a MIDI note: the chosen lane plays it");
     home(); shot("kit-home");
 
     /* REC: keys record where they play */
+    btn(HB_BTN_HOME);
+    CHECK(ui_where() == 1u, "HOME > LANES");
+    enc(HB_ENC_ALGORITHM, 9);
+    CHECK(ui_edit() == NTRACK + 7, "ALGO: lane 8");
     lanes[7].note[0] = REST;
     btn(HB_BTN_PLAY);
     while (pos[NTRACK + 7] != 15u) run_ms(2, 0);
     while (pos[NTRACK + 7] != 0u) run_ms(2, 0);
-    btn(HB_BTN_REC); tap(WK[7]); btn(HB_BTN_REC);
+    btn(HB_BTN_REC); key(7, 1); run_ms(20, 0); key(7, 0); btn(HB_BTN_REC);
     btn(HB_BTN_PLAY);
-    CHECK(lanes[7].note[0] == 48, "REC, playing: lane 8's key, recorded at its step (%u)", lanes[7].note[0]);
+    CHECK(lanes[7].note[0] <= 127u && lanes[7].note[0] != 48u, "REC, playing: lane 8's key, its note recorded at its step (%u)", lanes[7].note[0]);
 
-    /* every drum sounds; an open hat a closed one cuts */
-    for (k = 0; k < DR_N; k++) {
-        double r;
-        if (k == DR_KIT) continue;
-        r = lane_rms(7, k, 300);
-        CHECK(r > 30.0 && r < 20000.0, "drum %u: it sounds (%.0f)", k, r);
+    /* every lane of each set sounds */
+    for (k = 0; k < kit_count(); k++) {
+        kit_load(4, k);
+        for (l = 0; l < NLANE; l++) {
+            hush(); run_ms(200, 0);
+            voice_lane_hit(l, 60, 110);
+            n = run_cap(500);
+            a = rms(cap_l, 0, n);
+            voice_lane_off(l);
+            CHECK(a > 30.0 && a < 20000.0, "%s, lane %u: it sounds (%.0f)", kit_name(k), l + 1u, a);
+        }
     }
-    lanes[7].snd[D_DRUM] = DR_RIM;
-    lanes[4].snd[D_DECAY] = 90;
-    run_ms(500, 0);
-    voice_lane_hit(4, 48, 110); n = run_cap(400); a = rms(cap_l, 8820, n);
-    run_ms(800, 0);
-    voice_lane_hit(4, 48, 110); run_ms(40, 0); voice_lane_hit(3, 48, 110); n = run_cap(360); b = rms(cap_l, 8820 - 1764, n);
-    CHECK(b < a * 0.3, "a closed hat cuts the open one (%.0f, %.0f)", b, a);
+    kit_load(4, 0);
 
-    /* GENERATE: the drum machine's lanes in the style, from the pool */
+    /* GENERATE: LANES' lanes rolled by their sounds */
     gen.style = GS_IDM; gen.complexity = 90; gen.lock = 0;
     gen_build_all();
-    CHECK(kit_track() == 4 && kit_used() <= NKIT && slot_of(NTRACK, KIND_RH, 0)->type == R_MAPS, "GENERATE (IDM): the lanes built, the kick by MAPS (%u modules)", kit_used());
-    for (l = 0, n = 0; l < NLANE; l++) n += stack_used(NTRACK + l, KIND_RH) > 0;
-    CHECK(n == NLANE, "every lane has its rhythm (%u)", n);
-    gen.style = GS_TECHNO; gen.complexity = 50;
-    gen_build_all();
-    CHECK(slot_of(NTRACK, KIND_RH, 0)->type == R_EUCLID && slot_get(slot_of(NTRACK, KIND_RH, 0), KIND_RH, 0) == 4, "GENERATE (TECHNO): four on the floor");
+    for (l = 0, n = 0, notes = 0; l < NLANE; l++) {
+        n += slot_of(NTRACK + l, KIND_RH, 0)->type == R_STEPS;
+        for (st = 0; st < MAXSTEP; st++) notes += lanes[l].note[st] <= 127u;
+    }
+    CHECK(kit_track() == 4 && kit_used() <= NKIT && n == NLANE && notes >= NLANE, "GENERATE (IDM): the lanes rolled, each its STEPS (%u, %u notes)", n, notes);
+    for (l = 0, n = 0; l < NLANE; l++) n += lanes[l].snd[S_ENGINE] == E_DRUMS;
+    CHECK(!n, "their sounds kept: no drums");
 
-    /* parked: past the last kit, the track plays its own again */
+    /* parked: past the last set, the track plays its own again */
     btn(HB_BTN_ENV);
+    enc(HB_ENC_PRESETS, 1);
+    CHECK(kit_track() == 4u && lanes[ui_edit() % NLANE].snd[S_PRESET] != 0u, "ENV PRESETS on LANES: the chosen lane's sound");
+    down(HB_BTN_SEL);
     for (i = 0; i < 10u && kit_track() == 4u; i++) enc(HB_ENC_PRESETS, 1);
-    CHECK(kit_track() == NTRACK && ui_edit() == 4, "ENV PRESETS past the last kit: no drum machine, track 5 as it was");
+    up(HB_BTN_SEL);
+    CHECK(kit_track() == NTRACK && ui_edit() == 4, "ENV SEL + PRESETS past the last set: no LANES, track 5 as it was");
     home(); enc(HB_ENC_ALGORITHM, -7);
     for (l = 0; l < NLANE; l++) for (k = 0; k < NSLOT; k++)
         slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
@@ -2520,7 +2535,8 @@ static void sound_test(void)                            /* the engines: every fa
     for (k = 0; k < 16; k += 4) tracks[7].note[k] = (uint8_t)(k == 4 ? 50 : k == 8 ? 54 : k == 12 ? 58 : 48);   /* (a kit: kick, snare, hat, open hat) */
     tracks[7].dest = DEST_VOICE;
     for (i = 0; i < n; i++) {
-        sound_preset(tracks[7].snd, i);
+        uint32_t ix = sound_order(i);                   /* (in PRESETS' order: OLDSCHOOL's, no drums) */
+        sound_preset(tracks[7].snd, ix);
         tracks[7].snd[S_DELAY] = tracks[7].snd[S_REVERB] = tracks[7].snd[S_CHORUS] = 0;
         btn(HB_BTN_PLAY);
         run_lr(1000, &el, &er, &uq);
@@ -2529,8 +2545,8 @@ static void sound_test(void)                            /* the engines: every fa
         run_ms(1000, 0);
         el = sqrt(el / (44100.0 * 1.0));
         if (el < worst) worst = el;
-        if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(i), el);
-        if (el < 200.0 || el > 30000.0) { bad++;   /* (TAPE PAD: a little quieter or louder by where its wow is) */ snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(i), el); }
+        if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(ix), el);
+        if (el < 200.0 || el > 30000.0) { bad++;   /* (TAPE PAD: a little quieter or louder by where its wow is) */ snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(ix), el); }
     }
     CHECK(!bad, "every factory sound plays (%u of them; the quietest at %.0f RMS) %s", n, worst, why);
     sound_preset(tracks[7].snd, sound_preset_of("BASS"));
@@ -2565,9 +2581,7 @@ static void sound_test(void)                            /* the engines: every fa
     CHECK(ui_where() == (5u << 8 | 11u), "FM: 12 pages (%u)", ui_where() & 255u);
     enc(HB_ENC_SELECT, -40);
     enc(HB_ENC_KNOB1, 1);
-    CHECK(tracks[7].snd[S_ENGINE] == E_DRUMS, "and DRUMS");
-    enc(HB_ENC_SELECT, 1);
-    shot("env-drums");
+    CHECK(tracks[7].snd[S_ENGINE] == E_SWARM, "and past DRUMS (gone: RECESS plays them): SWARM");
     enc(HB_ENC_ALGORITHM, -7);
     home();
     clear_track(7);
@@ -2902,42 +2916,46 @@ static void midi_test(void)
     M.note(0, 67, 100); run_ms(20, 0); M.note(0, 67, 0); run_ms(20, 0);
     CHECK(mcount(0x92u, 67, -1) == 0 && mcount(0x82u, 67, -1) == 0, "a note in over MIDI: not out again");
 
-    /* the drum machine: each lane its General MIDI drum on channel 10, by the machine's OUTPUT and its own */
-    for (l = 0; l < NLANE; l++) { for (i = 0; i < MAXSTEP; i++) lanes[l].note[i] = REST; lanes[l].dest = DEST_BOTH; lanes[l].mute = 0; }
+    /* LANES: each lane's notes on the LANES track's channel, by the track's OUTPUT and the lane's own (no drums) */
+    for (l = 0; l < NLANE; l++) { lanes[l].dest = DEST_BOTH; lanes[l].mute = 0; }
     for (l = 0; l < NLANE; l++) for (k = 0; k < NSLOT; k++)
         slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
-    CHECK(kit_load(4, 0) == 0 && kit_track() == 4, "a kit on track 5");
+    CHECK(kit_load(4, 0) == 0 && kit_track() == 4, "LANES on track 5");
+    trk_lock[4] = KY_FREE;
+    for (l = 0; l < NLANE; l++) for (i = 0; i < MAXSTEP; i++) { lanes[l].note[i] = REST; lanes[l].gate[i] = 4; }
+    for (i = 0; i < 16u; i += 4u) { lanes[0].note[i] = 48; lanes[3].note[i + 2u] = 67; }
+    lanes[1].note[4] = 55; lanes[1].note[12] = 55;
     tracks[1].mute = 1; tracks[4].mute = 0; tracks[4].dest = DEST_VOICE;
     pass_out(1960);
-    CHECK(mcount(0x99u, -1, -1) == 0, "the machine's OUTPUT VOICE: its lanes stay in (%u)", mcount(0x99u, -1, -1));
+    CHECK(mcount(0x94u, -1, -1) == 0, "LANES' OUTPUT VOICE: its lanes stay in (%u)", mcount(0x94u, -1, -1));
     tracks[4].dest = DEST_MIDI; v0 = voice_count[NTRACK];
     pass_out(1960);
-    CHECK(mcount(0x99u, 36, 0) == 4 && mcount(0x99u, 38, 0) == 2 && mcount(0x99u, 42, 0) == 4 && voice_count[NTRACK] == v0,
-          "OUTPUT MIDI: kick 36, snare 38, closed hat 42 on channel 10, no voices (%u %u %u, %u)",
-          mcount(0x99u, 36, 0), mcount(0x99u, 38, 0), mcount(0x99u, 42, 0), voice_count[NTRACK] - v0);
-    CHECK(notes_closed(9, why), "the drums' note offs: %s", why);
+    CHECK(mcount(0x94u, 48, 0) == 4 && mcount(0x94u, 55, 0) == 2 && mcount(0x94u, 67, 0) == 4 && voice_count[NTRACK] == v0,
+          "OUTPUT MIDI: the lanes' own notes on the LANES track's channel (5), no voices (%u %u %u, %u)",
+          mcount(0x94u, 48, 0), mcount(0x94u, 55, 0), mcount(0x94u, 67, 0), voice_count[NTRACK] - v0);
+    CHECK(notes_closed(4, why), "the lanes' note offs: %s", why);
     lanes[3].dest = DEST_VOICE; v0 = voice_count[NTRACK + 3];
     tracks[4].dest = DEST_BOTH;
     pass_out(1960);
-    CHECK(mcount(0x99u, 42, -1) == 0 && mcount(0x99u, 36, -1) == 4 && voice_count[NTRACK + 3] - v0 == 4,
-          "a lane's own OUTPUT VOICE: its hats stay in, the rest go out (%u, %u)", mcount(0x99u, 42, -1), voice_count[NTRACK + 3] - v0);
+    CHECK(mcount(0x94u, 67, -1) == 0 && mcount(0x94u, 48, -1) == 4 && voice_count[NTRACK + 3] - v0 == 4,
+          "a lane's own OUTPUT VOICE: its notes stay in, the rest go out (%u, %u)", mcount(0x94u, 67, -1), voice_count[NTRACK + 3] - v0);
     lanes[3].dest = DEST_BOTH;
-    midi_cfg.drums = 3;
+    midi_cfg.ch[4] = 3;
     pass_out(1960);
-    CHECK(mcount(0x93u, 36, -1) == 4 && mcount(0x99u, -1, -1) == 0, "the drums' channel: 4 (%u)", mcount(0x93u, 36, -1));
-    midi_cfg.drums = 9;
+    CHECK(mcount(0x93u, 48, -1) == 4 && mcount(0x94u, -1, -1) == 0, "the LANES track's channel: 4 (%u)", mcount(0x93u, 48, -1));
+    midi_cfg.ch[4] = 4;
     tracks[4].dest = DEST_MIDI;
     home(); enc(HB_ENC_ALGORITHM, 3);
-    CHECK(ui_track() == 4, "track 5: the drum machine");
+    CHECK(ui_track() == 4, "track 5: LANES");
     mrec_n = 0;
     key(WK[1], 1); run_ms(20, 0); key(WK[1], 0); run_ms(20, 0);
-    CHECK(mcount(0x99u, 38, 1) == 1 && mcount(0x89u, 38, 1) == 1, "its second key: the snare out, on and off (%u %u)", mcount(0x99u, 38, 1), mcount(0x89u, 38, 1));
+    CHECK(mcount(0x94u, -1, 1) == 1 && mcount(0x84u, -1, 1) == 1, "a key: the chosen lane's note out, on and off (%u %u)", mcount(0x94u, -1, 1), mcount(0x84u, -1, 1));
 
     /* GLO > MIDI */
     btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 1u), "GLO, again: MIDI (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 2);
-    CHECK(midi_cfg.drums == 11 && midi_cfg.ch[4] == 4, "on the drum machine, CHANNEL is the drums' (%u)", midi_cfg.drums + 1u);
+    CHECK(midi_cfg.ch[4] == 6 && midi_cfg.drums == 9, "on LANES, CHANNEL is its track's (%u)", midi_cfg.ch[4] + 1u);
     enc(HB_ENC_ALGORITHM, -3);
     enc(HB_ENC_KNOB1, 3); enc(HB_ENC_KNOB2, -1);
     CHECK(midi_cfg.ch[1] == 5 && tracks[1].dest == DEST_VOICE, "track 2: CHANNEL 6, OUTPUT VOICE (%u %u)", midi_cfg.ch[1] + 1u, tracks[1].dest);
@@ -2953,7 +2971,7 @@ static void midi_test(void)
     i = midi_cfg.ch[1];
     seq_save();
     midi_defaults();
-    CHECK(seq_load() == 0 && midi_cfg.ch[1] == i && midi_cfg.drums == 11 && !midi_cfg.clock_out && tracks[1].dest == DEST_BOTH,
+    CHECK(seq_load() == 0 && midi_cfg.ch[1] == i && midi_cfg.ch[4] == 6 && !midi_cfg.clock_out && tracks[1].dest == DEST_BOTH,
           "saved and loaded: the channels, CLOCK OUT, OUTPUT");
     lanes[2].dest = DEST_VOICE;
     seq_save();
@@ -2964,7 +2982,7 @@ static void midi_test(void)
         CHECK(i + 16u <= bank_n, "the set's MIDI, found");
         memset(bank + i, 0, 16);
     }
-    CHECK(seq_load() == 0 && midi_cfg.drums == 9 && midi_cfg.ch[1] == 1 && midi_cfg.clock_out && lanes[2].dest == DEST_BOTH,
+    CHECK(seq_load() == 0 && midi_cfg.ch[4] == 4 && midi_cfg.ch[1] == 1 && midi_cfg.clock_out && lanes[2].dest == DEST_BOTH,
           "a set from before: MIDI as new, its lanes' VOICE as BOTH (%u)", lanes[2].dest);
 
     /* a dock without midi_out: queued, out from the main loop */
@@ -3285,7 +3303,7 @@ static void ambient_test(void)
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 7);
     btn(HB_BTN_ENV);
     sound_preset(q, sound_order(0));
-    for (i = 0, k = 1; i < 30u; i++) {
+    for (i = 0, k = 1; i < 30u && i + 1u < sound_npresets(); i++) {   /* (not past the last: the sets of LANES) */
         uint32_t was_k = sound_kind(q[S_PRESET] - 1u);
         enc(HB_ENC_PRESETS, 1);
         if (q[S_PRESET] < 1u || q[S_PRESET] > NPRESET_MAX || sound_kind(q[S_PRESET] - 1u) < was_k) k = 0;

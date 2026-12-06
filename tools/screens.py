@@ -14,8 +14,8 @@ writes into OUT-DIR:
                       SEL held, one track; the sequencer playing the default set
   emu-audio.wav       the default set playing, as the emulated FM-1 sounds
   emu-log.txt         fm1-dock's log and its render load (how much of the audio time the module takes)
-  emu-stress-log.txt  the same, the set made heavy: chords, harmony and echoes on voices of their own, the drum
-                      machine's 8 lanes, every note burst three times, ENERGY full
+  emu-stress-log.txt  the same, the set made heavy: chords, harmony and echoes on voices of their own, LANES'
+                      8 lanes, every note burst three times, ENERGY full
 """
 import os
 import subprocess
@@ -98,16 +98,16 @@ SHOTS = [
     ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
-    ("DRUM MACHINE, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)),
-    ("DRUM MACHINE, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)
+    ("LANES, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)),
+    ("LANES, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)
      + [f"1450:{SEL}", "1500:e6:2", f"1560:{SEL}^"]
      + press(1700, EDIT)),
-    ("DRUM MACHINE, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, HOME)),
+    ("LANES, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, HOME)),
 ]
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
-# CHORDS (the whole chord) in its third pitch slot and HALO (a SWARM: thinned as the chord piles up), track 4 the drum
-# machine (a kit: 8 lanes on voices of their own; PRESETS back 13 from its sound: the first kit, however many sounds);
+# CHORDS (the whole chord) in its third pitch slot and HALO (a SWARM: thinned as the chord piles up), track 4 LANES
+# (AIRPORT: 8 synth lanes on the tracks' voices; PRESETS back 13 from its sound: the first set, however many sounds);
 # GLO > MIDI: track 4 and track 1 to BOTH (MIDI out from render, the clock too); then HOME > PERFORM, ENERGY full and
 # BURST held
 # (the pickers come in groups: a quick turn jumps one; one click at a time, 200 ms apart, moves one)

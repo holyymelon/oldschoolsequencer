@@ -50,7 +50,12 @@ static uint8_t held[NHELD], n_held;                     /* the keys held, oldest
 static const uint8_t LANE_POOL[4] = {5, 5, 4, 3};       /* (LANES: the most of the ten its synth lanes' notes ring on, by how far
                                                          *  the load has eased) */
 #define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
+#ifdef RECESS
 #define NVO (LV0 + NLANE)
+#else
+#define NVO LV0                                          /* (OLDSCHOOL: no lanes' voices of their own: a lane's notes are the ten's) */
+static uint8_t hold_v[NLANE];                           /* (a HOLD lane's held voice, of the ten) */
+#endif
 typedef struct {
     /* the keys (KEYV only): main loop writes (the pitch before the strike), render reads */
     volatile uint8_t k_note, k_gate;
@@ -770,6 +775,7 @@ static void run_chip(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, fl
     }
 }
 
+#ifdef RECESS                                           /* (OLDSCHOOL: no drums, RECESS plays them) */
 /* ---- DRUMS: a KIT's note, its drum and how much higher (semitones); an open hat rings longer ---- */
 static const uint8_t KIT_DRUM[12] = {DR_KICK, DR_KICK, DR_SNARE, DR_CLAP, DR_SNARE, DR_TOM, DR_HAT, DR_TOM, DR_HAT, DR_TOM,
                                      DR_HAT, DR_CLAP};
@@ -1072,6 +1078,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     if (drum == DR_80SNARE && v->clock < hold) v->astage = 1u;   /* (the gate still open) */
 #endif
 }
+#endif
 
 #ifdef RECESS
 static float side0[NTRACK][BLK];
@@ -1096,9 +1103,9 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     begin(v, &gate, &target);
     if (vi != KEYV && v->gate_left > 0) v->gate_left -= (int32_t)n;
 #ifndef RECESS
-    if (vi >= LV0 && v->gate_left > 0x40000000) {       /* a HOLD lane: let go when it no longer holds (muted, HOLD off, a drum,
+    if (v->trk >= NTRACK && v->gate_left > 0x40000000) {   /* a HOLD lane: let go when it no longer holds (muted, HOLD off,
                                                          * stopped, LANES gone or muted) */
-        uint32_t l = vi - LV0, k = kit_track();
+        uint32_t l = (v->trk - NTRACK) % NLANE, k = kit_track();
         if (!LANE_HELD(l) || lanes[l].mute || !running || k >= NTRACK || tracks[k].mute) { v->gate_left = 0; midi_t_off(NTRACK + l); }
         else if (v->vel_to > 0.0f) v->vel += (v->vel_to - v->vel) * (float)n * (1.0f / 22050.0f);   /* (its swell: half a second) */
     }
@@ -1151,7 +1158,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
 #else
     switch (engine) {
     case E_FM: run_fm(v, n, q, gate, target, bus[t]); break;
-    case E_DRUMS: run_drums(v, n, q, bus[t]); break;
+    case E_DRUMS: steal(v); v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f; v->fresh = 0; return;   /* (no drums: silent) */
     case E_RESON: run_reson(v, n, q, gate, target, bus[t], sd); break;
     case E_TEXTURE: run_texture(v, n, q, gate, target, bus[t], sd); break;
     case E_CHIP: run_chip(v, n, q, gate, target, bus[t]); break;
@@ -1674,7 +1681,8 @@ static uint32_t take_voice(void)                         /* a free voice; else t
         if (!v->astage && v->gate_left <= 0 && !v->fresh) { if (free_v == NPOOL) free_v = i; continue; }
         on++;
         if (v->gate_left <= 0 && !v->fresh && v->loud < lo) { lo = v->loud; best = i; }
-        if (v->age < oage) { oage = v->age; oldest = i; }
+        if (v->age < oage && v->gate_left <= 0x40000000) { oage = v->age; oldest = i; }   /* (a HOLD lane's drone: not the
+                                                         * oldest to take) */
     }
     if (free_v < NPOOL && on < V_CAP[guard_lvl & 3u]) return free_v;
     return best < NPOOL ? best : oldest < NPOOL ? oldest : free_v < NPOOL ? free_v : 0u;
@@ -1734,15 +1742,34 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     voice_t *v;
     uint32_t i, u;
     const uint8_t *snd;
+#ifndef RECESS
+    uint32_t held = 0;
+#endif
     t %= NSEQ;
     if (pitch > 127u) return;
+#ifndef RECESS
+    if (t >= NTRACK) {                                  /* LANES: a lane's notes are the ten's (no voices of their own) */
+        uint32_t l = (t - NTRACK) % NLANE, hv = hold_v[l];
+        if (lanes[l].snd[S_ENGINE] == E_DRUMS || lanes[l].snd[S_ENGINE] >= E_N) return;   /* (no drums here: an old set's) */
+        if ((lanes[l].dest & LANE_HOLD) && running) {   /* HOLD: one voice, held, gliding on to each note */
+            if (hv < NPOOL && VO[hv].trk == t && (VO[hv].astage || VO[hv].fresh) && VO[hv].gate_left > 0x40000000
+                && VO[hv].eng == lanes[l].snd[S_ENGINE]) {
+                v = &VO[hv];
+                v->note = (uint8_t)pitch; v->slide = 1u; v->cn[0] = (uint8_t)pitch;
+                v->vel_to = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
+                v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
+                played[t] = 1u;
+                voice_count[t] = voice_count[t] + 1u;
+                return;
+            }
+            gate = 0x7FFFFFFF; held = 1u;               /* (from silence: held till it no longer holds) */
+        }
+    }
+#else
     if (t >= NTRACK) {                                  /* a drum lane: its own voice, from the top */
         uint32_t l = t - NTRACK, drum = lanes[l].snd[D_DRUM];
         v = &VO[LV0 + l];
-#ifdef RECESS
         if (!lane_room(v, (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f))) return;
-#endif
-#ifdef RECESS
         if (IS_MUTANT(drum)) mut_roll(l, rcs_ev_step);
         if (IS_NOTES(drum)) {                           /* BASS, VOX: a SLIDE glides on into its note, not again */
             if ((flags & N_SLIDE) && v->astage && !v->pd_on && !v->fresh) {
@@ -1771,33 +1798,10 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
             return;
         }
         v->pd_on = 0;                                   /* (one from the block's top: a waiting one gives way) */
-#else
-        if (lanes[l].snd[S_ENGINE] != E_DRUMS) {        /* LANES: a synth lane */
-            float vl = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
-            if (!(lanes[l].dest & LANE_HOLD) || !running) goto pooled;   /* (a note of its own from the tracks' voices: it rings
-                                                         * on; HOLD stopped, a key: the same) */
-            if (v->trk == t && (v->astage || v->fresh) && v->gate_left > 0x40000000 && v->eng == lanes[l].snd[S_ENGINE]) {
-                v->note = (uint8_t)pitch; v->slide = 1u; v->cn[0] = (uint8_t)pitch; v->vel_to = vl;   /* HOLD: on to its note */
-                v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
-                played[t] = 1u;
-                voice_count[t] = voice_count[t] + 1u;
-                return;
-            }
-            if (v->astage) steal(v);                    /* (from silence: its one voice, held till it no longer holds) */
-            v->pitch = (float)pitch; v->cn[0] = (uint8_t)pitch; v->cnn = 1u; v->vel_to = vl;
-            gate = 0x7FFFFFFF;
-        } else {
-            v->vel_to = 0.0f;
-            if (drum == DR_HAT)                         /* a closed hat cuts the kit's open ones */
-                for (u = 0; u < NLANE; u++) if (lanes[u].snd[D_DRUM] == DR_OHAT && VO[LV0 + u].astage) VO[LV0 + u].choke = 1u;
-        }
-#endif
         v->trk = (uint8_t)t; v->note = (uint8_t)pitch; v->gate_left = gate > 1 ? gate : 1;
         v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
         v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = 0;
-#ifdef RECESS
         v->lkn = (uint8_t)(rcs_ev_step < MAXSTEP ? lock_take(l, rcs_ev_step, v->lkp, v->lkv, 6u) : 0u);
-#endif
         v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
         v->age = ++ages;
         v->fresh = 1u;
@@ -1805,8 +1809,8 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
         voice_count[t] = voice_count[t] + 1u;
         return;
     }
+#endif
 #ifndef RECESS
-pooled:
     snd = TR(t)->snd;
     if (t >= NTRACK) flags |= N_POLY;                   /* (a synth lane's note: a voice of its own) */
     i = t < NTRACK ? main_of[t] : NPOOL;
@@ -1828,7 +1832,11 @@ pooled:
     if (t >= NTRACK) {                                  /* (a synth lane's note: at most LANE_POOL of the ten ring for the lanes,
                                                          * their oldest the one taken: the tracks keep theirs, the FM-1 its time) */
         uint32_t j, nl = 0, old = NPOOL, oa = 0xFFFFFFFFu;
-        for (j = 0; j < NPOOL; j++) if (VO[j].trk >= NTRACK && (VO[j].astage || VO[j].fresh)) { nl++; if (VO[j].age < oa) { oa = VO[j].age; old = j; } }
+        for (j = 0; j < NPOOL; j++)
+            if (VO[j].trk >= NTRACK && (VO[j].astage || VO[j].fresh)) {
+                nl++;
+                if (VO[j].age < oa && VO[j].gate_left <= 0x40000000) { oa = VO[j].age; old = j; }   /* (a drone held, not taken) */
+            }
         i = nl >= LANE_POOL[guard_lvl & 3u] && old < NPOOL ? old : take_voice();
     } else
 #endif
@@ -1845,6 +1853,10 @@ pooled:
     v->age = ++ages;
     v->fresh = 1u;
     v->cn[0] = (uint8_t)pitch; v->cnn = 1u;
+#ifndef RECESS
+    v->vel_to = held ? v->vel : 0.0f;
+    if (held) hold_v[(t - NTRACK) % NLANE] = (uint8_t)i;
+#endif
     played[t] = 1u;
     voice_count[t] = voice_count[t] + 1u;
 }
@@ -1874,7 +1886,7 @@ uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v)   /* (the t
 {
     uint32_t i, n = 0;
     *lane_v = 0;
-    for (i = 0; i < NVO; i++) if (i != KEYV && VO[i].trk == t && VO[i].gate_left > 0) { n++; *note = VO[i].note; if (i >= LV0) *lane_v = 1u; }
+    for (i = 0; i < NVO; i++) if (i != KEYV && VO[i].trk == t && VO[i].gate_left > 0) { n++; *note = VO[i].note; if (VO[i].gate_left > 0x40000000) *lane_v = 1u; }
     return n;
 }
 #endif

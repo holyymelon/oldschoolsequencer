@@ -13,13 +13,18 @@
 
 gen_t gen;
 const char *const STYLE_NAME[GS_N] = {"RANDOM", "AMBIENT", "IDM", "TECHNO", "ACID"};
+#ifdef RECESS
 const char *const PART_NAME[PART_N] = {"KICK", "HAT", "SNARE", "PERC", "KIT", "BASS", "ACID", "LEAD", "PAD", "BELL", "STAB"};
+#else
+const char *const PART_NAME[PART_N] = {"KICK", "HAT", "SNARE", "PERC", "LANES", "BASS", "ACID", "LEAD", "PAD", "BELL", "STAB"};
+#endif
 const char *const FREE_NAME[FREE_N] = {"OFF", "SKIP", "WRITE"};
 const uint8_t ENDLESS_BARS[ENDLESS_N] = {0, 4, 8, 16, 32};
 const uint8_t EVERY_BARS[EVERY_N] = {1, 2, 4, 8, 16, 32};
 char gen_said[40];
 volatile uint32_t gen_n;
 
+#ifdef RECESS
 static const uint8_t PARTS[GS_N][8] = {
     {PART_KICK, PART_HAT, PART_BASS, PART_BELL, PART_SNARE, PART_PAD, PART_LEAD, PART_PERC},   /* (RANDOM: shuffled) */
     {PART_PAD, PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_BELL, PART_PERC, PART_STAB},   /* AMBIENT */
@@ -27,6 +32,15 @@ static const uint8_t PARTS[GS_N][8] = {
     {PART_KICK, PART_HAT, PART_BASS, PART_SNARE, PART_PERC, PART_STAB, PART_PAD, PART_BELL},  /* TECHNO */
     {PART_KICK, PART_HAT, PART_ACID, PART_SNARE, PART_PERC, PART_PAD, PART_BELL, PART_LEAD},  /* ACID */
 };
+#else                                                   /* (OLDSCHOOL: no drums, RECESS plays them; melodic parts only) */
+static const uint8_t PARTS[GS_N][8] = {
+    {PART_BASS, PART_STAB, PART_BELL, PART_PAD, PART_LEAD, PART_ACID, PART_BELL, PART_STAB},   /* (RANDOM: shuffled) */
+    {PART_PAD, PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_BELL, PART_BELL, PART_STAB},   /* AMBIENT (LANES, a pad: its own) */
+    {PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_STAB, PART_BELL, PART_LEAD, PART_PAD},   /* IDM */
+    {PART_BASS, PART_STAB, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_BELL, PART_PAD},   /* TECHNO */
+    {PART_ACID, PART_STAB, PART_PAD, PART_BELL, PART_LEAD, PART_ACID, PART_BELL, PART_PAD},   /* ACID */
+};
+#endif
 
 void gen_defaults(void)
 {
@@ -108,7 +122,13 @@ static void build_part(uint32_t part, uint32_t style)
 {
     int32_t r = (int32_t)(set.key_root % 12u);
     slot_t *s;
+#ifndef RECESS
+    static const uint8_t TO[PART_KIT + 1u] = {PART_BASS, PART_STAB, PART_BELL, PART_BELL, PART_LEAD};   /* (no drums: an old
+                                                         * set's drum part, a melodic one) */
+    if (part <= PART_KIT) part = TO[part];
+#endif
     switch (part) {
+#ifdef RECESS
     case PART_KICK:
         sound(style == GS_TECHNO || style == GS_ACID ? "KICK 909" : "KICK 808", 0, 0);
         sends(0, 8, 0);
@@ -150,6 +170,7 @@ static void build_part(uint32_t part, uint32_t style)
         if (cx(40)) { s = put(KIND_FX, F_RATCHET); kn(s, KIND_FX, 0, rr(2, 3)); kn(s, KIND_FX, 1, 10 + (int32_t)gen.complexity / 5); }
         if (cx(70)) put(KIND_FX, F_HUMAN);
         break;
+#endif
     case PART_BASS:
         sound(style == GS_AMBIENT ? "SUB" : "FM BASS", "BASS", style == GS_IDM ? "WOBBLE" : 0);
         sends(10, style == GS_AMBIENT ? 40 : 5, 0);
@@ -215,6 +236,7 @@ static void build_part(uint32_t part, uint32_t style)
     }
 }
 
+#ifdef RECESS
 /* ---- the drum machine: each lane by its drum ---- */
 static void build_lane(uint32_t l, uint32_t style, uint32_t order)
 {
@@ -273,6 +295,21 @@ static void build_kit(uint32_t style)                   /* every lane: the kick,
         }
     for (i = 0; i < NLANE; i++) build_lane(ord[i], style, i);
 }
+#else
+static void build_kit(uint32_t style)                   /* LANES: each lane emptied, then rolled by its sound, as HOME > DICE
+                                                         * does; IDM: some their own length */
+{
+    uint32_t l, k;
+    for (l = 0; l < NLANE; l++)                         /* (first every lane emptied: the pool's slots back) */
+        for (k = 0; k < NSLOT; k++) slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX,
+                                              k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
+    for (l = 0; l < NLANE; l++) {
+        lanes[l].mute = 0; lanes[l].div = 1u;
+        lanes[l].len = (uint8_t)(style == GS_IDM && l >= 2u && cx(35) ? rr(11, 15) : 16);
+        lane_dice(l, 1u | (cx(50) ? 4u : 0u), gen.complexity / 2u);
+    }
+}
+#endif
 
 #ifndef RECESS
 static void ambient_lanes(void);
@@ -309,10 +346,6 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
     }
 #endif
     if (t % NTRACK == kit_track() && mask == (B_SOUND | B_RH | B_PI | B_FX)) {   /* the drum machine: its lanes */
-#ifndef RECESS
-        for (k = 0; k < NLANE && !LANE_SYNTH(k); k++) {}
-        if (k < NLANE) kit_load(t % NTRACK, set.spare[1] < kit_count() ? set.spare[1] : 0u);   /* (synth lanes: drums again, the kit's) */
-#endif
         build_kit(style);
         gen.part[t % NTRACK] = PART_KIT;
         return;
@@ -455,34 +488,21 @@ void gen_write(uint32_t t)                              /* new steps, in the key
 
 #ifndef RECESS
 /* ---- LANES: HOME > DICE (a lane rolled), its AUTO DICE, and GENERATE's AMBIENT lanes ----
- * A roll writes a lane's steps by what plays on it: a drum by its kind (a kick on the beats, a snare on 2 and 4, hats
- * the 8ths...); a synth lane by its sound: a pad a few long notes, a bell or a pluck sparse short ones, a HOLD lane a
- * few glides; all in the LANES track's KEY (else the key). WILD: further from the habit (strays, chances). Its
+ * A roll writes a lane's steps by what plays on it (no drums: RECESS plays them): a pad a few long notes, a bell or a
+ * pluck sparse short ones, a HOLD lane a few glides; all in the LANES track's KEY (else the key). WILD: further from the habit (strays, chances). Its
  * modules' knobs and FX rolled as the module DICE does (a lane with no FX gets one). Its locks are never touched */
-enum { LK_DRUM, LK_PAD, LK_BELL, LK_DRONE };
+enum { LK_PAD, LK_BELL, LK_DRONE };
 const uint8_t AUTO_BARS[AUTO_N] = {0, 4, 8, 16, 32, 64};
 static uint32_t lane_kind(uint32_t l)
 {
     const uint8_t *s = lanes[l % NLANE].snd;
     uint32_t e = s[S_ENGINE];
-    if (e == E_DRUMS) return LK_DRUM;
     if (lanes[l % NLANE].dest & LANE_HOLD) return LK_DRONE;
     if (e == E_TEXTURE) return LK_PAD;
     if (e == E_RESON) return s[R_EXCITER] == RX_BOW || s[R_EXCITER] == RX_BREATH ? LK_PAD : LK_BELL;
     if (e == E_CHIP) return LK_BELL;
     if (e == E_FM) return s[F_AA] > 30u ? LK_PAD : LK_BELL;
     return s[A_AA] > 30u || (s[A_AS] > 60u && s[A_AR] > 60u) ? LK_PAD : LK_BELL;   /* (ANALOG, SWARM, WAVETABLE: by the amp's envelope) */
-}
-static uint32_t drum_pc(uint32_t d, uint32_t b)        /* a drum's chance (%) of a hit at the bar's 16th b */
-{
-    switch (d) {
-    case DR_KICK: return b == 0u ? 100u : b % 4u == 0u ? 75u : b % 2u == 0u ? 10u : 5u;
-    case DR_SNARE: case DR_CLAP: return b == 4u || b == 12u ? 95u : 6u;
-    case DR_HAT: return b % 2u == 0u ? 85u : 30u;
-    case DR_OHAT: return b % 4u == 2u ? 70u : 3u;
-    case DR_CYMBAL: return b == 0u ? 70u : 2u;
-    default: return b % 2u ? 20u : b % 4u == 2u ? 15u : 8u;   /* (toms, rim, cowbell, blips, metal: off the beat) */
-    }
 }
 static uint32_t lane_pcs(void)                          /* the notes a synth lane is written in */
 {
@@ -504,18 +524,6 @@ static void lane_steps(uint32_t l, uint32_t wild)
     for (s = 0; s < MAXSTEP; s++) {
         ln->note[s] = REST; ln->vel[s] = 100u; ln->gate[s] = 4u; ln->flags[s] = 0; ln->miss[s] = 0; ln->late[s] = 0;
         ln->lockc[s] = 0; ln->lockd[s] = 0;
-    }
-    if (k == LK_DRUM) {
-        for (s = 0; s < len; s++) {
-            uint32_t b = s % 16u, pc = drum_pc(ln->snd[D_DRUM], b);
-            pc += (100u - pc) * wild / 300u;            /* (WILD: strays) */
-            if (urnd() % 100u >= pc) continue;
-            ln->note[s] = 48u; ln->gate[s] = 4u;
-            ln->vel[s] = (uint8_t)((b % 4u == 0u ? 105u : b % 2u == 0u ? 85u : 65u) + urnd() % 13u - 6u);
-            if (wild > 50u && urnd() % 100u < (wild - 50u) / 2u) ln->miss[s] = (uint8_t)(20u + urnd() % 40u);
-        }
-        if (ln->note[0] > 127u && drum_pc(ln->snd[D_DRUM], 0) >= 70u) { ln->note[0] = 48u; ln->vel[0] = 105u; }
-        return;
     }
     lo = k == LK_DRONE ? 36u : k == LK_PAD ? 48u : 60u;
     n = k == LK_DRONE ? 2u + rn(2) : k == LK_PAD ? 1u + rn(2) : 2u + rn(3);

@@ -78,6 +78,18 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
         const kscene_t *ka = &kscenes[a - scenes], *kb = &kscenes[b - scenes];
         for (t = 0; t < NLANE; t++) {
             lanes[t].mute = f <= 50u ? ka->mute[t] : kb->mute[t];
+#ifndef RECESS
+            {                                           /* (a lane's sound: its own engine's lists; a scene kept with another
+                                                         *  engine leaves it as it is) */
+                uint32_t e = lanes[t].snd[S_ENGINE] % E_N;
+                if (ka->snd[t][S_ENGINE] != e || kb->snd[t][S_ENGINE] != e) continue;
+                for (k = 1; k < KSND; k++)
+                    lanes[t].snd[k] = k == S_PRESET || sound_param(e, k)->fmt == SF_LIST || sound_param(e, k)->fmt == SF_ONOFF
+                                    ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])
+                                    : (uint8_t)((ka->snd[t][k] * (100u - f) + kb->snd[t][k] * f + 50u) / 100u);
+                continue;
+            }
+#endif
             for (k = 1; k < KSND; k++)                  /* (the engine stays DRUMS) */
 #ifdef RECESS
                 lanes[t].snd[k] = k == D_DRUM || k == S_PRESET || drum_param(f <= 50u ? ka->snd[t][D_DRUM] : kb->snd[t][D_DRUM], k)->fmt == SF_LIST

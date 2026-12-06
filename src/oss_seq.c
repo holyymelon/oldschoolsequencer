@@ -1961,6 +1961,19 @@ int seq_load(void)
             }
         for (i = 0; i < NKIT; i++) if (kit_own[i] != 0xFFu) kit_slot[i].type = ty[i];
     }
+#ifndef RECESS
+    for (t = 0; t < NTRACK; t++) {                      /* (no drums: an old set's drum tracks and lanes a plain synth, muted; their
+                                                         *  steps kept. RECESS plays the drums) */
+        if (tracks[t].snd[S_ENGINE] == E_DRUMS) { sound_engine(tracks[t].snd, E_ANALOG); tracks[t].snd[S_PRESET] = 0; tracks[t].mute = 1; }
+        for (i = 0; i < NSCENE; i++) if (scenes[i].snd[t][S_ENGINE] == E_DRUMS) { copy(scenes[i].snd[t], tracks[t].snd, NS); scenes[i].mute[t] = 1; }
+        if (other_snd[t][S_ENGINE] == E_DRUMS) other_how[t] = OH_NONE;
+    }
+    for (t = 0; t < NLANE; t++)
+        if (lanes[t].snd[S_ENGINE] == E_DRUMS) {
+            sound_engine(lanes[t].snd, E_ANALOG); lanes[t].snd[S_PRESET] = 0; lanes[t].mute = 1; lanes[t].dest &= 3u;
+            for (i = 0; i < NSCENE; i++) kscenes[i].mute[t] = 1;
+        }
+#endif
     if (!keys) scale_convert();
     seq_preview();
     return 0;
@@ -2012,6 +2025,9 @@ int mine_load(uint32_t s, uint8_t *snd)
     if (n != (int)sizeof(bank9_t) && n != (int)sizeof(bank10_t)) return -1;
     if (tb.m9.mine.used[s % MPER] != MINE_USED || !sound_ok(tb.m9.mine.snd[s % MPER])) return -1;
     for (i = 0; i < NS; i++) snd[i] = tb.m9.mine.snd[s % MPER][i];
+#ifndef RECESS
+    if (snd[S_ENGINE] == E_DRUMS) sound_engine(snd, E_ANALOG);   /* (a drum kept before: no drums here) */
+#endif
     snd[S_PRESET] = (uint8_t)(64u + s);
     return 0;
 }
@@ -2064,8 +2080,13 @@ static void write_notes(uint32_t t, const uint8_t *notes, uint32_t n)
     for (s = 0; s < n; s++) tracks[t].note[s] = notes[s];
 }
 
-/* the tracks' first sounds: a bass, a pluck, a lead, an FM bell, a kick, a snare, a hat, a pad */
+#ifdef RECESS
 static const char *const FIRST_SOUND[8] = {"BASS", "PLUCK", "LEAD", "BELL", "KICK 909", "SNARE", "CLOSED HAT", "PAD"};
+#else
+/* the tracks' first sounds: a bass, a pluck, a lead, an FM bell, a kalimba, an electric piano, strings, a pad (no drums:
+ * RECESS plays them) */
+static const char *const FIRST_SOUND[8] = {"BASS", "PLUCK", "LEAD", "BELL", "KALIMBA", "E.PIANO", "STRINGS", "PAD"};
+#endif
 
 #ifndef RECESS
 static const uint8_t BASS[16] = {48, REST, 51, REST, 48, REST, 53, REST, 46, REST, 51, REST, 48, REST, 55, 53};
@@ -2109,20 +2130,18 @@ int kit_load(uint32_t t, uint32_t k)
     for (l = 0; l < NLANE; l++) {                       /* the kit's sounds (each lane's mix too) */
         uint8_t q[NS];
         kit_sound(k, l, q);
+#ifdef RECESS
         q[S_ENGINE] = E_DRUMS;
+#endif
         for (s = 0; s < NS; s++) lanes[l].snd[s] = q[s];
     }
-    if (!kit_used()) {                                  /* a first beat: each lane its STEPS; kick, snare, hats */
+    if (!kit_used()) {                                  /* first: each lane its STEPS (OLDSCHOOL: a few notes, rolled by its
+                                                         * sound, as HOME > DICE does) */
         for (l = 0; l < NLANE; l++) {
-            track_t *tr = TR(NTRACK + l);
             slot_type(NTRACK + l, KIND_RH, 0, R_STEPS);
-#ifdef RECESS
-            (void)tr; continue;                         /* (RECESS: the steps, empty, yours to write) */
+#ifndef RECESS
+            lane_dice(l, 1u, 0u);
 #endif
-            for (s = 0; s < 16u; s++) {
-                int on = l == 0u ? s % 4u == 0u : l == 1u ? s % 8u == 4u : l == 3u ? s % 4u == 2u : 0;
-                if (on) { tr->note[s] = 48u; tr->vel[s] = (uint8_t)(l == 3u ? 90u : 110u); tr->gate[s] = 4u; }
-            }
         }
     }
     set.spare[1] = (uint8_t)k;

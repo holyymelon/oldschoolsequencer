@@ -985,11 +985,11 @@ static void paint_lanes(void)
     header("HOME > LANES");
     pagedots(14, HP_N, page);
     if (k >= NTRACK || k >= ntr()) {
-        say_wrap(4, 30, "NO LANES YET. LANES: 8 LANES ON ONE TRACK, EACH A DRUM OR A SYNTH, EACH ITS OWN STEPS, LENGTH AND "
+        say_wrap(4, 30, "NO LANES YET. LANES: 8 LANES ON ONE TRACK, EACH ITS OWN SOUND, STEPS, LENGTH AND "
                         "SPEED: LOOPS DRIFTING IN AND OUT OF PHASE.", C1, 38);
         num(cat(b, "PRESETS: LANES ON TRACK "), sel + 1u, 0);
         say(4, 100, b, C0);
-        say_wrap(4, 116, "(OR GENERATE: AMBIENT. ON A TRACK'S ENV, PRESETS PAST THE SOUNDS: A KIT)", C1, 38);
+        say_wrap(4, 116, "(OR GENERATE: AMBIENT. ON A TRACK'S ENV, PRESETS PAST THE SOUNDS: A SET OF 8)", C1, 38);
         footer(F, 2);
         return;
     }
@@ -1070,9 +1070,9 @@ static void paint_dice(void)
     uint32_t l, m = (DICE_WHAT & 2u ? 0u : 1u) | (DICE_WHAT & 4u ? 0u : 2u);
     header("HOME > DICE");
     pagedots(14, HP_N, page);
-    say_wrap(4, 26, "A BLACK KEY ROLLS ITS LANE BY WHAT PLAYS ON IT: A KICK ON THE BEATS, A PAD A FEW LONG NOTES, A BELL "
-                    "SPARSE ONES, A HOLD LANE A FEW GLIDES, IN THE KEY. THE SOUND STAYS. PRESETS RIGHT: AGAIN; LEFT: BACK. "
-                    "EVERY: A LANE ROLLS ITSELF.", C1, 38);
+    say_wrap(4, 26, "A BLACK KEY ROLLS ITS LANE BY WHAT PLAYS ON IT: A PAD A FEW LONG NOTES, A BELL OR A PLUCK SPARSE "
+                    "ONES, A HOLD LANE A FEW GLIDES, IN THE KEY. THE SOUND STAYS. PRESETS RIGHT: AGAIN; LEFT: BACK. EVERY: "
+                    "A LANE ROLLS ITSELF.", C1, 38);
     if (kit_track() < NTRACK) {
         l = lane % NLANE;
         cat(cat(num(cat(b, "LANE "), l + 1u, 0), " "), drum_of(l, nm));
@@ -1565,7 +1565,6 @@ static void paint_key(void)
     uint32_t t = key_trk(), lock = trk_lock[t] % KY_N, pcs = lock_pcs(t), key = pcs_of(key_now, mood_now), r2, m2, i, w0, pulled = 0, notes = 0;
     char h[40], vals[4][12], b[64], *p;
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    int drums = tracks[t].snd[S_ENGINE] == E_DRUMS && !on_kit();
     p = num(cat(h, "FX > TRACK "), t + 1u, 0);
     cat(p, on_kit() ? " > KEY (LANES)" : " > KEY");
     header(h);
@@ -1574,8 +1573,7 @@ static void paint_key(void)
     say_wrap(4, 44, "AFTER THE FX, EVERY NOTE OF THE TRACK INTO ITS KEY, AS THE KEY WALKS. SPICE: OFF THE BEAT, A NOTE "
                     "OUTSIDE MAY STAY.", C1, 38);
     p = cat(b, "INTO ");
-    if (drums) cat(b, "A DRUM TRACK: NEVER PULLED INTO A KEY");
-    else if (lock == KY_FREE) cat(b, "FREE: AS THE MODULES GIVE THEM");
+    if (lock == KY_FREE) cat(b, "FREE: AS THE MODULES GIVE THEM");
     else if (lock == KY_CHORD) {
         p = cat(p, "THE CHORD NOW:");
         for (i = 0; i < 12u; i++) if (chord_mask >> i & 1u) p = cat(cat(p, " "), ROOT_NAME[i]);
@@ -1588,7 +1586,6 @@ static void paint_key(void)
     for (i = 0; i < 12u; i++) {                         /* the notes: in it (lit), the key's (framed), neither (faint) */
         int32_t x = 12 + (int32_t)i * 18;
         uint32_t in = pcs ? pcs >> i & 1u : 1u, k = key >> i & 1u;
-        if (drums) in = 0;
         if (in) box(x, 100, 16, 18, C0); else frame(x, 100, 16, 18, k ? C1 : C2);
         if (i == key_now % 12u) box(x, 120, 16, 2, C0);
         say(x + (ROOT_NAME[i][1] ? 2 : 5), 106, ROOT_NAME[i], in ? C3 : k ? C1 : C2);
@@ -2768,7 +2765,7 @@ static void paint_midi(void)
 #ifdef RECESS
     say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS AND VOX ON NOTES' CHANNEL.", C1, 38);
 #else
-    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. LANES: DRUMS AS GENERAL MIDI.", C1, 38);
+    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. LANES: ON THEIR TRACK'S.", C1, 38);
 #endif
     for (t = 0; t < n; t++) {
         int32_t y = 64 + (int32_t)t * 11;
@@ -3331,7 +3328,7 @@ static void ensure_steps(uint32_t t)                    /* written steps must pl
     uint32_t k;
     int i;
     for (k = 0; k < NRH; k++) if (slot_of(t, KIND_RH, k)->type == R_STEPS) return;
-    if ((i = slot_add(t, KIND_RH)) < 0) { toast(t >= NTRACK ? "THE KIT'S MODULES ARE ALL IN USE" : "NO EMPTY RHYTHM SLOT"); return; }
+    if ((i = slot_add(t, KIND_RH)) < 0) { toast(t >= NTRACK ? "THE LANES' MODULES ARE ALL IN USE" : "NO EMPTY RHYTHM SLOT"); return; }
     slot_type(t, KIND_RH, (uint32_t)i, R_STEPS);
     slot_of(t, KIND_RH, (uint32_t)i)->link = L_OR;
 }
@@ -3961,15 +3958,19 @@ static void knob(uint32_t k, int32_t arg)
         }
 #endif
         v = clampi((int32_t)tr->snd[i] + arg, 0, sound_param(e, i)->hi);
+#ifdef RECESS
         if (on_kit() && i == D_DRUM && v == DR_KIT) v = clampi(v + (arg > 0 ? 1 : -1), 0, DR_N - 1);   /* (a lane: one drum, never KIT) */
         if (on_kit() && i == D_DRUM && v == DR_KIT) v = (int32_t)tr->snd[i];
+#else
+        if (i == S_ENGINE && v == E_DRUMS) v = clampi(v + (arg > 0 ? 1 : -1), 0, E_N - 1);   /* (no drums: RECESS plays them) */
+        if (i == S_ENGINE && v == E_DRUMS) v = (int32_t)tr->snd[i];
+#endif
         if (i == S_ENGINE && on_kit()) {
 #ifndef RECESS
-            if ((uint32_t)v != tr->snd[S_ENGINE]) {     /* LANES: the lane's engine (DRUMS: the kit's drum for it again) */
+            if ((uint32_t)v != tr->snd[S_ENGINE]) {     /* LANES: the lane's engine */
                 char tt[40], b[16];
                 voice_lane_off(lane % NLANE);
-                if ((uint32_t)v == E_DRUMS) kit_sound(set.spare[1] < kit_count() ? set.spare[1] : 0u, lane % NLANE, tr->snd);
-                else sound_engine(tr->snd, (uint32_t)v);
+                sound_engine(tr->snd, (uint32_t)v);
                 tr->snd[S_PRESET] = 0; page = 0;
                 cat(cat(num(cat(tt, "LANE "), lane % NLANE + 1u, 0), ": "), sound_value((uint32_t)v, S_ENGINE, (uint8_t)v, b));
                 toast(tt);
@@ -4005,8 +4006,12 @@ static void knob(uint32_t k, int32_t arg)
                 if (midi_cfg.link != was) { link_reset(); if (midi_cfg.link == 2u) set.clock = 0; }   /* (a follower: the link's clock) */
             } else if (k == 1u) midi_cfg.nudge = (int8_t)clampi(midi_cfg.nudge + arg, -20, 20);
         } else if (page == GP_MIDI) {
-            if (k == 0u) {                              /* (the drum machine's track: the drums' channel) */
+            if (k == 0u) {                              /* (RECESS: the drums' channel) */
+#ifdef RECESS
                 uint8_t *c = sel == kit_track() ? &midi_cfg.drums : &midi_cfg.ch[sel % NTRACK];
+#else
+                uint8_t *c = &midi_cfg.ch[sel % NTRACK];
+#endif
                 *c = (uint8_t)clampi((int32_t)*c + arg, 0, 15);
             } else if (k == 1u) tracks[sel % NTRACK].dest = (uint8_t)clampi((int32_t)(tracks[sel % NTRACK].dest & 3u) + arg, 0, DEST_N - 1);
             else if (k == 2u) midi_cfg.clock_out = arg > 0;
@@ -4188,7 +4193,7 @@ static void mod_dice(int32_t arg)
         if (r < 0) { full++; continue; }
         made += (uint32_t)r; n++; one = slot_index(kind, idx);
     }
-    if (!n) { toast("THE KIT'S MODULES ARE ALL IN USE"); return; }
+    if (!n) { toast("THE LANES' MODULES ARE ALL IN USE"); return; }
     mdh_n = mdh_at + 1u;                                /* (rolled from here: what was ahead goes) */
     if (mdh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8((uint8_t *)mdh[i], (const uint8_t *)mdh[i + 1u], sizeof mdh[0]); mdh_n = 8u; }
     mdh_take(mdh[mdh_n]);
@@ -4264,7 +4269,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             uint8_t *snd = lanes[lane % NLANE].snd, tmp[NS];
             uint32_t pv = snd[S_PRESET], cur, i, k, n0 = 0, of = 0, step, tries;
             char *q;
-            cur = pv >= 1u && pv <= np ? sound_pos(pv - 1u) : arg > 0 ? np - 1u : 0u;
+            cur = sound_valid(pv) ? sound_pos(pv - 1u) : arg > 0 ? np - 1u : 0u;
             for (step = 0; step < (uint32_t)(arg < 0 ? -arg : arg); step++)
                 for (tries = 0; tries < np; tries++) {
                     cur = wrap((int32_t)cur + (arg > 0 ? 1 : -1), np);
@@ -4290,7 +4295,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             int32_t nx = clampi((int32_t)set.spare[1] + arg, 0, (int32_t)nk);
 #endif
             if ((uint32_t)nx >= nk) { kit_park(); cat(num(cat(b, "NO LANES: TRACK "), sel + 1u, 0), " AS IT WAS"); }
-            else { kit_load(sel, (uint32_t)nx); cat(cat(b, "KIT: "), kit_name((uint32_t)nx)); }
+            else { kit_load(sel, (uint32_t)nx); cat(cat(b, "LANES: "), kit_name((uint32_t)nx)); }
         } else if (picking) {                           /* SAVE held: the slots, PRESETS picks one */
             pick_slot = wrap((int32_t)pick_slot + arg, NMINE);
             dirty = 1u;
@@ -4308,16 +4313,16 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             uint32_t nm = 0, mi[NMINE], pv = snd[S_PRESET], cur, nx, k, all;
             for (k = 0; k < NMINE; k++) if (mine_used(k)) mi[nm++] = k;
             all = np + nm + nk;
-            if (pv >= 1u && pv <= np) cur = sound_pos(pv - 1u);
+            if (sound_valid(pv)) cur = sound_pos(pv - 1u);
             else if (pv >= 64u && pv < 64u + NMINE) { for (cur = np, k = 0; k < nm && mi[k] < pv - 64u; k++) cur++; }
             else cur = all - 1u;                        /* (none yet: the first, or the last) */
-            nx = (uint32_t)wrap((int32_t)cur + ((pv >= 1u && pv <= np) || (pv >= 64u && pv < 64u + NMINE) || arg < 0 ? arg : arg - 1), all);
+            nx = (uint32_t)wrap((int32_t)cur + ((sound_valid(pv)) || (pv >= 64u && pv < 64u + NMINE) || arg < 0 ? arg : arg - 1), all);
             if (nx >= np + nm) {                        /* past the sounds: the kits (the drum machine comes to this track) */
                 uint32_t was = kit_track(), kk = nx - np - nm;
                 kit_load(sel, kk);
                 choose_lane(lane);
-                if (was < NTRACK && was != sel) cat(num(cat(cat(cat(b, "KIT: "), kit_name(kk)), ", MOVED FROM TRACK "), was + 1u, 0), "");
-                else cat(cat(b, "KIT: "), kit_name(kk));
+                if (was < NTRACK && was != sel) cat(num(cat(cat(cat(b, "LANES: "), kit_name(kk)), ", MOVED FROM TRACK "), was + 1u, 0), "");
+                else cat(cat(b, "LANES: "), kit_name(kk));
             } else if (nx >= np) {                      /* one of yours (and its OTHER, if it has one) */
                 if (mine_load(mi[nx - np], snd) == 0) {
                     preset_label(snd[S_PRESET], cat(b, "YOURS: "));
@@ -4361,7 +4366,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             char b[40];
             sel_used = 1u;
             if (!slot_of(ed(), kind, idx)->type) { toast("NOTHING HERE TO COPY"); break; }
-            if (j == -2) { toast("THE KIT'S MODULES ARE ALL IN USE"); break; }
+            if (j == -2) { toast("THE LANES' MODULES ARE ALL IN USE"); break; }
             if (j < 0) { cat(cat(cat(b, "NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); break; }
             num(cat(cat(cat(b, "COPIED TO "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0);
             toast(b);
@@ -4391,7 +4396,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         }
         if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
             int r = slot_type(ed(), kind, idx, (uint32_t)ty);
-            if (r < 0) { char b[48]; cat(num(cat(b, "THE KIT'S "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
+            if (r < 0) { char b[48]; cat(num(cat(b, "THE LANES' "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
             else if (r > 0) toast("ALL TWELVE NOTES: THE TRACK'S KEY IS FREE");
             page = 0;
         }
@@ -4451,7 +4456,7 @@ static void encoder(uint32_t id, int32_t arg)
         if (on_kit()) {                                 /* the drum machine: to the next lane */
             uint32_t l2 = (uint32_t)wrap((int32_t)lane + (arg < 0 ? -1 : 1), NLANE);
             if (!slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO COPY");
-            else if ((j = slot_copy(ed(), kind, idx, NTRACK + l2)) == -2) toast("THE KIT'S MODULES ARE ALL IN USE");
+            else if ((j = slot_copy(ed(), kind, idx, NTRACK + l2)) == -2) toast("THE LANES' MODULES ARE ALL IN USE");
             else if (j < 0) { q = num(cat(b, "LANE "), l2 + 1u, 0); cat(cat(cat(q, " HAS NO EMPTY "), KIND_LABEL[kind]), " SLOT"); toast(b); }
             else { q = num(cat(b, "COPIED TO LANE "), l2 + 1u, 0); num(cat(cat(cat(q, ", "), KIND_LABEL[kind]), " "), (uint32_t)j + 1u, 0); toast(b); }
         }

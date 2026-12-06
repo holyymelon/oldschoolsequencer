@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Key scripts for run.py beyond screens.py's: KIT_HEAVY, the drum machine with four busy lanes."""
+"""Key scripts for run.py beyond screens.py's: KIT_HEAVY, LANES with four busy lanes."""
 from screens import *  # noqa: F401,F403
 
 
@@ -18,10 +18,11 @@ RFXPOS = {"RATCHET": 14, "ECHO": 15, "GRACE": 16, "STRUM": 17, "GHOSTS": 18, "HU
 
 
 def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
-    """the demo, track 4 the drum machine; lanes 1-4 each 4 more steps and four FX modules; PLAY (at ~77 s)"""
+    """the demo, track 4 LANES (AIRPORT: synth lanes, no drums); lanes 1-4 each 4 more steps and four FX modules;
+    PLAY (at ~77 s)"""
     s = S(1200)
     s.enc(1, 3)                       # track 4
-    s.press(ENV); s.enc(6, -13)       # a kit there (back past the first sound: the kits)
+    s.press(ENV); s.enc(6, -13)       # a set of 8 there (back past the first sound: the sets)
     s.press(SEQ)
     for lane in range(nlanes):
         if lane:

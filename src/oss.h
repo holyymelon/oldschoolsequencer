@@ -108,6 +108,7 @@ const spage_t *lane_pages(uint32_t *n);                 /* a drum lane's sound, 
 const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *buf);
 void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first sound, its sends and level kept */
 uint32_t sound_npresets(void);
+uint32_t sound_valid(uint32_t pv);                      /* a sound's PRESET one of the factory sounds PRESETS goes through */
 const char *sound_preset_name(uint32_t i);
 void sound_preset(uint8_t *snd, uint32_t i);            /* a factory sound */
 void sound_init(void);                                  /* (which knobs are lists, per engine: MORPH switches them halfway) */

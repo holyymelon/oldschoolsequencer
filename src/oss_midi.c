@@ -3,7 +3,8 @@
  *
  *   a track      its notes on its channel (GLO > MIDI; track 1 on channel 1, and so on), as they play: velocity, an
  *                accent at 127, its gate as the note's length, a slide tied over (the next note on before this one off)
- *   the drums    each lane its General MIDI drum (LANE_GM: kick 36, snare 38 ...) on the drum machine's channel (10)
+ *   LANES        OLDSCHOOL: each lane's notes on the LANES track's channel. RECESS: each lane its General MIDI drum
+ *                (LANE_GM: kick 36, snare 38 ...) on the drums' channel (10)
  *   the clock    on its own clock, with CLOCK OUT: 24 a quarter, START with PLAY, STOP with stop (following USB, none)
  *
  * render() sends through fm1-dock's midi_out, on the block the note falls in (over USB and Bluetooth MIDI as the
@@ -34,10 +35,11 @@ uint32_t midi_ch(uint32_t t)
     if (t >= NTRACK && IS_NOTES(lanes[t - NTRACK].snd[D_DRUM])) return midi_cfg.ch[1] & 15u;   /* (BASS, VOX: their notes) */
 #endif
 #ifndef RECESS
-    if (t >= NTRACK && LANE_SYNTH(t - NTRACK)) return kit_track() < NTRACK ? midi_cfg.ch[kit_track()] & 15u : 0u;   /* (LANES: a
-                                                         * synth lane's notes, on the LANES track's channel) */
-#endif
+    if (t >= NTRACK) return kit_track() < NTRACK ? midi_cfg.ch[kit_track()] & 15u : 0u;   /* (LANES: its notes, on the LANES
+                                                         * track's channel; no drums) */
+#else
     if (t >= NTRACK || t == kit_track()) return midi_cfg.drums & 15u;
+#endif
     return midi_cfg.ch[t] & 15u;
 }
 
