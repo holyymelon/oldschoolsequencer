@@ -40,7 +40,7 @@ Where it stood (worst 2-4 s window of strict blocks; "before": the build before 
 | the drum machine, 4 lanes x RATCHET ECHO GRACE GHOSTS, with the demo (KIT_HEAVY) | 172-185 %, ~50 overruns a second | up to 90 %, none |
 | HOME > GENERATE, 8 tracks, COMPLEX 100, DENSITY 70: IDM / TECHNO / ACID / RANDOM | | 86-95 (2b5c962) / 88-99 / 86-98 / 81-95 %, 0-1 overruns in 18 s |
 | the same, AMBIENT (swarms, resonators, textures) | 95-106 %, 11 overruns | 89-111 %, 2 overruns in 20 s (2b5c962: the guard sooner) |
-| the same, AMBIENT as LANES (8 synth lanes' loops, a HOLD drone, a pad; GEN_AMBIENT) | 95-119 %, 605 overruns in 30 s (a21c9ec: six engines, the flash cache missing 30 % of the time) | 79-99 %, none in 30 s (30d688d: three engines; swarms of 3 or 5; the lanes' notes on 5 of the ten at most, 4 and 3 as the load eases) |
+| the same, AMBIENT as LANES (8 synth lanes' loops, a HOLD drone, a pad; GEN_AMBIENT) | 95-119 %, 605 overruns in 30 s (a21c9ec: six engines, the flash cache missing 30 % of the time) | 79-99 %, none in 30 s (30d688d: three engines; swarms of 3 or 5; the lanes' notes on 5 of the ten at most, 4 and 3 as the load eases); 76-92 %, none in 42 s (fc6bc4c: no drums, the HOLD drone one of the ten) |
 | the same, IDM with ENDLESS every 4 bars | | 86-100 %, 1 overrun |
 | STRESS (HARMONY, ECHO, CHORDS on a SWARM, the kit, MIDI out, ENERGY full, BURST held) | | 99-113 %, a few overruns |
 | RECESS: all 16 lanes busy (RECESS_BUSY: 74 hits a bar, `recess.fwsc`) | | 80-84 %, none in 20 s (bdf63ca) |

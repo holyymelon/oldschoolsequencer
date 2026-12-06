@@ -22,7 +22,8 @@ def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
     PLAY (at ~77 s)"""
     s = S(1200)
     s.enc(1, 3)                       # track 4
-    s.press(ENV); s.enc(6, -13)       # a set of 8 there (back past the first sound: the sets)
+    s.press(ENV); s.enc(6, -10)       # a set of 8 there (back past the first sound: the last set)
+    s.down(SEL); s.enc(6, -9); s.up(SEL)   # (SEL + PRESETS: the first, AIRPORT)
     s.press(SEQ)
     for lane in range(nlanes):
         if lane:

@@ -44,6 +44,9 @@ DEMO_MS = 500
 RUN = DEMO + press(1100, PLAY)
 TRACK2 = RUN + ["800:e1:1"]                              # ALGORITHM: track 2
 LONG = 8000                                             # (the modulators' pictures: 7 seconds of them)
+# track 4 LANES, AIRPORT: ENV, PRESETS back 10 from its sound (BELL): past the first sound, the last set; SEL +
+# PRESETS back: the first set (on LANES, PRESETS alone changes the chosen lane's sound)
+LANES_ON = ["800:e1:3"] + press(900, ENV) + ["1100:e6:-10", f"1200:{SEL}", "1250:e6:-9", f"1350:{SEL}^"]
 SHOTS = [
     ("HOME", RUN),
     ("SEQ", RUN + press(900, SEQ)),
@@ -98,16 +101,16 @@ SHOTS = [
     ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
-    ("LANES, SEQ", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)),
-    ("LANES, A LANE", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, SEQ)
-     + [f"1450:{SEL}", "1500:e6:2", f"1560:{SEL}^"]
-     + press(1700, EDIT)),
-    ("LANES, HOME", RUN + ["800:e1:3"] + press(900, ENV) + ["1100:e6:-13"] + press(1300, HOME)),
+    ("LANES, SEQ", RUN + LANES_ON + press(1500, SEQ)),
+    ("LANES, A LANE", RUN + LANES_ON + press(1500, SEQ)
+     + [f"1650:{SEL}", "1700:e6:2", f"1760:{SEL}^"]
+     + press(1900, EDIT)),
+    ("LANES, HOME", RUN + LANES_ON + press(1500, HOME)),
 ]
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3
 # CHORDS (the whole chord) in its third pitch slot and HALO (a SWARM: thinned as the chord piles up), track 4 LANES
-# (AIRPORT: 8 synth lanes on the tracks' voices; PRESETS back 13 from its sound: the first set, however many sounds);
+# (AIRPORT: 8 synth lanes on the tracks' voices; PRESETS back 10 from its sound: the last set; SEL + PRESETS: the first);
 # GLO > MIDI: track 4 and track 1 to BOTH (MIDI out from render, the clock too); then HOME > PERFORM, ENERGY full and
 # BURST held
 # (the pickers come in groups: a quick turn jumps one; one click at a time, 200 ms apart, moves one)
@@ -115,7 +118,7 @@ def clicks(t, e, n): return [f"{t + 200 * i}:e{e}:{1 if n > 0 else -1}" for i in
 STRESS = DEMO + later(press(300, FX) + press(500, BLACK[2]) + clicks(700, 6, 8) + ["2400:e2:4"]   # HARMONY
                       + ["2600:e1:1"] + press(2800, BLACK[2]) + clicks(3000, 6, 19)              # ECHO
                       + ["6900:e1:1"] + press(7100, EDIT) + press(7300, BLACK[7]) + clicks(7500, 6, 13) + ["10200:e4:4"]   # CHORDS
-                      + press(10250, ENV) + ["10300:e6:18"] + ["10800:e1:1", "11000:e6:-13"]   # (a turn's clicks
+                      + press(10250, ENV) + ["10300:e6:18"] + ["10800:e1:1", "11000:e6:-10", f"11150:{SEL}", "11200:e6:-9", f"11300:{SEL}^"]   # (a turn's clicks
                       + press(11500, GLO) + press(11600, GLO) + ["11700:e3:2", "11900:e1:-3", "12100:e3:2"]   # come in over
                       + press(12300, HOME) + press(12500, HOME) + ["12700:e2:100"] + press(13300, PLAY) + hold(13500, WHITE[6]), 900)   # time)
 STRESS_MS = 21500
