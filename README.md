@@ -216,8 +216,8 @@ track as it is (lit); with none kept, the key and the shared effects come from t
 bars) builds one track again every so many bars while playing, in turn, so the piece keeps changing.
 
 **AMBIENT** builds otherwise: **LANES** on the first track not kept, as 8 loops (bells, pads, a voice, a texture,
-one a HOLD drone), each one or a few notes of the key, each its own odd length (7, 9, 11 ... 31 steps) at a slow
-divider, so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next (a chord every four
+one a HOLD drone; resonators, swarms and a texture only: more engines at once and the FM-1's flash cache runs out
+of time), each one or a few notes of the key, each its own odd length (7, 9, 11 ... 31 steps) at a slow divider, so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next (a chord every four
 bars, held to the next, moving); the rest left empty. ENDLESS rebuilds those two only.
 
 **HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
@@ -242,7 +242,8 @@ stack of modules.
 - **A synth lane**: ENGINE turned from DRUMS: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE or CHIP, with that
   engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind (never a drum;
   SEL + PRESETS: the kits). Its steps are notes (NOTE, and a LENGTH of up to 5 steps on the second page). Each note
-  takes a voice of its own from the tracks' ten, so a long release rings on under the next. Its notes are pulled into
+  takes a voice of its own from the tracks' ten, so a long release rings on under the next (five at most for the
+  lanes: a sixth takes the oldest, so the tracks keep theirs and the FM-1 its time). Its notes are pulled into
   the LANES track's **KEY** (FX, the black key after FX 4, when a synth lane is chosen); drums never are. MIDI: on the
   LANES track's channel, as notes. With a synth lane chosen the keys play it, as notes (REC: into its steps).
 - **HOLD** (SEQ's lane page, in MUTE's place; a synth lane's): the lane's one voice held while it plays, each step

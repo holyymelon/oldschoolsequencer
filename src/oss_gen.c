@@ -288,7 +288,7 @@ static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chor
     tracks[T].mute = 0; tracks[T].len = 4u; tracks[T].div = (uint8_t)div_code(13);   /* (a step a bar) */
     trk_lock[T] = KY_KEY;
     sound("HALO", "HOVER", "HALO");                     /* (a swarm: as the lanes' pads, no fourth engine) */
-    if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 1u;   /* (5 oscillators a note) */
+    if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 0u;   /* (3 oscillators a note: three notes start together) */
     sends(30, 110, 60);
     if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
     s = euclid(1, 4, 0); feel(s, XR_LENGTH, 7);          /* (a chord every 4 bars, 400%: held to the next) */

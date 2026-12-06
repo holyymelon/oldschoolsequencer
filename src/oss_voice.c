@@ -47,7 +47,8 @@ static uint8_t held[NHELD], n_held;                     /* the keys held, oldest
 #define NPOOL 10u
 #endif
 #define KEYV NPOOL                                       /* the keys' voice */
-#define LANE_POOL 5u                                     /* (LANES: the most of the ten its synth lanes' notes ring on) */
+static const uint8_t LANE_POOL[4] = {5, 5, 4, 3};       /* (LANES: the most of the ten its synth lanes' notes ring on, by how far
+                                                         *  the load has eased) */
 #define LV0 (NPOOL + 1u)                                 /* the lanes' voices: LV0 + lane */
 #define NVO (LV0 + NLANE)
 typedef struct {
@@ -1828,7 +1829,7 @@ pooled:
                                                          * their oldest the one taken: the tracks keep theirs, the FM-1 its time) */
         uint32_t j, nl = 0, old = NPOOL, oa = 0xFFFFFFFFu;
         for (j = 0; j < NPOOL; j++) if (VO[j].trk >= NTRACK && (VO[j].astage || VO[j].fresh)) { nl++; if (VO[j].age < oa) { oa = VO[j].age; old = j; } }
-        i = nl >= LANE_POOL && old < NPOOL ? old : take_voice();
+        i = nl >= LANE_POOL[guard_lvl & 3u] && old < NPOOL ? old : take_voice();
     } else
 #endif
     if (flags & N_POLY || i >= NPOOL || VO[i].trk != t) i = take_voice();
