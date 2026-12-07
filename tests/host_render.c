@@ -3809,6 +3809,118 @@ static uint32_t pcs_heard(uint32_t from_pass_hs)        /* the notes hs holds, a
 static void choose(uint32_t t) { home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, (int32_t)t); }
 
 
+/* ---- a chord lane: CHORDS WRITTEN (the track's own steps, each a chord's root), its TYPE, THE CHORD, GENERATE's ---- */
+static uint32_t chord_at_step(uint32_t t, uint32_t st)  /* the chord now while track t plays its step st (root << 16 | mask) */
+{
+    uint32_t i;
+    for (i = 0; i < 4000u && pos[t] != st; i++) run_ms(5, 0);
+    run_ms(300, 0);
+    return (uint32_t)chord_root << 16 | chord_mask;
+}
+#define PCS3(a, b, c) (1u << (a) | 1u << (b) | 1u << (c))
+static void written_test(void)
+{
+    slot_t *w, *f;
+    uint32_t c, k, t, st, n, lead, bad;
+    uint8_t deg[8];
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    seq_plain(); free_keys();
+    set.ntracks = 4; set.tempo = 120; set.key_root = 0; set.mood = 1;   /* (C major) */
+    for (t = 0; t < 4u; t++) { clear_track(t); tracks[t].mute = 0; tracks[t].dest = DEST_VOICE; }
+    slot_add(0, KIND_RH); slot_type(0, KIND_RH, 0, R_EUCLID);   /* track 1: a fixed progression (I V VI IV) */
+    slot_add(0, KIND_PI); slot_type(0, KIND_PI, 0, P_CHORDS);
+    slot_add(1, KIND_RH); slot_type(1, KIND_RH, 0, R_STEPS);    /* track 2: the chord lane, a bar a step */
+    slot_add(1, KIND_PI); slot_type(1, KIND_PI, 0, P_CHORDS);
+    w = &tracks[1].pi[0];
+    slot_set(w, KIND_PI, 0, PG_WRITTEN); slot_set(w, KIND_PI, 2, 4);   /* (TONES: ALL) */
+    tracks[1].len = 4; tracks[1].div = (uint8_t)div_code(13);
+    tracks[1].note[0] = 48; tracks[1].note[1] = 57; tracks[1].note[3] = 55;   /* C, A, (rest), G */
+    for (st = 0; st < 4u; st++) tracks[1].gate[st] = 16;
+    btn(HB_BTN_PLAY);
+    c = chord_at_step(1, 0);
+    CHECK(c == (0u << 16 | PCS3(0, 4, 7)), "WRITTEN, a C: C major (%05X)", c);
+    c = chord_at_step(1, 1);
+    CHECK(c == (9u << 16 | PCS3(9, 0, 4)), "an A: A minor, the key's own (%05X)", c);
+    c = chord_at_step(1, 2);
+    CHECK(c == (9u << 16 | PCS3(9, 0, 4)), "a rest: A minor held (%05X)", c);
+    c = chord_at_step(1, 3);
+    CHECK(c == (7u << 16 | PCS3(7, 11, 2)), "a G: G major; before track 1's own I V VI IV (%05X)", c);
+    btn(HB_BTN_PLAY);
+    tracks[1].note[2] = 58;                             /* A#: outside C major */
+    btn(HB_BTN_PLAY);
+    c = chord_at_step(1, 2);
+    CHECK(c == (10u << 16 | PCS3(10, 2, 5)), "an A#, outside the key: its own major, borrowed (%05X)", c);
+    n = chords_prog(1, w, deg, &k);
+    CHECK(n == 4u && deg[0] == 1u && deg[1] == 6u && deg[2] == 16u + 10u && deg[3] == 5u && k == 2u, "its progression shown: I VI A# V, the third now (%u: %u %u %u %u, %u)",
+          n, deg[0], deg[1], deg[2], deg[3], k);
+    slot_set(w, KIND_PI, 5, CT_SEVENTHS);
+    c = chord_at_step(1, 2);
+    CHECK(c == (10u << 16 | PCS3(10, 2, 5) | 1u << 8), "SEVENTHS, the A#: A# seventh, its G# (%05X)", c);
+    c = chord_at_step(1, 0);
+    CHECK(c == (0u << 16 | PCS3(0, 4, 7) | 1u << 11), "SEVENTHS, the C: C major seventh (%05X)", c);
+    slot_set(w, KIND_PI, 5, CT_SUS4);
+    c = chord_at_step(1, 0);
+    CHECK(c == (0u << 16 | PCS3(0, 5, 7)), "SUS 4: C F G (%05X)", c);
+    slot_set(w, KIND_PI, 5, CT_SUS2);
+    c = chord_at_step(1, 0);
+    CHECK(c == (0u << 16 | PCS3(0, 2, 7)), "SUS 2: C D G (%05X)", c);
+    slot_set(w, KIND_PI, 5, CT_ADD9);
+    c = chord_at_step(1, 0);
+    CHECK(c == (0u << 16 | PCS3(0, 4, 7) | 1u << 2), "ADD 9: C E G D (%05X)", c);
+    btn(HB_BTN_PLAY);
+    choose(1); shot("chords-written");
+
+    /* what it plays: the chord (ALL, as TYPE makes it); THE CHORD on another track plays the chord now */
+    slot_set(w, KIND_PI, 5, CT_TRIADS);
+    for (st = 0; st < 4u; st++) tracks[1].note[st] = 57;   /* (A minor, every bar) */
+    tracks[1].len = 1; tracks[1].div = 1;
+    listen(1);
+    c = pcs_heard(0);
+    CHECK(c == PCS3(9, 0, 4), "it plays it: A C E (%03X)", c);
+    slot_set(w, KIND_PI, 5, CT_SEVENTHS);
+    listen(1);
+    c = pcs_heard(0);
+    CHECK(c == (PCS3(9, 0, 4) | 1u << 7), "SEVENTHS, ALL: A C E G (%03X)", c);
+    slot_set(w, KIND_PI, 5, CT_TRIADS);
+    slot_add(2, KIND_RH); slot_type(2, KIND_RH, 0, R_EUCLID); slot_set(&tracks[2].rh[0], KIND_RH, 0, 16);
+    slot_add(2, KIND_PI); slot_type(2, KIND_PI, 0, P_CHORDS);
+    f = &tracks[2].pi[0];
+    slot_set(f, KIND_PI, 0, PG_THECHORD); slot_set(f, KIND_PI, 2, 4);
+    listen(2);
+    c = pcs_heard(0);
+    CHECK(c == PCS3(9, 0, 4), "track 3, THE CHORD: the chord lane's, A minor (%03X)", c);
+    tracks[1].note[0] = 53;                             /* (an F major lane now) */
+    for (st = 1; st < 4u; st++) tracks[1].note[st] = 53;
+    run_ms(600, 0);
+    listen(2);
+    c = pcs_heard(0);
+    CHECK(c == PCS3(5, 9, 0) && chord_root == 5u, "it follows: F major (%03X)", c);
+    btn(HB_BTN_PLAY);
+
+    /* GENERATE: the pad a chord lane, 4 or 8 chords a bar each; the stabs and a second pad follow it */
+    gen.style = GS_TECHNO; gen.complexity = 50; gen.lock = 0; set.ntracks = 8;
+    gen_build_all();
+    for (t = 0, lead = NTRACK, bad = 0; t < 8u; t++)
+        for (k = 0; k < NPI; k++) {
+            const slot_t *s = &tracks[t].pi[k];
+            if (s->type != P_CHORDS) continue;
+            if (slot_get(s, KIND_PI, 0) == PG_WRITTEN) { if (lead == NTRACK) lead = t; else bad++; }
+            else bad += slot_get(s, KIND_PI, 0) != PG_THECHORD;
+        }
+    CHECK(lead == 2u && !bad, "TECHNO: track 3's pad the chord lane, every other CHORDS on THE CHORD (%u, %u)", lead, bad);
+    if (lead < NTRACK) {
+        for (st = 0, n = 0; st < MAXSTEP; st++) n += tracks[lead].note[st] <= 127u;
+        CHECK((n == 4u || n == 8u) && track_len(lead) == n && tracks[lead].div == div_code(13), "its steps: %u chords, a bar each", n);
+    }
+    gen.style = GS_AMBIENT;
+    gen_build_all();
+    for (t = 0, lead = NTRACK; t < 8u; t++) if (tracks[t].pi[0].type == P_CHORDS && slot_get(&tracks[t].pi[0], KIND_PI, 0) == PG_WRITTEN) lead = t;
+    CHECK(lead == 1u && tracks[1].div == div_code(15) && trk_lock[kit_track() % NTRACK] == KY_CHORD,
+          "AMBIENT: the drone pad the chord lane, two bars a chord; LANES' KEY: THE CHORD (%u)", lead);
+    hush();
+}
+
 /* ---- small things: a step at a time, the pickers in groups, undo for every one-track change, a track copied,
  * the tempo tapped, a track soloed ---- */
 static void qol_test(void)
@@ -5251,6 +5363,7 @@ int main(int argc, char **argv)
 
     lanes_test();                                       /* (after the WAV's last: its own sounds) */
     drift_test();
+    written_test();
     snprintf(wavpath, sizeof wavpath, "%s/oldschool.wav", outdir);
     f = fopen(wavpath, "wb");
     if (f) {

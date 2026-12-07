@@ -533,7 +533,7 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         break;
     }
     case P_CHORDS: case P_TONNETZ: {
-        int32_t ch[4], j, sev = slot_get(s, KIND_PI, 2) == 5;
+        int32_t ch[4], j, sev = chords_four(s);
         uint16_t lit = 0;
         chord_now(t, s, ch);
         for (j = 0; j < 4; j++) if (j < 3 || sev) lit = (uint16_t)(lit | 1u << (((ch[j] % 12) + 12) % 12));
@@ -566,9 +566,10 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
             cat(cat(b, "MOVES "), b2);
             say(x, y, b, ink(0, C1));
         } else {                                        /* the progression, and the chord on a keyboard */
-            uint8_t deg[4];
+            uint8_t deg[8];
             static const char *const RN[8] = {"", "I", "II", "III", "IV", "V", "VI", "VII"};
-            uint32_t now, n = chords_prog(s, deg, &now), kw = 0;
+            uint32_t now, n = chords_prog(t, s, deg, &now), kw = 0;
+            int32_t bw = n > 6u ? 28 : 36;              /* (WRITTEN: up to 8, narrower) */
             int32_t kx = x, ky = y + 22, kh = h - 22, wk = w / 15, p0 = (ch[0] / 12) * 12, j2;
             {   /* the chord's notes, by name */
                 char *q = b;
@@ -578,9 +579,10 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
                 tag(x + w, y + 4, b, C0);
             }
             for (i = 0; i < n; i++) {
-                int32_t bx = x + (int32_t)i * 36;
-                if (i == now) { box(bx, y, 32, 14, C0); say(bx + 16 - width(RN[deg[i] % 8u]) / 2, y + 4, RN[deg[i] % 8u], C3); }
-                else { frame(bx, y, 32, 14, ink(0, C1)); say(bx + 16 - width(RN[deg[i] % 8u]) / 2, y + 4, RN[deg[i] % 8u], ink(0, C1)); }
+                int32_t bx = x + (int32_t)i * bw;
+                const char *rn = deg[i] >= 16u ? ROOT_NAME[(key_now + deg[i] - 16u) % 12u] : RN[deg[i] % 8u];   /* (borrowed: its name) */
+                if (i == now) { box(bx, y, bw - 4, 14, C0); say(bx + (bw - 4) / 2 - width(rn) / 2, y + 4, rn, C3); }
+                else { frame(bx, y, bw - 4, 14, ink(0, C1)); say(bx + (bw - 4) / 2 - width(rn) / 2, y + 4, rn, ink(0, C1)); }
             }
             for (j2 = 0; j2 < 15; j2++) {               /* two octaves of white keys from the chord's octave */
                 static const uint8_t WK[7] = {0, 2, 4, 5, 7, 9, 11};

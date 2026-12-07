@@ -117,6 +117,40 @@ static slot_t *range(uint32_t type, int32_t lo, int32_t hi)   /* a pitch module 
 }
 static void in_key(void) { put(KIND_FX, F_SCALE); }     /* (its ROOT and SCALE: the key's) */
 
+/* ---- a chord lane: the track's own steps a progression (CHORDS: WRITTEN), each a chord's root, a step of DIVIDER div
+ * (its place on the knob) each; 4 or 8 chords, two of these, in turn. COMPLEX: one borrowed, its own major (bVII, bVI,
+ * bIII: the ones outside the key) ---- */
+static const uint8_t PROG4[10][4] = {{1, 5, 6, 4}, {1, 4, 5, 1}, {6, 4, 1, 5}, {1, 6, 4, 5}, {2, 5, 1, 1}, {1, 4, 1, 5},
+                                     {1, 5, 4, 5}, {1, 3, 4, 4}, {1, 4, 6, 5}, {6, 5, 4, 5}};
+static void write_prog(uint32_t div)
+{
+    track_t *tr = &tracks[T % NTRACK];
+    uint16_t mk = key_mask();
+    uint8_t dg[12];
+    uint32_t m = 0, i, n = rn(2) ? 8u : 4u, a = rn(10), b = (a + 1u + rn(9)) % 10u;
+    for (i = 0; i < 12u; i++) if (mk >> i & 1u) dg[m++] = (uint8_t)i;
+    if (!m) { dg[0] = 0; m = 1; }
+    if (MASK & B_RH) { tr->len = (uint8_t)n; tr->div = (uint8_t)div_code(div); }
+    if (!(MASK & B_PI)) return;
+    for (i = 0; i < MAXSTEP; i++) {
+        tr->note[i] = REST; tr->vel[i] = 100u; tr->gate[i] = 16u; tr->flags[i] = 0;
+        tr->miss[i] = 0; tr->late[i] = 0; tr->lockc[i] = 0; tr->lockd[i] = 0;
+    }
+    for (i = 0; i < n; i++) {
+        uint32_t d = (uint32_t)(i < 4u ? PROG4[a][i] : PROG4[b][i - 4u]) - 1u;
+        tr->note[i] = (uint8_t)(48u + (key_now + dg[d % m]) % 12u);
+        tr->vel[i] = (uint8_t)(80u + rn(20));
+    }
+    if (cx(55)) {
+        static const uint8_t BOR[3] = {10, 8, 3};
+        uint32_t k, r0 = rn(3);
+        for (k = 0; k < 3u; k++) {
+            uint32_t r = BOR[(r0 + k) % 3u];
+            if (!(mk >> r & 1u)) { tr->note[1u + rn(n - 1u)] = (uint8_t)(48u + (key_now + r) % 12u); break; }
+        }
+    }
+}
+
 /* ---- the parts ---- */
 static void build_part(uint32_t part, uint32_t style)
 {
@@ -207,9 +241,11 @@ static void build_part(uint32_t part, uint32_t style)
     case PART_PAD:
         if (style == GS_AMBIENT) sound("HALO", "GLASS PAD", "HOVER"); else sound("PAD", style == GS_IDM ? "GLASS" : 0, 0);
         sends(30, 100, 60);
-        s = euclid(rr(1, 2), 16, 0); feel(s, XR_LENGTH, 7);
+        put(KIND_RH, R_STEPS);                          /* a chord lane: its steps the progression, a bar each, the whole chord */
+        write_prog(13);
         s = put(KIND_PI, P_CHORDS);
-        kn(s, KIND_PI, 0, rr(0, 7)); kn(s, KIND_PI, 1, rr(1, 2)); kn(s, KIND_PI, 2, rr(0, 3)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
+        kn(s, KIND_PI, 0, PG_WRITTEN); kn(s, KIND_PI, 2, 4); kn(s, KIND_PI, 3, rr(0, 2)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
+        kn(s, KIND_PI, 5, cx(45) ? (rn(2) ? CT_SEVENTHS : CT_ADD9) : CT_TRIADS);
         if (cx(60)) { s = put(KIND_FX, F_STRUM); }
         break;
     case PART_BELL:
@@ -231,7 +267,8 @@ static void build_part(uint32_t part, uint32_t style)
         break;
     }
     if (cx(80)) {                                       /* the strange end: it changes itself as it goes */
-        uint32_t m = part <= PART_KIT ? F_ERODE : rn(2) ? F_MUTATE : F_WARP;
+        uint32_t m = part <= PART_KIT ? F_ERODE : rn(2) && part != PART_PAD ? F_MUTATE : F_WARP;   /* (a chord lane's chords
+                                                         * as written: the others follow them) */
         put(KIND_FX, m);
     }
 }
@@ -322,18 +359,36 @@ static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chor
     for (k = 0; k < NPI; k++) slot_type(T, KIND_PI, k, 0);
     for (k = 0; k < NFX; k++) slot_type(T, KIND_FX, k, 0);
     if (!(tracks[T].dest & 3u)) tracks[T].dest = DEST_VOICE;
-    tracks[T].mute = 0; tracks[T].len = 4u; tracks[T].div = (uint8_t)div_code(13);   /* (a step a bar) */
+    tracks[T].mute = 0;
     trk_lock[T] = KY_KEY;
     sound("HALO", "HOVER", "HALO");                     /* (a swarm: as the lanes' pads, no fourth engine) */
     if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 0u;   /* (3 oscillators a note: three notes start together) */
     sends(30, 110, 60);
     if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
-    s = euclid(1, 4, 0); feel(s, XR_LENGTH, 7);          /* (a chord every 4 bars, 400%: held to the next) */
+    put(KIND_RH, R_STEPS);                              /* a chord lane: 4 or 8 chords, two bars each, held to the next */
+    write_prog(15);
     s = put(KIND_PI, P_CHORDS);
-    kn(s, KIND_PI, 0, rr(0, 7)); kn(s, KIND_PI, 1, rr(1, 2)); kn(s, KIND_PI, 2, rr(0, 3)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
+    kn(s, KIND_PI, 0, PG_WRITTEN); kn(s, KIND_PI, 2, 4); kn(s, KIND_PI, 4, 3 + rr(0, 1));
+    kn(s, KIND_PI, 5, rn(3) == 0u ? CT_TRIADS : rn(2) ? CT_SUS2 : CT_ADD9);
     if (cx(60)) put(KIND_FX, F_TIDES);
 }
 #endif
+/* one chord lane: the first track whose CHORDS is WRITTEN leads; every CHORDS just built on another (a second pad, the
+ * stabs) follows it: THE CHORD (a second pad a note of it at a time, as the stabs: the voices are ten) */
+static void follow_written(uint32_t built)
+{
+    uint32_t t, i, lead = NTRACK, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks;
+    for (t = 0; t < n && lead == NTRACK; t++)
+        for (i = 0; i < NPI; i++) if (tracks[t].pi[i].type == P_CHORDS && slot_get(&tracks[t].pi[i], KIND_PI, 0) == PG_WRITTEN) lead = t;
+    if (lead == NTRACK) return;
+    for (t = 0; t < n; t++)
+        if (t != lead && built >> t & 1u)
+            for (i = 0; i < NPI; i++)
+                if (tracks[t].pi[i].type == P_CHORDS) {
+                    slot_set(&tracks[t].pi[i], KIND_PI, 0, PG_THECHORD);
+                    if (slot_get(&tracks[t].pi[i], KIND_PI, 2) >= 4) slot_set(&tracks[t].pi[i], KIND_PI, 2, rr(0, 3));
+                }
+}
 static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 {
     uint32_t k;
@@ -357,7 +412,8 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
     if (mask == (B_SOUND | B_RH | B_PI | B_FX)) {
         if (!(tracks[T].dest & 3u)) tracks[T].dest = DEST_VOICE;   /* (MIDI stays MIDI) */
         tracks[T].mute = 0;
-        if (tracks[T].len < 1u || tracks[T].len > 32u) tracks[T].len = 16u;
+        if (tracks[T].len < 1u || tracks[T].len > 32u || tracks[T].div != 1u) tracks[T].len = 16u;
+        tracks[T].div = 1u;                             /* (a chord lane's slow DIVIDER: not for the part after it) */
         gen.part[T] = (uint8_t)part;
         trk_lock[T] = KY_KEY;                           /* (a part from new: in the key) */
     }
@@ -401,7 +457,10 @@ void gen_build_all(void)
         else for (t = 0; t < n && lt == NTRACK; t++) if (!(gen.lock >> t & 1u)) lt = t;
         if (lt < NTRACK && !(gen.lock >> lt & 1u)) { if (kit_track() != lt) kit_load(lt, 0); build(lt, PART_KIT, style, B_SOUND | B_RH | B_PI | B_FX); }
         for (t = 0; t < n && pt == NTRACK; t++) if (t != lt && !(gen.lock >> t & 1u)) pt = t;
-        if (pt < NTRACK) build(pt, PART_PAD, style, B_SOUND | B_RH | B_PI | B_FX);
+        if (pt < NTRACK) {
+            build(pt, PART_PAD, style, B_SOUND | B_RH | B_PI | B_FX);
+            if (lt < NTRACK && !(gen.lock >> lt & 1u)) trk_lock[lt] = KY_CHORD;   /* (the LANES on the pad's chords) */
+        }
         for (t = 0; t < n; t++)
             if (t != lt && t != pt && !(gen.lock >> t & 1u)) {   /* (empty: no modules, no steps) */
                 seq_clear_track(t);
@@ -414,6 +473,7 @@ void gen_build_all(void)
     }
 #endif
     for (t = 0; t < n; t++) if (!(gen.lock >> t & 1u)) build(t, parts[t], style_of(t), B_SOUND | B_RH | B_PI | B_FX);
+    follow_written(~(uint32_t)gen.lock);
     seq_preview();
     gen_n = gen_n + 1u;
 }
@@ -421,6 +481,7 @@ void gen_build_all(void)
 void gen_build(uint32_t t)
 {
     build(t, gen_part(t), style_of(t), B_SOUND | B_RH | B_PI | B_FX);
+    follow_written(1u << (t % NTRACK));
     seq_preview();
 }
 

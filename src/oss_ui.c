@@ -975,14 +975,14 @@ static void lane_row(uint32_t l, int32_t y, int32_t ch)   /* a lane: its 32 step
         if (running && pos[t] == st) box(x, y + ch + 1, 6, 1, C0);   /* the playhead */
     }
 }
-static char *drift_name(int32_t d, char *b)             /* DRIFT: "+0.05 %" .. "-10 %", "0 %" */
+static char *drift_name(int32_t d, char *b)             /* DRIFT: "+0.05%" .. "-10%", "0%" */
 {
     uint32_t m = drift_pct(d), f = m % 20u * 5u;         /* (1/20 %: its whole and its hundredths) */
     char *p = b;
     if (d) *p++ = d < 0 ? '-' : '+';
     p = num(p, m / 20u, 0);
     if (f) { *p++ = '.'; *p++ = (char)('0' + f / 10u); if (f % 10u) *p++ = (char)('0' + f % 10u); }
-    return cat(p, " %");
+    return cat(p, "%");
 }
 static void paint_lanes(void)
 {

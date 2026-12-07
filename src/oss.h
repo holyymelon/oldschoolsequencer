@@ -333,7 +333,12 @@ uint32_t turing_value(uint32_t reg, uint32_t len);      /* a TURING register as 
 uint32_t maps_level(const slot_t *s, uint32_t inst, uint32_t st);   /* MAPS: a drum's level at a step, 0..255 */
 uint32_t bytes_value(const slot_t *s, uint32_t t);      /* BYTES: the formula at time t, 0..255 */
 void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs);   /* CHORDS, TONNETZ: root, third, fifth, seventh now */
-uint32_t chords_prog(const slot_t *s, uint8_t *deg, uint32_t *now);   /* CHORDS: its degrees (1-7), which plays now */
+uint32_t chords_prog(uint32_t t, const slot_t *s, uint8_t *deg, uint32_t *now);   /* CHORDS: its degrees (1-7; a WRITTEN
+                                                         * root outside the key: 16 + its note above the key's), which now */
+enum { PG_WRITTEN = 8, PG_THECHORD = 9 };               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
+                                                         * chord lane), the chord now */
+enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
+int chords_four(const slot_t *s);                       /* CHORDS: a fourth note in its chord (SEVENTHS, ADD 9, TONES SEVENTHS) */
 #define ST_ACCENT 1u
 #define ST_SLIDE 2u
 

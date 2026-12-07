@@ -115,7 +115,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | TURING | a loop of random notes LENGTH long, LOCK how likely they stay |
 | DRUNK | each note a step or two from the last, between LOW and HIGH |
 | FOLLOW, CANON, REPLY | another track's notes: now, later, or a while back, moved by an interval |
-| CHORDS | a progression in the key (I V VI IV and seven more), a chord every few bars: root, third, fifth, in turn, or the whole chord |
+| CHORDS | a progression in the key (I V VI IV and seven more), a chord every few bars: root, third, fifth, in turn, or the whole chord. **WRITTEN**: a chord lane, the track's own steps the progression, each note a chord's root (the key's own chord; outside the key: its major, borrowed), a rest holding the last, at the track's DIVIDER (16: a chord a bar). **THE CHORD**: the chord now, whatever makes it. **TYPE**: TRIADS, SEVENTHS, SUS 2, SUS 4, ADD 9 (ALL plays the chord as TYPE makes it) |
 | TONNETZ | chords moving one note at a time (Riemann's P, L, R) |
 | MARKOV | learns from the notes you wrote what comes after what; HEAT from the likeliest to any |
 | SHADOW | the notes you played on the keys, a bar or more ago |
@@ -211,16 +211,20 @@ longer). A set saved with drums loads with each drum track and lane a plain synt
 **HOME > GENERATE** builds tracks from the modules, in a **STYLE**: RANDOM, AMBIENT, IDM, TECHNO or ACID. Each track
 gets a melodic part by its place (TECHNO: bass, stabs, pad, bells, lead, stabs, bells, pad; ACID: a 303 line first
 and sixth; IDM starts with bells; no drums: RECESS plays them), a sound for that part, rhythm and
-pitch modules, FX (SCALE keeps the notes in the key), and its sends. **COMPLEX** sets how many modules and how
+pitch modules, FX (SCALE keeps the notes in the key), and its sends. The first **pad is a chord lane**: its steps
+4 or 8 chords, a bar each (CHORDS: WRITTEN, the whole chord; COMPLEX: sevenths or added ninths, and now and then a
+borrowed chord), and every other CHORDS built (the stabs, a second pad) plays THE CHORD, so they all move together.
+**COMPLEX** sets how many modules and how
 strange (high: links, MUTATE, WARP, ERODE); **DENSITY** how many notes. **SEL** builds. The black keys **keep** a
 track as it is (lit); with none kept, the key and the shared effects come from the style too. **ENDLESS** (4-32
 bars) builds one track again every so many bars while playing, in turn, so the piece keeps changing.
 
 **AMBIENT** builds otherwise: **LANES** on the first track not kept, as 8 loops (bells, pads, a voice, a texture,
 one a HOLD drone; resonators, swarms and a texture only: more engines at once and the FM-1's flash cache runs out
-of time), each one or a few notes of the key, each its own odd length (7, 9, 11 ... 31 steps) at a slow divider and its own
-DRIFT (0.1 to 1 %, slow or fast: a few cents off, as tape), so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next (a chord every four
-bars, held to the next, moving); the rest left empty. ENDLESS rebuilds those two only.
+of time), each one or a few notes, pulled into the chord now (the LANES track's KEY: THE CHORD), each its own odd length
+(7, 9, 11 ... 31 steps) at a slow divider and its own
+DRIFT (0.1 to 1 %, slow or fast: a few cents off, as tape), so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next, the chord lane (4 or 8 chords,
+two bars each, held to the next: triads, SUS 2 or ADD 9); the rest left empty. ENDLESS rebuilds those two only.
 
 **HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
 
@@ -321,7 +325,8 @@ key's notes, not semitones, so every change lands. New tracks start on THE KEY; 
 saved before it play FREE, as they did. Scenes keep each track's KEY.
 
 **The chord now** (what THE CHORD, VOICE, BASSIST, SCALE and HARMONY's THE CHORD follow): a LISTEN's, if one has a
-chord; else the first CHORDS or TONNETZ; else the key's own first chord. **LISTEN** takes it from the keys on its
+chord; else a chord lane's (the first CHORDS on WRITTEN); else the first CHORDS or TONNETZ; else the key's own first
+chord. **LISTEN** takes it from the keys on its
 track (one key: its chord in the key; two or more: the likeliest chord they make, sevenths and suspensions too), from
 MIDI on its CHANNEL (those notes only set the chord; other channels play as before), or from the tracks (the last two
 beats' notes; a new chord only when it's clear). It stays till you play a new one, and is saved with the set.
