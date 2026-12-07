@@ -3883,6 +3883,24 @@ static void written_test(void)
     c = pcs_heard(0);
     CHECK(c == (PCS3(9, 0, 4) | 1u << 7), "SEVENTHS, ALL: A C E G (%03X)", c);
     slot_set(w, KIND_PI, 5, CT_TRIADS);
+    {                                                   /* SWARM's VOICES: CHORD, the chord on one voice */
+        uint32_t nt, lv, nv[2];
+        sound_preset(tracks[1].snd, sound_preset_of("HALO"));
+        tracks[1].len = 4; tracks[1].div = (uint8_t)div_code(13);   /* (a chord a bar, held) */
+        for (k = 0; k < 2u; k++) {
+            tracks[1].snd[W_VOICES] = (uint8_t)(k ? 3u : 1u);
+            if (running) btn(HB_BTN_PLAY);
+            hush(); btn(HB_BTN_PLAY); run_ms(800, 0);
+            nv[k] = voice_held_of(1, &nt, &lv);
+            btn(HB_BTN_PLAY);
+        }
+        CHECK(nv[0] == 3u && nv[1] == 1u, "SWARM, VOICES 5: the chord on 3 voices; CHORD: on 1 (%u, %u)", nv[0], nv[1]);
+        listen(1);
+        btn(HB_BTN_PLAY);
+        CHECK(pcs_heard(0) == PCS3(9, 0, 4), "and every note of it given (MIDI, the screens) (%03X)", pcs_heard(0));
+        sound_preset(tracks[1].snd, sound_preset_of("PAD"));
+        tracks[1].len = 1; tracks[1].div = 1;
+    }
     slot_add(2, KIND_RH); slot_type(2, KIND_RH, 0, R_EUCLID); slot_set(&tracks[2].rh[0], KIND_RH, 0, 16);
     slot_add(2, KIND_PI); slot_type(2, KIND_PI, 0, P_CHORDS);
     f = &tracks[2].pi[0];

@@ -224,7 +224,7 @@ one a HOLD drone; resonators, swarms and a texture only: more engines at once an
 of time), each one or a few notes, pulled into the chord now (the LANES track's KEY: THE CHORD), each its own odd length
 (7, 9, 11 ... 31 steps) at a slow divider and its own
 DRIFT (0.1 to 1 %, slow or fast: a few cents off, as tape), so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next, the chord lane (4 or 8 chords,
-two bars each, held to the next: triads, SUS 2 or ADD 9); the rest left empty. ENDLESS rebuilds those two only.
+two bars each, held to the next: triads, SUS 2 or ADD 9; a SWARM on VOICES CHORD, so each chord is one voice); the rest left empty. ENDLESS rebuilds those two only.
 
 **HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
 
@@ -422,7 +422,7 @@ ENV again or SELECT turns the page. ENGINE (the first knob) changes the engine.
 | --- | --- |
 | ANALOG | two oscillators (saw, square, triangle, sine; SHAPE: a square's width, the others folded; TUNE, DETUNE, SYNC), a sub an octave down and noise, a filter (low 12 or 24 dB, high, band) with DRIVE and KEYBOARD, a filter and an amp envelope, LFO 1 to the pitch and cutoff, LFO 2 to the loudness, the shapes and the mix |
 | FM | four sine operators in 8 algorithms (drawn as a diagram), FEEDBACK, BRIGHT and TOUCH (how hard they modulate, and with velocity), each operator's ratio, fine tune, level and decay, an amp envelope, vibrato, SWEEP (the brightness moving) and BLOOM (it comes in slowly) |
-| SWARM | OSC 1 up to 7 times (VOICES 3, 5, 7), DETUNE apart, WIDTH spread left and right (each side its own filter), MOTION: the spread breathing; then ANALOG's filter, envelopes and LFOs (LFO 2 moves the spread). 28 oscillators in all: when many swarm notes sound, the quietest drop to 5, then 3, faded, so it never breaks up |
+| SWARM | OSC 1 up to 7 times (VOICES 3, 5, 7; or CHORD: a chord's notes on one voice, the first the centre, each other a pair around its own pitch: a whole chord for one voice's time), DETUNE apart, WIDTH spread left and right (each side its own filter), MOTION: the spread breathing; then ANALOG's filter, envelopes and LFOs (LFO 2 moves the spread). 28 oscillators in all: when many swarm notes sound, the quietest drop to 5, then 3, faded, so it never breaks up |
 | RESONATOR | a body of six modes: STRING, BAR, BELL, BOWL, GLASS, MEMBRANE, TUBE, CHORD; struck by a MALLET, PLUCKed, BOWed or BREATHed into; DECAY to 30 s, BRIGHT, DAMPING (the higher modes go first), HARDNESS, POSITION, NOISE (the strike heard), STRETCH, WIDTH. Struck, it rings on after the key; RELEASE damps it |
 | TEXTURE | noise (WHITE, PINK, RUMBLE, DUST: drops, by DENSITY) through three resonant bands on the note, or a CHORD on it (octaves, fifths, major, minor, sus, cluster, open); RESONANCE (high: they whistle), WIDTH; each band WANDERs as fast as MOTION; GUSTS: the whole rising and falling; TONE, AIR |
 | WAVETABLE | two oscillators reading one of 8 tables (CLASSIC, GLASS, VOICE, ORGAN, PULSE, DIGITAL, SPECTRAL, FOLD) of 4 frames each, POSITION between them, OSC 2 at its own place (OFFSET), tune and level; LFO 2's SCAN moves the position; then ANALOG's filter, envelopes and LFOs |

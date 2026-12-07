@@ -374,7 +374,7 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
     mix = (float)q[A_MIX] * (1.0f / 127.0f) + l2 * (float)q[A_L2MIX] * (0.5f / 127.0f);
     mix = mix < 0.0f ? 0.0f : mix > 1.0f ? 1.0f : mix;
     if (e == E_SWARM) {                                 /* the swarm: the centre, then pairs either side of it */
-        uint32_t nv = q[W_VOICES] % 3u * 2u + 3u, cap = v->uni_n < nv ? v->uni_n : nv;
+        uint32_t ch = q[W_VOICES] >= 3u ? v->cnn : 0u, nv = ch ? 5u : q[W_VOICES] % 3u * 2u + 3u, cap = v->uni_n < nv ? v->uni_n : nv;
         float d = (float)q[W_DETUNE] * (1.0f / 127.0f), m = (float)q[W_MOTION] * (1.0f / 127.0f), spread, breath, tot = 1.0f;
         spread = d * d * 0.7f + l2 * (float)q[A_L2MIX] * (0.3f / 127.0f);
         v->wd[0] += (0.07f + m * 0.45f) * (float)n * (1.0f / 44100.0f);
@@ -382,10 +382,14 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
         breath = m * 0.35f * sine(v->wd[0]);            /* MOTION: the spread breathes, the pairs against each other */
         inc_s[0] = inc1; ug[0] = 1.0f;
         for (k = 0; k < 3u; k++) {
-            float o = spread * SW_OFF[k] * (1.0f + ((k & 1u) ? -breath : breath)), tg = 2u * k + 3u <= cap ? 1.0f : 0.0f;
+            float o = spread * SW_OFF[k] * (1.0f + ((k & 1u) ? -breath : breath)), tg = 2u * k + 3u <= cap ? 1.0f : 0.0f, c = 0.0f;
+            if (ch > 1u) {                              /* CHORD: each other note of it a pair, around its own pitch */
+                tg = k + 1u < ch ? 1.0f : 0.0f;
+                if (k + 1u < ch) c = (float)((int32_t)v->cn[k + 1u] - (int32_t)v->cn[0]);
+            }
             v->uni[k] += tg > v->uni[k] ? 0.08f : tg < v->uni[k] ? -0.08f : 0.0f;   /* (thinned or back: faded, ~4 ms) */
             v->uni[k] = v->uni[k] < 0.0f ? 0.0f : v->uni[k] > 1.0f ? 1.0f : v->uni[k];
-            inc_s[2u * k + 1u] = inc_of(p + o); inc_s[2u * k + 2u] = inc_of(p - o);
+            inc_s[2u * k + 1u] = inc_of(p + c + o); inc_s[2u * k + 2u] = inc_of(p + c - o);
             ug[2u * k + 1u] = ug[2u * k + 2u] = v->uni[k];
             tot += 2.0f * v->uni[k];
         }
@@ -1820,7 +1824,8 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     i = main_of[t];
 #endif
     if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */
-    if (snd[S_ENGINE] == E_CHIP && snd[CP_ARP] % 7u) {   /* CHIP flickering: one voice a track, as a Game Boy's channel */
+    if ((snd[S_ENGINE] == E_CHIP && snd[CP_ARP] % 7u)  /* CHIP flickering: one voice a track, as a Game Boy's channel; */
+        || (snd[S_ENGINE] == E_SWARM && snd[W_VOICES] >= 3u && t < NTRACK)) {   /* SWARM's CHORD: a chord on one voice */
         if (i < NPOOL && VO[i].trk == t && VO[i].fresh && VO[i].cnn < 4u) { VO[i].cn[VO[i].cnn++] = (uint8_t)pitch; return; }
         flags &= ~N_POLY;                               /* (a chord's notes, as they start: into the one) */
     }

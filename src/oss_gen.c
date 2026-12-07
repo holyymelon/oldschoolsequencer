@@ -362,7 +362,8 @@ static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chor
     tracks[T].mute = 0;
     trk_lock[T] = KY_KEY;
     sound("HALO", "HOVER", "HALO");                     /* (a swarm: as the lanes' pads, no fourth engine) */
-    if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 0u;   /* (3 oscillators a note: three notes start together) */
+    if (MASK & B_SOUND) tracks[T].snd[W_VOICES] = 3u;   /* (CHORD: the whole chord on one voice, its notes 5 or 7
+                                                         * oscillators: the FM-1's time) */
     sends(30, 110, 60);
     if (MASK & B_SOUND) tracks[T].snd[S_LEVEL] = (uint8_t)(tracks[T].snd[S_LEVEL] * 7u / 10u);
     put(KIND_RH, R_STEPS);                              /* a chord lane: 4 or 8 chords, two bars each, held to the next */

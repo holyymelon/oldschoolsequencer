@@ -2221,7 +2221,7 @@ static void pic_sends(const uint8_t *snd)
 static void pic_swarm(const uint8_t *snd)
 {
     static const float OFF[3] = {0.22f, 0.55f, 1.0f};
-    uint32_t nv = snd[W_VOICES] % 3u * 2u + 3u, k;
+    uint32_t nv = snd[W_VOICES] >= 3u ? 7u : snd[W_VOICES] % 3u * 2u + 3u, k;
     float d = (float)snd[W_DETUNE] / 127.0f, cents = d * d * 70.0f, w = (float)snd[W_WIDTH] / 127.0f;
     int32_t cx = PX + PW / 2, span = PW / 2 - 16, top = PY + 8, h = PH - 34;
     char b[16];

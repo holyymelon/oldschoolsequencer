@@ -13,7 +13,7 @@ static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS", "SWARM", "
 static const char *const CWAVE_NAME[CW_N] = {"PULSE 12", "PULSE 25", "SQUARE", "TRIANGLE", "SAW", "ORGAN", "NOISE", "METAL"};
 static const char *const CARP_NAME[7] = {"OFF", "THE CHORD", "OCTAVE", "FIFTH", "MAJOR", "MINOR", "SUSPENDED"};
 static const char *const CHZ_NAME[8] = {"60 HZ", "50 HZ", "30 HZ", "25 HZ", "20 HZ", "15 HZ", "12 HZ", "10 HZ"};
-static const char *const VOICES_NAME[3] = {"3", "5", "7"};
+static const char *const VOICES_NAME[4] = {"3", "5", "7", "CHORD"};   /* (CHORD: a chord's notes on one voice) */
 static const char *const MODEL_NAME[RM_N] = {"STRING", "BAR", "BELL", "BOWL", "GLASS", "MEMBRANE", "TUBE", "CHORD"};
 static const char *const EXCITER_NAME[RX_N] = {"MALLET", "PLUCK", "BOW", "BREATH"};
 static const char *const COLOR_NAME[TC_N] = {"WHITE", "PINK", "RUMBLE", "DUST"};
@@ -67,7 +67,7 @@ static const sp_t SP_ANALOG[48] = {
 };
 static const sp_t SP_SWARM[48] = {
     L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
-    L("VOICES", VOICES_NAME, 3), P("DETUNE", SF_PCT), P("WIDTH", SF_PCT), P("MOTION", SF_PCT),
+    L("VOICES", VOICES_NAME, 4), P("DETUNE", SF_PCT), P("WIDTH", SF_PCT), P("MOTION", SF_PCT),
     {0, 0, 0, 0}, {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
     P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
@@ -321,7 +321,8 @@ static const spage_t PG_SWARM[] = {
     {"SOUND", "ONE OSCILLATOR MANY TIMES, DETUNED, SPREAD LEFT AND RIGHT: THE WIDE PAD. PRESETS: A FACTORY SOUND",
      {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
     {"OSC", "SHAPE: A SQUARE'S WIDTH, THE OTHERS FOLDED. SUB: A SQUARE AN OCTAVE DOWN", {A_WAVE1, A_SHAPE1, A_SUB, A_NOISE}, PIC_WAVE1},
-    {"SWARM", "VOICES: HOW MANY. DETUNE: HOW FAR APART. WIDTH: LEFT AND RIGHT. MOTION: THE SPREAD BREATHING",
+    {"SWARM", "VOICES: HOW MANY (CHORD: A CHORD'S NOTES ON ONE VOICE, EACH OTHER NOTE A PAIR). DETUNE: HOW FAR APART. WIDTH: "
+              "LEFT AND RIGHT. MOTION: THE SPREAD BREATHING",
      {W_VOICES, W_DETUNE, W_WIDTH, W_MOTION}, PIC_SWARM},
     {"FILTER", "LOW 12 OR 24 DB, HIGH, BAND. AMOUNT: HOW FAR ITS ENVELOPE MOVES IT", {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
     {"FILTER ENV", "THE FILTER'S OWN ENVELOPE", {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
