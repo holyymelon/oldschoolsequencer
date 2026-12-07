@@ -1543,6 +1543,15 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             uint32_t empty = 0, hl = 0, odd = 0, hold = 0, l;
             for (t = 2; t < 8; t++) empty += !stack_used(t, KIND_RH);
             for (l = 0; l < NLANE; l++) { odd += lanes[l].len % 2u == 1u || LANE_HELD(l); hold += LANE_HELD(l); }
+            {                                           /* (each lane its own DRIFT, 0.1-1 %) */
+                uint32_t seen = 0, ok = 1;
+                for (l = 0; l < NLANE; l++) {
+                    uint32_t m = drift_pct(lane_drift[l]);
+                    ok &= m >= 2u && m <= 20u && !(seen >> m & 1u);
+                    seen |= 1u << m;
+                }
+                if (!ok) { quiet++; printf("  AMBIENT: the lanes' DRIFT not each its own, 0.1-1 %%\n"); }
+            }
             btn(HB_BTN_PLAY);
             for (t = 0; t < NSEQ; t++) voice_count[t] = 0;
             if (getenv("OSS_AMB_DEBUG")) {
@@ -2107,6 +2116,99 @@ static uint32_t lane_hits(uint32_t l, uint32_t *steps)   /* a whole pass of lane
     return n;
 }
 uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v);
+float voice_lane_pitch(uint32_t l);
+static uint32_t first_on(uint32_t note, uint32_t from, uint32_t nth)   /* the nth MIDI note on of a note, from mrec[from] (0: none) */
+{
+    uint32_t i;
+    for (i = from; i < mrec_n; i++) if ((mrec[i].st & 0xF0u) == 0x90u && mrec[i].d1 == note && mrec[i].d2 && !nth--) return mrec[i].at + 1u;
+    return 0;
+}
+static void drift_test(void)                            /* DRIFT: a lane a little slow or fast, its pitch with it; PLAY: together */
+{
+    uint32_t i, s, n, a, b, c, d, t0, t1;
+    char nm[24];
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    seq_plain(); free_keys();
+    set.ntracks = 4; set.tempo = 120;
+    CHECK(kit_load(0, 0) == 0 && kit_track() == 0u, "LANES on track 1");
+    trk_lock[0] = KY_FREE;
+    for (i = 0; i < NLANE; i++) { lanes[i].mute = i > 1u; lanes[i].len = 16; lanes[i].div = 1; lanes[i].dest = DEST_BOTH; lane_drift[i] = 0; }
+    for (i = 0; i < 2u; i++) for (s = 0; s < MAXSTEP; s++) { lanes[i].note[s] = REST; lanes[i].gate[s] = 2; lanes[i].miss[s] = 0; lanes[i].late[s] = 0; }
+    for (s = 0; s < 16u; s++) lanes[0].note[s] = s ? 48u : 50u;   /* (lane 1: every step, its first a D) */
+    lanes[1].note[0] = 55;                              /* (lane 2: its first step only, on the clock) */
+    tracks[0].dest = DEST_BOTH;
+
+    /* HOME > LANES, knob 4: DRIFT, fine near 0 */
+    for (i = 0; i < 12u && ui_where() != 1u; i++) btn(HB_BTN_HOME);
+    enc(HB_ENC_ALGORITHM, -9);
+    CHECK(ui_where() == 1u && ui_edit() == NTRACK, "HOME > LANES, lane 1 (%04X)", ui_where());
+    enc(HB_ENC_KNOB4, 1);
+    CHECK(lane_drift[0] == 1 && drift_pct(1) == 1u && drift_speed(0) > 1.00049f && drift_speed(0) < 1.00051f, "DRIFT, one right: +0.05 %%");
+    enc(HB_ENC_KNOB4, 40);
+    CHECK(lane_drift[0] == DRIFT_N && drift_speed(0) > 1.0999f && drift_speed(0) < 1.1001f, "as far as +10 %%");
+    enc(HB_ENC_KNOB4, -28);
+    CHECK(lane_drift[0] == -12 && drift_speed(0) > 0.9699f && drift_speed(0) < 0.9701f, "-3 %%: 97 %% as fast");
+    for (i = 0, n = 0; i <= DRIFT_N; i++) n += i && drift_pct((int32_t)i) <= drift_pct((int32_t)i - 1);
+    CHECK(!n, "each place further than the one before");
+    shot("home-lanes-drift");
+
+    /* its time: each step 1/0.97 as long; lane 2 on the clock */
+    mrec_n = 0;
+    btn(HB_BTN_PLAY); run_ms(4300, 0); btn(HB_BTN_PLAY); run_ms(100, 0);
+    a = first_on(50, 0, 0); b = first_on(55, 0, 0); c = first_on(50, 0, 1); d = first_on(55, 0, 1);
+    CHECK(a && b && a == b, "PLAY: both lanes' first steps together (%u, %u)", a, b);
+    CHECK(c && d && c > d + 2400u && c < d + 3100u, "a pass on: lane 1 later, 16 x 3 %% of a 16th (%d samples)", (int)c - (int)d);
+    for (i = 0, n = 0, t0 = 0, t1 = 0; i < mrec_n; i++)
+        if ((mrec[i].st & 0xF0u) == 0x90u && mrec[i].d2 && (mrec[i].d1 == 48u || mrec[i].d1 == 50u)) { if (!n) t0 = mrec[i].at; t1 = mrec[i].at; n++; }
+    {
+        float r = n > 1u ? (float)(t1 - t0) / (float)(n - 1u) / (44100.0f * 0.125f) : 0.0f;
+        CHECK(r > 1.025f && r < 1.037f, "its steps: 1/0.97 of a 16th apart on average (%.4f, %u notes)", r, n);
+    }
+    for (i = 0, s = 0; i < mrec_n; i++) s += (mrec[i].st & 0xF0u) == 0x90u && mrec[i].d2 && mrec[i].d1 != 48u && mrec[i].d1 != 50u && mrec[i].d1 != 55u;
+    CHECK(n > 20u && !s, "MIDI: its notes as written, in tune (%u others)", s);
+    {
+        float p = voice_lane_pitch(0), q = voice_lane_pitch(1);
+        CHECK(p < -0.52f && p > -0.535f && q == 0.0f, "its voice: as tape, 12 log2 0.97 = -0.527 semitones (%.4f; lane 2 %.2f)", p, q);
+    }
+    mrec_n = 0;                                         /* PLAY again: together again */
+    btn(HB_BTN_PLAY); run_ms(300, 0); btn(HB_BTN_PLAY); run_ms(100, 0);
+    a = first_on(50, 0, 0); b = first_on(55, 0, 0);
+    CHECK(a && a == b, "PLAY again: together (%u, %u)", a, b);
+    lane_drift[0] = 0; mrec_n = 0;                      /* back to 0: on the clock again */
+    btn(HB_BTN_PLAY); run_ms(2300, 0); btn(HB_BTN_PLAY); run_ms(100, 0);
+    c = first_on(50, 0, 1); d = first_on(55, 0, 1);
+    CHECK(c && c == d, "DRIFT 0: on the clock, a pass on together (%u, %u)", c, d);
+    {
+        float p = voice_lane_pitch(0);
+        CHECK(p == 0.0f, "and in tune (%.3f)", p);
+    }
+    lane_drift[0] = 12; mrec_n = 0;                     /* fast: +3 % */
+    btn(HB_BTN_PLAY); run_ms(2300, 0); btn(HB_BTN_PLAY); run_ms(100, 0);
+    c = first_on(50, 0, 1); d = first_on(55, 0, 1);
+    CHECK(c && d && d > c + 2400u && d < c + 3100u, "+3 %%: a pass on, lane 1 earlier (%d samples)", (int)d - (int)c);
+    lanes[0].div = (uint8_t)div_code(13); lane_drift[0] = -16;   /* (a slow DIVIDER: 1/0.9 of 16 16ths a step) */
+    mrec_n = 0;
+    btn(HB_BTN_PLAY); run_ms(4800, 0); btn(HB_BTN_PLAY); run_ms(100, 0);
+    a = first_on(50, 0, 0); b = first_on(48, 0, 0);
+    CHECK(a && b && b > a + 96500u && b < a + 99500u, "DIVIDER 16, -10 %%: its next step 16 / 0.9 16ths on, 98000 samples (%d)", (int)b - (int)a);
+    lanes[0].div = (uint8_t)div_code(1); lane_drift[0] = 4;   /* (a fast DIVIDER: 1/3) */
+    mrec_n = 0;
+    btn(HB_BTN_PLAY); run_ms(1000, 0); btn(HB_BTN_PLAY); run_ms(100, 0);
+    for (i = 0, n = 0; i < mrec_n; i++) n += (mrec[i].st & 0xF0u) == 0x90u && mrec[i].d2 && (mrec[i].d1 == 48u || mrec[i].d1 == 50u);
+    CHECK(n >= 23u && n <= 25u, "DIVIDER 1/3, +0.2 %%: three steps a 16th, a little more (%u in 1 s)", n);
+    lanes[0].div = 1;
+
+    /* saved with the set; a new set: none */
+    lane_drift[0] = -7; lane_drift[5] = 3;
+    CHECK(seq_save() == 0, "saved");
+    lane_drift[0] = lane_drift[5] = 0;
+    CHECK(seq_load() == 0 && lane_drift[0] == -7 && lane_drift[5] == 3 && !lane_drift[1], "loaded: each lane's DRIFT");
+    seq_plain();
+    CHECK(!lane_drift[0] && !lane_drift[5], "a new set: no DRIFT");
+    (void)nm;
+    hush();
+}
 static void lanes_test(void)                            /* LANES: a lane any engine, ringing on; HOLD; the KEY; MIDI; HOME > LANES, DICE */
 {
     uint32_t l, s, n, i, note, lv, k, bad, hits, pcs;
@@ -5148,6 +5250,7 @@ int main(int argc, char **argv)
     CHECK(voice_idle(), "the voice falls silent");
 
     lanes_test();                                       /* (after the WAV's last: its own sounds) */
+    drift_test();
     snprintf(wavpath, sizeof wavpath, "%s/oldschool.wav", outdir);
     f = fopen(wavpath, "wb");
     if (f) {

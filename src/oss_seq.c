@@ -1282,6 +1282,46 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
         }
 }
 
+#ifndef RECESS
+/* DRIFT: a lane a little slow or fast, off the clock: it plays each step where it falls, carried from tick to tick (its
+ * pitch with it, as tape: oss_voice.c). Fine near 0, wide out; PLAY (and JUMP) brings every lane back together */
+int8_t lane_drift[NLANE];
+static const uint8_t DRIFT_PCT[DRIFT_N + 1] = {0, 1, 2, 3, 4, 6, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200};   /* (1/20 %) */
+static float drem[NLANE];                               /* how far its next step is, in its steps (0: this tick) */
+static uint8_t dwas[NLANE];                             /* (it drifted last tick) */
+uint32_t drift_pct(int32_t d) { return DRIFT_PCT[d < 0 ? (-d > DRIFT_N ? DRIFT_N : -d) : (d > DRIFT_N ? DRIFT_N : d)]; }
+float drift_speed(uint32_t l)
+{
+    int32_t d = lane_drift[l % NLANE];
+    float m = (float)drift_pct(d) * (1.0f / 2000.0f);
+    return d < 0 ? 1.0f - m : 1.0f + m;
+}
+static void drift_tick(uint32_t t, float last, uint32_t *said)
+{
+    uint32_t l = (t - NTRACK) % NLANE, tk = 1u, per = 1u, st, pass;
+    float adv;
+    if (cur_div[t] & 0x80u) div_ratio(cur_div[t], &tk, &per);
+    else tk = cur_div[t] < 1u ? 1u : cur_div[t];
+    if (!dwas[l]) {                                     /* (it starts to drift: its next step where the clock had it) */
+        dwas[l] = 1u;
+        drem[l] = (float)((tk - tick_n % tk) % tk) * (float)per / (float)tk;
+    }
+    if (!stack_used(t, KIND_RH)) return;
+    adv = drift_speed(l) * (float)per / (float)tk;      /* (its steps a tick) */
+    while (drem[l] < adv) {
+        uint32_t len = cur_len[t] ? cur_len[t] : 1u;
+        st = stp[t] % MAXSTEP;
+        pass = pass_of[t];
+        if (st == 0u) pass_begins(t, pass);
+        step_play(t, st, len, pass, (uint32_t)(drem[l] * 48.0f + 0.5f), last / adv, tk, per, said);   /* (off: 48ths of its step) */
+        drem[l] += 1.0f;
+        if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
+    }
+    drem[l] -= adv;
+}
+static void drift_top(void) { uint32_t l; for (l = 0; l < NLANE; l++) { drem[l] = 0.0f; dwas[l] = (uint8_t)(lane_drift[l] != 0); } }
+#endif
+
 static void track_tick(uint32_t t, float last)
 {
     track_t *tr = TR(t);
@@ -1291,6 +1331,12 @@ static void track_tick(uint32_t t, float last)
         take_len(t);
         if (stp[t] >= cur_len[t]) stp[t] = 0;
     }
+#ifndef RECESS
+    if (t >= NTRACK) {
+        if (lane_drift[(t - NTRACK) % NLANE]) { drift_tick(t, last, &said); return; }
+        dwas[(t - NTRACK) % NLANE] = 0;                 /* (back on the clock: on its next tick of the DIVIDER) */
+    }
+#endif
     if (cur_div[t] & 0x80u) {                           /* DIVIDER under 1: per steps a tick (or two), each at its place */
         uint32_t tk, per, j, len;
         div_ratio(cur_div[t], &tk, &per);
@@ -1357,6 +1403,9 @@ static void tick(void)
     if (perf_jump != jump_seen) {                       /* JUMP: every track to its first step */
         jump_seen = perf_jump;
         for (t = 0; t < NSEQ; t++) stp[t] = 0;
+#ifndef RECESS
+        drift_top();
+#endif
     }
     if (tick_n % 16u == 0u) {                           /* WEATHER: a slow drift, a new heading each bar */
         static int32_t head;
@@ -1391,6 +1440,9 @@ static void restart(void)
         stp[t] = 0; pass_of[t] = 0; hits_of[t] = 0; take_len(t);
         if (t < NHR) { for (i = 0; i < NHEARD; i++) heard[t][i] = REST; heard_cnt[t] = 0; }
     }
+#ifndef RECESS
+    drift_top();                                        /* (PLAY: the drifted lanes together again) */
+#endif
     mods_reset();
     walk_off = 0; walk_mood = 0xFFu; was_on = 0;
     key_now = last_root = (uint8_t)(set.key_root % 12u);
@@ -1734,6 +1786,9 @@ int seq_save(void)
     copy(head.h.scenes, scenes, sizeof scenes);
     copy(head.h.song, song, sizeof song);
     for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
+#ifndef RECESS
+    for (i = 0; i < NLANE; i++) head.h.spare[i] = (uint8_t)lane_drift[i];   /* (DRIFT: a set from before it, 0s) */
+#endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
     head.h.midi[15] = FX_MARK;
@@ -1845,6 +1900,9 @@ static void kit_blank(void)                             /* no drum machine: ever
         track_t *tr = TR(NTRACK + l);
         uint32_t s;
         tr->len = 16u; tr->div = 1u; tr->dest = DEST_BOTH; tr->mute = 0;   /* (what the drum machine's track sends) */
+#ifndef RECESS
+        lane_drift[l] = 0;
+#endif
         kit_sound(0, l, tr->snd);
         for (s = 0; s < MAXSTEP; s++) step_blank(tr, s);
         for (i = 0; i < NSLOT; i++) tr->xtra[i][0] = tr->xtra[i][1] = tr->xtra[i][2] = tr->xtra[i][3] = 0;
@@ -1892,6 +1950,12 @@ int seq_load(void)
     for (i = 0; i < NROUTE; i++) routes[i].src = 0;     /* (nothing half-loaded plays) */
     for (i = 0; i < NMOD; i++) mods[i].type = 0;
     kit_blank();
+#ifndef RECESS
+    for (i = 0; i < NLANE; i++) {                       /* DRIFT, as saved (a set from before it: 0s) */
+        int32_t d = ver >= 8 ? (int8_t)head.h.spare[i] : 0;
+        lane_drift[i] = (int8_t)(d < -DRIFT_N ? -DRIFT_N : d > DRIFT_N ? DRIFT_N : d);
+    }
+#endif
     set = lset;
     for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
     for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }

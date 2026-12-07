@@ -1087,7 +1087,8 @@ static float side0[NTRACK][BLK];
 static float side0[NTRACK][BLK], side1[NTRACK][BLK];   /* each track's side (left minus right): SWARM, RESONATOR, TEXTURE */
 #endif
 static uint8_t side_on[NTRACK];                         /* (this block: its sound has a side) */
-static float tape_p[NTRACK];                            /* TAPE: each track's wow and flutter now (semitones) */
+static float tape_p[NSEQ];                              /* TAPE: each track's wow and flutter now (semitones); a lane's: its
+                                                         * DRIFT's, as tape (OLDSCHOOL) */
 static inline __attribute__((always_inline)) void steal(voice_t *v)   /* a voice still sounding, taken: its last sample fades in 5 ms */
 {
     if (v->astage && (v->last_y > 0.0001f || v->last_y < -0.0001f)) { v->dk_y = v->last_y; v->dk_t = v->trk; v->dk_n = 220u; }
@@ -1150,7 +1151,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
         v->drn--;
         v->dr += (v->drt - v->dr) * 0.002f;
     } else v->dr = 0.0f;
-    v->pofs = v->dr + (t < NTRACK ? tape_p[t] : 0.0f);
+    v->pofs = v->dr + tape_p[t % NSEQ];
     before = bus[t][n - 1u];
 #ifdef RECESS
     (void)gate; (void)target; (void)sd;
@@ -1882,6 +1883,7 @@ uint32_t voice_n_sounding(uint32_t *per_eng)            /* (the tests) voices so
     for (i = 0; i < NVO; i++) if (i != KEYV && (VO[i].astage || VO[i].fresh)) { n++; if (per_eng) per_eng[VO[i].eng % E_N]++; }
     return n;
 }
+float voice_lane_pitch(uint32_t l) { return tape_p[NTRACK + l % NLANE]; }   /* (the tests) a lane's DRIFT, as pitch (semitones) */
 uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v)   /* (the tests) voices given t's notes and still held */
 {
     uint32_t i, n = 0;
@@ -1893,7 +1895,14 @@ uint32_t voice_held_of(uint32_t t, uint32_t *note, uint32_t *lane_v)   /* (the t
 #ifndef RECESS
 static void lane_keys(void)                             /* (render) the keys' lane hits; a synth lane's: held till let go */
 {
+    static int8_t dr_was[NLANE];
     uint32_t i, j;
+    for (i = 0; i < NLANE; i++)                         /* DRIFT: the lane's pitch with its speed, as tape (12 log2 of it) */
+        if (lane_drift[i] != dr_was[i]) {
+            float x = drift_speed(i) - 1.0f;
+            dr_was[i] = lane_drift[i];
+            tape_p[NTRACK + i] = 17.312340f * x * (1.0f - x * (0.5f - x * (0.33333334f - x * 0.25f)));   /* (ln(1 + x), to 0.1 %) */
+        }
     for (i = 0; i < NLANE; i++) {
         if (lane_req[i] != lane_seen[i]) { lane_seen[i] = lane_req[i]; voice_note(NTRACK + i, lane_req_note[i], lane_req_vel[i], LANE_SYNTH(i) ? 44100 * 60 : 64, 0, 0, 0); }
         if (lane_off_req[i] != lane_off_seen[i]) {      /* (its key let go: the notes it holds) */

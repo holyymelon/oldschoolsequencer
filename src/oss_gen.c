@@ -304,7 +304,7 @@ static void build_kit(uint32_t style)                   /* LANES: each lane empt
         for (k = 0; k < NSLOT; k++) slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX,
                                               k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
     for (l = 0; l < NLANE; l++) {
-        lanes[l].mute = 0; lanes[l].div = 1u;
+        lanes[l].mute = 0; lanes[l].div = 1u; lane_drift[l] = 0;
         lanes[l].len = (uint8_t)(style == GS_IDM && l >= 2u && cx(35) ? rr(11, 15) : 16);
         lane_dice(l, 1u | (cx(50) ? 4u : 0u), gen.complexity / 2u);
     }
@@ -581,7 +581,7 @@ static void ambient_lanes(void)
                                                          * swarms, a texture. Each engine's code is the flash cache's to keep:
                                                          * more of them, and the FM-1 runs out of time) */
     static const uint8_t ODD[13] = {7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31};
-    uint32_t l, k, used = 0;
+    uint32_t l, k, used = 0, dused = 0;
     for (l = 0; l < NLANE; l++) {                       /* (first every lane emptied: the pool's slots back) */
         for (k = 0; k < NFX; k++) slot_type(NTRACK + l, KIND_FX, k, 0);
         for (k = 0; k < NPI; k++) slot_type(NTRACK + l, KIND_PI, k, 0);
@@ -604,6 +604,9 @@ static void ambient_lanes(void)
         len = ODD[j];
         if (A[l].hold) len = 3u + rn(3);
         ln->len = (uint8_t)len;
+        do { j = 2u + rn(8); } while (dused >> j & 1u);  /* DRIFT: each its own, 0.1-1 % slow or fast (a few cents, as tape) */
+        dused |= 1u << j;
+        lane_drift[l] = (int8_t)(rn(2) ? (int32_t)j : -(int32_t)j);
         ln->div = (uint8_t)div_code(A[l].divlo + rn((uint32_t)(A[l].divhi - A[l].divlo + 1u)));
         ln->mute = 0;
         ln->dest = (uint8_t)((ln->dest & 3u ? ln->dest & 3u : DEST_BOTH) | (A[l].hold ? LANE_HOLD : 0u));

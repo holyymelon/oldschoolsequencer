@@ -975,10 +975,19 @@ static void lane_row(uint32_t l, int32_t y, int32_t ch)   /* a lane: its 32 step
         if (running && pos[t] == st) box(x, y + ch + 1, 6, 1, C0);   /* the playhead */
     }
 }
+static char *drift_name(int32_t d, char *b)             /* DRIFT: "+0.05 %" .. "-10 %", "0 %" */
+{
+    uint32_t m = drift_pct(d), f = m % 20u * 5u;         /* (1/20 %: its whole and its hundredths) */
+    char *p = b;
+    if (d) *p++ = d < 0 ? '-' : '+';
+    p = num(p, m / 20u, 0);
+    if (f) { *p++ = '.'; *p++ = (char)('0' + f / 10u); if (f % 10u) *p++ = (char)('0' + f % 10u); }
+    return cat(p, " %");
+}
 static void paint_lanes(void)
 {
     static const char *const F[] = {"ALGO", "LANE", "BLACK", "MUTE (THE BAR)", "SEL+STEPS", "TWICE"};
-    static const char *const N[4] = {"STEPS", "DIVIDER", "LEVEL", "TUNE"};
+    static const char *const N[4] = {"STEPS", "DIVIDER", "LEVEL", "DRIFT"};
     uint32_t l, k = kit_track(), blink = (H->ms() / 250u) & 1u;
     char vals[4][16], b[48];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
@@ -1005,7 +1014,8 @@ static void paint_lanes(void)
         if (LANE_HELD(l)) cat(p, " (HOLD)");
         say(6, y + 1, b, name);
         p = cat(num(b, track_len(NTRACK + l), 0), " / ");
-        cat(p, div_name(ln->div, d));
+        p = cat(p, div_name(ln->div, d));
+        if (lane_drift[l]) drift_name(lane_drift[l], cat(p, " "));
         say_r(236, y + 1, b, name);
         if (now_gate[NTRACK + l] && running) box(1, y + 12, 2, 6, C0);   /* (it sounds) */
         lane_row(l, y + 11, 6);
@@ -1014,8 +1024,7 @@ static void paint_lanes(void)
     num(vals[0], track_len(NTRACK + l), 0);
     div_name(lanes[l].div, vals[1]);
     sound_value(E_DRUMS, S_LEVEL, lanes[l].snd[S_LEVEL], vals[2]);
-    if (LANE_SYNTH(l)) sound_value(lanes[l].snd[S_ENGINE] % E_N, S_TUNE, lanes[l].snd[S_TUNE], vals[3]);
-    else sound_value(E_DRUMS, D_TUNE, lanes[l].snd[D_TUNE], vals[3]);
+    drift_name(lane_drift[l], vals[3]);
     knob_row(KNOB_Y, N, values);
     footer(F, 6);
 }
@@ -1027,8 +1036,7 @@ static void lanes_knob(uint32_t k, int32_t arg)         /* HOME > LANES: the cho
     if (k == 0u) ln->len = (uint8_t)clampi((int32_t)track_len(t) + arg, 1, MAXSTEP);
     else if (k == 1u) ln->div = (uint8_t)div_code((uint32_t)clampi((int32_t)div_pos(ln->div) + arg, 0, DIV_N - 1u));
     else if (k == 2u) ln->snd[S_LEVEL] = (uint8_t)clampi((int32_t)ln->snd[S_LEVEL] + arg, 0, 127);
-    else if (LANE_SYNTH(lane)) ln->snd[S_TUNE] = (uint8_t)clampi((int32_t)ln->snd[S_TUNE] + arg, 0, sound_param(ln->snd[S_ENGINE] % E_N, S_TUNE)->hi);
-    else ln->snd[D_TUNE] = (uint8_t)clampi((int32_t)ln->snd[D_TUNE] + arg, 0, 127);
+    else lane_drift[lane % NLANE] = (int8_t)clampi((int32_t)lane_drift[lane % NLANE] + arg, -DRIFT_N, DRIFT_N);   /* DRIFT: fine near 0 */
     seq_preview();
 }
 static void lane_mute_at_bar(uint32_t l)                /* a black key on HOME > LANES: muted (or not) at the next bar */

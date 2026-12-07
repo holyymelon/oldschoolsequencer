@@ -369,6 +369,10 @@ extern lane_t lanes[NLANE];
 #define LANE_SYNTH(l) (lanes[(l) % NLANE].snd[S_ENGINE] != E_DRUMS)
 #define LANE_HELD(l) (LANE_SYNTH(l) && (lanes[(l) % NLANE].dest & LANE_HOLD))
 extern volatile uint8_t mq_set, mq_seen;                /* (HOME > LANES: mutes for the next bar, the main loop's ^ render's) */
+#define DRIFT_N 16                                      /* DRIFT (HOME > LANES): -16..16, a lane a little slow or fast */
+extern int8_t lane_drift[NLANE];                        /* (saved with the set; PLAY: every lane on its first step together) */
+uint32_t drift_pct(int32_t d);                          /* its size, in 1/20 % */
+float drift_speed(uint32_t l);                          /* lane l's speed: 0.9 .. 1.1 */
 #endif
 extern disp_t disp[NSEQ][MAXSTEP];
 extern volatile uint8_t pos[NSEQ];                      /* the step each track (and lane) played last */
