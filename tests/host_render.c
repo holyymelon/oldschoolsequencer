@@ -3939,6 +3939,40 @@ static void written_test(void)
     hush();
 }
 
+/* ---- OSS_AMB_SHOTS: the ambient pages, on a set GENERATE's AMBIENT made, playing (screens only, no checks) ---- */
+static void ambient_shots(void)
+{
+    uint32_t t, i, pad = NTRACK, lt, hl = NLANE;
+    if (running) btn(HB_BTN_PLAY);
+    set.ntracks = 8;
+    home(); for (i = 0; i < 12u && ui_where() != 6u; i++) btn(HB_BTN_HOME);   /* HOME > GENERATE, STYLE: AMBIENT, SEL: built */
+    enc(HB_ENC_KNOB1, -9); enc(HB_ENC_KNOB1, 1);
+    gen.complexity = 60;
+    down(HB_BTN_SEL); up(HB_BTN_SEL);
+    for (t = 0; t < NTRACK; t++) if (tracks[t].pi[0].type == P_CHORDS && slot_get(&tracks[t].pi[0], KIND_PI, 0) == PG_WRITTEN) pad = t;
+    lt = kit_track();
+    for (i = 0; i < NLANE; i++) if (LANE_HELD(i) && hl == NLANE) hl = i;
+    printf("ambient: LANES on track %u, the pad (chord lane) on %u, HOLD lane %u, tempo %u\n", lt + 1u, pad + 1u, hl + 1u, set.tempo);
+    btn(HB_BTN_PLAY); run_ms(9000, 0);
+    shot("amb-1-generate");
+    choose(lt); run_ms(3000, 0); shot("amb-2-tracks");
+    btn(HB_BTN_HOME); run_ms(8000, 0); shot("amb-3-lanes");
+    home(); for (i = 0; i < 12u && ui_where() != 7u; i++) btn(HB_BTN_HOME);
+    run_ms(500, 0); shot("amb-4-dice");
+    choose(lt); btn(HB_BTN_SEQ);
+    if (hl < NLANE) { down(HB_BTN_SEL); enc(HB_ENC_PRESETS, (int32_t)hl - (int32_t)(ui_edit() - NTRACK)); up(HB_BTN_SEL); }
+    run_ms(2000, 0); shot("amb-5-seq");
+    enc(HB_ENC_SELECT, 9); run_ms(500, 0); shot("amb-6-seq-lane");
+    btn(HB_BTN_ENV); run_ms(500, 0); shot("amb-7-lane-env");
+    btn(HB_BTN_FX); tap(BK[4]); run_ms(500, 0); shot("amb-8-lanes-key");
+    if (pad < NTRACK) {
+        choose(pad); btn(HB_BTN_EDIT); tap(BK[5]); btn(HB_BTN_EDIT); run_ms(2500, 0); shot("amb-9-pad-chords");
+        btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 2); run_ms(500, 0); shot("amb-10-pad-swarm");
+        btn(HB_BTN_SEQ); run_ms(1000, 0); shot("amb-11-pad-seq");
+    }
+    btn(HB_BTN_PLAY);
+}
+
 /* ---- small things: a step at a time, the pickers in groups, undo for every one-track change, a track copied,
  * the tempo tapped, a track soloed ---- */
 static void qol_test(void)
@@ -4811,6 +4845,7 @@ int main(int argc, char **argv)
     CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
     if (getenv("OSS_NOISE")) { noise_probe(); return 0; }
     if (getenv("OSS_BENCH")) { bench(); return 0; }   /* (a look at the noise floor, then out) */
+    if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

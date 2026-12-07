@@ -860,7 +860,8 @@ static void paint_generate(void)
         p = num(p, t + 1u, 0);
         say(4, y, b, t == sel ? C0 : C1);
         if (kept) { box(14, y - 2, 30, 11, C0); say(16, y, "KEPT", C3); }
-        else say(48, y, PART_NAME[gen_part(t)], C0);
+        else if (gen_part_shown(t) < PART_N) say(48, y, PART_NAME[gen_part_shown(t)], C0);
+        else say(48, y, "EMPTY", C1);                   /* (AMBIENT: the rest left empty) */
         sentence(t, b, 25);
         say(84, y, b, C1);
     }
@@ -2236,7 +2237,7 @@ static void pic_swarm(const uint8_t *snd)
     }
     cat(num(b, (uint32_t)(cents + 0.5f), 0), " CENTS");
     say_r(PX + PW, PY + PH - 14, b, C1);
-    say(PX, PY + PH - 14, nv == 7u ? "7 VOICES" : nv == 5u ? "5 VOICES" : "3 VOICES", C1);
+    say(PX, PY + PH - 14, snd[W_VOICES] >= 3u ? "CHORD: ONE VOICE" : nv == 7u ? "7 VOICES" : nv == 5u ? "5 VOICES" : "3 VOICES", C1);
     say(PX, PY - 2, "LEFT", w > 0.01f ? C1 : C2);
     say_r(PX + PW, PY - 2, "RIGHT", w > 0.01f ? C1 : C2);
 }

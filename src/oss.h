@@ -752,6 +752,7 @@ extern char gen_said[40];                               /* what ENDLESS did, for
 extern volatile uint32_t gen_n;
 void gen_defaults(void);
 uint32_t gen_part(uint32_t t);
+uint32_t gen_part_shown(uint32_t t);                    /* what GENERATE would build there (PART_N: nothing, AMBIENT) */
 void gen_build_all(void);                               /* main loop: every track not kept */
 void gen_build(uint32_t t);
 void gen_free(uint32_t t, uint32_t mode);               /* FREE: OFF, SKIP (its stacks filled), WRITE (steps written now) */

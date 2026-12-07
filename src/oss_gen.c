@@ -49,6 +49,27 @@ void gen_defaults(void)
     for (t = 0; t < NTRACK; t++) { gen.free[t] = FREE_OFF; gen.every[t] = 2u; gen.part[t] = PARTS[GS_TECHNO][t]; }
 }
 uint32_t gen_part(uint32_t t) { return gen.part[t % NTRACK] < PART_N ? gen.part[t % NTRACK] : PARTS[gen.style % GS_N][t % NTRACK]; }
+#ifndef RECESS
+static void amb_tracks(uint32_t n, uint32_t *lt, uint32_t *pt)   /* AMBIENT: LANES on the first track not kept (or LANES kept
+                                                         * where they are), the pad on the next; NTRACK: none */
+{
+    uint32_t k = kit_track(), t;
+    *lt = *pt = NTRACK;
+    if (k < n && gen.lock >> k & 1u) *lt = k;
+    else for (t = 0; t < n && *lt == NTRACK; t++) if (!(gen.lock >> t & 1u)) *lt = t;
+    for (t = 0; t < n && *pt == NTRACK; t++) if (t != *lt && !(gen.lock >> t & 1u)) *pt = t;
+}
+uint32_t gen_part_shown(uint32_t t)                     /* (HOME > GENERATE) what GENERATE would build there: AMBIENT, the
+                                                         * LANES, the pad, the rest nothing (PART_N) */
+{
+    uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, lt, pt;
+    if (gen.style != GS_AMBIENT) return gen_part(t);
+    amb_tracks(n, &lt, &pt);
+    return t == lt ? PART_KIT : t == pt ? PART_PAD : PART_N;
+}
+#else
+uint32_t gen_part_shown(uint32_t t) { return gen_part(t); }
+#endif
 
 /* ---- dice ---- */
 static uint32_t rn(uint32_t n) { return n ? urnd() % n : 0u; }
@@ -453,11 +474,9 @@ void gen_build_all(void)
 #ifndef RECESS
     if (style == GS_AMBIENT) {                          /* the LANES (8 loops) on the first track not kept, a pad on the next;
                                                          * the rest left empty. LANES on a kept track stay as they are */
-        uint32_t k = kit_track(), lt = NTRACK, pt = NTRACK;
-        if (k < n && gen.lock >> k & 1u) lt = k;
-        else for (t = 0; t < n && lt == NTRACK; t++) if (!(gen.lock >> t & 1u)) lt = t;
+        uint32_t lt, pt;
+        amb_tracks(n, &lt, &pt);
         if (lt < NTRACK && !(gen.lock >> lt & 1u)) { if (kit_track() != lt) kit_load(lt, 0); build(lt, PART_KIT, style, B_SOUND | B_RH | B_PI | B_FX); }
-        for (t = 0; t < n && pt == NTRACK; t++) if (t != lt && !(gen.lock >> t & 1u)) pt = t;
         if (pt < NTRACK) {
             build(pt, PART_PAD, style, B_SOUND | B_RH | B_PI | B_FX);
             if (lt < NTRACK && !(gen.lock >> lt & 1u)) trk_lock[lt] = KY_CHORD;   /* (the LANES on the pad's chords) */
