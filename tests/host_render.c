@@ -3299,6 +3299,15 @@ static void ambient_test(void)
     n = run_cap(200);
     CHECK(rms(cap_l, 441, n) < 1.0, "CC 120: silent at once (%.2f)", rms(cap_l, 441, n));
 
+    /* fm1-dock's KNOBS CCs (74, 71, 73, 72): the chosen sound's; CHIP has no filter: its own four */
+    home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 7);
+    sound_preset(q, sound_preset_of("CHIP LEAD"));
+    M.cc(0, 74, 100); M.cc(0, 72, 33); run_ms(20, 0);
+    CHECK(q[S_ENGINE] == E_CHIP && q[CP_SWEEP] == 100 && q[CP_RELEASE] == 33, "CC 74 and 72 on CHIP: SWEEP and RELEASE, the engine kept (%u)", q[S_ENGINE]);
+    sound_preset(q, sound_preset_of("BASS"));
+    M.cc(0, 74, 90); run_ms(20, 0);
+    CHECK(q[S_ENGINE] == E_ANALOG && q[A_CUTOFF] == 90, "CC 74 on ANALOG: CUTOFF");
+
     /* PRESETS on ENV: kind by kind, the screen saying which */
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 7);
     btn(HB_BTN_ENV);
