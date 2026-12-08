@@ -3939,6 +3939,155 @@ static void written_test(void)
     hush();
 }
 
+/* ---- the eight new modulators: BOUNCE, LORENZ, DRUNK, SPRING, FOLLOW, LOUDNESS, PHRASE, MATH ---- */
+static float mo(uint32_t m) { return (float)mod_out[m] * (1.0f / 32767.0f); }
+static void modsrc_test(void)
+{
+    float v[400], a, b, mx, mn, dmax;
+    uint32_t i, k, n, st;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    seq_plain(); free_keys();
+    set.tempo = 120; set.ntracks = 2;
+    for (k = 0; k < NROUTE; k++) route_remove(k);
+    for (k = 0; k < NMOD; k++) mod_type(k, M_OFF);
+
+    /* BOUNCE, every bar: dropped from the top, each bounce lower */
+    mod_type(0, M_BOUNCE); mod_set(0, 0, NHIT);        /* (DROP: 1 BAR) */
+    btn(HB_BTN_PLAY);
+    for (i = 0; i < 4000u && !(pos[0] == 0u && mo(0) > 0.97f); i++) run_ms(1, 0);
+    for (i = 0; i < 190u; i++) { v[i] = mo(0); run_ms(10, 0); }
+    {                                                   /* (its peaks after the drop, each lower; down near the floor between) */
+        uint32_t peaks = 0, lows = 0, lower = 1;
+        float last = 2.0f;
+        for (i = 1; i + 1u < 150u; i++) {                /* (1.5 s: before the next bar's drop) */
+            if (v[i] > v[i - 1u] && v[i] >= v[i + 1u] && v[i] > 0.01f) { lower &= v[i] < last; last = v[i]; peaks++; }
+            if (v[i] < v[i - 1u] && v[i] <= v[i + 1u] && v[i] < 0.1f) lows++;
+        }
+        CHECK(v[0] > 0.9f && peaks >= 3u && lows >= 3u && lower, "BOUNCE, 1 BAR: from the top, %u bounces (%u lows), each lower (%d)", peaks, lows, lower);
+    }
+    mod_set(0, 0, 0); mod_set(0, 2, 0);                 /* (DROP: track 1's hits; ELASTIC 0: it stays down) */
+    for (i = 0; i < 300u && mo(0) < 0.2f; i++) run_ms(5, 0);
+    CHECK(mo(0) > 0.2f, "BOUNCE on track 1's hits: dropped by a note (%.2f)", mo(0));
+    btn(HB_BTN_PLAY);
+
+    /* LORENZ: smooth, both ways, never stuck; CHAOS 0: it settles */
+    mod_type(1, M_LORENZ);
+    for (i = 0; i < 300u; i++) { v[i] = mo(1); run_ms(10, 0); }
+    for (i = 1, mx = -2, mn = 2, dmax = 0; i < 300u; i++) {
+        float d = v[i] - v[i - 1u];
+        if (v[i] > mx) mx = v[i]; if (v[i] < mn) mn = v[i];
+        if (d < 0) d = -d; if (d > dmax) dmax = d;
+    }
+    CHECK(mx > 0.3f && mn < -0.3f && dmax < 0.25f, "LORENZ: both ways (%.2f .. %.2f), smooth (%.2f a 10 ms at most)", mn, mx, dmax);
+    mod_set(1, 2, 0); mod_set(1, 0, 110);
+    run_ms(8000, 0);
+    for (i = 0; i < 50u; i++) { v[i] = mo(1); run_ms(10, 0); }
+    for (i = 1, dmax = 0; i < 50u; i++) { float d = v[i] - v[0]; if (d < 0) d = -d; if (d > dmax) dmax = d; }
+    CHECK(dmax < 0.05f, "LORENZ, CHAOS 0: settled (%.3f)", dmax);
+
+    /* DRUNK: a step at most STEP each 1/16, inside -1..1, wandering */
+    mod_type(2, M_DRUNK); mod_set(2, 0, 0); mod_set(2, 1, 10); mod_set(2, 2, 0);   /* (1/16, 10%, not smoothed) */
+    btn(HB_BTN_PLAY);
+    for (i = 0; i < 300u; i++) { v[i] = mo(2); run_ms(25, 0); }
+    btn(HB_BTN_PLAY);
+    for (i = 1, mx = -2, mn = 2, dmax = 0, n = 0; i < 300u; i++) {
+        float d = v[i] - v[i - 1u];
+        if (v[i] > mx) mx = v[i]; if (v[i] < mn) mn = v[i];
+        if (d < 0) d = -d; if (d > dmax) dmax = d;
+        n += d > 0.001f;
+    }
+    CHECK(dmax <= 0.41f && mx <= 1.0f && mn >= -1.0f && mx - mn > 0.1f && n > 50u, "DRUNK: small steps (%.2f at most), wandering (%.2f .. %.2f)", dmax, mn, mx);
+
+    /* SPRING: a note kicks it, it swings past rest and back, smaller each time */
+    for (st = 0; st < MAXSTEP; st++) tracks[0].note[st] = REST;
+    tracks[0].note[0] = 60;                             /* (one note a bar) */
+    mod_type(3, M_SPRING); mod_set(3, 1, 30); mod_set(3, 2, 15);
+    btn(HB_BTN_PLAY);
+    for (i = 0; i < 4000u && !(pos[0] == 0u); i++) run_ms(1, 0);
+    run_ms(5, 0);
+    for (i = 0; i < 150u; i++) { v[i] = mo(3); run_ms(10, 0); }
+    btn(HB_BTN_PLAY);
+    for (i = 1, n = 0, a = 0, b = 0; i < 150u; i++) {
+        n += (v[i] > 0.0f) != (v[i - 1u] > 0.0f);
+        if (i < 40u) { if (v[i] > a) a = v[i]; if (-v[i] > a) a = -v[i]; }
+        else if (i > 100u) { if (v[i] > b) b = v[i]; if (-v[i] > b) b = -v[i]; }
+    }
+    CHECK(n >= 4u && a > 0.3f && b < a * 0.5f, "SPRING: kicked by a note, %u swings past rest, dying away (%.2f, then %.2f)", n, a, b);
+
+    /* FOLLOW: PITCH around C4; DENSITY; GATE */
+    mod_type(4, M_FOLLOW); mod_set(4, 2, 0);
+    for (st = 0; st < 16u; st++) { tracks[0].note[st] = 72; tracks[0].gate[st] = 8; }
+    btn(HB_BTN_PLAY); run_ms(500, 0);
+    a = mo(4);
+    CHECK(a > 0.48f && a < 0.52f, "FOLLOW, PITCH: C5 is half way up (%.3f)", a);
+    mod_set(4, 1, 1); run_ms(2500, 0);
+    a = mo(4);
+    for (st = 0; st < 16u; st++) tracks[0].note[st] = st % 4u ? REST : 72;
+    run_ms(4500, 0);
+    b = mo(4);
+    CHECK(a > 0.8f && b > 0.15f && b < 0.4f, "DENSITY: every 16th near the top (%.2f), every 4th a quarter (%.2f)", a, b);
+    mod_set(4, 1, 2);
+    for (i = 0, n = 0, k = 0; i < 200u; i++) { run_ms(5, 0); n += mo(4) > 0.5f; k += mo(4) < 0.5f; }
+    CHECK(n > 10u && k > 10u, "GATE: up while a note sounds, down between (%u, %u)", n, k);
+    btn(HB_BTN_PLAY);
+
+    /* LOUDNESS: up while it plays, down after */
+    mod_type(5, M_LOUD);
+    for (st = 0; st < 16u; st++) { tracks[0].note[st] = 60; tracks[0].gate[st] = 12; }
+    btn(HB_BTN_PLAY); run_ms(1000, 0);
+    a = mo(5);
+    btn(HB_BTN_PLAY); hush(); run_ms(2000, 0);
+    b = mo(5);
+    CHECK(a > 0.05f && b < a * 0.2f, "LOUDNESS: up while track 1 plays (%.2f), down after (%.3f)", a, b);
+
+    /* PHRASE: 2 BARS; RAMP UP half way at the bar; EASE IN an eighth */
+    mod_type(6, M_PHRASE); mod_set(6, 0, 2);
+    btn(HB_BTN_PLAY);
+    for (i = 0; i < 6000u; i++) { float q = seq_clock(); q -= 32.0f * (float)(uint32_t)(q / 32.0f); if (q >= 16.0f && q < 16.3f) break; run_ms(1, 0); }
+    a = mo(6);
+    mod_set(6, 1, 3); run_ms(3, 0);
+    b = mo(6);
+    btn(HB_BTN_PLAY);
+    CHECK(a > 0.45f && a < 0.56f && b > 0.1f && b < 0.18f, "PHRASE, 2 BARS: half way at the bar (%.2f); EASE IN an eighth there (%.2f)", a, b);
+
+    /* MATH: A = 2 (STEP, 0.5), B = 3 (STEP, -0.3) */
+    for (k = 0; k < NMOD; k++) mod_type(k, M_OFF);
+    mod_type(1, M_STEP); mod_type(2, M_STEP);
+    for (i = 0; i < 16u; i++) { mods[1].val[i] = 50; mods[2].val[i] = -30; }
+    mod_type(7, M_MATH); mod_set(7, 0, 1); mod_set(7, 1, 3);
+    {
+        static const float WANT[5] = {0.2f, 0.8f, -0.3f, 0.5f, 1.0f};
+        static const char *const NM[5] = {"SUM", "DIFFERENCE", "MIN", "MAX", "QUANTIZE (3 steps)"};
+        for (k = 0; k < 5u; k++) {
+            mod_set(7, 2, (int32_t)k); mod_set(7, 3, 0); run_ms(300, 0);
+            a = mo(7);
+            CHECK(a > WANT[k] - 0.02f && a < WANT[k] + 0.02f, "MATH, %s: %.2f (%.2f)", NM[k], WANT[k], a);
+        }
+        mod_set(7, 2, 5); mod_set(7, 3, 80); run_ms(300, 0);
+        for (i = 0; i < 16u; i++) mods[1].val[i] = -50;
+        run_ms(40, 0);
+        a = mo(7);
+        run_ms(3000, 0);
+        b = mo(7);
+        CHECK(a > -0.4f && b < -0.45f, "LAG: A from 0.5 to -0.5, slowly (%.2f, then %.2f)", a, b);
+    }
+
+    /* the eight on LFO's page, as they play */
+    for (k = 0; k < NMOD; k++) mod_type(k, M_BOUNCE + k);
+    mod_set(0, 0, NHIT); mod_set(3, 1, 30); mod_set(6, 0, 1);
+    mod_set(7, 0, 1); mod_set(7, 1, 3);                 /* (MATH: LORENZ + SPRING) */
+    for (st = 0; st < 16u; st++) { tracks[0].note[st] = st % 3u ? REST : (uint8_t)(55 + st); tracks[0].gate[st] = 8; }
+    home(); btn(HB_BTN_PLAY); btn(HB_BTN_LFO); btn(HB_BTN_LFO);
+    run_ms(7000, 0);
+    shot("lfo-new-eight");
+    for (k = 0; k < NMOD; k++) { tap(BK[k]); run_ms(10, 0); { char nm[24]; snprintf(nm, sizeof nm, "lfo-new-%u", k + 1u); shot(nm); } }
+    btn(HB_BTN_PLAY);
+    for (k = 0; k < NROUTE; k++) route_remove(k);
+    mod_defaults();
+    home();
+}
+
 /* ---- OSS_ROS_SHOTS: LFO's ROSTER on a set with a dozen routes, playing (screens only) ---- */
 static void roster_shots(void)
 {
@@ -4871,6 +5020,7 @@ int main(int argc, char **argv)
     CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
     if (getenv("OSS_NOISE")) { noise_probe(); return 0; }
     if (getenv("OSS_BENCH")) { bench(); return 0; }   /* (a look at the noise floor, then out) */
+    if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
@@ -5467,6 +5617,7 @@ int main(int argc, char **argv)
     lanes_test();                                       /* (after the WAV's last: its own sounds) */
     drift_test();
     written_test();
+    modsrc_test();
     snprintf(wavpath, sizeof wavpath, "%s/oldschool.wav", outdir);
     f = fopen(wavpath, "wb");
     if (f) {

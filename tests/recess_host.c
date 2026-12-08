@@ -1343,6 +1343,20 @@ int main(int argc, char **argv)
         CHECK(route_count() == n0 - 1u, "SEL + EDIT: removed (%u)", route_count());
     }
 
+    {                                                   /* the modulators follow a LANE (1-16): FOLLOW's PITCH, ENV on lane 16 */
+        uint32_t st;
+        for (st = 0; st < MAXSTEP; st++) lanes[1].note[st] = st % 4u ? REST : 72;
+        lanes[1].mute = 0;
+        mod_type(0, M_FOLLOW); mod_set(0, 0, 1); mod_set(0, 2, 0);
+        mod_type(1, M_ENV); mod_set(1, 0, 15);
+        CHECK(mod_get(1, 0) == 15, "ENV: LANE 16 can be picked (%d)", mod_get(1, 0));
+        if (!running) btn(HB_BTN_PLAY);
+        run_ms(1200.0);
+        CHECK(mod_out[0] > 15500 && mod_out[0] < 17300, "FOLLOW, lane 2's PITCH: C5, half way up (%d)", mod_out[0]);
+        btn(HB_BTN_PLAY);
+        mod_defaults();
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

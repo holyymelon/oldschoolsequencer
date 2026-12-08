@@ -318,7 +318,7 @@ static uint32_t main_knobs_at(uint32_t t, slot_t **sl, uint32_t *kinds, uint32_t
 
 static void trace(uint32_t m, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* the last 7 s */
 {
-    int32_t i, prev = -1, bip = (int32_t)mod_bipolar(mods[m].type);
+    int32_t i, prev = -1, bip = (int32_t)mod_bip(m);
     for (i = 0; i < w; i++) {
         uint32_t k = (scope_n + (uint32_t)i * 128u / (uint32_t)w) % 128u;   /* oldest first */
         int32_t v = scope[m][k], yy;
@@ -2119,7 +2119,7 @@ static void paint_lfo(void)
     y = 98;
     nr = mod_routes(list);
     if (!mods[mod_sel].type) {
-        say_wrap(4, y + 8, "OFF. TURN PRESETS TO MAKE IT AN LFO, S&H, ENV, STEP, CHAOS, VELOCITY OR MIDI CC.", C1, 38);
+        say_wrap(4, y + 8, "OFF. TURN PRESETS TO MAKE IT AN LFO, S&H, ENV, STEP, CHAOS, VELOCITY, MIDI CC, PRESSURE, BOUNCE, LORENZ, DRUNK, SPRING, FOLLOW, LOUDNESS, PHRASE OR MATH.", C1, 38);
     } else if (page == 1u) {
         const mod_info_t *mi = &MOD_INFO[mods[mod_sel].type];
         y = say_wrap(4, y + 8, mi->about, C1, 38) + 3;

@@ -603,8 +603,15 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
 #define DP_EVERY 12u
 #define DP_CHANCE 13u
 #define DP_N 14u
-enum { M_OFF, M_LFO, M_SH, M_ENV, M_STEP, M_CHAOS, M_VELO, M_CC, M_PRESS, M_NTYPES };
-enum { F_SHAPE = 16, F_STEPS, F_RATE, F_HZ, F_MS, F_TRACK, F_ONOFF };   /* modulators' knob formats */
+enum { M_OFF, M_LFO, M_SH, M_ENV, M_STEP, M_CHAOS, M_VELO, M_CC, M_PRESS,
+       M_BOUNCE, M_LORENZ, M_DRUNK, M_SPRING, M_FOLLOW, M_LOUD, M_PHRASE, M_MATH, M_NTYPES };   /* (new ones last: a set
+                                                         * keeps its numbers) */
+enum { F_SHAPE = 16, F_STEPS, F_RATE, F_HZ, F_MS, F_TRACK, F_ONOFF, F_DROP, F_MOD, F_MODN, F_BARS };   /* modulators' knob formats */
+#ifdef RECESS
+#define NHIT NLANE                                      /* what ENV, VELOCITY, BOUNCE... follow: RECESS's lanes */
+#else
+#define NHIT NTRACK                                     /* ... OLDSCHOOL's tracks (a lane's note: the LANES track's) */
+#endif
 
 typedef struct {
     uint8_t type, p[8];                                 /* p stored as value - lo, like a module's */
@@ -702,7 +709,11 @@ extern const char *const SCALE_NAME[], *const ROOT_NAME[];                   /* 
 
 void mod_init(void);                                    /* main loop, first: tables, and nothing playing */
 void mod_block(uint32_t n);                             /* render: n frames, after the sequencer's */
-void mod_hit(uint32_t t, uint32_t vel);                 /* render: track t played a note (ENV, VELOCITY) */
+void mod_hit(uint32_t t, uint32_t vel, uint32_t pitch);   /* render: track t (RECESS: lane t) played a note (ENV, VELOCITY,
+                                                         * BOUNCE, SPRING, FOLLOW) */
+uint32_t mod_bip(uint32_t m);                           /* modulator m goes both ways (-1..1), not 0..1 */
+float voice_level(uint32_t t);                          /* (LOUDNESS) track t's voices (RECESS: lane t's): how loud now, 0..1 */
+uint32_t voice_gate(uint32_t t);                        /* (FOLLOW's GATE) a note of track t's sounding, held */
 void mod_defaults(void);                                /* main loop: the first set's modulators and routes */
 int32_t mod_get(uint32_t m, uint32_t i);                /* a modulator's knob as set */
 void mod_set(uint32_t m, uint32_t i, int32_t v);

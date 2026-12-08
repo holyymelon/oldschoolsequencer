@@ -1265,7 +1265,11 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
         heard_vel[t] = o->n.nt[0].vel;
         heard_cnt[t]++; *said = 1u;
     }
-    mod_hit(t < NTRACK ? t : kit, o->n.nt[0].vel);      /* (a lane's hit: the drum machine's track played) */
+#ifdef RECESS
+    if (t >= NTRACK) mod_hit(t - NTRACK, o->n.nt[0].vel, o->n.nt[0].pitch);   /* (RECESS: by lane) */
+#else
+    mod_hit(t < NTRACK ? t : kit, o->n.nt[0].vel, o->n.nt[0].pitch);   /* (a lane's hit: the LANES track played) */
+#endif
     if (!(out = out_of(t)) || live_u(0x2002u | t << 4, TR(t)->mute != 0, 0, 1)) return;   /* (a lane: its machine's OUTPUT too) */
     if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) return;
     sched_pass = pass;

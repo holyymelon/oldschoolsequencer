@@ -1881,6 +1881,27 @@ void voice_all_off(void)
 }
 
 void voice_lane_off(uint32_t lane) { if (lane < NLANE) lane_off_req[lane] = (uint8_t)(lane_off_req[lane] + 1u); }
+static int voice_is(const voice_t *v, uint32_t t)      /* (LOUDNESS, FOLLOW) a voice track t (RECESS: lane t) gave a note */
+{
+#ifdef RECESS
+    return v->trk == NTRACK + t;
+#else
+    return v->trk == t || (t == kit_track() && v->trk >= NTRACK && v->trk < NSEQ);
+#endif
+}
+float voice_level(uint32_t t)
+{
+    uint32_t i;
+    float s = 0.0f;
+    for (i = 0; i < NVO; i++) if (VO[i].astage && voice_is(&VO[i], t)) s += VO[i].aenv * VO[i].vel;
+    return s > 1.0f ? 1.0f : s;
+}
+uint32_t voice_gate(uint32_t t)
+{
+    uint32_t i;
+    for (i = 0; i < NVO; i++) if (VO[i].astage && VO[i].gate_left > 0 && voice_is(&VO[i], t)) return 1u;
+    return 0;
+}
 #ifdef OSS_TEST
 uint32_t voice_n_sounding(uint32_t *per_eng)            /* (the tests) voices sounding now; per engine */
 {

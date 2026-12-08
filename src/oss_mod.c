@@ -8,6 +8,15 @@
  *   CHAOS      a logistic map: a line that never repeats
  *   VELOCITY   the velocity of a track's last note
  *   MIDI CC    a controller from MIDI in
+ *   PRESSURE   how hard a held key is pressed
+ *   BOUNCE     a ball dropped by a track's hit or every so many bars: falls, bounces lower and quicker, settles
+ *   LORENZ     the Lorenz attractor's flow: smooth, swirling, never repeating
+ *   DRUNK      a random walk: a small step up or down each time, turned back at its edges
+ *   SPRING     a spring kicked by a track's notes: overshoots, wobbles back to rest
+ *   FOLLOW     a track's notes: their pitch around middle C, how busy it is, or its gate
+ *   LOUDNESS   how loud a track's sound is now: an envelope follower
+ *   PHRASE     a ramp over 1-64 bars, from the top each time: up, down, up and down, easing in
+ *   MATH       two modulators, A and B: their SUM, DIFFERENCE, MIN, MAX; A QUANTIZED in steps or LAGGED
  *
  * Every block (16 frames) the modulators move and every route adds amount x source (x VIA, if it has one) to its
  * destination's offset; the sequencer and the voice read a knob as set plus its offset, clamped (oss.h lists the
@@ -24,24 +33,50 @@ static const char *const SYNC_NAME[16] = {
 };
 
 #define KP(...) ((const knob_info_t[]){__VA_ARGS__})
+#ifdef RECESS
+#define TRK_NAME "LANE"
+#else
+#define TRK_NAME "TRACK"
+#endif
+static const char *const AXIS_NAME[3] = {"X", "Y", "Z"};
+static const char *const WHAT_NAME[3] = {"PITCH", "DENSITY", "GATE"};
+static const char *const PSHAPE_NAME[4] = {"RAMP UP", "RAMP DOWN", "UP AND DOWN", "EASE IN"};
+static const char *const OP_NAME[6] = {"SUM", "DIFFERENCE", "MIN", "MAX", "QUANTIZE", "LAG"};
+enum { OP_SUM, OP_DIFF, OP_MIN, OP_MAX, OP_QUANT, OP_LAG };
 const mod_info_t MOD_INFO[M_NTYPES] = {
     {"OFF", "NOTHING YET: ALGO CHOOSES WHAT IT IS", 0, KP({0, 0, 0, 0, 0})},
     {"LFO", "A WAVE, IN TIME WITH THE TEMPO (SYNC ON) OR FREE", 4,
      KP({"SHAPE", 0, 4, 0, F_SHAPE}, {"RATE", 0, 127, 72, F_RATE}, {"PHASE", 0, 99, 0, F_PCT}, {"SYNC", 0, 1, 1, F_ONOFF})},
     {"S&H", "A NEW RANDOM VALUE EACH TIME; LOCK KEEPS THEM, SO A LOOP OF LENGTH VALUES COMES BACK", 4,
      KP({"RATE", 0, 15, 3, F_STEPS}, {"SMOOTH", 0, 100, 0, F_PCT}, {"LOCK", 0, 100, 0, F_PCT}, {"LENGTH", 1, 16, 8, F_NUM})},
-    {"ENV", "AN ENVELOPE, STARTED BY A TRACK'S NOTES", 3,
-     KP({"TRACK", 0, 7, 0, F_TRACK}, {"ATTACK", 0, 127, 0, F_MS}, {"DECAY", 0, 127, 70, F_MS})},
+    {"ENV", "AN ENVELOPE, STARTED BY A " TRK_NAME "'S NOTES", 3,
+     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"ATTACK", 0, 127, 0, F_MS}, {"DECAY", 0, 127, 70, F_MS})},
     {"STEP", "ITS OWN 16 VALUES, ONE EACH TIME (SEL: SET THEM)", 3,
      KP({"RATE", 0, 15, 0, F_STEPS}, {"LENGTH", 1, 16, 8, F_NUM}, {"SMOOTH", 0, 100, 0, F_PCT})},
     {"CHAOS", "A RESTLESS LINE THAT NEVER REPEATS", 3,
      KP({"RATE", 0, 127, 70, F_HZ}, {"CHAOS", 0, 100, 80, F_PCT}, {"SMOOTH", 0, 100, 50, F_PCT})},
-    {"VELOCITY", "THE VELOCITY OF A TRACK'S LAST NOTE", 2,
-     KP({"TRACK", 0, 7, 0, F_TRACK}, {"SMOOTH", 0, 100, 20, F_PCT})},
+    {"VELOCITY", "THE VELOCITY OF A " TRK_NAME "'S LAST NOTE", 2,
+     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"SMOOTH", 0, 100, 20, F_PCT})},
     {"MIDI CC", "A CONTROLLER FROM MIDI IN (THE MOD WHEEL IS 1)", 2,
      KP({"NUMBER", 0, 127, 1, F_NUM}, {"SMOOTH", 0, 100, 30, F_PCT})},
     {"PRESSURE", "HOW HARD YOU PRESS A KEY YOU HOLD (THE KEYS THAT SENSE IT)", 1,
      KP({"SMOOTH", 0, 100, 30, F_PCT})},
+    {"BOUNCE", "A BALL DROPPED BY A " TRK_NAME "'S HIT (HARDER: HIGHER) OR EVERY SO MANY BARS: IT BOUNCES LOWER AND QUICKER", 3,
+     KP({"DROP", 0, NHIT + 3, NHIT, F_DROP}, {"GRAVITY", 0, 100, 40, F_PCT}, {"ELASTIC", 0, 95, 60, F_PCT})},
+    {"LORENZ", "THE LORENZ ATTRACTOR: A SMOOTH SWIRLING LINE THAT NEVER REPEATS. CHAOS LOW: IT SETTLES", 3,
+     KP({"RATE", 0, 127, 60, F_HZ}, {"AXIS", 0, 2, 0, F_LIST, 0, AXIS_NAME}, {"CHAOS", 0, 100, 50, F_PCT})},
+    {"DRUNK", "A RANDOM WALK: A STEP UP OR DOWN EACH TIME, TURNED BACK AT ITS EDGES", 3,
+     KP({"RATE", 0, 15, 1, F_STEPS}, {"STEP", 1, 100, 15, F_PCT}, {"SMOOTH", 0, 100, 40, F_PCT})},
+    {"SPRING", "A SPRING KICKED BY A " TRK_NAME "'S NOTES (HARDER: FURTHER): IT OVERSHOOTS AND WOBBLES BACK", 3,
+     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"STIFFNESS", 0, 100, 40, F_PCT}, {"DAMPING", 0, 100, 25, F_PCT})},
+    {"FOLLOW", "A " TRK_NAME "'S NOTES: PITCH (C4 THE MIDDLE, TWO OCTAVES EACH WAY), DENSITY (HOW BUSY), GATE (A NOTE ON)", 3,
+     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"WHAT", 0, 2, 0, F_LIST, 0, WHAT_NAME}, {"SMOOTH", 0, 100, 20, F_PCT})},
+    {"LOUDNESS", "HOW LOUD A " TRK_NAME "'S SOUND IS NOW: ITS NOTES PUMP WHATEVER IT GOES TO", 3,
+     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"ATTACK", 0, 127, 10, F_MS}, {"RELEASE", 0, 127, 60, F_MS})},
+    {"PHRASE", "A RAMP OVER SO MANY BARS, FROM THE TOP EACH TIME: A BUILD, A SLOW SWEEP ACROSS A SECTION", 2,
+     KP({"BARS", 1, 64, 8, F_BARS}, {"SHAPE", 0, 3, 0, F_LIST, 0, PSHAPE_NAME})},
+    {"MATH", "TWO MODULATORS: THEIR SUM, DIFFERENCE, MIN OR MAX; OR A ALONE, IN AMOUNT'S STEPS OR LAGGING", 4,
+     KP({"A", 0, NMOD - 1, 0, F_MOD}, {"B", 0, NMOD, 0, F_MODN}, {"DO", 0, 5, 0, F_LIST, 0, OP_NAME}, {"AMOUNT", 0, 100, 30, F_PCT})},
 };
 
 modl_t mods[NMOD];
@@ -56,8 +91,14 @@ static uint16_t last_dest[NROUTE];
 
 /* rates and times, from the knob (0-127): free waves 0.02 to 20 Hz, times 1 ms to 8 s, both on a curve */
 static float hz_inc[128], ms_len[128];
+static float m_a[NMOD], m_b[NMOD], m_c[NMOD];           /* (BOUNCE, LORENZ, DRUNK, SPRING, FOLLOW: their own state) */
 
-uint32_t mod_bipolar(uint32_t type) { return type == M_LFO || type == M_SH || type == M_STEP || type == M_CHAOS; }
+uint32_t mod_bipolar(uint32_t type)
+{
+    return type == M_LFO || type == M_SH || type == M_STEP || type == M_CHAOS || type == M_LORENZ || type == M_DRUNK
+        || type == M_SPRING || type == M_MATH;
+}
+uint32_t mod_bip(uint32_t m) { return mod_bipolar(mods[m % NMOD].type) || (mods[m % NMOD].type == M_FOLLOW && !mods[m % NMOD].p[1]); }
 
 int32_t mod_get(uint32_t m, uint32_t i)
 {
@@ -87,6 +128,7 @@ void mod_type(uint32_t m, uint32_t type)
     md->type = 0;                                       /* plays as nothing while it changes */
     for (i = 0; i < 8u; i++) md->p[i] = i < mi->np ? (uint8_t)(mi->p[i].def - mi->p[i].lo) : 0u;
     for (i = 0; i < 16u; i++) md->val[i] = STEP_DEF[i];
+    m_a[m % NMOD] = m_b[m % NMOD] = m_c[m % NMOD] = 0.0f;
     md->type = (uint8_t)(type < M_NTYPES ? type : 0);
 }
 
@@ -141,6 +183,14 @@ const char *mod_fmt(uint32_t m, uint32_t i, char *b)
     case F_HZ: fmt_hz(b, (uint32_t)v); break;
     case F_MS: fmt_ms(b, (uint32_t)v); break;
     case F_TRACK: put_u(b, (uint32_t)v + 1u); break;
+    case F_DROP:                                        /* a track's hits, then EVERY 1, 2, 4, 8 BARS */
+        if ((uint32_t)v < NHIT) put_u(put_s(b, TRK_NAME " "), (uint32_t)v + 1u);
+        else { uint32_t n = 1u << ((uint32_t)v - NHIT); put_s(put_u(b, n), n > 1u ? " BARS" : " BAR"); }
+        break;
+    case F_MOD: mod_name((uint32_t)v, b); break;
+    case F_MODN: if (v) mod_name((uint32_t)v - 1u, b); else put_s(b, "NONE"); break;
+    case F_BARS: put_s(put_u(b, (uint32_t)v), v > 1 ? " BARS" : " BAR"); break;
+    case F_LIST: put_s(b, mi->p[i].list ? mi->p[i].list[v - mi->p[i].lo] : ""); break;
     case F_ONOFF: put_s(b, v ? "ON" : "OFF"); break;
     case F_PCT: put_s(put_u(b, (uint32_t)v), "%"); break;
     default: put_u(b, (uint32_t)(v < 0 ? 0 : v)); break;
@@ -155,7 +205,10 @@ const char *mod_rate(uint32_t m, char *b)
     case M_LFO: return mod_fmt(m, 1, b);
     case M_SH: case M_STEP: return mod_fmt(m, 0, b);
     case M_CHAOS: return mod_fmt(m, 0, b);
-    case M_ENV: case M_VELO: put_s(put_s(b, "TRACK "), ""); put_u(b + 6, (uint32_t)mod_get(m, 0) + 1u); return b;
+    case M_ENV: case M_VELO: case M_SPRING: case M_FOLLOW: case M_LOUD: put_u(put_s(b, TRK_NAME " "), (uint32_t)mod_get(m, 0) + 1u); return b;
+    case M_BOUNCE: case M_LORENZ: return mod_fmt(m, 0, b);
+    case M_DRUNK: return mod_fmt(m, 0, b);
+    case M_PHRASE: return mod_fmt(m, 0, b);
     case M_CC: put_s(b, "CC "); put_u(b + 3, (uint32_t)mod_get(m, 0)); return b;
     default: return b;
     }
@@ -470,11 +523,15 @@ static float m_ph[NMOD], m_out[NMOD], m_x[NMOD];
 static int16_t sh_v[NMOD][16];
 static uint32_t m_last[NMOD], m_pos[NMOD];
 static uint8_t env_up[NMOD];
-static uint8_t hit_now[NTRACK], hit_vel[NTRACK];
+static uint8_t hit_now[NHIT], hit_vel[NHIT], hit_pitch[NHIT];
+static float m_clk[NMOD];                               /* (FOLLOW's DENSITY: the clock it last saw) */
 static uint32_t mrng = 0x6C8E9CF5u;
 static uint32_t mrnd(void) { mrng ^= mrng << 13; mrng ^= mrng >> 17; mrng ^= mrng << 5; return mrng; }
 
-void mod_hit(uint32_t t, uint32_t vel) { if (t < NTRACK) { hit_now[t] = 1u; hit_vel[t] = (uint8_t)(vel > 127u ? 127u : vel); } }
+void mod_hit(uint32_t t, uint32_t vel, uint32_t pitch)
+{
+    if (t < NHIT) { hit_now[t] = 1u; hit_vel[t] = (uint8_t)(vel > 127u ? 127u : vel); hit_pitch[t] = (uint8_t)(pitch & 127u); }
+}
 
 static int32_t mp(uint32_t m, uint32_t i)               /* a modulator's knob, with what modulates it */
 {
@@ -513,6 +570,121 @@ static uint32_t sample_at(float clk, uint32_t rate)    /* which 1/16..16-bar slo
 {
     float q = clk / (float)SYNC_STEPS[rate & 15u];
     return q > 0.0f ? (uint32_t)q : 0u;
+}
+
+/* the eight after PRESSURE (their own state in m_a, m_b, m_c; the block's n frames, the clock in 16ths) */
+static float mod_more(uint32_t m, float y, float clk, uint32_t n)
+{
+    float dt = (float)n * (1.0f / 44100.0f);
+    switch (mods[m].type) {
+    case M_BOUNCE: {                                    /* m_a: the ball's height (0..1), m_b: its speed (up +) */
+        uint32_t d = (uint32_t)mp(m, 0);
+        float g = 3.0f + (float)mp(m, 1) * 0.4f;        /* (0.82 s down from 1 .. 0.26 s) */
+        if (d < NHIT) { if (hit_now[d]) { m_a[m] = 0.25f + 0.75f * (float)hit_vel[d] * (1.0f / 127.0f); m_b[m] = 0.0f; } }
+        else {
+            uint32_t at = (uint32_t)(clk / (16.0f * (float)(1u << (d - NHIT))));
+            if (at != m_last[m]) { m_last[m] = at; m_a[m] = 1.0f; m_b[m] = 0.0f; }
+        }
+        m_b[m] -= g * dt;
+        m_a[m] += m_b[m] * dt;
+        if (m_a[m] <= 0.0f) {                           /* (the floor: back up, ELASTIC of its speed) */
+            m_a[m] = 0.0f;
+            m_b[m] = -m_b[m] * (float)mp(m, 2) * 0.01f;
+            if (m_b[m] < 0.05f) m_b[m] = 0.0f;
+        }
+        return m_a[m];
+    }
+    case M_LORENZ: {                                    /* x m_a, y m_b, z m_c; sigma 10, beta 8/3, rho from CHAOS */
+        float adv = hz_inc[mp(m, 0) & 127] * (float)n * 4.0f, rho = 18.0f + (float)mp(m, 2) * 0.2f, h;
+        uint32_t k, steps = (uint32_t)(adv * 200.0f) + 1u;
+        if (m_a[m] == 0.0f && m_b[m] == 0.0f && m_c[m] == 0.0f) { m_a[m] = 0.1f + 0.1f * (float)m; m_b[m] = 0.0f; m_c[m] = 1.0f; }
+        if (steps > 32u) steps = 32u;
+        h = adv / (float)steps;
+        for (k = 0; k < steps; k++) {
+            float x = m_a[m], yy = m_b[m], z = m_c[m];
+            m_a[m] = x + h * 10.0f * (yy - x);
+            m_b[m] = yy + h * (x * (rho - z) - yy);
+            m_c[m] = z + h * (x * yy - 2.6666667f * z);
+        }
+        switch (mp(m, 1)) {
+        case 1: return m_b[m] * (1.0f / 27.0f);
+        case 2: return (m_c[m] - 24.0f) * (1.0f / 24.0f);
+        default: return m_a[m] * (1.0f / 20.0f);
+        }
+    }
+    case M_DRUNK: {                                     /* m_a: where it's walked to */
+        uint32_t at = sample_at(clk, (uint32_t)mp(m, 0));
+        if (at != m_last[m]) {
+            float st = (float)mp(m, 1) * 0.02f * (float)(mrnd() % 1001u) * 0.001f;
+            m_last[m] = at;
+            m_a[m] += mrnd() & 1u ? st : -st;
+            if (m_a[m] > 1.0f) m_a[m] = 2.0f - m_a[m];   /* (turned back at its edges) */
+            if (m_a[m] < -1.0f) m_a[m] = -2.0f - m_a[m];
+        }
+        return y + (m_a[m] - y) * slew((float)mp(m, 2));
+    }
+    case M_SPRING: {                                    /* m_a: where it is, m_b: its speed; kicked by a note */
+        uint32_t tr = (uint32_t)mp(m, 0) % NHIT;
+        float w = 6.2831853f * (0.5f + (float)mp(m, 1) * 0.115f), z = 0.02f + (float)mp(m, 2) * 0.0098f;
+        if (hit_now[tr]) m_b[m] += w * (float)hit_vel[tr] * (1.0f / 127.0f);
+        m_b[m] -= (w * w * m_a[m] + 2.0f * z * w * m_b[m]) * dt;
+        m_a[m] += m_b[m] * dt;
+        if (m_a[m] > 1.5f) m_a[m] = 1.5f;
+        if (m_a[m] < -1.5f) m_a[m] = -1.5f;
+        return m_a[m];
+    }
+    case M_FOLLOW: {
+        uint32_t tr = (uint32_t)mp(m, 0) % NHIT;
+        float tg;
+        switch (mp(m, 1)) {
+        case 1: {                                       /* DENSITY: each note a 16th's worth, fading over a bar */
+            float dc = clk - m_clk[m];
+            m_clk[m] = clk;
+            if (dc > 0.0f && dc < 16.0f) m_a[m] *= 1.0f - dc * (1.0f / 16.0f);
+            if (hit_now[tr]) m_a[m] += 1.0f / 16.0f;
+            tg = m_a[m] > 1.0f ? 1.0f : m_a[m];
+            break;
+        }
+        case 2: tg = voice_gate(tr) ? 1.0f : 0.0f; break;   /* GATE */
+        default:                                        /* PITCH: C4 the middle, two octaves each way */
+            if (hit_now[tr]) m_a[m] = ((float)hit_pitch[tr] - 60.0f) * (1.0f / 24.0f);
+            tg = m_a[m];
+            break;
+        }
+        return y + (tg - y) * slew((float)mp(m, 2));
+    }
+    case M_LOUD: {                                      /* an envelope follower on the track's voices */
+        float lv = voice_level((uint32_t)mp(m, 0) % NHIT);
+        if (lv > y) y += (lv - y) * (float)n / ms_len[mp(m, 1) & 127];
+        else y += (lv - y) * (float)n / ms_len[mp(m, 2) & 127];
+        return y;
+    }
+    case M_PHRASE: {
+        float len = 16.0f * (float)mp(m, 0), q = clk / len, ph = q - (float)(uint32_t)q;
+        switch (mp(m, 1)) {
+        case 1: return 1.0f - ph;
+        case 2: return ph < 0.5f ? 2.0f * ph : 2.0f - 2.0f * ph;
+        case 3: return ph * ph * ph;
+        default: return ph;
+        }
+    }
+    case M_MATH: {                                      /* (A or B further on: last block's) */
+        float a = m_out[(uint32_t)mp(m, 0) % NMOD], b = mp(m, 1) ? m_out[((uint32_t)mp(m, 1) - 1u) % NMOD] : 0.0f;
+        switch (mp(m, 2)) {
+        case OP_DIFF: return a - b;
+        case OP_MIN: return a < b ? a : b;
+        case OP_MAX: return a > b ? a : b;
+        case OP_QUANT: {                                /* A in 2..16 steps across -1..1 */
+            float k = 1.0f + (float)(1 + mp(m, 3) * 15 / 100), u = (a + 1.0f) * 0.5f * k;
+            uint32_t s = (uint32_t)(u + 0.5f);
+            return (float)s / k * 2.0f - 1.0f;
+        }
+        case OP_LAG: return y + (a - y) * slew((float)mp(m, 3));
+        default: return a + b;
+        }
+    }
+    default: return 0.0f;
+    }
 }
 
 void mod_block(uint32_t n)
@@ -555,7 +727,7 @@ void mod_block(uint32_t n)
             break;
         }
         case M_ENV: {
-            uint32_t tr = (uint32_t)mp(m, 0) & 7u;
+            uint32_t tr = (uint32_t)mp(m, 0) % NHIT;
             if (hit_now[tr]) env_up[m] = 1u;
             if (env_up[m]) {
                 y += (float)n / ms_len[mp(m, 1) & 127];
@@ -577,17 +749,17 @@ void mod_block(uint32_t n)
             y += (2.0f * m_x[m] - 1.0f - y) * slew((float)mp(m, 2));
             break;
         }
-        case M_VELO: y += ((float)hit_vel[(uint32_t)mp(m, 0) & 7u] * (1.0f / 127.0f) - y) * slew((float)mp(m, 1)); break;
+        case M_VELO: y += ((float)hit_vel[(uint32_t)mp(m, 0) % NHIT] * (1.0f / 127.0f) - y) * slew((float)mp(m, 1)); break;
         case M_CC: y += ((float)cc_val[(uint32_t)mp(m, 0) & 127u] * (1.0f / 127.0f) - y) * slew((float)mp(m, 1)); break;
         case M_PRESS: y += ((float)key_pressure * (1.0f / 127.0f) - y) * slew((float)mp(m, 0)); break;
-        default: y = 0.0f; break;
+        default: y = mod_more(m, y, clk, n); break;
         }
         if (y > 1.0f) y = 1.0f;
         if (y < -1.0f) y = -1.0f;
         m_out[m] = y;
         mod_out[m] = (int16_t)(y * 32767.0f);
     }
-    for (t = 0; t < NTRACK; t++) hit_now[t] = 0;
+    for (t = 0; t < NHIT; t++) hit_now[t] = 0;
 
     /* the routes: last block's offsets out, this block's in */
     for (r = 0; r < NROUTE; r++)
@@ -603,7 +775,7 @@ void mod_block(uint32_t n)
         v = mod_out[src - 1u];
         if (via >= 1u && via <= NMOD) {                 /* VIA: its source, 0..1, scales this one */
             int32_t u = mod_out[via - 1u];
-            if (mod_bipolar(mods[via - 1u].type)) u = (u + 32767) / 2;
+            if (mod_bip(via - 1u)) u = (u + 32767) / 2;
             if (u < 0) u = 0;
             v = v * u / 32767;
         }
