@@ -1317,6 +1317,32 @@ int main(int argc, char **argv)
         }
     }
 
+    {                                                   /* LFO's ROSTER: every route; SEL + a black key: one lane's (again: n + 8) */
+        uint32_t r, f, n0;
+        for (r = 0; r < NROUTE; r++) route_remove(r);
+        route_turn(1, 0x4000u | LN(1) << 6 | D_DECAY, 30);   /* (lane 2's DECAY, lane 10's TUNE, lane 2's TUNE) */
+        route_turn(2, 0x4000u | LN(9) << 6 | D_TUNE, -20);
+        route_turn(3, 0x4000u | LN(1) << 6 | D_TUNE, 25);
+        n0 = route_count();
+        CHECK(n0 == 3u, "three routes (%u)", n0);
+        btn(HB_BTN_HOME); btn(HB_BTN_LFO);
+        M.draw(1); shot("roster");
+        bdown(HB_BTN_SEL); tap(BK[1]); bup(HB_BTN_SEL);   /* lane 2's */
+        enc(HB_ENC_PRESETS, -99); enc(HB_ENC_KNOB3, 4);
+        for (r = 0, f = NROUTE; r < NROUTE; r++) if (routes[r].src && routes[r].via == 4u) f = r;
+        CHECK(f < NROUTE && routes[f].src == 1u, "ROSTER, SEL + black key 2: lane 2's routes, 1 LFO's first (%u)", f < NROUTE ? routes[f].src : 0u);
+        M.draw(1); shot("roster-lane");
+        enc(HB_ENC_KNOB3, -4);
+        bdown(HB_BTN_SEL); tap(BK[1]); bup(HB_BTN_SEL);   /* again: lane 10's */
+        enc(HB_ENC_PRESETS, -99); enc(HB_ENC_KNOB3, 4);
+        for (r = 0, f = NROUTE; r < NROUTE; r++) if (routes[r].src && routes[r].via == 4u) f = r;
+        CHECK(f < NROUTE && routes[f].src == 2u, "again: lane 10's (%u)", f < NROUTE ? routes[f].src : 0u);
+        enc(HB_ENC_KNOB3, -4);
+        bdown(HB_BTN_SEL); tap(BK[1]); bup(HB_BTN_SEL);   /* again: all */
+        bdown(HB_BTN_SEL); btn(HB_BTN_EDIT); bup(HB_BTN_SEL);
+        CHECK(route_count() == n0 - 1u, "SEL + EDIT: removed (%u)", route_count());
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

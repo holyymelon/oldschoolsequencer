@@ -1916,7 +1916,11 @@ static uint32_t dest_track(uint32_t d)                  /* the track a destinati
     default: return NTRACK;
     }
     if (t >= NSEQ) return NTRACK;
+#ifdef RECESS
+    return t >= NTRACK ? t - NTRACK : NSEQ;              /* (RECESS: by lane, 0-15) */
+#else
     return t < NTRACK ? t : kit_track();
+#endif
 }
 static const char *ros_name(uint32_t d, char *b)        /* a ROSTER row's where: a sound's knob without its page; showing
                                                          * one track's, without the track */
@@ -1999,7 +2003,11 @@ static void paint_roster(void)
     int32_t y, dx = 60;
     p = cat(t, "LFO > ROSTER");
     if (where_on) cat(p, " > WHERE");
+#ifdef RECESS
+    else if (ros_filter) { p = cat(p, " > LANE "); num(p, ros_filter, 0); }
+#else
     else if (ros_filter) { p = cat(p, " > TRACK "); num(p, ros_filter, 0); }
+#endif
     header(t);
     for (i = 0; i < 4u; i++) vals[i][0] = 0;
     if (where_on) {                                     /* WHERE the chosen route goes (a new one: would go) */
@@ -2068,8 +2076,13 @@ static void paint_roster(void)
         if (rt->via) mod_name(rt->via - 1u, vals[2]); else cat(vals[2], "NONE");
         cat(num(cat(num(vals[3], at + 1u, 0), " OF "), n, 0), "");
     } else {
-        say_wrap(4, y + 2, n ? "A NEW ROUTE: EDIT PICKS WHERE, AMOUNT MAKES IT. SEL + A BLACK KEY: ONE TRACK'S"
-                             : ros_filter ? "NOTHING MOVES THIS TRACK. SEL + ITS BLACK KEY: ALL OF THEM"
+#ifdef RECESS
+#define ROS_ONE "LANE"
+#else
+#define ROS_ONE "TRACK"
+#endif
+        say_wrap(4, y + 2, n ? "A NEW ROUTE: EDIT PICKS WHERE, AMOUNT MAKES IT. SEL + A BLACK KEY: ONE " ROS_ONE "'S"
+                             : ros_filter ? "NOTHING MOVES THIS " ROS_ONE ". SEL + ITS BLACK KEY: ALL OF THEM"
                                           : "NO ROUTES YET: HOLD LFO AND TURN ANY KNOB, OR EDIT HERE FOR WHERE", C1, 38);
         mod_name((ros_src - 1u) % NMOD, vals[0]);
         cat(vals[1], "0%"); cat(vals[2], "NONE"); cat(vals[3], "NEW");
@@ -3771,7 +3784,12 @@ static void key_down(uint32_t k, uint32_t vel)
     case S_LFO:
         if (b >= 0 && b < (int)NMOD) {
             if (sel_held && page == 0u && !where_on) {  /* SEL + a black key on the ROSTER: only that track's; again: all */
+#ifdef RECESS
+                ros_filter = ros_filter == (uint8_t)(b + 1) ? (uint8_t)(b + 9) : ros_filter == (uint8_t)(b + 9) ? 0u : (uint8_t)(b + 1);   /* (lane n;
+                                                         * again: n + 8; again: all) */
+#else
                 ros_filter = ros_filter == (uint8_t)(b + 1) ? 0u : (uint8_t)(b + 1);
+#endif
                 sel_used = 1u;
             } else {                                    /* a modulator: its own page */
                 mod_sel = (uint32_t)b;
