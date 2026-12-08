@@ -3939,6 +3939,32 @@ static void written_test(void)
     hush();
 }
 
+/* ---- OSS_ROS_SHOTS: LFO's ROSTER on a set with a dozen routes, playing (screens only) ---- */
+static void roster_shots(void)
+{
+    uint32_t e;
+    mod_type(5, M_CHAOS); mod_type(6, M_CC);
+    route_turn(1, dest_slot(1, 0, 1), -35);             /* (the demo's four, and more) */
+    route_turn(2, 0x4000u | 1u << 6 | A_CUTOFF, 45);
+    route_turn(3, 0x2000u | 2u << 4 | 1u, 25);
+    route_turn(5, 0x4000u | 2u << 6 | A_RES, -20);
+    route_turn(5, 0x3001u, 15);
+    route_turn(6, 0x4000u | 3u << 6 | S_PAN, 60);
+    route_turn(7, 0x4000u | A_CUTOFF, 70);
+    route_turn(7, dest_slot(1, 0, 0), 25);
+    route_turn(4, 0x5000u | 0u << 4 | 1u, 30);
+    for (e = 0; e < NROUTE; e++) if (routes[e].src == 7u) routes[e].via = 1u;
+    home(); btn(HB_BTN_PLAY); btn(HB_BTN_LFO); run_ms(5000, 0);
+    shot("ros-1-roster");
+    enc(HB_ENC_PRESETS, 4); run_ms(1500, 0); shot("ros-2-chosen");
+    down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL); run_ms(800, 0); shot("ros-3-track2");
+    down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);
+    btn(HB_BTN_EDIT); run_ms(300, 0); shot("ros-4-where");
+    btn(HB_BTN_EDIT); btn(HB_BTN_LFO); run_ms(800, 0); shot("ros-5-modulator");
+    btn(HB_BTN_LFO); enc(HB_ENC_PRESETS, 99); run_ms(300, 0); shot("ros-6-new");
+    btn(HB_BTN_PLAY);
+}
+
 /* ---- OSS_AMB_SHOTS: the ambient pages, on a set GENERATE's AMBIENT made, playing (screens only, no checks) ---- */
 static void ambient_shots(void)
 {
@@ -4845,6 +4871,7 @@ int main(int argc, char **argv)
     CHECK(disp[0][0].kind == K_WRITTEN && disp[0][0].played == 48 && disp[0][14].played == 55, "track 1 plays exactly what's written");
     if (getenv("OSS_NOISE")) { noise_probe(); return 0; }
     if (getenv("OSS_BENCH")) { bench(); return 0; }   /* (a look at the noise floor, then out) */
+    if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
@@ -5308,29 +5335,52 @@ int main(int argc, char **argv)
     btn(HB_BTN_PLAY);
     btn(HB_BTN_LFO);
     run_ms(4000, 0);
-    shot("lfo");
-    btn(HB_BTN_LFO);                                    /* again: its ROUTES */
-    shot("lfo-routes");
-    enc(HB_ENC_KNOB3, 8);
-    CHECK(routes[1].via == 8, "ROUTES: KNOB 3 sets VIA (%u)", routes[1].via);
-    {
-        uint32_t n = route_count();
-        enc(HB_ENC_KNOB1, 5);                           /* the NEW row */
-        enc(HB_ENC_KNOB2, 30);
-        CHECK(route_count() == n + 1, "ROUTES, NEW, AMOUNT: a route (%u)", route_count());
-        btn(HB_BTN_LFO);                                /* again: WHERE */
-        enc(HB_ENC_KNOB1, 1);                           /* PART: track 2 */
-        {
-            uint32_t r, ok = 0;
-            for (r = 0; r < NROUTE; r++) ok += routes[r].src == 2 && (routes[r].dest >> 8) == 0x11u;
-            CHECK(ok >= 2, "WHERE, PART: the route moves to track 2");
-        }
+    {                                                   /* LFO: the ROSTER first, every route a row */
+        uint32_t n = route_count(), r, f;
+        CHECK(ui_where() == (4u << 8 | 0u) && n >= 4u, "LFO: the ROSTER first (%04X, %u routes)", ui_where(), n);
+        shot("lfo-roster");
+        down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);    /* SEL + black key 2: only what moves track 2 */
+        enc(HB_ENC_PRESETS, -99); enc(HB_ENC_KNOB3, 5);
+        for (r = 0, f = NROUTE; r < NROUTE; r++) if (routes[r].src && routes[r].via == 5u) f = r;
+        CHECK(f < NROUTE && (routes[f].dest >> 12) == 1u && DS_T(routes[f].dest) == 1u, "SEL + black key 2: track 2's routes only; VIA on its first");
+        shot("lfo-roster-track");
+        enc(HB_ENC_KNOB3, -5);
+        down(HB_BTN_SEL); tap(BK[1]); up(HB_BTN_SEL);    /* again: all */
+        btn(HB_BTN_LFO);
+        CHECK(ui_where() == (4u << 8 | 1u) && f < NROUTE && LK(BK[routes[f].src - 1u]) == 1, "LFO again: the chosen route's modulator (%04X)", ui_where());
+        shot("lfo");
+        btn(HB_BTN_LFO);
+        CHECK(ui_where() == (4u << 8 | 0u), "and again: the ROSTER");
+        enc(HB_ENC_PRESETS, -99); enc(HB_ENC_KNOB3, 8);  /* the first row: 1 LFO's */
+        for (r = 0, f = NROUTE; r < NROUTE; r++) if (routes[r].src == 1u && routes[r].via == 8u) f = r;
+        CHECK(f < NROUTE, "PRESETS to the top: 1 LFO's route first; VIA set");
+        enc(HB_ENC_KNOB2, -127);
+        CHECK(route_count() == n && routes[f].src == 1u && routes[f].amount == -100, "AMOUNT through 0 to -100: kept (%d)", routes[f].amount);
+        enc(HB_ENC_KNOB2, 100);
+        CHECK(route_count() == n && routes[f].amount == 0, "AMOUNT at 0: kept (%u routes)", route_count());
+        enc(HB_ENC_KNOB1, 2);
+        CHECK(routes[f].src == 3u, "SOURCE: 3 S&H now (%u)", routes[f].src);
+        enc(HB_ENC_KNOB2, 15);
+        CHECK(routes[f].amount == 15, "the cursor on it still, moved down the roster (%d)", routes[f].amount);
+        down(HB_BTN_SEL); btn(HB_BTN_EDIT); up(HB_BTN_SEL);
+        CHECK(route_count() == n - 1u && !routes[f].src, "SEL + EDIT: removed (%u)", route_count());
+        enc(HB_ENC_PRESETS, 99);                         /* the NEW row */
+        enc(HB_ENC_KNOB1, 5);                            /* its SOURCE: 6 CHAOS */
+        btn(HB_BTN_EDIT);
+        CHECK(ui_where() == (4u << 8 | 0u), "EDIT: WHERE, over the ROSTER");
+        enc(HB_ENC_KNOB1, 1);
         shot("lfo-where");
+        enc(HB_ENC_KNOB4, 30);
+        for (r = 0, f = NROUTE; r < NROUTE; r++) if (routes[r].src == 6u && routes[r].amount == 30) f = r;
+        CHECK(route_count() == n && f < NROUTE, "WHERE on NEW, AMOUNT: a route from 6 CHAOS (%u)", route_count());
         enc(HB_ENC_KNOB4, -30);
-        CHECK(route_count() == n, "WHERE, AMOUNT to 0: gone (%u)", route_count());
+        CHECK(route_count() == n && routes[f].src == 6u && !routes[f].amount, "WHERE, AMOUNT to 0: kept");
+        btn(HB_BTN_EDIT);
+        down(HB_BTN_SEL); btn(HB_BTN_EDIT); up(HB_BTN_SEL);
+        CHECK(route_count() == n - 1u, "EDIT: the ROSTER again; SEL + EDIT: gone");
     }
     tap(BK[4]);                                         /* 5 STEP */
-    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 3);      /* its page STEPS 1-4 */
+    enc(HB_ENC_SELECT, -9); enc(HB_ENC_SELECT, 2);      /* its page STEPS 1-4 */
     enc(HB_ENC_KNOB1, -50);
     CHECK(mods[4].val[0] == 50, "5 STEP, page STEPS 1-4, KNOB 1: step 1 (%d)", mods[4].val[0]);
     shot("lfo-step");

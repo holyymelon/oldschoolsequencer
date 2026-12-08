@@ -10,7 +10,7 @@ writes into OUT-DIR:
   screen-start.png    the tracks screen, playing, at 2 x
   screens.png         every screen side by side, reached the way a person would (the buttons, the keys, the
                       encoders): HOME, SEQ (a step held, steps 17-32, the grid, 128 steps), EDIT (a link, HOW), FX's
-                      WHEN, LFO (held, its routes, WHERE, STEP's values), the voice's filter, GLO and the controls,
+                      WHEN, LFO (held, the ROSTER, a modulator, WHERE, STEP's values), the voice's filter, GLO and the controls,
                       SEL held, one track; the sequencer playing the default set
   emu-audio.wav       the default set playing, as the emulated FM-1 sounds
   emu-log.txt         fm1-dock's log and its render load (how much of the audio time the module takes)
@@ -65,10 +65,10 @@ SHOTS = [
     ("FX, WHEN", TRACK2 + press(900, FX) + press(1100, BLACK[1]) + ["1300:e0:2"]),
     ("FX, KEY", RUN + press(900, FX) + press(1100, BLACK[4]) + ["1300:e2:2"]),
     ("LFO HELD", TRACK2 + press(900, EDIT) + hold(1100, LFO)),
-    ("LFO", RUN + press(900, LFO), LONG),
-    ("LFO, ROUTES", RUN + press(900, LFO) + press(1100, LFO), LONG),
-    ("LFO, WHERE", RUN + press(900, LFO) + press(1100, LFO) + press(1300, LFO)),
-    ("LFO, STEP", RUN + press(900, LFO) + press(1100, BLACK[4]) + ["1300:e0:3"], LONG),
+    ("LFO, ROSTER", RUN + press(900, LFO), LONG),
+    ("LFO, A MODULATOR", RUN + press(900, LFO) + press(1100, LFO), LONG),
+    ("LFO, WHERE", RUN + press(900, LFO) + press(1100, EDIT)),
+    ("LFO, STEP", RUN + press(900, LFO) + press(1100, BLACK[4]) + ["1300:e0:1"], LONG),
     ("ENV, SOUND", RUN + press(900, ENV)),
     ("ENV, FILTER", RUN + press(900, ENV) + press(1100, ENV) + press(1300, ENV) + press(1500, ENV) + press(1700, ENV)),
     ("ENV, FM ALGORITHM", RUN + ["800:e1:3"] + press(900, ENV) + press(1100, ENV)),

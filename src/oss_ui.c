@@ -67,7 +67,7 @@ static void rcs_dice_page(void);
 static uint32_t sec = S_HOME, page;                     /* the section, its page */
                                                         /* (sel: the track, with voice_value) */
 static uint32_t e_slot, f_slot, mod_sel;               /* EDIT's slot (0-2 rhythm, 3-5 pitch), FX's (0-3), LFO's */
-static uint32_t step_page, page_ms, cursor, zoom, rec_on, route_row;
+static uint32_t step_page, page_ms, cursor, zoom, rec_on;
 static uint32_t note_ms, midi_said, glo_pick;            /* a step heard while its note turns; LOCAL OFF said once; GLO's set to load */
 static uint8_t pv_note[17] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
                                0xFFu, 0xFFu, 0xFFu, 0xFFu}, pv_trk[17];   /* a step heard: on a white key (16: the knobs, PRESETS) */
@@ -79,6 +79,9 @@ static uint32_t picking, pick_slot;                     /* ENV, SAVE held: your 
 static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
 static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NSEQ];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
+static uint8_t ros_r = 0xFFu, ros_src = 1u, ros_filter, where_on;   /* LFO's ROSTER: the chosen route (NROUTE: the NEW
+                                                         * row), a new one's source, SEL + a black key's track (0: all),
+                                                         * WHERE open over it (EDIT) */
 static int16_t scope[NMOD][128];                        /* what each modulator played, the last 7 seconds */
 static uint32_t scope_n, scope_ms;
 static char toast_msg[48];
@@ -588,7 +591,7 @@ static uint32_t npages(void)
     case S_SEQ: return on_kit() ? KP_N : SP_N;
     case S_EDIT: case S_FX: return keystage() ? 1u : slot_pages(0, &w, &k);
     case S_CHAIN: return 1u;
-    case S_LFO: return mods[mod_sel].type == M_STEP ? 7u : mods[mod_sel].type ? 3u : 1u;
+    case S_LFO: return mods[mod_sel].type == M_STEP ? 6u : 2u;   /* (the ROSTER, the modulator, STEP's values) */
     case S_ENV: { uint32_t n; env_page(&n); return n; }
     case S_GLO: return GP_N;
     default: return HP_N;
@@ -628,7 +631,7 @@ static uint16_t knob_dest(uint32_t k)
         if (what == PG_WHEN) return k < 3u ? dest_slot(ed(), si, DP_WHEN + k) : 0;
         return 0;
     }
-    case S_LFO: return page == 0u && k < MOD_INFO[mods[mod_sel].type].np ? (uint16_t)(0x5000u | mod_sel << 4 | k) : 0;
+    case S_LFO: return page == 1u && k < MOD_INFO[mods[mod_sel].type].np ? (uint16_t)(0x5000u | mod_sel << 4 | k) : 0;
     case S_ENV: { uint32_t n; const spage_t *pg = env_page(&n); return pg->p[k & 3u] < NS ? (uint16_t)(0x4000u | ed() << 6 | pg->p[k & 3u]) : 0; }
     case S_GLO: return page == 0u && (k == 0u || k == 3u) ? (uint16_t)(k == 0u ? 0x3000u : 0x3001u) : 0;
     default: return 0;
@@ -1903,6 +1906,72 @@ static uint32_t mod_routes(uint32_t *list)              /* the routes from the m
     for (r = 0; r < NROUTE; r++) if (routes[r].src == mod_sel + 1u) list[n++] = r;
     return n;
 }
+static uint32_t dest_track(uint32_t d)                  /* the track a destination moves (a lane's: the LANES track); NTRACK: none */
+{
+    uint32_t t = NSEQ;
+    switch (d >> 12) {
+    case 1: t = DS_T(d); break;
+    case 2: t = (d >> 4) & 63u; break;
+    case 4: t = (d >> 6) & 63u; break;
+    default: return NTRACK;
+    }
+    if (t >= NSEQ) return NTRACK;
+    return t < NTRACK ? t : kit_track();
+}
+static const char *ros_name(uint32_t d, char *b)        /* a ROSTER row's where: a sound's knob without its page; showing
+                                                         * one track's, without the track */
+{
+    char *p = b, *q;
+    if ((d >> 12) == 4u) {
+        uint32_t t = (d >> 6) & 63u, e = TR(t % NSEQ)->snd[S_ENGINE];
+        if (!ros_filter) p = cat(num(cat(b, t < NTRACK ? "TRACK " : "LANE "), t < NTRACK ? t + 1u : t - NTRACK + 1u, 0), " ");
+        cat(p, sound_param(e < E_N ? e : 0u, d & 63u)->name);
+        return b;
+    }
+    dest_name(d, b);
+    if (ros_filter && (b[0] == 'T' || b[0] == 'L')) {   /* ("TRACK 2 EUCLID PULSES": "EUCLID PULSES") */
+        for (q = b; *q && *q != ' '; q++) ;
+        if (*q) for (q++; *q && *q != ' '; q++) ;
+        if (*q) { q++; while ((*p++ = *q++) != 0) ; }
+    }
+    return b;
+}
+static uint32_t ros_key(const route_t *r)               /* (its place: by modulator, then track, then where) */
+{
+    return (uint32_t)r->src << 24 | dest_track(r->dest) << 16 | r->dest;
+}
+static uint32_t ros_list(uint32_t *list)                /* the ROSTER: every route (SEL + a black key: one track's), by
+                                                         * modulator, then track, then where */
+{
+    uint32_t r, n = 0, i, j;
+    for (r = 0; r < NROUTE; r++)
+        if (routes[r].src && (!ros_filter || dest_track(routes[r].dest) == ros_filter - 1u)) {
+            for (i = n; i > 0u; i--) {                  /* (in its place as it goes in) */
+                if (ros_key(&routes[list[i - 1u]]) <= ros_key(&routes[r])) break;
+                list[i] = list[i - 1u];
+            }
+            list[i] = r;
+            n++;
+        }
+    if (ros_r == NROUTE) return n;                      /* (the NEW row) */
+    for (j = 0; j < n; j++) if (list[j] == ros_r) return n;
+    ros_r = (uint8_t)(n ? list[0] : NROUTE);            /* (none chosen yet, or it's gone or filtered out: the first) */
+    return n;
+}
+static uint32_t ros_at(const uint32_t *list, uint32_t n) /* the chosen route's row (n: NEW) */
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) if (list[i] == ros_r) return i;
+    return n;
+}
+static void ros_pick(int32_t by)                        /* PRESETS (KNOB 4): the next route up or down the ROSTER */
+{
+    uint32_t list[NROUTE], n = ros_list(list);
+    int32_t i = clampi((int32_t)ros_at(list, n) + by, 0, (int32_t)n);
+    ros_r = (uint8_t)((uint32_t)i < n ? list[i] : NROUTE);
+    if (ros_r < NROUTE) mod_sel = routes[ros_r].src - 1u;   /* (LFO held + a knob: from this one) */
+    else mod_sel = (ros_src - 1u) % NMOD;
+}
 static uint16_t where_default(void)
 {
     uint32_t kind, idx;
@@ -1917,6 +1986,98 @@ static uint16_t where_default(void)
     }
 }
 
+/* LFO's first page: the ROSTER, every route a row (by modulator, then where): its modulator, where it goes (cut to
+ * fit; the chosen one's whole above the knobs), its amount, and a bar of what it does now. EDIT: WHERE over it */
+static void paint_roster(void)
+{
+    static const char *const F[] = {"EDIT", "WHERE", "SEL+EDIT", "REMOVE"};
+    static const char *const FW[] = {"EDIT", "THE ROSTER", "BLACK KEYS", "MODULATOR"};
+    uint32_t list[NROUTE], n = ros_list(list), at = ros_at(list, n), first, i;
+    char t[64], b[64], nm[16], vals[4][24], *p;
+    const char *names[4] = {"SOURCE", "AMOUNT", "VIA", "ROUTE"}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    const route_t *rt = ros_r < NROUTE ? &routes[ros_r] : 0;
+    int32_t y, dx = 60;
+    p = cat(t, "LFO > ROSTER");
+    if (where_on) cat(p, " > WHERE");
+    else if (ros_filter) { p = cat(p, " > TRACK "); num(p, ros_filter, 0); }
+    header(t);
+    for (i = 0; i < 4u; i++) vals[i][0] = 0;
+    if (where_on) {                                     /* WHERE the chosen route goes (a new one: would go) */
+        uint32_t part, mo, k;
+        uint16_t d = rt ? rt->dest : where_default();
+        where_of(d, &part, &mo, &k);
+        say(4, 24, rt ? "THIS ROUTE GOES TO" : "A NEW ROUTE WOULD GO TO", C1);
+        say_wrap(4, 36, dest_name(d, b), C0, 38);
+        say_wrap(4, 62, rt ? "PART, MODULE AND KNOB MOVE IT. EDIT: BACK TO THE ROSTER."
+                           : "PART, MODULE AND KNOB PICK WHERE. TURN AMOUNT TO MAKE IT.", C1, 38);
+        names[0] = "PART"; names[1] = "MODULE"; names[2] = "KNOB"; names[3] = "AMOUNT";
+        part_name(part, vals[0]);
+        module_name(part, mo, vals[1]);
+        knob_name(d, vals[2]);
+        if (rt) amount_str(vals[3], rt->amount); else cat(vals[3], "0%");
+        knob_row(KNOB_Y, names, values);
+        footer(FW, 2);
+        return;
+    }
+    first = at < 7u ? 0u : at - 6u;                    /* (13 rows: the chosen one kept off the bottom) */
+    if (first + 13u > n + 1u) first = n + 1u > 13u ? n + 1u - 13u : 0u;
+    {                                                   /* (where starts after the widest modulator shown) */
+        int32_t wmax = 0;
+        for (i = first; i < n && i < first + 13u; i++) { int32_t w = width(mod_name(routes[list[i]].src - 1u, nm)); if (w > wmax) wmax = w; }
+        dx = 5 + wmax + 7;
+    }
+    for (i = first; i <= n && i < first + 13u; i++) {
+        int on = i == at;
+        uint16_t c = on ? C3 : C0;
+        y = 16 + (int32_t)(i - first) * 11;
+        if (on) box(2, y - 2, 236, 11, C0);
+        if (i == n) {                                   /* the NEW row */
+            p = cat(b, "+ NEW: ");
+            mod_name((ros_src - 1u) % NMOD, p);
+            say(5, y, b, on ? C3 : C1);
+            continue;
+        }
+        {
+            const route_t *r = &routes[list[i]];
+            int32_t v = mods[r->src - 1u].type && r->amount ? (int32_t)mod_out[r->src - 1u] : 0, w = v * 11 / 32767;
+            uint32_t room;
+            if (r->amount < 0) w = -w;                  /* (now: the modulator's move, as the amount turns it) */
+            if (!r->amount || !mods[r->src - 1u].type) c = on ? C3 : C1;   /* (doing nothing: dimmed) */
+            say(5, y, mod_name(r->src - 1u, nm), c);
+            amount_str(b, r->amount);
+            say_r(208, y, b, c);
+            room = (uint32_t)(208 - width(b) - 6 - dx) / 6u;   /* (where: what fits between, cut with ..) */
+            ros_name(r->dest, b);
+            if ((uint32_t)(width(b) + 1) / 6u > room && room > 2u) { b[room - 2u] = '.'; b[room - 1u] = '.'; b[room] = 0; }
+            say(dx, y, b, c);
+            box(225, y, 1, 7, on ? C3 : C2);           /* (a bar out from the middle) */
+            if (w > 0) box(226, y + 1, w, 5, on ? C3 : C0);
+            else if (w < 0) box(225 + w, y + 1, -w, 5, on ? C3 : C0);
+        }
+    }
+    y = 16 + 13 * 11 + 2;
+    box(2, y - 2, 236, 1, C2);
+    if (rt) {                                           /* the chosen one, whole */
+        p = cat(cat(b, mod_name(rt->src - 1u, nm)), " > ");
+        dest_name(rt->dest, p);
+        while (*p) p++;
+        if (rt->via) cat(cat(p, " VIA "), mod_name(rt->via - 1u, nm));
+        say_wrap(4, y + 2, b, C0, 38);
+        mod_name(rt->src - 1u, vals[0]);
+        amount_str(vals[1], rt->amount);
+        if (rt->via) mod_name(rt->via - 1u, vals[2]); else cat(vals[2], "NONE");
+        cat(num(cat(num(vals[3], at + 1u, 0), " OF "), n, 0), "");
+    } else {
+        say_wrap(4, y + 2, n ? "A NEW ROUTE: EDIT PICKS WHERE, AMOUNT MAKES IT. SEL + A BLACK KEY: ONE TRACK'S"
+                             : ros_filter ? "NOTHING MOVES THIS TRACK. SEL + ITS BLACK KEY: ALL OF THEM"
+                                          : "NO ROUTES YET: HOLD LFO AND TURN ANY KNOB, OR EDIT HERE FOR WHERE", C1, 38);
+        mod_name((ros_src - 1u) % NMOD, vals[0]);
+        cat(vals[1], "0%"); cat(vals[2], "NONE"); cat(vals[3], "NEW");
+    }
+    knob_row(KNOB_Y, names, values);
+    footer(F, 4);
+}
+
 static void paint_lfo(void)
 {
     static const char *const F[] = {"BLACK KEYS", "MODULATOR", "PRESETS", "TYPE"};
@@ -1924,11 +2085,10 @@ static void paint_lfo(void)
     char t[64], nm[16], vals[4][24], b[48], *p;
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
+    if (page == 0u) { paint_roster(); return; }
     p = cat(t, "LFO > ");
     p = cat(p, mod_name(mod_sel, nm));
-    if (page == 1u) cat(p, " > ROUTES");
-    else if (page == 2u) cat(p, " > WHERE");
-    else if (page >= 3u) { p = cat(p, " > STEPS "); p = num(p, (page - 3u) * 4u + 1u, 0); p = cat(p, "-"); num(p, (page - 3u) * 4u + 4u, 0); }
+    if (page >= 2u) { p = cat(p, " > STEPS "); p = num(p, (page - 2u) * 4u + 1u, 0); p = cat(p, "-"); num(p, (page - 2u) * 4u + 4u, 0); }
     header(t);
     for (m = 0; m < NMOD; m++) {                        /* the eight, as they play */
         int32_t x = 4 + (int32_t)(m % 4u) * 59, yy = 14 + (int32_t)(m / 4u) * 40;
@@ -1945,10 +2105,9 @@ static void paint_lfo(void)
     for (i = 0; i < 4u; i++) vals[i][0] = 0;
     y = 98;
     nr = mod_routes(list);
-    if (route_row > nr) route_row = nr;
     if (!mods[mod_sel].type) {
         say_wrap(4, y + 8, "OFF. TURN PRESETS TO MAKE IT AN LFO, S&H, ENV, STEP, CHAOS, VELOCITY OR MIDI CC.", C1, 38);
-    } else if (page == 0u) {
+    } else if (page == 1u) {
         const mod_info_t *mi = &MOD_INFO[mods[mod_sel].type];
         y = say_wrap(4, y + 8, mi->about, C1, 38) + 3;
         cat(cat(b, mod_name(mod_sel, nm)), " GOES TO");
@@ -1962,41 +2121,10 @@ static void paint_lfo(void)
         }
         if (!nr) say_wrap(4, y, "NOWHERE YET: HOLD LFO AND TURN ANY KNOB", C1, 38);
         for (i = 0; i < mi->np && i < 4u; i++) { names[i] = mi->p[i].name; mod_fmt(mod_sel, i, vals[i]); }
-    } else if (page == 1u) {                            /* ROUTES: KNOB 1 picks one */
-        uint32_t first = route_row < 6u ? 0u : route_row - 5u;
-        for (i = first; i <= nr && i < first + 7u; i++) {
-            int on = i == route_row;
-            y = 108 + (int32_t)(i - first) * 11;
-            if (on) box(2, y - 2, 236, 11, C0);
-            if (i == nr) { say(6, y, "+ NEW ROUTE (WHERE: PICK, AMOUNT: MAKE)", on ? C3 : C1); continue; }
-            say(6, y, dest_name(routes[list[i]].dest, b), on ? C3 : C0);
-            amount_str(b, routes[list[i]].amount);
-            say_r(234, y, b, on ? C3 : C0);
-        }
-        names[0] = "ROUTE"; names[1] = "AMOUNT"; names[2] = "VIA";
-        if (route_row < nr) {
-            const route_t *rt = &routes[list[route_row]];
-            num(vals[0], route_row + 1u, 0);
-            amount_str(vals[1], rt->amount);
-            if (rt->via) mod_name(rt->via - 1u, vals[2]); else cat(vals[2], "NONE");
-        } else { cat(vals[0], "NEW"); cat(vals[1], "0%"); cat(vals[2], "NONE"); }
-    } else if (page == 2u) {                            /* WHERE the chosen route goes */
-        uint32_t part, mo, k;
-        uint16_t d = route_row < nr ? routes[list[route_row]].dest : where_default();
-        where_of(d, &part, &mo, &k);
-        say(4, y + 6, route_row < nr ? "THIS ROUTE GOES TO" : "A NEW ROUTE WOULD GO TO", C1);
-        say_wrap(4, y + 18, dest_name(d, b), C0, 38);
-        say_wrap(4, y + 44, route_row < nr ? "PART, MODULE AND KNOB MOVE IT. AMOUNT TO 0 REMOVES IT."
-                                           : "PART, MODULE AND KNOB PICK WHERE. TURN AMOUNT TO MAKE IT.", C1, 38);
-        names[0] = "PART"; names[1] = "MODULE"; names[2] = "KNOB"; names[3] = "AMOUNT";
-        part_name(part, vals[0]);
-        module_name(part, mo, vals[1]);
-        knob_name(d, vals[2]);
-        if (route_row < nr) amount_str(vals[3], routes[list[route_row]].amount); else cat(vals[3], "0%");
     } else {                                            /* STEP's values, four at a time */
         static const char *const SN[16] = {"STEP 1", "STEP 2", "STEP 3", "STEP 4", "STEP 5", "STEP 6", "STEP 7", "STEP 8",
                                            "STEP 9", "STEP 10", "STEP 11", "STEP 12", "STEP 13", "STEP 14", "STEP 15", "STEP 16"};
-        uint32_t g = page - 3u, len = (uint32_t)mod_get(mod_sel, 1);
+        uint32_t g = page - 2u, len = (uint32_t)mod_get(mod_sel, 1);
         for (i = 0; i < 16u; i++) {
             int32_t x = 6 + (int32_t)i * 14, v = mods[mod_sel].val[i], h = v * 30 / 100;
             uint16_t c = i < len ? C0 : C2;
@@ -2013,6 +2141,7 @@ static void paint_lfo(void)
     }
     if (mods[mod_sel].type) knob_row(KNOB_Y, names, values);
     footer(F, 4);
+    (void)list; (void)nr;
 }
 
 /* ---- ENV: the chosen track's sound, a section a page, each with a drawing ---- */
@@ -3432,8 +3561,16 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
 static void go(uint32_t s)                              /* a section's button: in, or its next page */
 {
     if (picking) { picking = 0; dirty = 1u; if (sec == s) return; }   /* (the slots: away, as they were) */
-    if (sec == s) page = (page + 1u) % npages();
-    else { if (sec == S_SEQ && rec_on) rec_on = 0; sec = s; page = 0; }   /* (leaving SEQ: step record done) */
+    if (sec == s && s == S_LFO && where_on) { where_on = 0; page = 0; }   /* (LFO on WHERE: the ROSTER again) */
+    else if (sec == s) {
+        if (s == S_LFO && page == 0u) {                 /* (the ROSTER: its chosen route's modulator next) */
+            uint32_t l[NROUTE];
+            ros_list(l);
+            mod_sel = ros_r < NROUTE ? routes[ros_r].src - 1u : (ros_src - 1u) % NMOD;
+        }
+        page = (page + 1u) % npages();                  /* (LFO: the ROSTER, the chosen route's modulator, STEP's values) */
+    }
+    else { if (sec == S_SEQ && rec_on) rec_on = 0; sec = s; page = 0; where_on = 0; }   /* (leaving SEQ: step record done) */
     glo_pick = 0;
     held_steps = 0;
     dirty = 1u;
@@ -3441,6 +3578,19 @@ static void go(uint32_t s)                              /* a section's button: i
 
 static void edit_button(void)                           /* EDIT: CHAIN; again: the chosen slot's pages, on; past the last: CHAIN */
 {
+    if (sec == S_LFO && page == 0u) {                   /* the ROSTER: WHERE (again: back); SEL + EDIT removes the route */
+        if (sel_held) {
+            uint32_t list[NROUTE], n = ros_list(list), at = ros_at(list, n);
+            if (ros_r < NROUTE && routes[ros_r].src) {
+                route_remove(ros_r);
+                ros_r = (uint8_t)(at + 1u < n ? list[at + 1u] : at ? list[at - 1u] : NROUTE);   /* (the next one chosen) */
+                toast("THE ROUTE REMOVED");
+            }
+            sel_used = 1u; where_on = 0;
+        } else where_on = !where_on;
+        dirty = 1u;
+        return;
+    }
     if (sec == S_CHAIN) {
         uint32_t c = chain_pos % NSLOT;
         if (c >= NRH + NPI) { sec = S_FX; f_slot = c - NRH - NPI; via_chain = 1u; }
@@ -3619,7 +3769,18 @@ static void key_down(uint32_t k, uint32_t vel)
         for (i = 0; i < NSLOT; i++) if (b >= 0 && CHAIN_BLACK[i] == (uint8_t)b) { chain_pos = i; role = KR_PICK; }
         break;
     case S_LFO:
-        if (b >= 0 && b < (int)NMOD) { if (mod_sel != (uint32_t)b) { mod_sel = (uint32_t)b; route_row = 0; if (page >= npages()) page = 0; } role = KR_PICK; }
+        if (b >= 0 && b < (int)NMOD) {
+            if (sel_held && page == 0u && !where_on) {  /* SEL + a black key on the ROSTER: only that track's; again: all */
+                ros_filter = ros_filter == (uint8_t)(b + 1) ? 0u : (uint8_t)(b + 1);
+                sel_used = 1u;
+            } else {                                    /* a modulator: its own page */
+                mod_sel = (uint32_t)b;
+                if (page == 0u) page = 1u;
+                if (page >= npages()) page = 1u;
+                where_on = 0;
+            }
+            role = KR_PICK;
+        }
         break;
     default: break;
     }
@@ -3680,53 +3841,48 @@ static void route_knob(uint32_t k, int32_t arg)         /* LFO held + a knob: th
 
 static void lfo_knob(uint32_t k, int32_t arg)
 {
-    uint32_t list[NROUTE], nr = mod_routes(list);
-    if (!mods[mod_sel].type) return;
-    if (page == 0u) {
-        if (mods[mod_sel].type == M_LFO && k == 1u && mod_get(mod_sel, 3)) arg *= 8;   /* in time: a step is a length */
-        mod_set(mod_sel, k, mod_get(mod_sel, k) + arg);
-    } else if (page == 1u) {
-        if (k == 0u) route_row = (uint32_t)clampi((int32_t)route_row + arg, 0, (int32_t)nr);
-        else if (route_row < nr) {
-            route_t *rt = &routes[list[route_row]];
-            if (k == 1u) { int32_t a = clampi(rt->amount + arg, -100, 100); if (a == 0) route_remove(list[route_row]); else rt->amount = (int8_t)a; }
-            else if (k == 2u) rt->via = (uint8_t)wrap((int32_t)rt->via + arg, NMOD + 1u);
-        } else if (k == 1u && arg) {
-            int r = route_turn(mod_sel + 1u, where_default(), arg);
-            uint32_t i;
-            nr = mod_routes(list);
-            for (i = 0; i < nr; i++) if (r >= 0 && list[i] == (uint32_t)r) route_row = i;
-        }
-    } else if (page == 2u) {
-        uint32_t part, mo, ki, n, i;
-        uint16_t d = route_row < nr ? routes[list[route_row]].dest : where_default(), opts[16];
-        where_of(d, &part, &mo, &ki);
-        if (k == 3u) {
-            if (route_row < nr) {
-                route_t *rt = &routes[list[route_row]];
-                int32_t a = clampi(rt->amount + arg, -100, 100);
-                if (a == 0) route_remove(list[route_row]); else rt->amount = (int8_t)a;
-            } else if (arg) {
-                int r = route_turn(mod_sel + 1u, d, arg);
-                nr = mod_routes(list);
-                for (i = 0; i < nr; i++) if (r >= 0 && list[i] == (uint32_t)r) route_row = i;
+    if (page == 0u) {                                   /* the ROSTER (WHERE over it) */
+        uint32_t list[NROUTE], n = ros_list(list);
+        route_t *rt = ros_r < NROUTE ? &routes[ros_r] : 0;
+        if (where_on) {
+            uint32_t part, mo, ki, nn;
+            uint16_t d = rt ? rt->dest : where_default(), opts[16];
+            where_of(d, &part, &mo, &ki);
+            if (k == 3u) {                              /* AMOUNT: 0 keeps it (SEL + EDIT removes); a new one: made */
+                if (rt) rt->amount = (int8_t)clampi(rt->amount + arg, -100, 100);
+                else if (arg) { int r = route_turn(ros_src, d, arg); if (r >= 0) ros_r = (uint8_t)r; }
+                return;
             }
+            if (k == 0u) {                              /* the next part with somewhere to go */
+                int32_t pp = (int32_t)part;
+                do { pp += arg > 0 ? 1 : -1; } while (pp >= 0 && pp < (int32_t)NPART && (!part_ok((uint32_t)pp) || !module_knobs((uint32_t)pp, (uint32_t)pp < NSEQ && part_modules((uint32_t)pp) > 1u ? 1u : 0u, opts)));
+                if (pp < 0 || pp >= (int32_t)NPART) return;
+                part = (uint32_t)pp; mo = part < NSEQ && part_modules(part) > 1u ? 1u : 0u; ki = 0;
+            } else if (k == 1u) { mo = (uint32_t)clampi((int32_t)mo + arg, 0, (int32_t)part_modules(part) - 1); ki = 0; }
+            else ki = (uint32_t)((int32_t)ki + arg);
+            nn = module_knobs(part, mo, opts);
+            if (!nn) return;
+            ki = (uint32_t)clampi((int32_t)ki, 0, (int32_t)nn - 1);
+            if (rt) rt->dest = opts[ki]; else where_new = opts[ki];
             return;
         }
-        if (k == 0u) {                                  /* the next part with somewhere to go */
-            int32_t pp = (int32_t)part;
-            do { pp += arg > 0 ? 1 : -1; } while (pp >= 0 && pp < (int32_t)NPART && (!part_ok((uint32_t)pp) || !module_knobs((uint32_t)pp, (uint32_t)pp < NSEQ && part_modules((uint32_t)pp) > 1u ? 1u : 0u, opts)));
-            if (pp < 0 || pp >= (int32_t)NPART) return;
-            part = (uint32_t)pp; mo = part < NSEQ && part_modules(part) > 1u ? 1u : 0u; ki = 0;
-        } else if (k == 1u) { mo = (uint32_t)clampi((int32_t)mo + arg, 0, (int32_t)part_modules(part) - 1); ki = 0; }
-        else ki = (uint32_t)((int32_t)ki + arg);
-        n = module_knobs(part, mo, opts);
-        if (!n) return;
-        ki = (uint32_t)clampi((int32_t)ki, 0, (int32_t)n - 1);
-        if (route_row < nr) routes[list[route_row]].dest = opts[ki];
-        else where_new = opts[ki];
+        if (k == 3u) { ros_pick(arg); return; }         /* ROUTE: up and down the list */
+        if (k == 0u) {                                  /* SOURCE: another modulator (the row moves; the cursor with it) */
+            if (rt) { rt->src = (uint8_t)(1u + (uint32_t)wrap((int32_t)rt->src - 1 + arg, NMOD)); mod_sel = rt->src - 1u; }
+            else { ros_src = (uint8_t)(1u + (uint32_t)wrap((int32_t)ros_src - 1 + arg, NMOD)); mod_sel = ros_src - 1u; }
+        } else if (k == 1u) {                           /* AMOUNT: 0 keeps it; the NEW row: made, where WHERE says */
+            if (rt) rt->amount = (int8_t)clampi(rt->amount + arg, -100, 100);
+            else if (arg) { int r = route_turn(ros_src, where_default(), arg); if (r >= 0) ros_r = (uint8_t)r; }
+        } else if (k == 2u && rt) rt->via = (uint8_t)wrap((int32_t)rt->via + arg, NMOD + 1u);
+        (void)n;
+        return;
+    }
+    if (!mods[mod_sel].type) return;
+    if (page == 1u) {
+        if (mods[mod_sel].type == M_LFO && k == 1u && mod_get(mod_sel, 3)) arg *= 8;   /* in time: a step is a length */
+        mod_set(mod_sel, k, mod_get(mod_sel, k) + arg);
     } else {
-        int8_t *v = &mods[mod_sel].val[((page - 3u) * 4u + k) % 16u];
+        int8_t *v = &mods[mod_sel].val[((page - 2u) * 4u + k) % 16u];
         *v = (int8_t)clampi(*v + arg, -100, 100);
     }
 }
@@ -4412,8 +4568,10 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         break;
     }
     case S_LFO: {
-        int32_t ty = clampi((int32_t)mods[mod_sel].type + arg, 0, M_NTYPES - 1);
-        if ((uint32_t)ty != mods[mod_sel].type) { mod_type(mod_sel, (uint32_t)ty); page = 0; route_row = 0; }
+        int32_t ty;
+        if (page == 0u) { if (!where_on) ros_pick(arg); break; }   /* the ROSTER: PRESETS goes up and down it */
+        ty = clampi((int32_t)mods[mod_sel].type + arg, 0, M_NTYPES - 1);
+        if ((uint32_t)ty != mods[mod_sel].type) { mod_type(mod_sel, (uint32_t)ty); page = 1; }
         break;
     }
     default: break;
@@ -4677,7 +4835,8 @@ void ui_init(void)
     uint32_t i, t, s;
     sec = S_HOME;
     sel = page = cursor = zoom = step_page = 0;
-    e_slot = f_slot = mod_sel = route_row = 0;
+    e_slot = f_slot = mod_sel = 0;
+    ros_r = 0xFFu; ros_src = 1u; ros_filter = 0; where_on = 0;
     held_steps = held_on = held_turned = 0;
     sel_held = lfo_held = save_held = arp_fill = rec_on = 0;
     for (i = 0; i < sizeof led_now; i++) led_now[i] = 0xFFu;   /* every light set once */
