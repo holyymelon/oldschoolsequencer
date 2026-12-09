@@ -3028,6 +3028,7 @@ static void midi_test(void)
     CHECK(kit_load(4, 0) == 0 && kit_track() == 4, "LANES on track 5");
     trk_lock[4] = KY_FREE;
     for (l = 0; l < NLANE; l++) for (i = 0; i < MAXSTEP; i++) { lanes[l].note[i] = REST; lanes[l].gate[i] = 4; }
+    for (l = 0; l < NLANE; l++) { lanes[l].len = 16u; lanes[l].div = 1u; }   /* (as an earlier GENERATE may not have left them) */
     for (i = 0; i < 16u; i += 4u) { lanes[0].note[i] = 48; lanes[3].note[i + 2u] = 67; }
     lanes[1].note[4] = 55; lanes[1].note[12] = 55;
     tracks[1].mute = 1; tracks[4].mute = 0; tracks[4].dest = DEST_VOICE;
@@ -4701,6 +4702,58 @@ static void four_test(void)
     seq_preview();
 }
 
+/* ---- BREAKS: AMEN's kick, its two bars; the snare's ghosts; ALL's kit notes; one bar; CHOPPED; SEL + EDIT as steps ---- */
+static void breaks_test(void)
+{
+    static track_t was[NTRACK];
+    slot_t *f;
+    uint32_t k, a, b, st, bad;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    for (k = 0; k < NTRACK; k++) { tracks[k].mute = 1; trk_lock[k] = KY_FREE; }
+    t8(R_BREAKS, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    CHECK(!strcmp(BREAK_NAME[0], "AMEN") && slot_get(f, KIND_RH, 1) == 0, "BREAKS: AMEN first, PART AUTO (a track's: KICK)");
+    listen(7); a = hits_mask(); listen_at(7, 1); b = hits_mask();
+    CHECK((a == 0x0C05u && b == 0x0405u) || (a == 0x0405u && b == 0x0C05u), "BREAKS AMEN, KICK: 1 3 11 12, then 1 3 11 (%04x %04x)", a, b);
+    slot_set(f, KIND_RH, 1, 2); listen(7);
+    CHECK(hs[4].n && hs[7].n && hs[4].v[0] > hs[7].v[0] * 2u, "BREAKS SNARE: its ghosts softer (%u %u)", hs[4].v[0], hs[7].v[0]);
+    slot_set(f, KIND_RH, 1, 6); listen(7);
+    CHECK(hs[0].n && hs[4].n && hs[6].n && hs[0].p[0] == 48u && hs[4].p[0] == 50u && hs[6].p[0] == 54u,
+          "BREAKS ALL: every hit, each part its kit note (%u %u %u)", hs[0].p[0], hs[4].p[0], hs[6].p[0]);
+    slot_set(f, KIND_RH, 1, 1); slot_set(f, KIND_RH, 2, 1);
+    listen(7); a = hits_mask(); listen_at(7, 1); b = hits_mask();
+    CHECK(a == 0x0C05u && b == 0x0C05u, "BREAKS FIRST BAR: the first, every bar (%04x %04x)", a, b);
+    slot_set(f, KIND_RH, 0, 10); slot_set(f, KIND_RH, 2, 3);   /* FOUR FLOOR, CHOPPED: the beats moved, still four */
+    for (k = 0, bad = 0; k < 3u; k++) { listen_at(7, k > 0u); bad += hits_mask() != 0x1111u; }
+    CHECK(!bad, "BREAKS CHOPPED: FOUR FLOOR's beats shuffled are still four on the floor (%u)", bad);
+    slot_set(f, KIND_RH, 0, 0);                         /* AMEN CHOPPED: the bar's first beat its own */
+    for (k = 0, bad = 0; k < 4u; k++) { listen_at(7, k > 0u); bad += !hs[0].n || !hs[2].n; }
+    CHECK(!bad, "BREAKS CHOPPED: each bar's first beat as it is (%u)", bad);
+    btn(HB_BTN_PLAY);
+
+    /* SEL + EDIT: AMEN's kick as track 8's own 32 steps, its first note; then STEPS plays them */
+    slot_set(f, KIND_RH, 2, 0);
+    choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT);
+    CHECK(ui_where() >> 8 == 2u, "EDIT (%04X)", ui_where());
+    tap(BK[0]);
+    down(HB_BTN_SEL); btn(HB_BTN_EDIT); up(HB_BTN_SEL);
+    for (st = 0, bad = 0; st < 32u; st++) bad += (tracks[7].note[st] <= 127u) != (st == 0u || st == 2u || st == 10u || st == 11u || st == 16u || st == 18u || st == 26u);
+    CHECK(tracks[7].rh[0].type == R_STEPS && tracks[7].len == 32u && !bad && tracks[7].note[0] == 60u && tracks[7].vel[0] == 127u,
+          "SEL + EDIT: written as 32 steps, accents at 127, then STEPS (%u wrong, %u)", bad, tracks[7].len);
+    listen(7); a = hits_mask();
+    CHECK(a == 0x0C05u || a == 0x0405u, "and heard as before (%04x)", a);
+    btn(HB_BTN_PLAY);
+    down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+    CHECK(tracks[7].rh[0].type == R_BREAKS && tracks[7].len == 16u, "SEL + OCT+: BREAKS again, as it was (%u)", tracks[7].rh[0].type);
+    home();
+
+    memcpy(tracks, was, sizeof was);
+    for (k = 0; k < NTRACK; k++) trk_lock[k] = KY_FREE;
+    seq_preview();
+}
+
 /* ---- more harmony: 32 more progressions (after WRITTEN and THE CHORD), 8 more moods (SCALE's after THE KEY, THE CHORD) ---- */
 static void harmony_test(void)
 {
@@ -5400,6 +5453,7 @@ int main(int argc, char **argv)
     play_test();
     four_test();
     harmony_test();
+    breaks_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");

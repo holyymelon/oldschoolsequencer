@@ -551,7 +551,7 @@ int main(int argc, char **argv)
     CHECK(rcs.pdepth == 100u, "PUMP kept with the set");
 
     /* 19. the modules RECESS keeps (no CHORDS, no SCALE...) and its own; partners are lanes */
-    CHECK(npick(KIND_RH) == 27u && npick(KIND_PI) == 7u && npick(KIND_FX) == 37u, "the pickers: 26 rhythm, 6 pitch, 36 FX (%u %u %u)",
+    CHECK(npick(KIND_RH) == 28u && npick(KIND_PI) == 7u && npick(KIND_FX) == 37u, "the pickers: 27 rhythm, 6 pitch, 36 FX (%u %u %u)",
           npick(KIND_RH) - 1u, npick(KIND_PI) - 1u, npick(KIND_FX) - 1u);
     {
         uint32_t k, bad = 0;
@@ -1375,6 +1375,19 @@ int main(int argc, char **argv)
         for (i = 0; i < mlog_n && i < 512u; i++) n += (mlog[i] & 0xFFFFu) == ((0xB0u | midi_ch(LN(2))) | 74u << 8);
         CHECK(n >= 5u, "CC OUT on lane 3: CC 74 with its hits, on its channel (%u)", n);
         slot_type(LN(2), KIND_FX, 0, 0); slot_type(LN(2), KIND_RH, 0, R_STEPS);
+        {                                               /* BREAKS AUTO: the kick lane AMEN's kick, the snare lane its snare */
+            uint32_t ks = 0, ss = 0;
+            slot_type(LN(0), KIND_RH, 0, R_BREAKS); slot_type(LN(1), KIND_RH, 0, R_BREAKS);
+            seq_preview();
+            for (st = 0; st < 16u; st++) {
+                ks |= (uint32_t)(disp[LN(0)][st].kind == K_WRITTEN || disp[LN(0)][st].kind == K_ADDED || disp[LN(0)][st].kind == K_CHANGED) << st;
+                ss |= (uint32_t)(disp[LN(1)][st].kind == K_WRITTEN || disp[LN(1)][st].kind == K_ADDED || disp[LN(1)][st].kind == K_CHANGED) << st;
+            }
+            CHECK(ks == 0x0C05u && ss == 0x9290u, "BREAKS AUTO: lane 1 AMEN's kick, lane 2 its snare (%04x %04x)", ks, ss);
+            CHECK(breaks_write(LN(1), slot_of(LN(1), KIND_RH, 0)) && lanes[1].len == 32u && lanes[1].note[4] <= 127u && lanes[1].vel[7] < 60u,
+                  "BREAKS written on lane 2: 32 steps, its ghosts soft (%u)", lanes[1].vel[7]);
+            slot_type(LN(0), KIND_RH, 0, R_STEPS); slot_type(LN(1), KIND_RH, 0, R_STEPS);
+        }
         CHECK(mod_at(KIND_RH, mod_pos(KIND_RH, R_THRESHOLD)) == R_THRESHOLD && mod_at(KIND_RH, mod_pos(KIND_RH, R_QUASI)) == R_QUASI &&
               mod_at(KIND_PI, mod_pos(KIND_PI, P_MODULATOR)) == P_MODULATOR && mod_at(KIND_FX, mod_pos(KIND_FX, F_PEDAL)) == F_PEDAL &&
               mod_at(KIND_PI, mod_pos(KIND_PI, P_OVERTONE)) != P_OVERTONE, "the pickers: the new ones, but OVERTONE");

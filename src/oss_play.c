@@ -13,6 +13,7 @@
  *            the same twice), CLAVE (timelines from around the world)
  *   pitch    MODULATOR (a modulator's value, as notes of the key), OVERTONE (a root's harmonic series)
  *   FX       PEDAL (every Nth note back to a pedal note), CC OUT (a MIDI CC with each step that plays)
+ * and BREAKS (rhythm: 60 drum patterns, a part of one; SEL + EDIT writes it as steps: breaks_write)
  * Off the grid (BOUNCE, TUPLET): a rhythm module says how late its hit is, and up to 3 more in the step. Everything
  * here runs in the audio interrupt but the preview (the screens), which is the same, without the dice. */
 #include "oss_eng.h"
@@ -32,6 +33,47 @@ static float mod_unit(uint32_t m)                       /* modulator m now, 0..1
     if (!mods[m].type) return 0.0f;
     return mod_bip(m) ? ((float)mod_out[m] + 32767.0f) * (1.0f / 65534.0f) : (float)mod_out[m] * (1.0f / 32767.0f);
 }
+
+#include "oss_breaks.inc"
+static uint32_t breaks_auto(uint32_t t)                 /* PART AUTO: by the lane's drum (1 KICK .. 5 PERC); a track: KICK */
+{
+#ifdef RECESS
+    if (t >= NTRACK && t < NSEQ) {
+        switch (lanes[t - NTRACK].snd[D_DRUM]) {
+        case DR_KICK: case DR_BOOM: case DR_MKICK: case DR_MBASS: return 1u;
+        case DR_SNARE: case DR_CLAP: case DR_80SNARE: case DR_BRUSH: case DR_MSNARE: case DR_MCLAP: return 2u;
+        case DR_HAT: case DR_909HAT: case DR_MHATS: case DR_MXHATS: case DR_SHAKER: case DR_MSHAKER: case DR_TAMB: return 3u;
+        case DR_OHAT: case DR_CYMBAL: case DR_909RIDE: case DR_MCYMBAL: return 4u;
+        default: return 5u;
+        }
+    }
+#else
+    (void)t;
+#endif
+    return 1u;
+}
+static const uint8_t BREAK_NOTE[5] = {48, 50, 54, 58, 49};   /* (ALL: each part its kit note, as MAPS') */
+static uint32_t breaks_at(uint32_t pat, uint32_t part, uint32_t st32, uint32_t *note)   /* part 1-5, or 6 ALL: its level */
+{
+    uint32_t k, lv;
+    if (part >= 1u && part <= 5u) return (uint32_t)(BREAK[pat % NBREAK][part - 1u] >> (2u * (st32 % 32u))) & 3u;
+    for (k = 0; k < 5u; k++) {                          /* ALL: the first of them that plays here */
+        lv = (uint32_t)(BREAK[pat % NBREAK][k] >> (2u * (st32 % 32u))) & 3u;
+        if (lv) { if (note) *note = BREAK_NOTE[k]; return lv; }
+    }
+    return 0;
+}
+static uint32_t breaks_step(uint32_t pat, uint32_t var, uint32_t q, int chop)   /* where it is in the two bars */
+{
+    if (var == 1u) return q % 16u;
+    if (var == 2u) return 16u + q % 16u;
+    if (var == 3u && chop && (q / 4u) % 4u) {           /* CHOPPED: each beat but the bar's first one from the two bars' 8 */
+        uint32_t pick = mix32(q / 4u * 2654435761u + pat * 977u + 1u) % 8u;
+        return pick * 4u + q % 4u;
+    }
+    return q % 32u;
+}
+static uint32_t breaks_vel(uint32_t lv, uint32_t v) { return lv == 3u ? (v + 27u > 127u ? 127u : v + 27u) : lv == 2u ? v : 1u + v * 2u / 5u; }
 
 /* CLAVE: bit i, step i of the bar (the twelve-pulse ones: pulse i of 12) */
 static const uint16_t CLAVE[12] = {
@@ -121,6 +163,15 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
             uint32_t B = (uint32_t)((float)A * 0.618034f), d = (uint32_t)KN(c, s, KIND_RH, 2);
             o->vel = (uint8_t)(n * B + R < B ? 120u : 1u + 119u * (100u - d) / 100u);   /* (a slower one agrees: louder) */
         }
+        return 1;
+    }
+    case R_BREAKS: {                                    /* (CHOPPED, stopped: as it is) */
+        uint32_t pat = (uint32_t)KN(c, s, KIND_RH, 0) % NBREAK, part = (uint32_t)KN(c, s, KIND_RH, 1) % 7u, note = REST, lv;
+        uint32_t st32 = breaks_step(pat, (uint32_t)KN(c, s, KIND_RH, 2) % 4u, where(c), !c->preview);
+        lv = breaks_at(pat, part ? part : breaks_auto(c->t), st32, &note);
+        o->hit = (uint8_t)(lv != 0u);
+        o->vel = (uint8_t)breaks_vel(lv, (uint32_t)KN(c, s, KIND_RH, 3));
+        if (lv && part == 6u) o->note = (uint8_t)note;
         return 1;
     }
     case R_CLAVE: {                                     /* a bar of 16 (the twelve-pulse ones: as triplets, off the grid) */
@@ -466,4 +517,40 @@ void init_play(slot_t *s, uint32_t kind, uint32_t type)  /* (main loop) */
 {
     if (kind == KIND_PI && type == P_TWELVE) twelve_new(s, urnd);
     if (kind == KIND_PI && type == P_TENSION) s->bits[0] = 64u;
+}
+
+/* BREAKS as steps (SEL + EDIT): its PART (as it plays: AUTO by the lane's drum) of its bars (AS IS and CHOPPED: both,
+ * 32 steps if they differ; FIRST or SECOND BAR: 16), on t's own steps: each hit the step's note (ALL: each part its
+ * kit note), its velocity; then the module is STEPS, playing them. Undo: SEL + OCT+ */
+int breaks_write(uint32_t t, slot_t *s)
+{
+    uint32_t pat, part, var, v, len, st, lv, note, base = REST, two = 0;
+    track_t *tr;
+    if (!s || s->type != R_BREAKS || t >= NSEQ) return 0;
+    pat = (uint32_t)slot_get(s, KIND_RH, 0) % NBREAK; part = (uint32_t)slot_get(s, KIND_RH, 1) % 7u;
+    var = (uint32_t)slot_get(s, KIND_RH, 2) % 4u; v = (uint32_t)slot_get(s, KIND_RH, 3);
+    if (!part) part = breaks_auto(t);
+    tr = TR(t);
+    for (st = 0; st < track_len(t) && base > 127u; st++) if (tr->note[st] <= 127u) base = tr->note[st];   /* (its note: the
+                                                         * first written, or C3 a lane's, C4 a track's) */
+    if (base > 127u) base = t >= NTRACK ? 48u : 60u;
+    if (var == 0u || var == 3u)
+        for (st = 0; st < 16u; st++) two |= breaks_at(pat, part, st, 0) != breaks_at(pat, part, st + 16u, 0);
+    len = two ? 32u : 16u;
+    seq_keep(t);
+    for (st = 0; st < MAXSTEP; st++) {
+        tr->note[st] = REST; tr->vel[st] = 100u; tr->gate[st] = t >= NTRACK ? 4u : 8u; tr->flags[st] = 0;
+        tr->miss[st] = 0; tr->late[st] = 0; tr->lockc[st] = 0; tr->lockd[st] = 0;
+#ifdef RECESS
+        tr->cond[st] = 0; tr->rtrig[st] = 0; tr->rfade[st] = 0;
+#endif
+    }
+    for (st = 0; st < len; st++) {
+        note = base;
+        lv = breaks_at(pat, part, breaks_step(pat, var, st, 0), &note);
+        if (!lv) continue;
+        tr->note[st] = (uint8_t)note; tr->vel[st] = (uint8_t)breaks_vel(lv, v);
+    }
+    tr->len = (uint8_t)len;
+    return 1;                                           /* (the caller makes it STEPS: slot_type) */
 }

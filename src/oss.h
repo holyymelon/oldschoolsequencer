@@ -253,7 +253,7 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
 #ifdef RECESS                                           /* RECESS's own (recess/rcs_mods.c) */
        R_BREED, R_SPROUT, R_WANDER, R_STYLE,
 #endif
-       R_THRESHOLD, R_QUASI, R_CLAVE,                   /* (after RECESS's own: each firmware's sets keep their numbers) */
+       R_THRESHOLD, R_QUASI, R_CLAVE, R_BREAKS,         /* (after RECESS's own: each firmware's sets keep their numbers) */
        R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
@@ -339,6 +339,9 @@ void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs);   /* CHORDS, TONNETZ
 uint32_t chords_prog(uint32_t t, const slot_t *s, uint8_t *deg, uint32_t *now);   /* CHORDS: its degrees (1-7; a WRITTEN
                                                          * root outside the key: 16 + its note above the key's), which now */
 enum { PG_WRITTEN = 8, PG_THECHORD = 9 };
+#define NBREAK 60u                                      /* BREAKS' patterns (src/oss_breaks.inc) */
+extern const char *const BREAK_NAME[NBREAK];
+int breaks_write(uint32_t t, slot_t *s);                /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
 #define NPROG 40u                                       /* CHORDS' fixed progressions: 8, WRITTEN, THE CHORD, then 32 more */               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
                                                          * chord lane), the chord now */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */

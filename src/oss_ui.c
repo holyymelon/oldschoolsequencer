@@ -3095,7 +3095,7 @@ static void paint_glo(void)
 /* ---- SEL held: what it does here ---- */
 static void paint_sel(void)
 {
-    const char *r[24];
+    const char *r[32];
     uint32_t n = 0, i;
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
     if (sec == S_SEQ && on_kit()) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE LANE 1-8"; }
@@ -3124,6 +3124,11 @@ static void paint_sel(void)
         r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
         if (sec == S_CHAIN) { r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT"; }
         else { r[n++] = "PRESETS"; r[n++] = "DICE IT, LEFT: BACK"; r[n++] = "BLACK KEY"; r[n++] = "MARK MORE TO DICE TOGETHER"; }
+        if (sec == S_EDIT) {
+            uint32_t kind, idx;
+            chosen(&kind, &idx);
+            if (kind == KIND_RH && slot_of(ed(), kind, idx)->type == R_BREAKS) { r[n++] = "EDIT"; r[n++] = "WRITE IT AS THE STEPS"; }
+        }
         r[n++] = "ALGO"; r[n++] = on_kit() ? "COPY IT TO THE NEXT LANE" : "COPY IT TO THE NEXT TRACK";
     }
     r[n++] = "KNOB"; r[n++] = "TEN AT A TIME";
@@ -3603,6 +3608,17 @@ static void edit_button(void)                           /* EDIT: CHAIN; again: t
         } else where_on = !where_on;
         dirty = 1u;
         return;
+    }
+    if (sec == S_EDIT && sel_held) {                    /* SEL + EDIT on BREAKS: written as the steps, then STEPS */
+        uint32_t kind, idx;
+        chosen(&kind, &idx);
+        if (kind == KIND_RH && breaks_write(ed(), slot_of(ed(), kind, idx))) {
+            slot_type(ed(), KIND_RH, idx, R_STEPS);
+            seq_preview();
+            toast("BREAKS WRITTEN AS STEPS: SEL + OCT+ UNDOES IT");
+            sel_used = 1u; dirty = 1u;
+            return;
+        }
     }
     if (sec == S_CHAIN) {
         uint32_t c = chain_pos % NSLOT;
