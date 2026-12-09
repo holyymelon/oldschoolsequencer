@@ -1007,7 +1007,13 @@ void seq_preview(void)
 
 /* ---- the scheduler: notes at their time, to the voices (render) ---- */
 #define NEV 192u
-typedef struct { uint8_t t, pitch, vel, flags, lockc, lockd, st, out; uint16_t pass; int32_t due, gate; } ev_t;   /* out: DEST_* bits */
+typedef struct {                                        /* out: DEST_* bits */
+    uint8_t t, pitch, vel, flags, lockc, lockd, st, out;
+#ifdef OSS_TEST
+    uint16_t pass;                                      /* (the pass that made it: the tests only; 16 bytes without) */
+#endif
+    int32_t due, gate;
+} ev_t;
 static ev_t evq[NEV];
 static uint32_t nev;
 
@@ -1020,7 +1026,10 @@ static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t 
     ev_t e;
     if (nev >= NEV) return;                             /* (full: this note is dropped) */
     last_vel[t % NSEQ] = nt->vel; last_gate[t % NSEQ] = nt->gate;
-    e.st = pos[t % NSEQ]; e.pass = (uint16_t)sched_pass;   /* (the step and pass that made it: the tests) */
+    e.st = pos[t % NSEQ];                               /* (the step that made it: its locks, the tests) */
+#ifdef OSS_TEST
+    e.pass = (uint16_t)sched_pass;
+#endif
     e.t = (uint8_t)t; e.out = (uint8_t)out; e.pitch = nt->pitch; e.vel = nt->vel; e.flags = nt->flags; e.lockc = nt->lockc; e.lockd = nt->lockd;
     e.due = (int32_t)((float)nt->at * step_samples * (1.0f / (float)TICKS));
 #ifdef RECESS

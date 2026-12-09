@@ -82,7 +82,7 @@ static uint16_t where_new;                              /* LFO's WHERE page, a r
 static uint8_t ros_r = 0xFFu, ros_src = 1u, ros_filter, where_on;   /* LFO's ROSTER: the chosen route (NROUTE: the NEW
                                                          * row), a new one's source, SEL + a black key's track (0: all),
                                                          * WHERE open over it (EDIT) */
-static int16_t scope[NMOD][128];                        /* what each modulator played, the last 7 seconds */
+static int8_t scope[NMOD][128];                         /* what each modulator played, the last 7 seconds (its top byte) */
 static uint32_t scope_n, scope_ms;
 static char toast_msg[48];
 static uint32_t toast_until, dirty = 1u, last_paint;
@@ -109,7 +109,7 @@ static const char *by_name(uint32_t by) { return by == BY_KEY ? "KEY" : by ? slo
  * The screen is four colours, so it is kept at 2 bits a pixel (14 KB, not 115): a band of 16 rows is turned into
  * RGB565 only when it changed, as it goes to the display. */
 static uint8_t fb[240 * 240 / 4];                       /* pixel i: bits 2 * (i & 3) of byte i / 4 */
-static uint16_t line[240 * 8];                          /* half a band on its way out (two blits a band: RAM for the render) */
+static uint16_t line[240 * 4];                          /* a quarter band on its way out (four blits a band: RAM for the rest) */
 static uint32_t band_hash[15];
 
 static uint32_t cidx(uint16_t c) { return c == C0 ? 0u : c == C1 ? 1u : c == C2 ? 2u : 3u; }
@@ -321,7 +321,7 @@ static void trace(uint32_t m, int32_t x, int32_t y, int32_t w, int32_t h, uint16
     int32_t i, prev = -1, bip = (int32_t)mod_bip(m);
     for (i = 0; i < w; i++) {
         uint32_t k = (scope_n + (uint32_t)i * 128u / (uint32_t)w) % 128u;   /* oldest first */
-        int32_t v = scope[m][k], yy;
+        int32_t v = (int32_t)scope[m][k] * 258, yy;
         yy = bip ? y + h / 2 - v * (h / 2 - 1) / 32767 : y + h - 1 - (v < 0 ? 0 : v) * (h - 1) / 32767;
         if (prev < 0) prev = yy;
         box(x + i, yy < prev ? yy : prev, 1, (yy < prev ? prev - yy : yy - prev) + 1, c);
@@ -364,7 +364,7 @@ static void flush(uint32_t all)
         for (y = 0; y < 16u; y++) {
             int32_t yy = (int32_t)(b * 16u + y);
             const uint8_t *q = p + y * 60u;
-            uint16_t *o = line + (y & 7u) * 240u;
+            uint16_t *o = line + (y & 3u) * 240u;
             if (!flat) row_shades(skin, (uint32_t)yy, 240u, flash, sh);
             for (x = 0; x < 240u; x++) o[x] = sh[(q[x >> 2] >> (2u * (x & 3u))) & 3u];
             for (z = 0; z < nzone; z++) {
@@ -373,7 +373,7 @@ static void flush(uint32_t all)
                 row_shades(zn->s, (uint32_t)(yy - zn->y), (uint32_t)zn->h, 0, zs);
                 for (x = (uint32_t)zn->x; x < (uint32_t)(zn->x + zn->w); x++) o[x] = zs[(q[x >> 2] >> (2u * (x & 3u))) & 3u];
             }
-            if ((y & 7u) == 7u) H->blit(0, (int32_t)(b * 16u + y - 7u), 240, 8, line);
+            if ((y & 3u) == 3u) H->blit(0, (int32_t)(b * 16u + y - 3u), 240, 4, line);
         }
         midi_flush();                                   /* (a dock without midi_out: what render queued, between bands) */
     }
@@ -3360,7 +3360,7 @@ void ui_draw(uint32_t full)
     if (now - scope_ms >= 55u) {                        /* the modulators, for their pictures */
         uint32_t m;
         scope_ms = now;
-        for (m = 0; m < NMOD; m++) scope[m][scope_n % 128u] = mod_out[m];
+        for (m = 0; m < NMOD; m++) scope[m][scope_n % 128u] = (int8_t)(mod_out[m] >> 8);
         scope_n++;
         if (sec == S_LFO || sec == S_CHAIN || sec == S_EDIT || sec == S_FX) dirty = 1u;   /* (the pictures move) */
     }
