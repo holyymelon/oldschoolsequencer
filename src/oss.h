@@ -338,7 +338,8 @@ uint32_t bytes_value(const slot_t *s, uint32_t t);      /* BYTES: the formula at
 void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs);   /* CHORDS, TONNETZ: root, third, fifth, seventh now */
 uint32_t chords_prog(uint32_t t, const slot_t *s, uint8_t *deg, uint32_t *now);   /* CHORDS: its degrees (1-7; a WRITTEN
                                                          * root outside the key: 16 + its note above the key's), which now */
-enum { PG_WRITTEN = 8, PG_THECHORD = 9 };               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
+enum { PG_WRITTEN = 8, PG_THECHORD = 9 };
+#define NPROG 40u                                       /* CHORDS' fixed progressions: 8, WRITTEN, THE CHORD, then 32 more */               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
                                                          * chord lane), the chord now */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
 int chords_four(const slot_t *s);                       /* CHORDS: a fourth note in its chord (SEVENTHS, ADD 9, TONES SEVENTHS) */
@@ -358,7 +359,7 @@ typedef struct {
 } knob_info_t;
 typedef struct {
     const char *name, *about;                           /* at most 7 letters; one line on what it does */
-    uint8_t np;                                         /* knobs: 0-7 in the slot's p[]; WEIGHTS' 8-12 at its notes' end */
+    uint8_t np;                                         /* knobs: 0-7 in the slot's p[]; 8-18 at its notes' end (WEIGHTS, CC OUT) */
     const knob_info_t *p;                               /* np of them (as many as it has, no more) */
 } mod_info_t;
 enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRACKN, F_OFFON, F_STEP48,
@@ -674,8 +675,11 @@ void shadow_add(uint32_t note);                         /* main loop: a key play
 extern char oracle_said[96];                            /* the ORACLE's last card */
 extern volatile uint32_t oracle_n;                      /* cards drawn */                        /* what a track played, into the next empty track: which (NTRACK: none) */
 extern uint8_t key_now;                                 /* the key's root now: GLO's, walked */
-#define NSCALE 14u                                      /* the moods (scales): CHROMATIC .. BLUES, then HARMONIC MINOR,
-                                                         * MELODIC MINOR, LOCRIAN, PHRYGIAN DOMINANT */
+#define NSCALE 22u                                      /* the moods (scales): CHROMATIC .. BLUES, then HARMONIC MINOR,
+                                                         * MELODIC MINOR, LOCRIAN, PHRYGIAN DOMINANT, then HUNGARIAN MINOR,
+                                                         * DOUBLE HARMONIC, LYDIAN DOMINANT, WHOLE TONE, HIRAJOSHI, KUMOI,
+                                                         * IN SEN, PELOG */
+enum { SC_THEKEY = 14u, SC_THECHORD = 15u };            /* SCALE's (the FX) past the first 14 moods; the new ones after */
 /* GLO > THE KEY's walks: by an interval (FIFTHS..RANDOM), or by what the key is (the relative, the parallel, a mode
  * brighter or darker, a chromatic mediant, a key near home) */
 enum { WD_FIFTHS, WD_FOURTHS, WD_UP, WD_DOWN, WD_RANDOM, WD_RELATIVE, WD_PARALLEL, WD_BRIGHTER, WD_DARKER, WD_MEDIANTS,

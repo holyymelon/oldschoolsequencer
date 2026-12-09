@@ -566,7 +566,7 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
             cat(cat(b, "MOVES "), b2);
             say(x, y, b, ink(0, C1));
         } else {                                        /* the progression, and the chord on a keyboard */
-            uint8_t deg[8];
+            uint8_t deg[12];
             static const char *const RN[8] = {"", "I", "II", "III", "IV", "V", "VI", "VII"};
             uint32_t now, n = chords_prog(t, s, deg, &now), kw = 0;
             int32_t bw = n > 6u ? 28 : 36;              /* (WRITTEN: up to 8, narrower) */
@@ -578,8 +578,10 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
                 for (q2 = 0; q2 < 4; q2++) if (q2 < 3 || sev) { note_at(b2, (uint32_t)ch[q2]); q = cat(cat(q, b2), " "); }
                 tag(x + w, y + 4, b, C0);
             }
-            for (i = 0; i < n; i++) {
-                int32_t bx = x + (int32_t)i * bw;
+            for (i = n > 8u ? (now > 3u ? (now - 3u < n - 8u ? now - 3u : n - 8u) : 0u) : 0u; i < n; i++) {   /* (past 8: the
+                                                         * 8 round the one now) */
+                int32_t bx = x + (int32_t)(i - (n > 8u ? (now > 3u ? (now - 3u < n - 8u ? now - 3u : n - 8u) : 0u) : 0u)) * bw;
+                if (bx + bw > x + w + 4) break;
                 const char *rn = deg[i] >= 16u ? ROOT_NAME[(key_now + deg[i] - 16u) % 12u] : RN[deg[i] % 8u];   /* (borrowed: its name) */
                 if (i == now) { box(bx, y, bw - 4, 14, C0); say(bx + (bw - 4) / 2 - width(rn) / 2, y + 4, rn, C3); }
                 else { frame(bx, y, bw - 4, 14, ink(0, C1)); say(bx + (bw - 4) / 2 - width(rn) / 2, y + 4, rn, ink(0, C1)); }

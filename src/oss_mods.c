@@ -10,24 +10,33 @@
 /* ---- names ---- */
 static const uint16_t SCALE_MASK[NSCALE] = {        /* bit d: degree d (semitones above the root) is in */
     0x0FFF, 0x0AB5, 0x05AD, 0x06AD, 0x05AB, 0x0AD5, 0x06B5, 0x0295, 0x04A9, 0x04E9, 0x09AD, 0x0AAD, 0x056B, 0x05B3,
+    0x09CD, 0x09B3, 0x06D5, 0x0555,                     /* HUNGARIAN MINOR (0 2 3 6 7 8 11), DOUBLE HARMONIC (0 1 4 5 7 8 11),
+                                                         * LYDIAN DOMINANT (0 2 4 6 7 9 10), WHOLE TONE */
+    0x018D, 0x028D, 0x04A3, 0x018B,                     /* HIRAJOSHI (0 2 3 7 8), KUMOI (0 2 3 7 9), IN SEN (0 1 5 7 10),
+                                                         * PELOG (0 1 3 7 8, as twelve notes come nearest) */
 };
 const char *const SCALE_NAME[NSCALE] = {
     "CHROMATIC", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "MAJOR PENTATONIC", "MINOR PENTATONIC", "BLUES",
     "HARMONIC MINOR", "MELODIC MINOR", "LOCRIAN", "PHRYGIAN DOMINANT",
+    "HUNGARIAN MINOR", "DOUBLE HARMONIC", "LYDIAN DOMINANT", "WHOLE TONE", "HIRAJOSHI", "KUMOI", "IN SEN", "PELOG",
 };
 enum { MO_CHROM, MO_MAJOR, MO_MINOR, MO_DORIAN, MO_PHRYG, MO_LYDIAN, MO_MIXO, MO_MPENT, MO_NPENT, MO_BLUES, MO_HARM, MO_MEL,
-       MO_LOCRIAN, MO_PDOM };
+       MO_LOCRIAN, MO_PDOM, MO_HUNG, MO_DHARM, MO_LYDDOM, MO_WHOLE, MO_HIRA, MO_KUMOI, MO_INSEN, MO_PELOG };
 /* how the moods are kin: the relative (the same notes, another home: its mood, how far up its root), the parallel (the
  * same home), and the modes from dark to bright, each one note raised (past LYDIAN: LOCRIAN a semitone up; the others
  * step from the mode they come nearest) */
 static const uint8_t REL[NSCALE][2] = {{MO_CHROM, 0}, {MO_MINOR, 9}, {MO_MAJOR, 3}, {MO_LYDIAN, 3}, {MO_MIXO, 3}, {MO_DORIAN, 9},
                                        {MO_PHRYG, 9}, {MO_NPENT, 9}, {MO_MPENT, 3}, {MO_MPENT, 3}, {MO_PDOM, 7}, {MO_MAJOR, 3},
-                                       {MO_MAJOR, 1}, {MO_HARM, 5}};
+                                       {MO_MAJOR, 1}, {MO_HARM, 5}, {MO_DHARM, 7}, {MO_HUNG, 5}, {MO_MEL, 7}, {MO_WHOLE, 2},
+                                       {MO_HIRA, 0}, {MO_KUMOI, 0}, {MO_INSEN, 0}, {MO_PELOG, 0}};
 static const uint8_t PAR[NSCALE] = {MO_CHROM, MO_MINOR, MO_MAJOR, MO_MIXO, MO_PDOM, MO_DORIAN, MO_DORIAN, MO_NPENT, MO_MPENT,
-                                    MO_MPENT, MO_MAJOR, MO_MAJOR, MO_MAJOR, MO_PHRYG};
+                                    MO_MPENT, MO_MAJOR, MO_MAJOR, MO_MAJOR, MO_PHRYG, MO_DHARM, MO_HUNG, MO_DORIAN, MO_WHOLE,
+                                    MO_MPENT, MO_MPENT, MO_MPENT, MO_MPENT};
 static const uint8_t LADDER[7] = {MO_LOCRIAN, MO_PHRYG, MO_MINOR, MO_DORIAN, MO_MIXO, MO_MAJOR, MO_LYDIAN};
-static const uint8_t UP_OFF[NSCALE] = {MO_CHROM, 0, 0, 0, 0, 0, 0, MO_LYDIAN, MO_DORIAN, MO_DORIAN, MO_MEL, MO_MAJOR, 0, MO_MIXO};
-static const uint8_t DN_OFF[NSCALE] = {MO_CHROM, 0, 0, 0, 0, 0, 0, MO_MIXO, MO_PHRYG, MO_PHRYG, MO_MINOR, MO_HARM, 0, MO_PHRYG};
+static const uint8_t UP_OFF[NSCALE] = {MO_CHROM, 0, 0, 0, 0, 0, 0, MO_LYDIAN, MO_DORIAN, MO_DORIAN, MO_MEL, MO_MAJOR, 0, MO_MIXO,
+                                       MO_MEL, MO_MAJOR, MO_LYDIAN, MO_LYDIAN, MO_KUMOI, MO_MPENT, MO_NPENT, MO_HIRA};
+static const uint8_t DN_OFF[NSCALE] = {MO_CHROM, 0, 0, 0, 0, 0, 0, MO_MIXO, MO_PHRYG, MO_PHRYG, MO_MINOR, MO_HARM, 0, MO_PHRYG,
+                                       MO_HARM, MO_PDOM, MO_MIXO, MO_MIXO, MO_PELOG, MO_HIRA, MO_PHRYG, MO_PHRYG};
 const char *const KY_NAME[KY_N] = {"FREE", "THE KEY", "THE CHORD", "BRIGHTER", "DARKER", "PARALLEL", "PENTATONIC"};
 const char *const WD_NAME[WD_N] = {"FIFTHS", "FOURTHS", "STEP UP", "STEP DOWN", "RANDOM", "RELATIVE", "PARALLEL", "BRIGHTER",
                                    "DARKER", "MEDIANTS", "NEAR HOME"};
@@ -144,17 +153,54 @@ static const char *const SHUFFLE_NAME[4] = {"PAIRS", "BEATS", "HALVES", "RANDOM"
 static const char *const CONNECT_NAME[4] = {"LINE", "FROM BELOW", "FROM ABOVE", "REPEAT"};
 static const char *const SHAPE_NAME[5] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS"};
 static const char *const ROOTKEY_NAME[13] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "THE KEY"};
-static const char *const SCALEKEY_NAME[NSCALE + 2u] = {
+static const char *const SCALEKEY_NAME[NSCALE + 2u] = {   /* (SCALE's: the first 14, THE KEY, THE CHORD, then the new ones:
+                                                         * a set keeps its numbers) */
     "CHROMATIC", "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "MAJOR PENTATONIC", "MINOR PENTATONIC", "BLUES",
     "HARMONIC MINOR", "MELODIC MINOR", "LOCRIAN", "PHRYGIAN DOMINANT", "THE KEY", "THE CHORD",
+    "HUNGARIAN MINOR", "DOUBLE HARMONIC", "LYDIAN DOMINANT", "WHOLE TONE", "HIRAJOSHI", "KUMOI", "IN SEN", "PELOG",
 };
-typedef struct { const char *name; uint8_t n, deg[4]; } prog_t;
-static const prog_t PROG[8] = {
-    {"I V VI IV", 4, {1, 5, 6, 4}}, {"I IV V I", 4, {1, 4, 5, 1}}, {"VI IV I V", 4, {6, 4, 1, 5}}, {"I VI IV V", 4, {1, 6, 4, 5}},
-    {"II V I I", 4, {2, 5, 1, 1}}, {"I IV I V", 4, {1, 4, 1, 5}}, {"I V IV V", 4, {1, 5, 4, 5}}, {"I III IV", 3, {1, 3, 4, 0}},
+static uint32_t sc_mood(uint32_t sc) { return sc < SC_THEKEY ? sc : sc - 2u; }   /* a SCALE knob's mood (not THE KEY, THE CHORD) */
+/* the progressions: the key's degrees 1-7 (in a minor key VI is its own, A flat in C minor); B(n): a borrowed major chord n
+ * semitones over the key's root, as WRITTEN's outside the key */
+#define B(n) (16u + (n))
+typedef struct { uint8_t n, deg[12]; } prog_t;
+static const prog_t PROG[NPROG] = {
+    {4, {1, 5, 6, 4}}, {4, {1, 4, 5, 1}}, {4, {6, 4, 1, 5}}, {4, {1, 6, 4, 5}},
+    {4, {2, 5, 1, 1}}, {4, {1, 4, 1, 5}}, {4, {1, 5, 4, 5}}, {3, {1, 3, 4}},
+    /* (after WRITTEN and THE CHORD: a set keeps its numbers) pop and rock */
+    {4, {1, 4, 6, 5}}, {4, {6, 5, 4, 5}}, {4, {6, 4, 5, 1}}, {4, {4, 1, 5, 6}}, {4, {1, 3, 6, 4}}, {3, {4, 5, 6}},
+    {4, {4, 5, 3, 6}},                                  /* ROYAL ROAD (J-pop) */
+    {8, {1, 5, 6, 3, 4, 1, 4, 5}},                      /* CANON (Pachelbel's) */
+    /* turnarounds and jazz */
+    {4, {1, 6, 2, 5}}, {4, {3, 6, 2, 5}}, {4, {2, 5, 1, 6}}, {4, {6, 2, 5, 1}},
+    {8, {1, 4, 7, 3, 6, 2, 5, 1}},                      /* CIRCLE: down by fifths through the key */
+    {12, {1, 1, 1, 1, 4, 4, 1, 1, 5, 4, 1, 5}},         /* BLUES 12 */
+    /* two chords, for loops */
+    {2, {1, 4}}, {2, {1, 6}}, {2, {2, 5}}, {2, {1, 7}}, {2, {1, 2}},
+    /* minor and modal */
+    {4, {1, 6, 3, 7}}, {4, {1, 7, 6, 7}}, {4, {1, 6, 7, 1}}, {3, {6, 7, 1}}, {4, {1, 7, 6, 5}},
+    {4, {1, 7, 6, B(7)}},                               /* ANDALUSIA: i VII VI V (its V major) */
+    {2, {1, B(5)}},                                     /* DORIAN: i IV (IV major) */
+    {2, {1, B(2)}},                                     /* LYDIAN: I II (II major) */
+    /* borrowed */
+    {3, {1, B(10), 4}},                                 /* MIXO ROCK: I bVII IV */
+    {4, {1, B(8), B(10), 1}},                           /* MARIO: I bVI bVII I */
+    {4, {1, B(8), B(3), B(10)}},                        /* EPIC: I bVI bIII bVII */
+    {3, {4, B(10), 1}},                                 /* BACKDOOR: IV bVII I */
+    {3, {4, B(4), 6}},                                  /* IV III VI (III major: neo soul) */
 };
-static const char *const PROG_NAME[10] = {"I V VI IV", "I IV V I", "VI IV I V", "I VI IV V", "II V I I", "I IV I V", "I V IV V", "I III IV",
-                                          "WRITTEN", "THE CHORD"};
+#undef B
+static const char *const PROG_NAME[NPROG + 2u] = {"I V VI IV", "I IV V I", "VI IV I V", "I VI IV V", "II V I I", "I IV I V",
+    "I V IV V", "I III IV", "WRITTEN", "THE CHORD",
+    "I IV VI V", "VI V IV V", "VI IV V I", "IV I V VI", "I III VI IV", "IV V VI", "ROYAL ROAD", "CANON",
+    "I VI II V", "III VI II V", "II V I VI", "VI II V I", "CIRCLE", "BLUES 12",
+    "I IV", "I VI", "II V", "I VII", "I II",
+    "I VI III VII", "I VII VI VII", "I VI VII I", "VI VII I", "I VII VI V", "ANDALUSIA", "DORIAN", "LYDIAN",
+    "MIXO ROCK", "MARIO", "EPIC", "BACKDOOR", "IV III VI"};
+static const prog_t *prog_of(uint32_t pv)               /* a PROGRESS's degrees (WRITTEN, THE CHORD: none) */
+{
+    return pv < PG_WRITTEN ? &PROG[pv] : pv > PG_THECHORD && pv - 2u < NPROG ? &PROG[pv - 2u] : &PROG[0];
+}
 static const char *const CTYPE_NAME[CT_N] = {"TRIADS", "SEVENTHS", "SUS 2", "SUS 4", "ADD 9"};
 static const char *const TONES_NAME[6] = {"ROOT", "THIRD", "FIFTH", "IN TURN", "ALL", "SEVENTHS"};
 static const char *const VOICING_NAME[3] = {"CLOSE", "OPEN", "SPREAD"};
@@ -374,7 +420,7 @@ const mod_info_t PI_INFO[P_NTYPES] = {
     {"CHORDS", "A CHORD PROGRESSION IN THE KEY (GLO), A CHORD EVERY BARS: ITS ROOT, THIRD, FIFTH, ONE AFTER ANOTHER, OR ALL. "
                "WRITTEN: THE TRACK'S OWN STEPS, EACH NOTE A CHORD'S ROOT (OUTSIDE THE KEY: ITS MAJOR), A REST HOLDS IT. "
                "THE CHORD: THE CHORD NOW", 6,
-     KP(KL("PROGRESS", 9, 0, PROG_NAME), K("BARS", 1, 4, 1, F_NUM), KL("TONES", 5, 0, TONES_NAME), KL("VOICING", 2, 0, VOICING_NAME),
+     KP(KL("PROGRESS", NPROG + 1u, 0, PROG_NAME), K("BARS", 1, 4, 1, F_NUM), KL("TONES", 5, 0, TONES_NAME), KL("VOICING", 2, 0, VOICING_NAME),
       K("OCTAVE", 1, 6, 3, F_NUM), KL("TYPE", CT_N - 1, 0, CTYPE_NAME))},
     {"TONNETZ", "CHORDS THAT MOVE BY ONE NOTE AT A TIME (P, L, R: RIEMANN'S MOVES), EVERY BARS, FROM THE KEY'S OWN", 4,
      KP(KL("MOVES", 4, 0, MOVES_NAME), K("EVERY", 1, 8, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM))},
@@ -437,7 +483,7 @@ const mod_info_t FX_INFO[F_NTYPES] = {
     {"CHANCE", "EACH NOTE PLAYS WITH THIS CHANCE", 1, KP(KR("AMOUNT", 0, 100, 70, F_PCT, ROLE_DENSITY))},
     {"SHIFT", "MOVES NOTES, ON EVERY NTH STEP", 2, KP(K("SEMITONES", -24, 24, 12, F_SIGNED), K("EVERY", 1, 16, 1, F_NUM))},
     {"SCALE", "PULLS NOTES INTO A SCALE: ONE OF ITS OWN, THE KEY (GLO), OR THE CHORD NOW (CHORDS, TONNETZ)", 2,
-     KP(KL("ROOT", 12, 12, ROOTKEY_NAME), KL("SCALE", NSCALE + 1u, NSCALE, SCALEKEY_NAME))},
+     KP(KL("ROOT", 12, 12, ROOTKEY_NAME), KL("SCALE", NSCALE + 1u, SC_THEKEY, SCALEKEY_NAME))},
     {"MUTATE", "EVERY PASS A FEW STEPS CHANGE A LITTLE AND THE CHANGES STAY: THE LINE SLOWLY BECOMES ANOTHER (MOOG LABYRINTH). "
                "FREEZE KEEPS IT; HISTORY GOES BACK", 5,
      KP(KR("AMOUNT", 0, 100, 25, F_PCT, ROLE_WILD), K("PITCH", 1, 12, 2, F_NUM), K("RHYTHM", 0, 100, 20, F_PCT),
@@ -713,8 +759,9 @@ static void chords_at2(const ctx_t *c, const slot_t *s, uint32_t tick, int32_t s
         uint32_t rel = n < 0 ? 0u : (uint32_t)(n - (int32_t)key_now + 120) % 12u, i;
         if (n >= 0) for (own = (int32_t)rel, i = 0; i < m; i++) if (deg[i] == rel) { d = (int32_t)i; own = -1; break; }
     } else {
-        const prog_t *pr = &PROG[pg % 8u];
-        d = pr->deg[(tick / (16u * (uint32_t)KN(c, s, KIND_PI, 1))) % pr->n] - 1;
+        const prog_t *pr = prog_of(pg);
+        uint32_t dg = pr->deg[(tick / (16u * (uint32_t)KN(c, s, KIND_PI, 1))) % pr->n];
+        if (dg >= 16u) own = (int32_t)(dg - 16u) % 12; else d = (int32_t)dg - 1;   /* (borrowed: its own major chord) */
     }
     if (own >= 0) {                                     /* (a root outside the key: its own major chord, borrowed) */
         ch->r = base + own; ch->f = ch->r + 7;
@@ -754,7 +801,7 @@ void chord_now(uint32_t t, const slot_t *s, int32_t *rtfs)   /* (the screens) CH
 uint32_t chords_prog(uint32_t t, const slot_t *s, uint8_t *deg, uint32_t *now)   /* CHORDS: its progression (degrees), where it is */
 {
     uint32_t pv = (uint32_t)slot_get(s, KIND_PI, 0);
-    const prog_t *pg = &PROG[pv % 8u];
+    const prog_t *pg = prog_of(pv);
     uint32_t i, bars = (uint32_t)slot_get(s, KIND_PI, 1);
     *now = 0;
     if (pv == PG_THECHORD) return 0;
@@ -1092,8 +1139,8 @@ static void put16(slot_t *s, uint32_t v) { s->bits[0] = (uint8_t)v; s->bits[1] =
 uint32_t fx_scale_pcs(const slot_t *s)
 {
     uint32_t root = (uint32_t)slot_get(s, KIND_FX, 0), sc = (uint32_t)slot_get(s, KIND_FX, 1), mask, pc, out = 0;
-    if (sc >= NSCALE + 1u) { mask = chord_mask ? chord_mask : 1u; root = 0; }
-    else { mask = sc >= NSCALE ? key_mask() : SCALE_MASK[sc]; if (root >= 12u) root = key_now; }
+    if (sc == SC_THECHORD) { mask = chord_mask ? chord_mask : 1u; root = 0; }
+    else { mask = sc == SC_THEKEY ? key_mask() : SCALE_MASK[sc_mood(sc) % NSCALE]; if (root >= 12u) root = key_now; }
     for (pc = 0; pc < 12u; pc++) if ((mask >> pc) & 1u) out |= 1u << ((pc + root) % 12u);
     return out;
 }
@@ -1279,8 +1326,8 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
     }
     case F_SCALE: {
         uint32_t root = (uint32_t)KN(c, s, KIND_FX, 0), sc = (uint32_t)KN(c, s, KIND_FX, 1), mask;
-        if (sc >= NSCALE + 1u) { mask = chord_mask ? chord_mask : 1u; root = 0; }   /* THE CHORD: its notes, as they are */
-        else { mask = sc >= NSCALE ? key_mask() : SCALE_MASK[sc]; if (root >= 12u) root = key_now; }
+        if (sc == SC_THECHORD) { mask = chord_mask ? chord_mask : 1u; root = 0; }   /* THE CHORD: its notes, as they are */
+        else { mask = sc == SC_THEKEY ? key_mask() : SCALE_MASK[sc_mood(sc) % NSCALE]; if (root >= 12u) root = key_now; }
         for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)quantize_mask(n->nt[i].pitch, root, mask);
         break;
     }

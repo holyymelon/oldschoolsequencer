@@ -471,14 +471,14 @@ static void m7_test(void)                               /* the key and the chord
     set.key_root = 2; set.mood = 1;                     /* D major */
     f = fx8(F_SCALE);
     for (s = 0; s < 16; s++) tracks[7].note[s] = (uint8_t)(60 + s);
-    CHECK(slot_get(f, KIND_FX, 0) == 12 && slot_get(f, KIND_FX, 1) == (int32_t)NSCALE, "SCALE starts on THE KEY");
+    CHECK(slot_get(f, KIND_FX, 0) == 12 && slot_get(f, KIND_FX, 1) == (int32_t)SC_THEKEY, "SCALE starts on THE KEY");
     btn(HB_BTN_PLAY);
     pass_kinds(7, 0, na);
     btn(HB_BTN_PLAY);
     for (s = 0, k = 1; s < 16; s++) k &= (0x0AB5u >> ((na[s] + 10u) % 12u)) & 1u;
     CHECK(k, "GLO's key D MAJOR: every note in D major (%u %u %u)", na[0], na[1], na[2]);
     set.key_root = 0; set.mood = 2;                     /* C minor */
-    slot_set(f, KIND_FX, 1, NSCALE + 1u);               /* THE CHORD (no CHORDS: the key's own, C Eb G) */
+    slot_set(f, KIND_FX, 1, SC_THECHORD);               /* THE CHORD (no CHORDS: the key's own, C Eb G) */
     btn(HB_BTN_PLAY);
     pass_kinds(7, 0, na);
     btn(HB_BTN_PLAY);
@@ -3771,7 +3771,7 @@ static void steady_key_test(void)                       /* the load guard, the c
     tracks[7].fx[0].p[1] = 10;                          /* (as a set from before kept THE KEY) */
     CHECK(seq_save() == 0, "saved again");
     for (i = bank_n; i-- > 0u;) if (bank[i] == 0xF1u) { bank[i] = 0; break; }   /* (and without the KEYs' mark, the last: a set from before them) */
-    CHECK(seq_load() == 0 && trk_lock[7] == KY_FREE && trk_lock[0] == KY_FREE && slot_get(&tracks[7].fx[0], KIND_FX, 1) == (int32_t)NSCALE,
+    CHECK(seq_load() == 0 && trk_lock[7] == KY_FREE && trk_lock[0] == KY_FREE && slot_get(&tracks[7].fx[0], KIND_FX, 1) == (int32_t)SC_THEKEY,
           "a set from before: FREE as it played; SCALE's THE KEY still THE KEY (%d)", slot_get(&tracks[7].fx[0], KIND_FX, 1));
 
     /* FX > KEY on the panel */
@@ -3791,7 +3791,7 @@ static void steady_key_test(void)                       /* the load guard, the c
     shot("fx-key");
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     enc(HB_ENC_KNOB2, 20); enc(HB_ENC_KNOB4, 20);
-    CHECK(set.mood == NSCALE - 1u && set.walk_dir == WD_N - 1u, "GLO > THE KEY: up to PHRYGIAN DOMINANT, NEAR HOME (%u %u)", set.mood, set.walk_dir);
+    CHECK(set.mood == NSCALE - 1u && set.walk_dir == WD_N - 1u, "GLO > THE KEY: up to PELOG, NEAR HOME (%u %u)", set.mood, set.walk_dir);
     snprintf(nm, sizeof nm, "glo-key-walks");
     shot(nm);
     set.mood = 2; set.walk_dir = 0;
@@ -3825,7 +3825,7 @@ static void written_test(void)
 {
     slot_t *w, *f;
     uint32_t c, k, t, st, n, lead, bad;
-    uint8_t deg[8];
+    uint8_t deg[12];
     hush();
     if (running) btn(HB_BTN_PLAY);
     seq_plain(); free_keys();
@@ -4683,6 +4683,73 @@ static void four_test(void)
     seq_preview();
 }
 
+/* ---- more harmony: 32 more progressions (after WRITTEN and THE CHORD), 8 more moods (SCALE's after THE KEY, THE CHORD) ---- */
+static void harmony_test(void)
+{
+    static track_t was[NTRACK];
+    struct oss_set set0 = set;
+    slot_t *s, *f;
+    uint8_t deg[12];
+    uint32_t n, now, k, p, got = 0, bad, r2, m2;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    for (k = 0; k < NTRACK; k++) { tracks[k].mute = 1; trk_lock[k] = KY_FREE; }
+    set.walk = 0; set.key_root = 0; set.mood = 1;       /* C major */
+    t8(R_EUCLID, P_CHORDS, 0); slot_set(&tracks[7].rh[0], KIND_RH, 0, 16);
+    tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    s = &tracks[7].pi[0];
+    CHECK(!strcmp(slot_info(KIND_PI, P_CHORDS)->p[0].list[23], "BLUES 12") && !strcmp(slot_info(KIND_PI, P_CHORDS)->p[0].list[9], "THE CHORD") &&
+          slot_info(KIND_PI, P_CHORDS)->p[0].hi == (int32_t)NPROG + 1, "PROGRESS: 40 and WRITTEN, THE CHORD where they were");
+    slot_set(s, KIND_PI, 0, 23);
+    n = chords_prog(7, s, deg, &now);
+    CHECK(n == 12u && deg[4] == 4u && deg[8] == 5u && deg[11] == 5u, "BLUES 12: twelve bars, IV on the fifth, V on the ninth (%u)", n);
+    slot_set(s, KIND_PI, 0, 38);                        /* MARIO: I bVI bVII I */
+    n = chords_prog(7, s, deg, &now);
+    CHECK(n == 4u && deg[1] == 16u + 8u && deg[2] == 16u + 10u, "MARIO: borrowed, A flat and B flat (%u %u)", deg[1], deg[2]);
+    slot_set(s, KIND_PI, 2, 4);                         /* TONES: ALL */
+    for (k = 0; k < 4u; k++) {
+        uint32_t pcs = 0, st;
+        listen_at(7, k > 0u);
+        for (st = 0; st < 16u; st++) for (p = 0; p < hs[st].n; p++) pcs |= 1u << (hs[st].p[p] % 12u);
+        if (pcs == ((1u << 8) | (1u << 0) | (1u << 3))) got |= 1u;   /* A flat major */
+        if (pcs == ((1u << 10) | (1u << 2) | (1u << 5))) got |= 2u;  /* B flat major */
+        if (pcs == ((1u << 0) | (1u << 4) | (1u << 7))) got |= 4u;   /* C major */
+    }
+    CHECK(got == 7u, "MARIO heard: C, A flat and B flat major, a bar each (%u)", got);
+    btn(HB_BTN_PLAY);
+
+    /* the moods: HIRAJOSHI's notes; HUNGARIAN MINOR's relative, DOUBLE HARMONIC a fifth up; LYDIAN DOMINANT one note from LYDIAN */
+    CHECK(pcs_of(0, 18) == 0x18Du && pcs_of(2, 21) == ((0x18Bu << 2 | 0x18Bu >> 10) & 0xFFFu), "HIRAJOSHI, PELOG: their notes, on any root");
+    for (k = 14, bad = 0; k < NSCALE; k++) bad += !SCALE_NAME[k] || !SCALE_NAME[k][0];
+    CHECK(!bad && !strcmp(SCALE_NAME[17], "WHOLE TONE"), "the eight new moods named");
+    lock_of(KY_BRIGHTER, 0, 16, &r2, &m2);
+    CHECK(m2 == 5u && r2 == 0u, "LYDIAN DOMINANT, BRIGHTER: LYDIAN (%u)", m2);
+    lock_of(KY_PARALLEL, 0, 14, &r2, &m2);
+    CHECK(m2 == 15u, "HUNGARIAN MINOR's PARALLEL: DOUBLE HARMONIC (%u)", m2);
+    set.mood = 19;                                      /* KUMOI: every note on track 8 in it */
+    t8(R_EUCLID, P_RANDOM, 0); slot_set(&tracks[7].rh[0], KIND_RH, 0, 16); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    trk_lock[7] = KY_KEY;
+    listen(7);
+    for (k = 0, bad = 0, n = 0; k < 16u; k++) for (p = 0; p < hs[k].n; p++) { n++; bad += !(0x28Du >> (hs[k].p[p] % 12u) & 1u); }
+    CHECK(n >= 8u && !bad, "KUMOI as the key: every note in it (%u of %u out)", bad, n);
+    btn(HB_BTN_PLAY);
+
+    /* SCALE (the FX): 14 still THE KEY, 16 HUNGARIAN MINOR */
+    f = fx8(F_SCALE); tracks[7].mute = 0; trk_lock[7] = KY_FREE;
+    CHECK(slot_get(f, KIND_FX, 1) == (int32_t)SC_THEKEY, "SCALE: THE KEY as it was, 14 (%d)", slot_get(f, KIND_FX, 1));
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 16);
+    listen(7);
+    for (k = 0, bad = 0, n = 0; k < 16u; k++) for (p = 0; p < hs[k].n; p++) { n++; bad += !(0x9CDu >> (hs[k].p[p] % 12u) & 1u); }
+    CHECK(n == 8u && !bad, "SCALE HUNGARIAN MINOR: each note into it (%u of %u out)", bad, n);
+    btn(HB_BTN_PLAY);
+
+    memcpy(tracks, was, sizeof was);
+    set = set0;
+    for (k = 0; k < NTRACK; k++) trk_lock[k] = KY_FREE;
+    seq_preview();
+}
+
 /* GRAINS: what a track sends, in pieces; FREEZE keeps it. CHIP: a Game Boy's voice, its chords flickering */
 static void grains_chip_test(void)
 {
@@ -5314,6 +5381,7 @@ int main(int argc, char **argv)
     stuck_test();
     play_test();
     four_test();
+    harmony_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");
