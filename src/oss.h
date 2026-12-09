@@ -654,7 +654,8 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *buf);
 #define DP_CHANCE 13u
 #define DP_N 14u
 enum { M_OFF, M_LFO, M_SH, M_ENV, M_STEP, M_CHAOS, M_VELO, M_CC, M_PRESS,
-       M_BOUNCE, M_LORENZ, M_DRUNK, M_SPRING, M_FOLLOW, M_LOUD, M_PHRASE, M_MATH, M_NTYPES };   /* (new ones last: a set
+       M_BOUNCE, M_LORENZ, M_DRUNK, M_SPRING, M_FOLLOW, M_LOUD, M_PHRASE, M_MATH, M_BREATH, M_HEART, M_ORBIT, M_PENDULUM, M_SCRATCH,
+       M_NTYPES };   /* (new ones last: a set
                                                          * keeps its numbers) */
 enum { F_SHAPE = 16, F_STEPS, F_RATE, F_HZ, F_MS, F_TRACK, F_ONOFF, F_DROP, F_MOD, F_MODN, F_BARS };   /* modulators' knob formats */
 #ifdef RECESS

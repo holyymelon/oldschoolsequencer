@@ -5151,6 +5151,91 @@ static void fun_fx_test(void)
     set = set0;
 }
 
+/* ---- the fifth lot, modulators: BREATH, HEART, ORBIT, PENDULUM, SCRATCH ---- */
+static float fmo(uint32_t m) { return (float)mod_out[m] * (1.0f / 32767.0f); }
+static void fun_mod_test(void)
+{
+    static modl_t mwas[NMOD];
+    static route_t rwas[NROUTE];
+    float v[1000], mx, mn;
+    uint32_t i, k, n, lubs, dubs, zeros;
+    uint8_t tempo0 = set.tempo, swing0 = set.swing;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(mwas, mods, sizeof mwas); memcpy(rwas, routes, sizeof rwas);
+    for (k = 0; k < NROUTE; k++) route_remove(k);       /* (nothing moving the tempo) */
+    set.tempo = 120; set.swing = 0;
+    for (k = 0; k < NMOD; k++) mod_type(k, M_OFF);
+
+    /* BREATH: 2 s a breath: up from nothing, held, down; about three in 6 s */
+    mod_type(0, M_BREATH); mod_set(0, 0, 2); mod_set(0, 3, 0);
+    for (i = 0; i < 600u; i++) { v[i] = fmo(0); run_ms(10, 0); }
+    for (i = 1, n = 0, mx = 0.0f, mn = 1.0f; i < 600u; i++) { n += v[i - 1u] == 0.0f && v[i] > 0.0f; if (v[i] > mx) mx = v[i]; if (v[i] < mn) mn = v[i]; }
+    CHECK(n >= 2u && n <= 4u && mx > 0.6f && mx <= 1.0f && mn == 0.0f, "BREATH, 2 S: %u breaths in 6 s, up to %.2f, nothing between", n, mx);
+
+    /* HEART: a beat at 120, lub then dub: four of each in 2 s; SKIPS 100: still */
+    mod_type(1, M_HEART);
+    btn(HB_BTN_PLAY);
+    mx = seq_clock();
+    for (i = 0; i < 1000u; i++) { v[i] = fmo(1); run_ms(2, 0); }
+    n = (uint32_t)((seq_clock() - mx) / 4.0f + 0.5f);   /* (the beats it took: a render block is 5.8 ms) */
+    for (i = 1, lubs = 0, dubs = 0; i + 1u < 1000u; i++)
+        if (v[i] > v[i - 1u] && v[i] >= v[i + 1u]) { lubs += v[i] > 0.8f; dubs += v[i] > 0.3f && v[i] <= 0.8f; }
+    CHECK(lubs + 1u >= n && lubs <= n + 1u && dubs + 1u >= n && dubs <= n + 1u, "HEART, A BEAT: %u lubs, %u dubs in %u beats", lubs, dubs, n);
+    mod_set(1, 3, 100); run_ms(500, 0);
+    CHECK(fmo(1) == 0.0f, "HEART, SKIPS 100%%: every beat missed");
+    btn(HB_BTN_PLAY);
+
+    /* ORBIT: SIZE 0, a circle: DISTANCE always out; SIZE 100: the moons cancel now and then; X both ways */
+    mod_type(2, M_ORBIT); mod_set(2, 0, 100); mod_set(2, 2, 0); mod_set(2, 3, 2);
+    for (i = 0, mn = 2.0f; i < 200u; i++) { run_ms(10, 0); if (fmo(2) < mn) mn = fmo(2); }
+    CHECK(mn > 0.97f, "ORBIT SIZE 0: a circle, always as far out (%.3f)", mn);
+    mod_set(2, 2, 100);
+    for (i = 0, mn = 2.0f; i < 600u; i++) { run_ms(10, 0); if (fmo(2) < mn) mn = fmo(2); }
+    mod_set(2, 3, 0);
+    for (i = 0, mx = -2.0f, k = 0; i < 300u; i++) { run_ms(10, 0); if (fmo(2) > mx) mx = fmo(2); k += fmo(2) < -0.3f; }
+    CHECK(mn < -0.3f && mx > 0.3f && k > 0u, "ORBIT SIZE 100: in near the middle (%.2f); X both ways (%.2f, %u)", mn, mx, k);
+
+    /* PENDULUM: LIFT 30, no damping: a swing either side, its tip low; LIFT 170: it tumbles over the top; DAMPING: still */
+    mod_type(3, M_PENDULUM); mod_set(3, 1, 30); mod_set(3, 2, 0); mod_set(3, 3, 0);
+    for (i = 0, mx = -2.0f, mn = 2.0f; i < 400u; i++) { run_ms(10, 0); if (fmo(3) > mx) mx = fmo(3); if (fmo(3) < mn) mn = fmo(3); }
+    CHECK(mx > 0.25f && mx < 0.75f && mn < -0.25f && mn > -0.75f, "PENDULUM LIFT 30: a swing either side (%.2f .. %.2f)", mn, mx);
+    mod_type(3, M_PENDULUM); mod_set(3, 1, 170); mod_set(3, 2, 0); mod_set(3, 3, 0); mod_set(3, 4, 1);
+    for (i = 0, mx = -2.0f; i < 800u; i++) { run_ms(10, 0); if (fmo(3) > mx) mx = fmo(3); }
+    CHECK(mx > 0.3f, "PENDULUM LIFT 170: its tip over the top (%.2f)", mx);
+    mod_type(3, M_PENDULUM); mod_set(3, 1, 60); mod_set(3, 2, 100); mod_set(3, 3, 0);
+    run_ms(15000, 0);
+    for (i = 0, mx = 0.0f; i < 100u; i++) { float a = fmo(3) < 0.0f ? -fmo(3) : fmo(3); run_ms(10, 0); if (a > mx) mx = a; }
+    CHECK(mx < 0.05f, "PENDULUM DAMPING 100: settled (%.3f)", mx);
+    mod_set(3, 3, 1);                                   /* AGAIN 1 BAR: lifted again */
+    btn(HB_BTN_PLAY);
+    for (i = 0, mx = 0.0f; i < 300u; i++) { float a = fmo(3) < 0.0f ? -fmo(3) : fmo(3); run_ms(10, 0); if (a > mx) mx = a; }
+    btn(HB_BTN_PLAY);
+    CHECK(mx > 0.3f, "PENDULUM AGAIN 1 BAR: lifted again (%.2f)", mx);
+
+    /* SCRATCH: BABY a beat: out and back, full; TRANSFORMER: cut now and then; DEPTH 0: nothing */
+    mod_type(4, M_SCRATCH);
+    btn(HB_BTN_PLAY);
+    for (i = 0, mx = -2.0f, mn = 2.0f; i < 500u; i++) { run_ms(2, 0); if (fmo(4) > mx) mx = fmo(4); if (fmo(4) < mn) mn = fmo(4); }
+    CHECK(mx > 0.8f && mn < -0.8f, "SCRATCH BABY: out and back, all the way (%.2f .. %.2f)", mn, mx);
+    mod_set(4, 0, 2);
+    for (i = 0, zeros = 0; i < 500u; i++) { run_ms(2, 0); zeros += fmo(4) > -0.05f && fmo(4) < 0.05f; }
+    CHECK(zeros > 60u, "SCRATCH TRANSFORMER: the fader cutting it (%u of 500 at nothing)", zeros);
+    mod_set(4, 2, 0); run_ms(200, 0);
+    CHECK(fmo(4) > -0.01f && fmo(4) < 0.01f, "SCRATCH DEPTH 0: nothing");
+    btn(HB_BTN_PLAY);
+
+    /* on LFO's page, as they play */
+    mod_type(0, M_BREATH); mod_type(1, M_HEART); mod_type(2, M_ORBIT); mod_type(3, M_PENDULUM); mod_type(4, M_SCRATCH);
+    mod_set(3, 1, 150);
+    home(); btn(HB_BTN_PLAY); btn(HB_BTN_LFO); btn(HB_BTN_LFO);
+    run_ms(5000, 0);
+    shot("lfo-fun");
+    btn(HB_BTN_PLAY); home();
+    memcpy(mods, mwas, sizeof mwas); memcpy(routes, rwas, sizeof rwas);
+    set.tempo = tempo0; set.swing = swing0;
+}
+
 /* ---- HELP: SEL + GLO, the screen in full; PRESETS scrolls; a button closes it and does nothing else ---- */
 static void help_test(void)
 {
@@ -5765,7 +5850,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
@@ -5893,6 +5978,7 @@ int main(int argc, char **argv)
     fun_rhythm_test();
     fun_pitch_test();
     fun_fx_test();
+    fun_mod_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");

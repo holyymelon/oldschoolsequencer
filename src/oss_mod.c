@@ -43,6 +43,12 @@ static const char *const WHAT_NAME[3] = {"PITCH", "DENSITY", "GATE"};
 static const char *const PSHAPE_NAME[4] = {"RAMP UP", "RAMP DOWN", "UP AND DOWN", "EASE IN"};
 static const char *const OP_NAME[6] = {"SUM", "DIFFERENCE", "MIN", "MAX", "QUANTIZE", "LAG"};
 enum { OP_SUM, OP_DIFF, OP_MIN, OP_MAX, OP_QUANT, OP_LAG };
+static const char *const HBEAT_NAME[4] = {"HALF A BEAT", "A BEAT", "2 BEATS", "A BAR"};
+static const char *const ORBOUT_NAME[4] = {"X", "Y", "DISTANCE", "ANGLE"};
+static const char *const AGAIN_NAME[7] = {"NEVER", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS", "32 BARS"};
+static const char *const PENOUT_NAME[4] = {"TIP X", "TIP Y", "UPPER", "LOWER"};
+static const char *const SCRATCH_NAME[7] = {"BABY", "CHIRP", "TRANSFORMER", "FLARE", "SCRIBBLE", "TEAR", "MIX"};
+static const char *const SRATE_NAME[5] = {"1/16", "1/8", "1/4", "1/2", "1 BAR"};
 const mod_info_t MOD_INFO[M_NTYPES] = {
     {"OFF", "NOTHING YET: ALGO CHOOSES WHAT IT IS", 0, KP({0, 0, 0, 0, 0})},
     {"LFO", "A WAVE, IN TIME WITH THE TEMPO (SYNC ON) OR FREE", 4,
@@ -77,6 +83,20 @@ const mod_info_t MOD_INFO[M_NTYPES] = {
      KP({"BARS", 1, 64, 8, F_BARS}, {"SHAPE", 0, 3, 0, F_LIST, 0, PSHAPE_NAME})},
     {"MATH", "TWO MODULATORS: THEIR SUM, DIFFERENCE, MIN OR MAX; OR A ALONE, IN AMOUNT'S STEPS OR LAGGING", 4,
      KP({"A", 0, NMOD - 1, 0, F_MOD}, {"B", 0, NMOD, 0, F_MODN}, {"DO", 0, 5, 0, F_LIST, 0, OP_NAME}, {"AMOUNT", 0, 100, 30, F_PCT})},
+    {"BREATH", "BREATHING: IN (INHALE OF THE BREATH), A HOLD, OUT SLOWER, A HOLD; SECONDS A BREATH, NOW AND THEN A DEEP SIGH", 4,
+     KP({"SECONDS", 2, 20, 5, F_NUM}, {"INHALE", 20, 80, 40, F_PCT}, {"HOLD", 0, 40, 10, F_PCT}, {"SIGHS", 0, 100, 15, F_PCT})},
+    {"HEART", "A HEARTBEAT IN TIME: LUB-DUB, EACH BEAT OR SO; EXCITED: THE DUB SOONER AND HARDER; SKIPS: NOW AND THEN ONE MISSED", 4,
+     KP({"BEATS", 0, 3, 1, F_LIST, 0, HBEAT_NAME}, {"EXCITED", 0, 100, 30, F_PCT}, {"DECAY", 0, 100, 50, F_PCT}, {"SKIPS", 0, 100, 0, F_PCT})},
+    {"ORBIT", "TWO MOONS CIRCLING, THE SECOND RATIO TIMES QUICKER (NEVER QUITE A WHOLE NUMBER) AND SIZE SMALLER: X, Y, HOW FAR "
+              "OUT, OR THE ANGLE. TWO ORBITS ON X AND Y: A PAIR", 4,
+     KP({"RATE", 0, 127, 50, F_HZ}, {"RATIO", 1, 16, 5, F_NUM}, {"SIZE", 0, 100, 40, F_PCT}, {"OUTPUT", 0, 3, 0, F_LIST, 0, ORBOUT_NAME})},
+    {"PENDULUM", "A DOUBLE PENDULUM: LIFTED LOW IT SWINGS CALMLY, HIGH IT TUMBLES IN CHAOS; DAMPING SETTLES IT; LIFTED AGAIN EVERY SO "
+                 "MANY BARS. ITS TIP, OR EITHER ARM'S ANGLE", 5,
+     KP({"RATE", 0, 100, 50, F_PCT}, {"LIFT", 10, 180, 120, F_NUM}, {"DAMPING", 0, 100, 20, F_PCT}, {"AGAIN", 0, 6, 3, F_LIST, 0, AGAIN_NAME},
+        {"OUTPUT", 0, 3, 0, F_LIST, 0, PENOUT_NAME})},
+    {"SCRATCH", "A RECORD SCRATCHED BACK AND FORTH, IN TIME: BABY, CHIRP, TRANSFORMER (THE FADER CUTTING), FLARE, SCRIBBLE, TEAR, "
+                "OR A MIX; EACH RATE LONG", 3,
+     KP({"PATTERN", 0, 6, 0, F_LIST, 0, SCRATCH_NAME}, {"RATE", 0, 4, 2, F_LIST, 0, SRATE_NAME}, {"DEPTH", 0, 100, 100, F_PCT})},
 };
 
 modl_t mods[NMOD];
@@ -135,7 +155,7 @@ static float m_a[NMOD], m_b[NMOD], m_c[NMOD];           /* (BOUNCE, LORENZ, DRUN
 uint32_t mod_bipolar(uint32_t type)
 {
     return type == M_LFO || type == M_SH || type == M_STEP || type == M_CHAOS || type == M_LORENZ || type == M_DRUNK
-        || type == M_SPRING || type == M_MATH;
+        || type == M_SPRING || type == M_MATH || type == M_ORBIT || type == M_PENDULUM || type == M_SCRATCH;
 }
 uint32_t mod_bip(uint32_t m) { return mod_bipolar(mods[m % NMOD].type) || (mods[m % NMOD].type == M_FOLLOW && !mods[m % NMOD].p[1]); }
 
@@ -237,6 +257,7 @@ const char *mod_fmt(uint32_t m, uint32_t i, char *b)
     return b;
 }
 
+static uint32_t m_type_rate(uint32_t type) { return type == M_SCRATCH ? 1u : 0u; }   /* (the knob mod_rate shows) */
 const char *mod_rate(uint32_t m, char *b)
 {
     b[0] = 0;
@@ -248,6 +269,8 @@ const char *mod_rate(uint32_t m, char *b)
     case M_BOUNCE: case M_LORENZ: return mod_fmt(m, 0, b);
     case M_DRUNK: return mod_fmt(m, 0, b);
     case M_PHRASE: return mod_fmt(m, 0, b);
+    case M_HEART: case M_ORBIT: case M_SCRATCH: return mod_fmt(m, m_type_rate(mods[m % NMOD].type), b);
+    case M_BREATH: put_s(put_u(b, (uint32_t)mod_get(m, 0)), " S"); return b;
     case M_CC: put_s(b, "CC "); put_u(b + 3, (uint32_t)mod_get(m, 0)); return b;
     default: return b;
     }
@@ -611,6 +634,137 @@ static uint32_t sample_at(float clk, uint32_t rate)    /* which 1/16..16-bar slo
     return q > 0.0f ? (uint32_t)q : 0u;
 }
 
+/* ---- the fifth lot's modulators: BREATH, HEART, ORBIT, PENDULUM, SCRATCH ---- */
+static float msin(float x)                              /* sin x (radians), to 0.0002 */
+{
+    float q = x * 0.15915494f, x2;
+    int32_t k = (int32_t)(q < 0.0f ? q - 0.5f : q + 0.5f);
+    x -= (float)k * 6.2831853f;                         /* (-pi..pi) */
+    if (x > 1.5707963f) x = 3.1415927f - x;
+    else if (x < -1.5707963f) x = -3.1415927f - x;
+    x2 = x * x;
+    return x * (1.0f - x2 * (0.16666667f - x2 * (0.0083333333f - x2 * 0.00019841270f)));
+}
+static float mcos(float x) { return msin(x + 1.5707963f); }
+static float msqrt(float v) { float r = v > 1.0f ? v : 1.0f; uint32_t i; if (v <= 0.0f) return 0.0f; for (i = 0; i < 12u; i++) r = 0.5f * (r + v / r); return r; }
+static float matan2(float y, float x)                   /* (radians, to 0.005) */
+{
+    float ax = x < 0.0f ? -x : x, ay = y < 0.0f ? -y : y, a, r, s;
+    if (ax < 1e-9f && ay < 1e-9f) return 0.0f;
+    a = ax > ay ? ay / ax : ax / ay;
+    s = a * a;
+    r = ((-0.0464964749f * s + 0.15931422f) * s - 0.327622764f) * s * a + a;
+    if (ay > ax) r = 1.5707963f - r;
+    if (x < 0.0f) r = 3.1415927f - r;
+    return y < 0.0f ? -r : r;
+}
+static float smooth01(float x) { if (x <= 0.0f) return 0.0f; if (x >= 1.0f) return 1.0f; return x * x * (3.0f - 2.0f * x); }
+static uint32_t hash32(uint32_t h) { h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16; return h; }
+static float scratch_at(uint32_t pat, float ph, float *gate)   /* the record's place (-1..1), the fader (1 open) */
+{
+    float r;
+    *gate = 1.0f;
+    switch (pat) {
+    case 1: r = ph < 0.5f ? -1.0f + 4.0f * ph : 1.0f - 4.0f * (ph - 0.5f); if (ph >= 0.5f) *gate = 0.0f; break;   /* CHIRP: out, cut back */
+    case 2: r = ph < 0.5f ? -1.0f + 4.0f * ph : 3.0f - 4.0f * ph; *gate = ((uint32_t)(ph * 8.0f)) % 2u ? 0.0f : 1.0f; break;   /* TRANSFORMER */
+    case 3: r = ph < 0.5f ? -1.0f + 4.0f * ph : 3.0f - 4.0f * ph; if ((ph > 0.2f && ph < 0.28f) || (ph > 0.7f && ph < 0.78f)) *gate = 0.0f; break;   /* FLARE: a click each way */
+    case 4: r = 0.35f * msin(6.2831853f * ph * 8.0f); break;   /* SCRIBBLE: tight and quick */
+    case 5: r = ph < 0.2f ? -1.0f + 5.0f * ph : ph < 0.3f ? 0.0f : ph < 0.5f ? 5.0f * (ph - 0.3f) : 1.0f - 2.0f * smooth01((ph - 0.5f) * 2.0f) * 1.0f; break;   /* TEAR: out in two */
+    default: r = ph < 0.5f ? -1.0f + 2.0f * smooth01(ph * 2.0f) : 1.0f - 2.0f * smooth01((ph - 0.5f) * 2.0f); break;   /* BABY */
+    }
+    return r;
+}
+static float mod_fun(uint32_t m, float y, float clk, uint32_t n)
+{
+    float dt = (float)n * (1.0f / 44100.0f);
+    switch (mods[m].type) {
+    case M_BREATH: {                                    /* m_ph: through the breath; m_a its depth; m_b its length (s) */
+        float in = (float)mp(m, 1) * 0.01f, hold = (float)mp(m, 2) * 0.01f, p, top, out0;
+        if (m_b[m] <= 0.0f) { m_b[m] = (float)mp(m, 0); m_a[m] = 0.75f; }
+        m_ph[m] += dt / m_b[m];
+        if (m_ph[m] >= 1.0f) {                          /* a new breath: now and then a sigh, deeper and longer */
+            int sigh = (uint32_t)(mrnd() % 100u) < (uint32_t)mp(m, 3);
+            m_ph[m] -= (float)(uint32_t)m_ph[m];
+            m_a[m] = sigh ? 1.0f : 0.65f + (float)(mrnd() % 200u) * 0.001f;
+            m_b[m] = (float)mp(m, 0) * (sigh ? 1.6f : 0.9f + (float)(mrnd() % 200u) * 0.001f);
+        }
+        p = m_ph[m]; top = in + hold * 0.5f; out0 = 1.0f - hold * 0.5f;
+        if (p < in) return m_a[m] * smooth01(p / in);
+        if (p < top) return m_a[m];
+        if (p < out0) { float u = (p - top) / (out0 - top); return m_a[m] * (1.0f - u) * (1.0f - u); }   /* (out: slower at the end) */
+        return 0.0f;
+    }
+    case M_HEART: {                                     /* lub at the beat, dub soon after; each a quick decay */
+        static const uint8_t PER[4] = {2, 4, 8, 16};
+        float per = (float)PER[(uint32_t)mp(m, 0) % 4u], q = clk / per, ph = q - (float)(uint32_t)q, ex = (float)mp(m, 1) * 0.01f;
+        float d = 0.35f - 0.17f * ex, amp = 0.55f + 0.4f * ex, tau = 0.04f + 0.14f * (float)mp(m, 2) * 0.01f, a, b;
+        uint32_t beat = (uint32_t)q;
+        if (hash32(beat * 2654435761u + m) % 100u < (uint32_t)mp(m, 3)) return 0.0f;   /* SKIPS: a beat missed */
+        a = ph / tau; b = ph >= d ? (ph - d) / tau : 99.0f;
+        a = a < 3.0f ? (1.0f - a / 3.0f) * (1.0f - a / 3.0f) * (1.0f - a / 3.0f) : 0.0f;
+        b = b < 3.0f ? (1.0f - b / 3.0f) * (1.0f - b / 3.0f) * (1.0f - b / 3.0f) * amp : 0.0f;
+        return a > b ? a : b;
+    }
+    case M_ORBIT: {                                     /* m_ph the first moon, m_a the second (in turns) */
+        float ratio = (float)mp(m, 1) * 0.5f + 0.5618034f, sz = (float)mp(m, 2) * 0.01f, x, yy;
+        m_ph[m] += hz_inc[mp(m, 0) & 127] * (float)n;
+        m_a[m] += hz_inc[mp(m, 0) & 127] * (float)n * ratio;
+        if (m_ph[m] >= 1.0f) m_ph[m] -= (float)(uint32_t)m_ph[m];
+        if (m_a[m] >= 1.0f) m_a[m] -= (float)(uint32_t)m_a[m];
+        x = (mcos(6.2831853f * m_ph[m]) + sz * mcos(6.2831853f * m_a[m])) / (1.0f + sz);
+        yy = (msin(6.2831853f * m_ph[m]) + sz * msin(6.2831853f * m_a[m])) / (1.0f + sz);
+        switch (mp(m, 3)) {
+        case 1: return yy;
+        case 2: return 2.0f * msqrt(x * x + yy * yy) - 1.0f;
+        case 3: return matan2(yy, x) * 0.31830989f;
+        default: return x;
+        }
+    }
+    case M_PENDULUM: {                                  /* the arms' angles m_a, m_b; their speeds m_c, m_x (unit arms and weights) */
+        static const uint8_t AG[7] = {0, 1, 2, 4, 8, 16, 32};
+        float g = 4.0f + (float)mp(m, 0) * 0.36f, damp = (float)mp(m, 2) * 0.004f, lift = (float)mp(m, 1) * 0.017453293f, h;
+        uint32_t ag = AG[(uint32_t)mp(m, 3) % 7u], k, steps;
+        if (ag) {
+            uint32_t at = (uint32_t)(clk / (16.0f * (float)ag));
+            if (at != m_last[m]) { m_last[m] = at; m_a[m] = lift; m_b[m] = lift; m_c[m] = 0.0f; m_x[m] = 0.0f; }
+        }
+        if (m_a[m] == 0.0f && m_b[m] == 0.0f && m_c[m] == 0.0f) { m_a[m] = lift; m_b[m] = lift; m_x[m] = 0.0f; }
+        steps = (uint32_t)(dt / 0.004f) + 1u;
+        if (steps > 16u) steps = 16u;
+        h = dt / (float)steps;
+        for (k = 0; k < steps; k++) {
+            float t1 = m_a[m], t2 = m_b[m], w1 = m_c[m], w2 = m_x[m], dl = t1 - t2, sd = msin(dl), cd = mcos(dl), den = 3.0f - mcos(2.0f * dl);
+            float a1 = (-3.0f * g * msin(t1) - g * msin(t1 - 2.0f * t2) - 2.0f * sd * (w2 * w2 + w1 * w1 * cd)) / den;
+            float a2 = 2.0f * sd * (2.0f * w1 * w1 + 2.0f * g * mcos(t1) + w2 * w2 * cd) / den;
+            w1 += a1 * h; w2 += a2 * h;
+            w1 -= w1 * damp * h * 10.0f; w2 -= w2 * damp * h * 10.0f;
+            if (w1 > 60.0f) w1 = 60.0f;
+            if (w1 < -60.0f) w1 = -60.0f;
+            if (w2 > 60.0f) w2 = 60.0f;
+            if (w2 < -60.0f) w2 = -60.0f;
+            m_c[m] = w1; m_x[m] = w2;
+            m_a[m] = t1 + w1 * h; m_b[m] = t2 + w2 * h;
+        }
+        switch (mp(m, 4)) {
+        case 1: return -(mcos(m_a[m]) + mcos(m_b[m])) * 0.5f;
+        case 2: return msin(m_a[m] * 0.5f);             /* (an arm's angle, round the top: -1..1) */
+        case 3: return msin(m_b[m] * 0.5f);
+        default: return (msin(m_a[m]) + msin(m_b[m])) * 0.5f;
+        }
+    }
+    case M_SCRATCH: {
+        static const uint8_t RT[5] = {1, 2, 4, 8, 16};
+        float per = (float)RT[(uint32_t)mp(m, 1) % 5u], q = clk / per, ph = q - (float)(uint32_t)q, gate, r;
+        uint32_t pat = (uint32_t)mp(m, 0) % 7u;
+        if (pat == 6u) pat = hash32((uint32_t)q * 2654435761u + m) % 6u;   /* MIX: another each time */
+        r = scratch_at(pat, ph, &gate);
+        r *= gate * (float)mp(m, 2) * 0.01f;
+        return y + (r - y) * 0.6f;                      /* (a hand, not a jump) */
+    }
+    default: return 0.0f;
+    }
+}
+
 /* the eight after PRESSURE (their own state in m_a, m_b, m_c; the block's n frames, the clock in 16ths) */
 static float mod_more(uint32_t m, float y, float clk, uint32_t n)
 {
@@ -722,7 +876,7 @@ static float mod_more(uint32_t m, float y, float clk, uint32_t n)
         default: return a + b;
         }
     }
-    default: return 0.0f;
+    default: return mod_fun(m, y, clk, n);
     }
 }
 
