@@ -18,7 +18,8 @@ static const char *const MODEL_NAME[RM_N] = {"STRING", "BAR", "BELL", "BOWL", "G
 static const char *const EXCITER_NAME[RX_N] = {"MALLET", "PLUCK", "BOW", "BREATH"};
 static const char *const COLOR_NAME[TC_N] = {"WHITE", "PINK", "RUMBLE", "DUST"};
 static const char *const CHORD_NAME[TB_N] = {"ONE", "OCTAVES", "FIFTHS", "MAJOR", "MINOR", "SUS", "CLUSTER", "OPEN"};
-static const char *const TABLE_NAME[NWT] = {"CLASSIC", "GLASS", "VOICE", "ORGAN", "PULSE", "DIGITAL", "SPECTRAL", "FOLD"};
+static const char *const TABLE_NAME[NWT] = {"CLASSIC", "GLASS", "VOICE", "ORGAN", "PULSE", "DIGITAL", "SPECTRAL", "FOLD",
+                                            "SYNC", "PWM", "BELL", "METAL", "NES", "GAME BOY"};
 static const char *const WAVE_NAME[4] = {"SAW", "SQUARE", "TRIANGLE", "SINE"};
 static const char *const FTYPE_NAME[4] = {"LOW 12", "LOW 24", "HIGH", "BAND"};
 static const char *const LFOW_NAME[4] = {"TRIANGLE", "SQUARE", "SAW", "RANDOM"};

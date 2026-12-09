@@ -3341,6 +3341,24 @@ static void ambient_test(void)
     CHECK(b > a * 3.0, "WAVETABLE: POSITION from the sine to the square: brighter (%.3f > %.3f)", b, a);
     CHECK(fabsf(wt_sample(0, 0.0f, 0.25f) - 0.95f) < 0.02f && wt_sample(4, 0.0f, 0.0f) > 0.5f && wt_sample(4, 0.0f, 0.5f) < -0.5f,
           "the tables: CLASSIC starts as a sine, PULSE a pulse");
+    {   /* the six later ones: SYNC a triangle first, NES's first frame an eighth up, GAME BOY's half sine quiet half the cycle;
+         * each heard, and its last frame not its first */
+        double e[2];
+        uint32_t tb, bad = 0;
+        CHECK(fabsf(wt_sample(8, 0.0f, 0.5f) - 0.95f) < 0.05f && wt_sample(12, 0.0f, 0.06f) > 0.5f && wt_sample(12, 0.0f, 0.5f) < 0.0f && wt_sample(12, 0.0f, 0.5f) > -0.3f &&
+              fabsf(wt_sample(13, 1.0f, 0.75f) - wt_sample(13, 1.0f, 0.9f)) < 0.15f,
+              "SYNC starts as a triangle, NES an eighth pulse (no DC: the rest just under), GAME BOY's last half a sine");
+        for (tb = 8; tb < NWT; tb++) {
+            float d = 0.0f;
+            for (i = 0; i < 64u; i++) d += fabsf(wt_sample(tb, 0.0f, (float)i / 64.0f) - wt_sample(tb, 1.0f, (float)i / 64.0f));
+            hush(); q[T_TABLE] = (uint8_t)tb; q[T_POS] = 64;
+            n = note_cap(45, 500, 400);
+            e[0] = rms(cap_l, 8820, n);
+            if (e[0] < 300.0 || d < 3.0f) { bad++; printf("table %u: %.0f RMS, frames %.2f apart\n", tb, e[0], (double)d); }
+        }
+        CHECK(!bad, "the six later tables: each heard, each moving (%u not)", bad);
+        (void)e[1];
+    }
     hush();
 
     /* envelopes to 30 s, the old ones where they were */

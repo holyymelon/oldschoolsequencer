@@ -87,6 +87,29 @@ def fold(g):
         return x
     return from_wave(f)
 k = np.arange(1, NH + 1).astype(float)
+def saw(t): return 2 * (t % 1.0) - 1
+def sq(t, d): return np.where((t % 1.0) < d, 1.0, -1.0)
+def tri_sync(r):                                         # a triangle slave, hard-synced at r times the note
+    return from_wave(lambda t: 1 - 4 * np.abs(((t * r) % 1.0) - 0.5))
+def bell(j):                                             # a bell's harmonics, nearest whole ones: brighter frame by frame
+    a = np.zeros(NH)
+    for h, g in ((1, 1.0), (2, 0.6), (3, 0.45), (5, 0.35), (7, 0.25), (9, 0.2), (12, 0.15), (16, 0.1)):
+        a[h - 1] = g * (0.25 + 0.75 * j / 3) ** (0 if h <= 2 else 1)
+    return a
+def metal(j):                                            # sparse high odd ones, rising frame by frame: clang
+    a = np.zeros(NH)
+    a[0] = 1.0
+    for i, h in enumerate((7, 11, 13, 17, 19, 23, 29, 31)):
+        a[h - 1] = 0.9 * ((j + 1) / 4) ** (1.5 + 0.5 * i)
+    return a
+def steps(levels):                                       # 4-bit steps (0-15), 32 of them a cycle, as chips play them
+    lv = (np.asarray(levels, float) - 7.5) / 7.5
+    return from_wave(lambda t: lv[(np.floor(t * len(lv)) % len(lv)).astype(int)])
+NES_TRI = [15 - i for i in range(16)] + list(range(16))
+GB_SINE = [int(round(7.5 + 7.5 * math.sin(2 * math.pi * (i + 0.5) / 32))) for i in range(32)]
+GB_SAW = [i // 2 for i in range(32)]
+GB_ORGAN = [int(round(7.5 + 5.2 * math.sin(2 * math.pi * (i + 0.5) / 32) + 2.3 * math.sin(6 * math.pi * (i + 0.5) / 32))) for i in range(32)]
+GB_HALF = [int(round(15 * math.sin(math.pi * (i + 0.5) / 16))) if i < 16 else 0 for i in range(32)]
 WT = [
     ("CLASSIC", [from_harm([1]), from_harm(np.where(k % 2 == 1, (-1.0) ** ((k - 1) // 2), 0) / k ** 2),
                  from_harm(1 / k), from_harm(np.where(k % 2 == 1, 1 / k, 0))]),
@@ -99,6 +122,13 @@ WT = [
     ("DIGITAL", [sync(1.0), sync(1.7), sync(2.6), sync(3.8)]),
     ("SPECTRAL", [from_harm((0.5 + 0.5 * np.cos(2 * np.pi * k / 6 + j * np.pi / 2)) / k ** 0.6) for j in range(4)]),
     ("FOLD", [fold(1.0), fold(2.0), fold(3.4), fold(5.0)]),
+    # (later ones: a set's TABLE keeps its number)
+    ("SYNC", [tri_sync(1.0), tri_sync(1.6), tri_sync(2.5), tri_sync(4.0)]),
+    ("PWM", [from_wave(lambda t: saw(t) + w * sq(t, d)) for w, d in ((0.0, 0.5), (0.7, 0.5), (0.7, 0.25), (0.7, 0.1))]),
+    ("BELL", [from_harm(bell(j)) for j in range(4)]),
+    ("METAL", [from_harm(metal(j)) for j in range(4)]),
+    ("NES", [pulse(0.125), pulse(0.25), pulse(0.5), steps(NES_TRI)]),
+    ("GAME BOY", [steps(GB_SINE), steps(GB_SAW), steps(GB_ORGAN), steps(GB_HALF)]),
 ]
 out.append("#define WT_N %d" % len(WT))
 out.append("/* " + ", ".join(n for n, _ in WT) + " (their names: oss_sound.c) */")

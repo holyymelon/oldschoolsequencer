@@ -183,7 +183,7 @@ float env_time(uint32_t v);                             /* an envelope knob's ti
 uint32_t env_old(uint32_t v);                           /* an envelope knob saved before 30 s: its place now */
 float wt_sample(uint32_t table, float pos, float ph);   /* WAVETABLE: table at position 0..1, phase 0..1 (the drawings) */
 float reson_mode(const uint8_t *snd, uint32_t k, float *st);   /* RESONATOR's mode k: semitones up, its level (drawings) */
-#define NWT 8u
+#define NWT 14u
 
 /* ---- skins (oss_skin.c): the screen's four shades (text, quiet text, rules, the ground); GLO > SKIN ---- */
 typedef struct { const char *name; uint8_t c[4][3], bot[2][3], flash[3], grad; } skin_t;   /* bot: rules, ground at the bottom */
