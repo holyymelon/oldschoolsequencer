@@ -73,6 +73,7 @@ static uint32_t breaks_at(uint32_t pat, uint32_t part, uint32_t st32, uint32_t *
     }
     return 0;
 }
+uint32_t breaks_level(uint32_t pat, uint32_t part, uint32_t st32) { return part >= 1u && part <= 5u ? breaks_at(pat, part, st32, 0) : 0u; }
 static uint32_t breaks_step(uint32_t pat, uint32_t var, uint32_t q, int chop)   /* where it is in the two bars */
 {
     if (var == 1u) return q % 16u;

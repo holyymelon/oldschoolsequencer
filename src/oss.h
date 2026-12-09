@@ -348,7 +348,9 @@ extern const char *const BREAK_NAME[NBREAK];
 int breaks_write(uint32_t t, slot_t *s);
 uint32_t breaks_find(const char *name);                 /* a BREAKS PATTERN by its name (0: AMEN, if none) */
 int breaks_has(uint32_t pat, uint32_t part);            /* its part 1-5 (KICK .. PERC) has hits */
-uint32_t breaks_part(uint32_t t);                       /* PART AUTO's for t: a lane's by its drum, a track's KICK */                /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
+uint32_t breaks_part(uint32_t t);                       /* PART AUTO's for t: a lane's by its drum, a track's KICK */
+uint32_t breaks_level(uint32_t pat, uint32_t part, uint32_t st32);   /* its part 1-5 at step st32 of its two bars: 0 none, 1 ghost,
+                                                         * 2 a hit, 3 an accent */                /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
 #define NPROG 40u                                       /* CHORDS' fixed progressions: 8, WRITTEN, THE CHORD, then 32 more */               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
                                                          * chord lane), the chord now */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
@@ -422,7 +424,7 @@ typedef struct {
 extern rcs_set_t rcs;
 void rcs_defaults(void);
 void rcs_generate(uint32_t style, uint32_t density, uint32_t wild);   /* main loop: the playing pattern anew (recess/rcs_gen.c) */
-extern const char *const GEN_STYLE[4];
+extern const char *const GEN_STYLE[5];
 #define GEN_ST rcs.spare[0]                             /* (GENERATE's STYLE, DENSITY, WILD: kept with the set) */
 #define GEN_DEN rcs.spare[1]
 #define GEN_WILD rcs.spare[2]

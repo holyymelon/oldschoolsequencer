@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* RECESS's GENERATE (docs/RECESS.md): the playing pattern's 16 lanes written anew in a style; the sounds, the modules
- * and the other patterns stay. STYLE: HOUSE / TECHNO, BREAKS / JUNGLE / DNB, HIP HOP / LO-FI, IDM / GLITCH. DENSITY:
+ * and the other patterns stay. STYLE: HOUSE / TECHNO, BREAKS / JUNGLE / DNB, HIP HOP / LO-FI, IDM / GLITCH, DUB TECHNO
+ * (a BREAKS pattern's parts, each on the first lane of its drum; the others sparse). DENSITY:
  * how many of the optional hits; WILD: how far from the style's habits (a second kick here, a tom there; in IDM
  * retrigs, conditions, locks and lanes of other lengths). Each lane's chance at each step comes from its role in the
  * kit's order (lane 1 the kick ... lane 16 the shaker). */
 #include "oss_eng.h"
 
 #ifdef RECESS
-enum { G_HOUSE, G_BREAKS, G_HIPHOP, G_IDM, G_N };
-const char *const GEN_STYLE[G_N] = {"HOUSE / TECHNO", "BREAKS / JUNGLE / DNB", "HIP HOP / LO-FI", "IDM / GLITCH"};
+enum { G_HOUSE, G_BREAKS, G_HIPHOP, G_IDM, G_DUB, G_N };
+const char *const GEN_STYLE[G_N] = {"HOUSE / TECHNO", "BREAKS / JUNGLE / DNB", "HIP HOP / LO-FI", "IDM / GLITCH", "DUB TECHNO"};
+typedef char gen_n_ok[G_N == 5 ? 1 : -1];
 
 typedef struct { uint8_t lane, vel; uint16_t must, may; uint8_t pc; } line_t;   /* must: always; may: pc % of DENSITY */
 static const line_t HOUSE[] = {
@@ -45,12 +47,32 @@ static void hit(uint32_t l, uint32_t s, uint32_t vel)
     ln->vel[s % MAXSTEP] = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
 }
 
+static void dub_lanes(uint32_t density, uint32_t wild)   /* DUB TECHNO: one of TECHNO, FOUR FLOOR, MINIMAL, STEPPERS: each part
+                                                         * on the first lane of its drum; the rest a hit here and there, off the
+                                                         * beat (DENSITY), WILD strays */
+{
+    static const char *const PAT[4] = {"TECHNO", "FOUR FLOOR", "MINIMAL", "STEPPERS"};
+    uint32_t pat = breaks_find(PAT[rnd() % 4u]), had = 0, l, s, part, lv;
+    for (l = 0; l < NLANE; l++) {
+        part = breaks_part(NTRACK + l);
+        if (IS_NOTES(lanes[l].snd[D_DRUM])) continue;   /* (BASS, VOX: as they were written, cleared) */
+        if (breaks_has(pat, part) && !(had >> part & 1u)) {
+            had |= 1u << part;
+            for (s = 0; s < 16u; s++) if ((lv = breaks_level(pat, part, s)) != 0u) hit(l, s, lv == 3u ? 115u : lv == 2u ? 95u : 50u);
+        } else
+            for (s = 0; s < 16u; s++)
+                if ((s % 4u == 2u || s % 4u == 3u) && rnd() % 400u < density) hit(l, s, 55u + rnd() % 25u);
+        for (s = 0; s < 16u; s++) if (wild && rnd() % 1000u < wild && lanes[l].note[s] > 127u) hit(l, s, 60u);   /* (WILD: strays) */
+    }
+}
+
 void rcs_generate(uint32_t style, uint32_t density, uint32_t wild)
 {
     const line_t *t = style == G_BREAKS ? BREAKS : style == G_HIPHOP ? HIPHOP : style == G_IDM ? IDM : HOUSE;
     uint32_t n = style == G_BREAKS ? sizeof BREAKS / sizeof BREAKS[0] : style == G_HIPHOP ? sizeof HIPHOP / sizeof HIPHOP[0]
                : style == G_IDM ? sizeof IDM / sizeof IDM[0] : sizeof HOUSE / sizeof HOUSE[0], i, l, s;
     for (l = 0; l < NLANE; l++) lane_clear(l);
+    if (style == G_DUB) { dub_lanes(density, wild); seq_lanes_top(); seq_preview(); return; }
     for (i = 0; i < n; i++) {
         const line_t *ln = &t[i];
         for (s = 0; s < 16u; s++) {

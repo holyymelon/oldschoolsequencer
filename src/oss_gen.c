@@ -415,20 +415,6 @@ static void build_lane(uint32_t l, uint32_t style, uint32_t order)
     for (k = 0; k < NRH; k++) slot_type(T, KIND_RH, k, 0);
     lanes[l].mute = 0; lanes[l].div = 1u;
     lanes[l].len = (uint8_t)(idm && order >= 2u && cx(35) ? rr(11, 15) : 16);   /* (IDM: some lanes their own length) */
-    if (style >= GS_DUBTECHNO) {                        /* the newer styles: the style's BREAKS, each lane its own part */
-        uint32_t part = breaks_part(T);
-        if (breaks_has(pat_for(style), part)) {
-            s = breaks(0, style);
-            if (style == GS_LOFI) { s = put(KIND_FX, F_HUMAN); kn(s, KIND_FX, 0, 35); }
-            if (style == GS_DUBTECHNO && (part == 2u || part == 5u) && cx(40)) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 0, 4); kn(s, KIND_FX, 1, 3); }
-            if (part == 3u && cx(50)) { s = put(KIND_FX, F_GHOSTS); kn(s, KIND_FX, 0, 8 + (int32_t)gen.complexity / 8); }
-        } else if (part == 5u && order < 10u && cx(25 + (int32_t)order * 5)) {   /* (a perc the pattern has none for: a little) */
-            euclid(rr(2, 3), 16, rr(1, 7));
-            if (style == GS_DUBTECHNO) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 0, 4); }
-        } else put(KIND_RH, R_STEPS);                   /* (its steps, as written: often none) */
-        if (cx(85)) put(KIND_FX, F_ERODE);
-        return;
-    }
     switch (drum) {
     case DR_KICK:
         if (idm) maps(0, 60);

@@ -236,11 +236,10 @@ of time), each one or a few notes, pulled into the chord now (the LANES track's 
 DRIFT (0.1 to 1 %, slow or fast: a few cents off, as tape), so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next, the chord lane (4 or 8 chords,
 two bars each, held to the next: triads, SUS 2 or ADD 9; a SWARM on VOICES CHORD, so each chord is one voice); the rest left empty. ENDLESS rebuilds those two only.
 
-**The newer styles** build their drums (RECESS) from one BREAKS pattern for the whole kit, each lane its own part of it
-(DUB TECHNO: TECHNO, FOUR FLOOR, MINIMAL, STEPPERS; HOUSE: HOUSE, DEEP HOUSE, TECH HOUSE, UK GARAGE, DISCO, AFRO HOUSE;
-BREAKS: AMEN, JUNGLE, ROLLER... at jungle tempo, CHOPPED now and then, or BREAKBEAT, BIG BEAT, APACHE, LEVEE...;
-LO-FI: BOOM BAP, DILLA, IMPEACH...), and in OLDSCHOOL: a bass from the chord now (BASSIST: the root; HOUSE octaves or
-fifths; LO-FI walking now and then), on the break's kick (BREAKS, LO-FI, sometimes HOUSE) or the offbeats (DUB
+**The newer styles** pick one BREAKS pattern for the build (DUB TECHNO: TECHNO, FOUR FLOOR, MINIMAL, STEPPERS; HOUSE:
+HOUSE, DEEP HOUSE, TECH HOUSE, UK GARAGE, DISCO, AFRO HOUSE; BREAKS: AMEN, JUNGLE, ROLLER... at jungle tempo, or
+BREAKBEAT, BIG BEAT, APACHE, LEVEE...; LO-FI: BOOM BAP, DILLA, IMPEACH...) and build: a bass from the chord now (BASSIST:
+the root; HOUSE octaves or fifths; LO-FI walking now and then), on that break's kick (BREAKS, LO-FI, sometimes HOUSE) or the offbeats (DUB
 TECHNO, HOUSE); chords (DUB TECHNO: I IV, I VI, I VII or I II, two bars each, SUS 2 or sevenths, drowned in a long
 echo; HOUSE: II V, VI V IV V... sevenths; BREAKS: minor, ANDALUSIA; LO-FI: II V I VI, IV III VI... sevenths and
 ninths, HUMAN and a WARP of worn tape); the pad's chord lane as the others'. On track 1 the chords, the bass on 2.

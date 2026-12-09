@@ -1357,25 +1357,17 @@ int main(int argc, char **argv)
         mod_defaults();
     }
 
-    {                                                   /* GENERATE HOUSE: the lanes on one house pattern, each its own part */
-        uint32_t l, nb = 0, pat = 0xFFu, same = 1, tempo0 = set.tempo;
-        gen.style = GS_HOUSE; gen.complexity = 50; gen.density = 50; gen.lock = 0;
-        gen_build_all();
+    {                                                   /* GENERATE DUB TECHNO: a BREAKS pattern's parts on the kit (the kick on
+                                                         * the beats), the hats on the offbeats */
+        uint32_t s2, kick = 0, hats = 0, kl = NLANE, hl = NLANE, l;
         for (l = 0; l < NLANE; l++) {
-            slot_t *s0 = slot_of(LN(l), KIND_RH, 0);
-            if (s0->type != R_BREAKS) continue;
-            nb++;
-            if (pat == 0xFFu) pat = (uint32_t)slot_get(s0, KIND_RH, 0); else same &= (uint32_t)slot_get(s0, KIND_RH, 0) == pat;
+            if (kl == NLANE && breaks_part(LN(l)) == 1u && !IS_NOTES(lanes[l].snd[D_DRUM])) kl = l;
+            if (hl == NLANE && breaks_part(LN(l)) == 3u) hl = l;
         }
-        CHECK(nb >= 3u && same && set.tempo >= 120u && set.tempo <= 126u, "GENERATE HOUSE: %u lanes on one BREAKS pattern (%s), 120-126 BPM (%u)",
-              nb, pat < NBREAK ? BREAK_NAME[pat] : "-", set.tempo);
-        set.tempo = (uint8_t)tempo0; set.swing = 0;
-        for (l = 0; l < NLANE; l++) {
-            uint32_t k;
-            for (k = 0; k < NFX; k++) slot_type(LN(l), KIND_FX, k, 0);
-            for (k = 0; k < NPI; k++) slot_type(LN(l), KIND_PI, k, 0);
-            for (k = 0; k < NRH; k++) slot_type(LN(l), KIND_RH, k, k ? 0u : R_STEPS);
-        }
+        rcs_generate(4, 50, 0);
+        for (s2 = 0; s2 < 16u; s2++) { kick |= (uint32_t)(kl < NLANE && lanes[kl].note[s2] <= 127u) << s2; hats |= (uint32_t)(hl < NLANE && lanes[hl].note[s2] <= 127u) << s2; }
+        CHECK(!strcmp(GEN_STYLE[4], "DUB TECHNO") && kick == 0x1111u && (hats & 0x4444u),
+              "GENERATE DUB TECHNO: four on the floor on lane %u, hats on the offbeats on lane %u (%04x %04x)", kl + 1u, hl + 1u, kick, hats);
     }
     {                                                   /* the fourth lot: CLAVE on lane 3, CC OUT on its notes; the pickers */
         uint32_t st, n = 0, i, bad = 0;

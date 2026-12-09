@@ -474,8 +474,8 @@ static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's con
         if (gen) {                                      /* GENERATE: SEL alone writes the playing pattern anew */
             char b[48];
             button(HB_BTN_SEL, 0);
-            rcs_generate(GEN_ST % 4u, GEN_DEN, GEN_WILD);
-            cat(cat(b, "BUILT: "), GEN_STYLE[GEN_ST % 4u]);
+            rcs_generate(GEN_ST % 5u, GEN_DEN, GEN_WILD);
+            cat(cat(b, "BUILT: "), GEN_STYLE[GEN_ST % 5u]);
             toast(b);
             return 1;
         }
@@ -502,7 +502,7 @@ static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's con
         }
         if (page == HP_GENERATE) {
             uint32_t k = id - HB_ENC_KNOB1;
-            if (k == 0u) GEN_ST = (uint8_t)clampi((int32_t)GEN_ST + arg, 0, 3);
+            if (k == 0u) GEN_ST = (uint8_t)clampi((int32_t)GEN_ST + arg, 0, 4);
             else if (k == 1u) GEN_DEN = (uint8_t)clampi((int32_t)GEN_DEN + arg, 0, 100);
             else if (k == 2u) GEN_WILD = (uint8_t)clampi((int32_t)GEN_WILD + arg, 0, 100);
             dirty = 1u;
@@ -780,7 +780,7 @@ static void rcs_gen_page(void)
                     s >= track_len(NTRACK + l) ? C3 : k == K_WRITTEN || k == K_CHANGED || k == K_ADDED ? C0 : C2);
             }
     }
-    cat(vals[0], GEN_STYLE[GEN_ST % 4u]);
+    cat(vals[0], GEN_STYLE[GEN_ST % 5u]);
     cat(num(vals[1], GEN_DEN, 0), "%"); cat(num(vals[2], GEN_WILD, 0), "%");
     vals[3][0] = 0;
     knob_row(KNOB_Y, N, values);
