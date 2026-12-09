@@ -4929,6 +4929,109 @@ static void fun_rhythm_test(void)
     set.ntracks = (uint8_t)ntr0; set.swing = (uint8_t)swing0;
 }
 
+/* ---- the fifth lot, pitch: CHANGES, DIGITS, TUNES (C major, as previewed: the hits from the first) ---- */
+static uint32_t fun_course(uint32_t meth, uint32_t bells)   /* rows till rounds come back */
+{
+    uint8_t row[8];
+    uint32_t r, i, m;
+    for (r = 1; r < 400u; r++) {
+        m = changes_row(0, meth, bells, r, row);
+        for (i = 0; i < m && row[i] == i; i++) {}
+        if (i == m) return r;
+    }
+    return 0;
+}
+static void fun_pitch_test(void)
+{
+    static const uint8_t HUNT[16] = {72, 71, 69, 67, 71, 72, 67, 69, 71, 67, 72, 69, 67, 71, 69, 72};
+    static const uint8_t PI6[6] = {65, 62, 67, 62, 69, 76};
+    static const uint8_t ODE[8] = {64, 64, 65, 67, 67, 65, 64, 62};
+    static const struct { uint8_t m, b; uint16_t c; } COURSE[9] = {
+        {1, 4, 8}, {2, 6, 60}, {2, 5, 40}, {3, 5, 30}, {3, 7, 70}, {4, 5, 60}, {4, 7, 84}, {5, 6, 120}, {5, 8, 224}};
+    struct oss_set set0 = set;
+    slot_t *f;
+    uint32_t i, bad, k, a, b;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    set.walk = 0; set.key_root = 0; set.mood = 1; set.ntracks = NTRACK;   /* C major, all 8 tracks */
+    for (i = 0, bad = 0; i < 9u; i++) {
+        k = fun_course(COURSE[i].m, COURSE[i].b);
+        if (k != COURSE[i].c) { bad++; printf("  CHANGES method %u on %u: %u rows, want %u\n", COURSE[i].m, COURSE[i].b, k, COURSE[i].c); }
+    }
+    CHECK(!bad, "CHANGES: each method's plain course as long as it should be (%u wrong)", bad);
+
+    every_step(P_CHANGES);                              /* PLAIN HUNT on 4 from C5: C B A G, swapping */
+    f = &tracks[7].pi[0];
+    slot_set(f, KIND_PI, 0, 1); slot_set(f, KIND_PI, 1, 4); slot_set(f, KIND_PI, 3, 72);
+    seq_preview();
+    for (i = 0, bad = 0; i < 16u; i++) bad += disp[7][i].played != HUNT[i];
+    CHECK(!bad, "CHANGES PLAIN HUNT on 4: rounds, then 2143, 2413, 4231 (%u wrong; %u %u %u %u)", bad,
+          disp[7][4].played, disp[7][5].played, disp[7][6].played, disp[7][7].played);
+    slot_set(f, KIND_PI, 2, 1); chord_mask = 0x091u;    /* THE CHORD (C E G): from C5, C G E C */
+    seq_preview();
+    CHECK(disp[7][0].played == 72 && disp[7][1].played == 67 && disp[7][2].played == 64 && disp[7][3].played == 60,
+          "CHANGES THE CHORD: the chord's notes down from TOP (%u %u %u %u)", disp[7][0].played, disp[7][1].played, disp[7][2].played, disp[7][3].played);
+    chord_mask = 0;
+    listen(7); listen_at(7, 1);
+    for (i = 0, bad = 0; i < 16u; i++) bad += !hs[i].n;
+    CHECK(!bad, "CHANGES: heard, every step (%u silent)", bad);
+    btn(HB_BTN_PLAY);
+
+    every_step(P_DIGITS);                               /* PI from C4: 3 1 4 1 5 9 as F D G D A E */
+    f = &tracks[7].pi[0];
+    seq_preview();
+    for (i = 0, bad = 0; i < 6u; i++) bad += disp[7][i].played != PI6[i];
+    CHECK(!bad, "DIGITS PI: 3 1 4 1 5 9 (%u %u %u %u %u %u)", disp[7][0].played, disp[7][1].played, disp[7][2].played,
+          disp[7][3].played, disp[7][4].played, disp[7][5].played);
+    slot_set(f, KIND_PI, 0, 7); seq_preview();          /* 1/17: 0588235294117647, a 16 loop */
+    CHECK(digits_at(7, 0) == 0u && digits_at(7, 1) == 5u && digits_at(7, 15) == 7u && digits_at(7, 16) == 0u && disp[7][1].played == 69,
+          "DIGITS 1/17: 0588235294117647, again (%u)", disp[7][1].played);
+    CHECK(digits_at(9, 0) == 3u && digits_at(9, 1) == 1u && digits_at(9, 6) == 7u && digits_at(9, 7) == 1u && digits_at(1, 999) <= 9u,
+          "DIGITS 22/7: 3 then 142857");
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 3, 1); seq_preview();   /* LOOP 4: 3 1 4 1, 3 1 4 1 */
+    CHECK(disp[7][4].played == PI6[0] && disp[7][7].played == PI6[3], "DIGITS LOOP 4: the first four again (%u)", disp[7][4].played);
+
+    every_step(P_TUNES);                                /* ODE TO JOY in C: E E F G G F E D */
+    f = &tracks[7].pi[0];
+    seq_preview();
+    for (i = 0, bad = 0; i < 8u; i++) bad += disp[7][i].played != ODE[i];
+    CHECK(!bad, "TUNES ODE TO JOY: E E F G G F E D (%u wrong)", bad);
+    slot_set(f, KIND_PI, 3, 1); seq_preview();
+    CHECK(disp[7][0].played == 60 && disp[7][1].played == 60 && disp[7][2].played == 62, "TUNES BACKWARDS: its end first (%u %u %u)",
+          disp[7][0].played, disp[7][1].played, disp[7][2].played);
+    slot_set(f, KIND_PI, 3, 2); seq_preview();
+    CHECK(disp[7][0].played == 57, "TUNES UPSIDE DOWN: E a third over C, A a third under (%u)", disp[7][0].played);
+    slot_set(f, KIND_PI, 3, 0); slot_set(f, KIND_PI, 0, 2); seq_preview(); a = disp[7][0].played;   /* GREENSLEEVES, A minor's C */
+    slot_set(f, KIND_PI, 4, 1); seq_preview(); b = disp[7][0].played;
+    CHECK(a == 76u && b == 75u, "TUNES GREENSLEEVES from C: THE KEY a major third up (%u), ITS OWN minor (%u)", a, b);
+    for (i = 0, bad = 0; i < NTUNE; i++) {             /* every tune: notes, a sane range, 128 16ths at most */
+        uint32_t j, tot = 0, cnt = 0;
+        int32_t d, al;
+        for (j = 0; j < tune_len(i); j++) { tot += tune_dur(i, j); cnt += tune_note(i, j, &d, &al) != 0u; }
+        bad += !cnt || tot > 128u || !TUNE_NAME[i];
+    }
+    CHECK(!bad, "TUNES: all 36 there, each 8 bars at most (%u not)", bad);
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 4, 0);
+    CHECK(tunes_write(7, f) && tracks[7].len == 128u && tracks[7].note[0] == 64 && tracks[7].note[4] == 64 && tracks[7].note[8] == 65 &&
+          tracks[7].note[1] == REST && tracks[7].note[48] == 64 && tracks[7].note[54] == 62 && tracks[7].gate[54] == 29u && tracks[7].gate[56] == 80u,
+          "TUNES written as steps: ODE TO JOY, 8 bars, each note its length (%u %u %u)", tracks[7].len, tracks[7].note[54], tracks[7].gate[54]);
+    every_step(P_TUNES);                                /* SEL + EDIT on it: STEPS both */
+    choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT); tap(BK[5]);
+    shot("edit-tunes");
+    down(HB_BTN_SEL); btn(HB_BTN_EDIT); up(HB_BTN_SEL);
+    CHECK(tracks[7].pi[0].type == P_STEPS && tracks[7].rh[0].type == R_STEPS && tracks[7].note[0] == 64, "SEL + EDIT on TUNES: the tune as STEPS (%u %u)",
+          tracks[7].pi[0].type, tracks[7].rh[0].type);
+    home();
+    every_step(P_CHANGES); slot_set(&tracks[7].pi[0], KIND_PI, 0, 2);
+    choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT); tap(BK[5]); btn(HB_BTN_PLAY); run_ms(3000, 0);
+    shot("edit-changes"); btn(HB_BTN_PLAY); home();
+    every_step(P_DIGITS);
+    choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT); tap(BK[5]); btn(HB_BTN_PLAY); run_ms(2000, 0);
+    shot("edit-digits"); btn(HB_BTN_PLAY); home();
+    clear_track(7);
+    set = set0;
+}
+
 /* ---- HELP: SEL + GLO, the screen in full; PRESETS scrolls; a button closes it and does nothing else ---- */
 static void help_test(void)
 {
@@ -5543,7 +5646,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); fun_rhythm_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (!strchr(getenv("OSS_FUN"), 'p')) fun_rhythm_test(); fun_pitch_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
@@ -5669,6 +5772,7 @@ int main(int argc, char **argv)
     breaks_test();
     help_test();
     fun_rhythm_test();
+    fun_pitch_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");

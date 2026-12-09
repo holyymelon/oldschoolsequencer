@@ -56,7 +56,7 @@ the filled slot before it sits a **link**, and links are where the modules mutat
 
 A link's AMOUNT sets how often a FLIP happens; BOTH WAYS makes A change B too. PRESETS chooses what goes in a slot
 (EMPTY at the left end); every module's first page says what it does. The modules come **in groups** (rhythm:
-WRITTEN, PATTERNS, CHANCE, FOLLOWING, GROWING, BOUNCING, GAMES; pitch: WRITTEN, CHANCE, FOLLOWING, CHORDS, GROWING, SHAPES;
+WRITTEN, PATTERNS, CHANCE, FOLLOWING, GROWING, BOUNCING, GAMES; pitch: WRITTEN, CHANCE, FOLLOWING, CHORDS, GROWING, FOUND, SHAPES;
 FX: NOTES, RULES, ORDER, MORE NOTES, FEEL), the group's name shown at its first; a quick flick of PRESETS (three
 clicks at once) jumps to the next group's first, back: this group's first (or the last group's).
 
@@ -115,7 +115,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | BLOCKS | falling blocks in a well 16 wide (the steps) and 8 deep: the bottom row plays, louder where the column is piled higher. SPEED: rows a bar; SKILL: how well each piece is placed (the rest anywhere); PIECES: ALL seven, EASY (squares, lines, the Ls) or HARD (S, Z, T). A line cleared: a bar of 16ths, rising (four at once: 32nds); topped out: the well empties |
 | RALLY | a ball between two paddles: each return a hit, the left louder, off the grid (SNAP: FREE, 32NDS, 16THS), each gap FASTER % shorter and at an angle; a miss (less SKILL: sooner; too quick to reach: always) leaves a bar's rest, then a slow serve (SPEED: its gap in steps). Each rally's returns come from its own dice, so the screen shows what's coming |
 
-**Pitch** (27): which note each hit gets
+**Pitch** (30): which note each hit gets
 
 | Module | What it does |
 | --- | --- |
@@ -144,6 +144,9 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | TWELVE | a twelve-tone row: all twelve notes once each, then again IN TURN (forwards, backwards, upside down, both), THERE AND BACK, at RANDOM or AS IT IS; MOVE: semitones on each time round; a NEW ROW every 4, 8, 16. Added, its track's KEY goes FREE |
 | MODULATOR | notes from a MODULATOR: where it is at each hit, between LOW and HIGH, on THE KEY's notes (or THE CHORD's, or ALL 12): LORENZ melodies, BOUNCE arpeggios, PHRASE rising lines. Stopped, the screen shows its last pass |
 | OVERTONE | a ROOT's harmonic series (THE KEY's, THE CHORD's, or a note, in its OCTAVE): partials FROM to TO (1-16), each its nearest note, UP, DOWN, UP DOWN, at RANDOM or a WALK (a neighbour each time). The 7th, 11th and 13th are in no key: added, its track's KEY goes FREE |
+| TUNES | a tune's notes on the hits, in turn: 36 old ones (folk, chant and classics, each published before 1929): ODE TO JOY, FRERE JACQUES, GREENSLEEVES, TWINKLE, KOROBEINIKI, MOUNTAIN KING, FUR ELISE, GYMNOPEDIE, CANON, ENTERTAINER, SCARBOROUGH, DIES IRAE, SAKURA, DRUNKEN SAILOR, AMAZING GRACE, AULD LANG SYNE, LONDON BRIDGE, MARY'S LAMB, LA CUCARACHA, LULLABY, JINGLE BELLS, MORNING, SWAN LAKE, YANKEE DOODLE, CAN-CAN, WILLIAM TELL, TOREADOR, HABANERA, BUMBLEBEE, TURKISH MARCH, MINUET IN G, FUNERAL MARCH, BLUE DANUBE, TOCCATA, SUGAR PLUM, SPRING. NOTES: THE KEY (its degrees in the key, from FROM's root: a minor tune in a major key turns major) or ITS OWN (its own intervals, sharps and all; a KEY other than FREE still pulls them in). FORM: AS IT IS, BACKWARDS, UPSIDE DOWN, BOTH; VARY: now and then a note bent a step or an octave, or one skipped or played again. **SEL + EDIT** writes it as the track's own steps, its rhythm too (up to 8 bars), and makes the pitch and the first rhythm module STEPS (SEL + OCT+: back). Drawn: the whole tune, the note now lit |
+| CHANGES | change ringing, as church bells: 4-8 BELLS (THE KEY's notes down from TOP, or THE CHORD's), each hit the next bell of the row, each row in a new order by the METHOD, neighbours swapping, till rounds come back (the plain course): ROUNDS, PLAIN HUNT, PLAIN BOB, GRANDSIRE and STEDMAN (odd bells; an even number's last rings last, the cover), CAMBRIDGE (Surprise Minor or Major). Drawn: the rows, the treble's line through them |
+| DIGITS | a NUMBER's digits, each a note of the key that many up from FROM (0 FROM itself, 7 an octave up): PI, E, GOLDEN, ROOT 2, ROOT 3 (1000 digits each, then round), or a fraction's loop: 1/7 (142857), 1/13, 1/17 (16 digits: a bar), 1/19, 22/7. START: 10 digits in each; LOOP: ALL, or so many and again |
 
 **FX** (37): what happens to the notes on the way out, in their order (and last, the track's KEY: The key, below)
 

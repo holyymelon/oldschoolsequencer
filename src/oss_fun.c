@@ -408,6 +408,231 @@ static int planets(ctx_t *c, slot_t *s, rh_out_t *o)
     return 1;
 }
 
+/* ======== pitch (OLDSCHOOL's pickers): CHANGES, DIGITS, TUNES ======== */
+#include "oss_fun.inc"
+static const uint8_t MODE_SC[3][7] = {{0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10}, {0, 2, 3, 5, 7, 9, 10}};
+
+/* ---- CHANGES: change ringing. A row: the bells in the order they strike (0 the treble, the highest); each change
+ * swaps neighbours but where places are made (a bit each); 0: all of them ("x"). notes[0..7] the row last worked
+ * out, [8..9] its number, [10] METHOD x 16 + BELLS, [11..12] the plain course's rows (the screens: rows on) ---- */
+#define PL(a) (1u << ((a) - 1u))
+static uint32_t ch_lead(uint32_t meth, uint32_t bells, uint16_t *pl, uint32_t *n, uint32_t *m)   /* a lead's changes */
+{
+    uint32_t L = 0, k, st = bells;
+    *m = bells;
+    if (meth == 3u || meth == 4u) { if (st % 2u == 0u) st--; if (st < 5u) st = 5u; if (*m < st) *m = st; }   /* odd: the last, a cover */
+    if (meth == 5u) { st = bells >= 8u ? 8u : 6u; if (*m < st) *m = st; }
+    *n = st;
+    switch (meth) {
+    case 1: for (k = 0; k < st; k++) { pl[L++] = st % 2u ? (uint16_t)PL(st) : 0; pl[L++] = (uint16_t)(st % 2u ? PL(1) : PL(1) | PL(st)); } break;
+    case 2:                                             /* PLAIN BOB: plain hunt, a 12 (12n) at the lead end */
+        for (k = 0; k < st; k++) { pl[L++] = st % 2u ? (uint16_t)PL(st) : 0; pl[L++] = (uint16_t)(st % 2u ? PL(1) : PL(1) | PL(st)); }
+        pl[L - 1u] = (uint16_t)(st % 2u ? PL(1) | PL(2) | PL(st) : PL(1) | PL(2));
+        break;
+    case 3:                                             /* GRANDSIRE: 3.1, then n.1 */
+        pl[L++] = PL(3); pl[L++] = PL(1);
+        for (k = 1; k < st; k++) { pl[L++] = (uint16_t)PL(st); pl[L++] = PL(1); }
+        break;
+    case 4: {                                           /* STEDMAN: a quick six, a slow six */
+        static const uint8_t SIX[12] = {3, 1, 3, 1, 3, 0, 1, 3, 1, 3, 1, 0};
+        for (k = 0; k < 12u; k++) pl[L++] = (uint16_t)(SIX[k] ? PL(SIX[k]) : PL(st));
+        break;
+    }
+    case 5: {                                           /* CAMBRIDGE SURPRISE: minor (6) or major (8), its half lead mirrored, 12 */
+        static const uint16_t MIN[12] = {0, PL(3) | PL(6), 0, PL(1) | PL(4), 0, PL(1) | PL(2), 0, PL(3) | PL(6), 0, PL(1) | PL(4), 0, PL(5) | PL(6)};
+        static const uint16_t MAJ[16] = {0, PL(3) | PL(8), 0, PL(1) | PL(4), 0, PL(1) | PL(2) | PL(5) | PL(8), 0, PL(3) | PL(6), 0, PL(1) | PL(4),
+                                         0, PL(5) | PL(8), 0, PL(1) | PL(6), 0, PL(7) | PL(8)};
+        const uint16_t *h = st == 8u ? MAJ : MIN;
+        uint32_t hl = st == 8u ? 16u : 12u;
+        for (k = 0; k < hl; k++) pl[L++] = h[k];
+        for (k = hl - 1u; k-- > 0u;) pl[L++] = h[k];
+        pl[L++] = PL(1) | PL(2);
+        break;
+    }
+    default: pl[L++] = 0xFFFFu; break;                  /* ROUNDS: every place made */
+    }
+    return L;
+}
+static void ch_apply(uint8_t *row, uint32_t n, uint32_t places)
+{
+    uint32_t i = 0;
+    while (i < n) {
+        if (places >> i & 1u || i + 1u >= n) { i++; continue; }
+        { uint8_t x = row[i]; row[i] = row[i + 1u]; row[i + 1u] = x; }
+        i += 2u;
+    }
+}
+static uint32_t ch_course(const uint16_t *pl, uint32_t L, uint32_t n)   /* rows before rounds come back */
+{
+    uint8_t row[8];
+    uint32_t i, r;
+    for (i = 0; i < 8u; i++) row[i] = (uint8_t)i;
+    for (r = 1; r < 2000u; r++) {
+        ch_apply(row, n, pl[(r - 1u) % L]);
+        for (i = 0; i < n && row[i] == i; i++) {}
+        if (i == n) return r;
+    }
+    return 2000u;
+}
+uint32_t changes_row(const slot_t *s, uint32_t meth, uint32_t bells, uint32_t r, uint8_t *row)   /* row r (bells 0..m-1); m */
+{
+    uint16_t pl[40];
+    uint32_t n, m, L = ch_lead(meth % 6u, bells, pl, &n, &m), course = ch_course(pl, L, n), k, i;
+    (void)s;
+    for (i = 0; i < 8u; i++) row[i] = (uint8_t)i;
+    r %= course;
+    for (k = 0; k < r; k++) ch_apply(row, n, pl[k % L]);
+    return m;
+}
+static uint32_t chord_down(uint32_t top, uint32_t k)    /* the chord's notes down from top, the kth (none: the key's) */
+{
+    int32_t p = (int32_t)top;
+    if (!chord_mask) return degree_move(top, -(int32_t)k);
+    while (p > 0 && !(chord_mask >> (p % 12) & 1u)) p--;
+    while (k-- && p > 0) { p--; while (p > 0 && !(chord_mask >> (p % 12) & 1u)) p--; }
+    return (uint32_t)p;
+}
+static uint32_t changes(ctx_t *c, slot_t *s)
+{
+    uint32_t meth = (uint32_t)KN(c, s, KIND_PI, 0) % 6u, bells = (uint32_t)KN(c, s, KIND_PI, 1), top = (uint32_t)KN(c, s, KIND_PI, 3);
+    uint32_t key = meth * 16u + bells, n, m, r, b, L, cr;
+    uint16_t pl[40];
+    uint8_t row[8];
+    L = ch_lead(meth, bells, pl, &n, &m);
+    r = c->h / m;
+    if (c->preview) changes_row(s, meth, bells, r, row);
+    else {
+        if (s->notes[10] != key) {                      /* (a new method: its course worked out again) */
+            uint32_t course = ch_course(pl, L, n);
+            s->notes[11] = (uint8_t)course; s->notes[12] = (uint8_t)(course >> 8);
+            s->notes[10] = (uint8_t)key; s->notes[8] = s->notes[9] = 0xFFu;
+        }
+        cr = (uint32_t)s->notes[11] | (uint32_t)s->notes[12] << 8;
+        r %= cr ? cr : 1u;
+        {
+            uint32_t was = (uint32_t)s->notes[8] | (uint32_t)s->notes[9] << 8, i;
+            if (was == r) { for (i = 0; i < 8u; i++) row[i] = s->notes[i]; }
+            else if (was + 1u == r && was < 0xFFFFu) { for (i = 0; i < 8u; i++) row[i] = s->notes[i]; ch_apply(row, n, pl[was % L]); }
+            else changes_row(s, meth, bells, r, row);
+            for (i = 0; i < 8u; i++) s->notes[i] = row[i];
+            s->notes[8] = (uint8_t)r; s->notes[9] = (uint8_t)(r >> 8);
+        }
+    }
+    b = c->h % m;
+    b = b < n ? row[b] : b;                             /* (the covers: last, in order) */
+    return KN(c, s, KIND_PI, 2) ? chord_down(top, b) : degree_move(top, -(int32_t)b);
+}
+
+/* ---- DIGITS: a number's digits, each a degree of the key up from FROM. PI, E, GOLDEN, ROOT 2, ROOT 3: 1000 digits,
+ * then round; 1/7, 1/13, 1/17, 1/19, 22/7: their loops (6, 6, 16, 18; 22/7: a 3, then 1/7's) ---- */
+uint32_t digits_at(uint32_t num, uint32_t k)
+{
+    static const uint8_t Q[4] = {7, 13, 17, 19}, PER[4] = {6, 6, 16, 18};
+    uint32_t q, r = 1, i;
+    if (num < 5u) { uint32_t b = DIGIT[num][(k % 1000u) / 2u]; return k % 2u ? b >> 4 : b & 15u; }
+    if (num == 9u) { if (!k) return 3u; k--; num = 5u; }
+    q = Q[(num - 5u) % 4u];
+    k %= PER[(num - 5u) % 4u];
+    for (i = 0; i < k; i++) r = r * 10u % q;
+    return r * 10u / q;
+}
+static const uint8_t LOOP_N[8] = {0, 4, 6, 8, 12, 16, 24, 32};
+uint32_t digits_index(const struct ctx_s *c, const slot_t *s, uint32_t h)   /* (c 0: as set) the digit hit h plays */
+{
+    uint32_t start = (uint32_t)(c ? KN(c, s, KIND_PI, 2) : slot_live(s, KIND_PI, 2)) * 10u;
+    uint32_t loop = LOOP_N[(uint32_t)(c ? KN(c, s, KIND_PI, 3) : slot_live(s, KIND_PI, 3)) % 8u];
+    return start + (loop ? h % loop : h);
+}
+static uint32_t digits(ctx_t *c, slot_t *s)
+{
+    return degree_move((uint32_t)KN(c, s, KIND_PI, 1), (int32_t)digits_at((uint32_t)KN(c, s, KIND_PI, 0) % NDIGITS, digits_index(c, s, c->h)));
+}
+
+/* ---- TUNES: a melody's notes (in its own order, or backwards, upside down, both) on the hits, its degrees in the key
+ * (or its own intervals) from FROM's root; VARY bends one now and then ---- */
+uint32_t tune_len(uint32_t tn) { tn %= NTUNE; return (uint32_t)(TUNE_AT[tn + 1u] - TUNE_AT[tn]); }
+uint32_t tune_dur(uint32_t tn, uint32_t j) { return TUNE[TUNE_AT[tn % NTUNE] + j % tune_len(tn)][1]; }   /* its jth's 16ths, a rest's too */
+uint32_t tune_note(uint32_t tn, uint32_t j, int32_t *deg, int32_t *alt)   /* its jth (0: a rest); its 16ths */
+{
+    const uint8_t *e = TUNE[TUNE_AT[tn % NTUNE] + j % tune_len(tn)];
+    if (e[0] == 0xFFu) return 0;
+    *deg = (int32_t)(e[0] & 63u) - 32; *alt = (int32_t)(e[0] >> 6) - 1;
+    return e[1];
+}
+static uint32_t tu_tonic(uint32_t from) { return from >= key_now % 12u ? from - (from - key_now % 12u) % 12u : key_now % 12u; }
+uint32_t tune_pitch(uint32_t tn, int32_t deg, int32_t alt, uint32_t from, uint32_t own)   /* a degree as a note */
+{
+    uint32_t tonic = tu_tonic(from);
+    int32_t o, d;
+    if (!own) return degree_move(tonic, deg);
+    o = deg >= 0 ? deg / 7 : -((6 - deg) / 7);
+    d = deg - 7 * o;
+    return clamp_note((int32_t)tonic + 12 * o + (int32_t)MODE_SC[TUNE_MODE[tn % NTUNE] % 3u][d] + alt);
+}
+static uint32_t tunes(ctx_t *c, slot_t *s)
+{
+    uint32_t tn = (uint32_t)KN(c, s, KIND_PI, 0) % NTUNE, n = tune_len(tn), cnt = 0, j, k, want, form = (uint32_t)KN(c, s, KIND_PI, 3) % 4u;
+    uint32_t vary = (uint32_t)KN(c, s, KIND_PI, 2), r;
+    int32_t deg = 0, alt = 0, d2, a2;
+    for (j = 0; j < n; j++) cnt += tune_note(tn, j, &d2, &a2) != 0u;
+    if (!cnt) return REST;
+    want = c->h % cnt;
+    r = c->preview ? mix(c->h * 2654435761u + tn) : rnd();
+    if (vary && r % 100u < vary && (r >> 8) % 4u >= 2u) want = (want + ((r >> 8) % 4u == 2u ? 1u : cnt - 1u)) % cnt;   /* a note on, or back */
+    if (form & 1u) want = cnt - 1u - want;              /* BACKWARDS */
+    for (j = 0, k = 0; j < n; j++) if (tune_note(tn, j, &d2, &a2)) { if (k == want) { deg = d2; alt = a2; break; } k++; }
+    if (form >= 2u) { deg = -deg; alt = -alt; }         /* UPSIDE DOWN: round its tonic */
+    if (vary && r % 100u < vary && (r >> 8) % 4u < 2u) deg += (r >> 8) % 4u ? ((r >> 12) & 1u ? 7 : -7) : ((r >> 12) & 1u ? 1 : -1);
+    return tune_pitch(tn, deg, alt, (uint32_t)KN(c, s, KIND_PI, 1), (uint32_t)KN(c, s, KIND_PI, 4));
+}
+/* TUNES as steps (SEL + EDIT): its notes on t's own steps, each as long as it is (its FORM, no VARY); its 16ths to the
+ * bar's end, 128 at most; then the module is STEPS (the caller), the rhythm too */
+int tunes_write(uint32_t t, slot_t *s)
+{
+    uint32_t tn, n, j, at = 0, form, from, own, st;
+    track_t *tr;
+    if (!s || s->type != P_TUNES || t >= NTRACK) return 0;
+    tn = (uint32_t)slot_get(s, KIND_PI, 0) % NTUNE; n = tune_len(tn); form = (uint32_t)slot_get(s, KIND_PI, 3) % 4u;
+    from = (uint32_t)slot_get(s, KIND_PI, 1); own = (uint32_t)slot_get(s, KIND_PI, 4);
+    tr = TR(t);
+    seq_keep(t);
+    for (st = 0; st < MAXSTEP; st++) {
+        tr->note[st] = REST; tr->vel[st] = 100u; tr->gate[st] = 8u; tr->flags[st] = 0;
+        tr->miss[st] = 0; tr->late[st] = 0; tr->lockc[st] = 0; tr->lockd[st] = 0;
+    }
+    for (j = 0; j < n && at < MAXSTEP; j++) {
+        int32_t deg = 0, alt = 0;
+        uint32_t jj = form & 1u ? n - 1u - j : j, d = tune_note(tn, jj, &deg, &alt), len;
+        if (!d) { at += TUNE[TUNE_AT[tn] + jj][1]; continue; }   /* (a rest: its time, nothing on it) */
+        if (form >= 2u) { deg = -deg; alt = -alt; }
+        len = d * 16u - 3u;
+        tr->note[at] = (uint8_t)tune_pitch(tn, deg, alt, from, own);
+        tr->gate[at] = (uint8_t)(len > 80u ? 80u : len);
+        at += d;
+    }
+    tr->len = (uint8_t)((at + 15u) / 16u * 16u > MAXSTEP ? MAXSTEP : (at + 15u) / 16u * 16u);
+    if (!tr->len) tr->len = 16u;
+    return 1;
+}
+
+uint32_t pi_fun(ctx_t *c, slot_t *s)                    /* REST: not one of these */
+{
+    switch (s->type) {
+    case P_CHANGES: return changes(c, s);
+    case P_DIGITS: return digits(c, s);
+    case P_TUNES: return tunes(c, s);
+    default: return REST;
+    }
+}
+uint32_t pi_fun_base(const slot_t *s)
+{
+    switch (s->type) {
+    case P_CHANGES: return (uint32_t)slot_live(s, KIND_PI, 3);
+    case P_DIGITS: case P_TUNES: return (uint32_t)slot_live(s, KIND_PI, 1);
+    default: return 60u;
+    }
+}
+
 int rh_fun(ctx_t *c, slot_t *s, rh_out_t *o)            /* 0: not one of these */
 {
     switch (s->type) {

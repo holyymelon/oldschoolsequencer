@@ -342,7 +342,7 @@ uint32_t pi_play(ctx_t *c, slot_t *s)
     case P_GRAVITY: return gravity(c, s);
     case P_MODULATOR: return modulated(c, s);
     case P_OVERTONE: return overtone(c, s);
-    default: return REST;
+    default: return pi_fun(c, s);
     }
 }
 uint32_t pi_play_base(const slot_t *s)
@@ -353,7 +353,7 @@ uint32_t pi_play_base(const slot_t *s)
     case P_GRAVITY: return (uint32_t)slot_live(s, KIND_PI, 0);
     case P_MODULATOR: return (uint32_t)slot_live(s, KIND_PI, 1);
     case P_OVERTONE: return 12u * ((uint32_t)slot_live(s, KIND_PI, 4) + 1u);
-    default: return 60u;
+    default: return pi_fun_base(s);
     }
 }
 

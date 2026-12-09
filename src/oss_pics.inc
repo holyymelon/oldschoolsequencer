@@ -547,6 +547,77 @@ static void roll(uint32_t t, const uint8_t *n, int32_t x, int32_t y, int32_t w, 
 static void hline(int32_t x, int32_t y, int32_t w, uint16_t c) { int32_t i; for (i = 0; i < w; i += 3) box(x + i, y, 2, 1, c); }
 static char *note_at(char *b, uint32_t p) { return (char *)note_name(p, b); }
 
+static void pic_changes(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)   /* the rows, the treble's line */
+{
+    uint32_t meth = (uint32_t)slot_live(s, KIND_PI, 0), bells = (uint32_t)slot_live(s, KIND_PI, 1), hit = running ? seq_hits(t) : 0u, m, r0, r, i;
+    uint8_t row[8];
+    int32_t rh = (h - 2) / 9, cw, lx = -1, ly = 0;
+    char b[2] = {0, 0};
+    m = changes_row(s, meth, bells, 0, row);
+    cw = (w - 20) / (int32_t)(m ? m : 1u); if (cw > 22) cw = 22;
+    r0 = hit / (m ? m : 1u);
+    r0 = r0 > 4u ? r0 - 4u : 0u;
+    for (r = 0; r < 9u; r++) {
+        int32_t ry = y + (int32_t)r * rh, now = running && r0 + r == hit / m;
+        changes_row(s, meth, bells, r0 + r, row);
+        for (i = 0; i < m; i++) {
+            int32_t bx = x + 10 + (int32_t)i * cw;
+            b[0] = (char)('1' + row[i]);
+            if (row[i] == 0u) {                         /* the treble: its line */
+                if (lx >= 0) ln(lx, ly, bx + 2, ry + 3, ink(0, C0));
+                lx = bx + 2; ly = ry + 3;
+            }
+            say(bx, ry, b, now && i == hit % m ? C0 : row[i] == 0u ? ink(0, C0) : C1);
+            if (now && i == hit % m) frame(bx - 2, ry - 2, 10, 11, C0);
+        }
+    }
+}
+static void pic_digits(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    static const char *const NN[NDIGITS] = {"PI", "E", "GOLDEN", "ROOT 2", "ROOT 3", "1/7", "1/13", "1/17", "1/19", "22/7"};
+    uint32_t num = (uint32_t)slot_live(s, KIND_PI, 0) % NDIGITS, h0 = running ? seq_hits(t) : 0u, idx = digits_index(0, s, h0), i, lo = 127u, hi = 0u;
+    uint8_t mine[16];
+    char b[2] = {0, 0};
+    glyphs(x + 4, y, NN[num], ink(0, C0), 2);
+    for (i = 0; i < 17u; i++) {                         /* the digits round the one now */
+        uint32_t j = idx + i >= 8u ? idx + i - 8u : 0u;
+        int32_t bx = x + 4 + (int32_t)i * 13;
+        if (idx + i < 8u) continue;
+        b[0] = (char)('0' + digits_at(num, j));
+        if (i == 8u) { box(bx - 2, y + 22, 11, 13, C0); glyphs(bx, y + 24, b, C3, 1); }
+        else say(bx, y + 24, b, i < 8u ? C2 : C1);
+    }
+    notes16(t, own_note[PR(t)][k], mine);
+    spread(mine, 16, &lo, &hi); wide(&lo, &hi, 12u);
+    roll(t, mine, x + 10, y + 40, w - 10, h - 40, lo, hi, C0, 1);
+}
+static void pic_tunes(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)   /* the whole tune, a roll */
+{
+    uint32_t tn = (uint32_t)slot_live(s, KIND_PI, 0) % NTUNE, n = tune_len(tn), j, tot = 0, at = 0, cnt = 0, now, k = 0;
+    int32_t lo = 99, hi = -99, deg, alt;
+    for (j = 0; j < n; j++) {
+        uint32_t d = tune_note(tn, j, &deg, &alt);
+        tot += tune_dur(tn, j);
+        if (d) { cnt++; if (deg < lo) lo = deg; if (deg > hi) hi = deg; }
+    }
+    if (!cnt || !tot) return;
+    if (hi - lo < 7) { lo -= (7 - (hi - lo)) / 2; hi = lo + 7; }
+    now = running ? seq_hits(t) % cnt : 0xFFFFu;
+    if ((uint32_t)slot_live(s, KIND_PI, 3) & 1u) now = cnt - 1u - now % cnt;
+    label(x + 4, y, TUNE_NAME[tn], ink(0, C0));
+    for (j = 0; j < n; j++) {
+        uint32_t d = tune_note(tn, j, &deg, &alt);
+        int32_t bx = x + (int32_t)(at * (uint32_t)w / tot), bw = (int32_t)(tune_dur(tn, j) * (uint32_t)w / tot), by;
+        if (d) {
+            by = y + h - 4 - (deg - lo) * (h - 16) / (hi - lo);
+            if (k == now) { box(bx, by - 2, bw > 2 ? bw - 1 : 1, 5, C0); frame(bx - 1, by - 4, bw + 1, 9, C0); }
+            else box(bx, by - 1, bw > 2 ? bw - 1 : 1, 3, alt ? ink(1, C0) : ink(1, C1));
+            k++;
+        }
+        at += tune_dur(tn, j);
+    }
+}
+
 static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     uint8_t mine[16], other[16];
@@ -812,6 +883,9 @@ static void pic_pitch(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         say(x, y, b, ink(1, C1));
         break;
     }
+    case P_CHANGES: pic_changes(t, s, x, y, w, h); break;
+    case P_DIGITS: pic_digits(t, k, s, x, y, w, h); break;
+    case P_TUNES: pic_tunes(t, s, x, y, w, h); break;
     default: {                                          /* STEPS, SHADOW: the notes it gives */
         spread(mine, 16, &lo, &hi);
         if (s->type == P_STEPS) { notes16(t, TR(t)->note, other); spread(other, 16, &lo, &hi); }

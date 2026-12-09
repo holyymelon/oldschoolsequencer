@@ -3127,7 +3127,9 @@ static void paint_sel(void)
         if (sec == S_EDIT) {
             uint32_t kind, idx;
             chosen(&kind, &idx);
-            if (kind == KIND_RH && slot_of(ed(), kind, idx)->type == R_BREAKS) { r[n++] = "EDIT"; r[n++] = "WRITE IT AS THE STEPS"; }
+            if ((kind == KIND_RH && slot_of(ed(), kind, idx)->type == R_BREAKS) || (kind == KIND_PI && slot_of(ed(), kind, idx)->type == P_TUNES && ed() < NTRACK)) {
+                r[n++] = "EDIT"; r[n++] = "WRITE IT AS THE STEPS";
+            }
         }
         r[n++] = "ALGO"; r[n++] = on_kit() ? "COPY IT TO THE NEXT LANE" : "COPY IT TO THE NEXT TRACK";
     }
@@ -3620,6 +3622,16 @@ static void edit_button(void)                           /* EDIT: CHAIN; again: t
             slot_type(ed(), KIND_RH, idx, R_STEPS);
             seq_preview();
             toast("BREAKS WRITTEN AS STEPS: SEL + OCT+ UNDOES IT");
+            sel_used = 1u; dirty = 1u;
+            return;
+        }
+        if (kind == KIND_PI && tunes_write(ed(), slot_of(ed(), kind, idx))) {   /* TUNES: its notes and rhythm, then STEPS both */
+            uint32_t k;
+            slot_type(ed(), KIND_PI, idx, P_STEPS);
+            if (slot_of(ed(), KIND_RH, 0)->type != R_STEPS) slot_type(ed(), KIND_RH, 0, R_STEPS);
+            for (k = 1; k < NRH; k++) if (slot_of(ed(), KIND_RH, k)->type) slot_type(ed(), KIND_RH, k, 0);
+            seq_preview();
+            toast("THE TUNE WRITTEN AS STEPS: SEL + OCT+ UNDOES IT");
             sel_used = 1u; dirty = 1u;
             return;
         }

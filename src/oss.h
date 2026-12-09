@@ -262,7 +262,7 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
        R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
-       P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE, P_MODULATOR, P_OVERTONE, P_NTYPES };
+       P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE, P_MODULATOR, P_OVERTONE, P_CHANGES, P_DIGITS, P_TUNES, P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
        F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY,
@@ -367,6 +367,18 @@ uint32_t morse_mark(const char *w, uint32_t u, uint32_t *period);   /* at unit u
 uint32_t planets_n(const struct ctx_s *c, const slot_t *s);
 float planets_period(const struct ctx_s *c, const slot_t *s, uint32_t i);   /* body i's orbit, in steps */
 float planets_side(uint32_t ecc);                       /* the side mark's share of an orbit, by ECCENTRIC % */
+uint32_t changes_row(const slot_t *s, uint32_t meth, uint32_t bells, uint32_t r, uint8_t *row);   /* CHANGES: row r; bells */
+#define NDIGITS 10u                                     /* DIGITS' numbers: PI, E, GOLDEN, ROOT 2, ROOT 3, 1/7, 1/13, 1/17, 1/19, 22/7 */
+uint32_t digits_at(uint32_t num, uint32_t k);           /* its kth digit */
+uint32_t digits_index(const struct ctx_s *c, const slot_t *s, uint32_t h);
+#define NTUNE 36u
+extern const char *const TUNE_NAME[NTUNE];
+uint32_t tune_len(uint32_t tn);                         /* its notes (rests too) */
+uint32_t tune_dur(uint32_t tn, uint32_t j);             /* its jth's 16ths (a rest's too) */
+uint32_t tune_note(uint32_t tn, uint32_t j, int32_t *deg, int32_t *alt);   /* its jth: 16ths (0: a rest), degree, raised */
+uint32_t tune_pitch(uint32_t tn, int32_t deg, int32_t alt, uint32_t from, uint32_t own);
+int tunes_write(uint32_t t, slot_t *s);                 /* main loop: TUNES as t's steps (SEL + EDIT); 0 not one */
+uint32_t seq_hits(uint32_t t);                          /* (the screens) the hits a track has played since PLAY */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
 int chords_four(const slot_t *s);                       /* CHORDS: a fourth note in its chord (SEVENTHS, ADD 9, TONES SEVENTHS) */
 #define ST_ACCENT 1u

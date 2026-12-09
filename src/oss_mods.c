@@ -247,7 +247,7 @@ static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
     R_SNAKE, R_BLOCKS, R_RALLY};
 static const uint8_t PI_ORDER[P_NTYPES] = {P_NONE, P_STEPS,
     P_RANDOM, P_TURING, P_DRUNK, P_CHAOS, P_BYTES, P_MODULATOR,  P_FOLLOW, P_CANON, P_REPLY, P_SHADOW, P_LISTEN, P_COUNTER,
-    P_CHORDS, P_TONNETZ, P_VOICE, P_BASSIST,  P_MARKOV, P_GROW, P_EVOLVE, P_MOTIF, P_ENDLESS,
+    P_CHORDS, P_TONNETZ, P_VOICE, P_BASSIST,  P_MARKOV, P_GROW, P_EVOLVE, P_MOTIF, P_ENDLESS,  P_TUNES, P_CHANGES, P_DIGITS,
     P_SHEPARD, P_TENSION, P_GRAVITY, P_OVERTONE, P_TWELVE};
 static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
     F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_KEYED, F_PEDAL,  F_RULES, F_ERODE, F_FORM,
@@ -256,9 +256,10 @@ static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
     F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_CCOUT};
 static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {11, "CHANCE"},
     {14, "FOLLOWING"}, {19, "GROWING"}, {23, "BOUNCING"}, {26, "GAMES"}},
-  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {8, "FOLLOWING"}, {14, "CHORDS"}, {18, "GROWING"}, {23, "SHAPES"}},
+  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {8, "FOLLOWING"}, {14, "CHORDS"}, {18, "GROWING"}, {23, "FOUND"}, {26, "SHAPES"}},
   FX_GROUP[] = {{1, "NOTES"}, {11, "RULES"}, {14, "ORDER"}, {19, "MORE NOTES"}, {29, "FEEL"}, {37, "MIDI"}};
-#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 6u : 6u)
+_Static_assert(sizeof RH_ORDER == R_NTYPES && sizeof PI_ORDER == P_NTYPES && sizeof FX_ORDER == F_NTYPES, "a picker misses a type");
+#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 7u : 6u)
 #endif
 static const uint8_t *order_of(uint32_t kind, uint32_t *n)
 {
@@ -325,6 +326,12 @@ static const char *const DASH_NAME[2] = {"LONG", "ACCENT"};
 static const char *const FIT_NAME[2] = {"BARS", "RUN ON"};
 static const char *const SYSTEM_NAME[7] = {"INNER", "OUTER", "JUPITER", "SATURN", "TRAPPIST-1", "PLUTO 2:3", "CUSTOM"};
 static const char *const MARKS_NAME[3] = {"ONE", "TWO", "FOUR"};
+static const char *const METHOD_NAME[6] = {"ROUNDS", "PLAIN HUNT", "PLAIN BOB", "GRANDSIRE", "STEDMAN", "CAMBRIDGE"};
+static const char *const BELLNOTES_NAME[2] = {"THE KEY", "THE CHORD"};
+static const char *const NUMBER_NAME[NDIGITS] = {"PI", "E", "GOLDEN", "ROOT 2", "ROOT 3", "1/7", "1/13", "1/17", "1/19", "22/7"};
+static const char *const DLOOP_NAME[8] = {"ALL", "4", "6", "8", "12", "16", "24", "32"};
+static const char *const TFORM_NAME[4] = {"AS IT IS", "BACKWARDS", "UPSIDE DOWN", "BOTH"};
+static const char *const TNOTES_NAME[2] = {"THE KEY", "ITS OWN"};
 static const char *const MNOTES_NAME[3] = {"THE KEY", "THE CHORD", "ALL 12"};
 static const char *const ORDER_NAME[5] = {"UP", "DOWN", "UP DOWN", "RANDOM", "WALK"};
 static const char *const OROOT_NAME[14] = {"THE KEY", "THE CHORD", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -516,6 +523,17 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                  "ITS TRACK'S KEY GOES FREE. WALK: A NEIGHBOUR EACH TIME", 5,
      KP(KL("ORDER", 4, 4, ORDER_NAME), K("FROM", 1, 16, 2, F_NUM), K("TO", 1, 16, 12, F_NUM), KL("ROOT", 13, 0, OROOT_NAME),
       K("OCTAVE", 0, 4, 1, F_NUM))},
+    {"CHANGES", "CHANGE RINGING, AS CHURCH BELLS: THE BELLS (THE KEY'S NOTES DOWN FROM TOP, OR THE CHORD'S) EACH ROW IN A NEW "
+                "ORDER, NEIGHBOURS SWAPPING BY THE METHOD, TILL ROUNDS COME BACK. GRANDSIRE, STEDMAN: ODD BELLS (AN EVEN'S LAST, "
+                "A COVER); CAMBRIDGE: 6 OR 8", 4,
+     KP(KL("METHOD", 5, 2, METHOD_NAME), K("BELLS", 4, 8, 6, F_NUM), KL("NOTES", 1, 0, BELLNOTES_NAME), K("TOP", 0, 127, 72, F_NOTE))},
+    {"DIGITS", "A NUMBER'S DIGITS, EACH A NOTE OF THE KEY THAT MANY UP FROM FROM: PI, E, THE GOLDEN RATIO, ROOT 2, ROOT 3 "
+               "(1000 DIGITS, THEN ROUND), OR A FRACTION'S LOOP (1/7: 142857). START: 10 DIGITS IN EACH; LOOP: SO MANY, AGAIN", 4,
+     KP(KL("NUMBER", NDIGITS - 1u, 0, NUMBER_NAME), K("FROM", 0, 127, 60, F_NOTE), K("START", 0, 99, 0, F_NUM), KL("LOOP", 7, 0, DLOOP_NAME))},
+    {"TUNES", "A TUNE'S NOTES ON THE HITS, IN THE KEY (OR ITS OWN NOTES) FROM FROM'S ROOT: 36 OLD ONES, FOLK, CHANT, CLASSICS. "
+              "VARY BENDS ONE NOW AND THEN; FORM: BACKWARDS, UPSIDE DOWN. SEL + EDIT: WRITTEN AS STEPS, ITS RHYTHM TOO", 5,
+     KP(KL("TUNE", NTUNE - 1u, 0, TUNE_NAME), K("FROM", 0, 127, 60, F_NOTE), K("VARY", 0, 100, 0, F_PCT), KL("FORM", 3, 0, TFORM_NAME),
+      KL("NOTES", 1, 0, TNOTES_NAME))},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},

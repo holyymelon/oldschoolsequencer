@@ -1132,6 +1132,7 @@ static float base_len(void) { return 2646000.0f / (float)live_u(0x3000u, set.tem
 float seq_sixteenth(void) { return base_len(); }
 float seq_since(void) { return running ? since : 0.0f; }
 uint32_t seq_pass(uint32_t t) { return pass_of[t % NSEQ]; }
+uint32_t seq_hits(uint32_t t) { return hits_of[t % NSEQ]; }
 uint32_t seq_bar(void) { return eng_tick / 16u; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float breath(void)                               /* HEARTBEAT now: a sine (Bhaskara's), up to 8% either way */
