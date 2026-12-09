@@ -136,6 +136,8 @@ void midi_block(uint32_t n)
 
 void midi_all_off(void) { while (noff) off_at(noff - 1u); }
 
+void midi_cc(uint32_t ch, uint32_t cc, uint32_t v) { out(0xB0u | (ch & 15u), cc & 127u, v > 127u ? 127u : v); }   /* (render: CC OUT) */
+
 void midi_rt(uint32_t st) { out(st, 0, 0); }
 
 /* ---- the keys (main loop) ---- */

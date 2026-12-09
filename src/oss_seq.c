@@ -222,8 +222,10 @@ char *div_name(uint32_t code, char *b)
 }
 
 /* a knob's byte: 0-7 in p[], more (WEIGHTS) at the end of notes[] */
-static const uint8_t *cell_c(const slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[MAXSTEP - 13u + i]; }
-static uint8_t *cell(slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[MAXSTEP - 13u + i]; }
+/* a knob's byte: 0-7 its p[]; 8-12 its notes' last 5 (WEIGHTS); 13-18 the 6 below them (CC OUT's values) */
+static uint32_t cell_at(uint32_t i) { return i < 13u ? MAXSTEP - 13u + i : MAXSTEP + 7u - i; }
+static const uint8_t *cell_c(const slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[cell_at(i)]; }
+static uint8_t *cell(slot_t *s, uint32_t i) { return i < 8u ? &s->p[i] : &s->notes[cell_at(i)]; }
 
 int32_t slot_get(const slot_t *s, uint32_t kind, uint32_t i)
 {
@@ -312,7 +314,8 @@ int slot_type(uint32_t t, uint32_t kind, uint32_t i, uint32_t type)
         listen_default(s, kind, t);
         s->link = link; s->cross = cross; s->amount = amount ? amount : 50u;
         s->when = when; s->every = every ? every : 4u; s->chance = ch ? ch : 50u;
-        if (kind == KIND_PI && type == P_TWELVE && t < NTRACK && trk_lock[t] != KY_FREE) {   /* all twelve: its KEY goes free */
+        if (kind == KIND_PI && (type == P_TWELVE || type == P_OVERTONE) && t < NTRACK && trk_lock[t] != KY_FREE) {   /* all twelve,
+                                                         * the series' 7th, 11th, 13th: its KEY goes free */
             trk_lock[t] = KY_FREE;
             seq_preview();
             return 1;
@@ -349,7 +352,9 @@ int slot_dice(uint32_t t, uint32_t kind, uint32_t i)
         uint32_t n = npick(kind), tries, ty = 0;
         for (tries = 0; tries < 32u && n > 1u; tries++) {
             ty = mod_at(kind, 1u + urnd() % (n - 1u));
-            if (!(kind == KIND_RH && ty == R_STEPS) && !(kind == KIND_PI && (ty == P_STEPS || ty == P_LISTEN || ty == P_TWELVE))) break;
+            if (!(kind == KIND_RH && (ty == R_STEPS || ty == R_THRESHOLD)) && !(kind == KIND_PI && (ty == P_STEPS || ty == P_LISTEN ||
+                ty == P_TWELVE || ty == P_MODULATOR)) && !(kind == KIND_FX && ty == F_CCOUT)) break;   /* (THRESHOLD, MODULATOR:
+                                                         * a modulator to set up; CC OUT: MIDI; LISTEN, TWELVE: the KEY) */
         }
         if (!ty || slot_type(t, kind, i, ty) < 0) return -2;
         made = 1u;
@@ -358,7 +363,8 @@ int slot_dice(uint32_t t, uint32_t kind, uint32_t i)
     for (k = 0; k < mi->np && k < 8u; k++) {
         const knob_info_t *p = &mi->p[k];
         int32_t lo = p->lo, hi = p->hi, v;
-        if (p->fmt == F_TRACKN || p->fmt == F_NOTE || p->fmt == F_ROOT || p->fmt == F_SCALE_N) continue;
+        if (p->fmt == F_TRACKN || p->fmt == F_NOTE || p->fmt == F_ROOT || p->fmt == F_SCALE_N || p->fmt == F_MODSRC || p->fmt == F_CHAN) continue;
+        if (kind == KIND_FX && s->type == F_CCOUT && k < 2u) continue;   /* (its CC and SOURCE: the gear it drives) */
         if (kind == KIND_FX && s->type == F_WEIGHTS && k) continue;   /* (its notes' weights: a scale of its own) */
         if (p->fmt == F_LIST || p->fmt == F_OFFON || p->fmt == F_PMODE) v = lo + (int32_t)(urnd() % (uint32_t)(hi - lo + 1));
         else if (p->role == ROLE_DENSITY) v = lo + (hi - lo) * (20 + (int32_t)(urnd() % 61u)) / 100;
@@ -1701,6 +1707,13 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
     case F_TRACKN: put_num(b, v + 1); return b;
     case F_OFFON: put_str(b, v ? "ON" : "OFF"); return b;
     case F_STEP48: { char *e = put_num(b, v * 100 / 48); e[0] = '%'; e[1] = 0; return b; }
+    case F_MODSRC: return mod_name((uint32_t)v % NMOD, b);
+    case F_CCSRC: {
+        static const char *const CS[4] = {"VELOCITY", "NOTE", "VALUES", "RANDOM"};
+        if (v < 4) { put_str(b, CS[v]); return b; }
+        return mod_name((uint32_t)(v - 4) % NMOD, b);
+    }
+    case F_CHAN: if (v) put_num(b, v); else put_str(b, "TRACK'S"); return b;
     default: put_num(b, v); return b;
     }
 }

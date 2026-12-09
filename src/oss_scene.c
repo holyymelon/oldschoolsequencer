@@ -30,7 +30,8 @@ static int is_choice(uint32_t kind, const slot_t *s, uint32_t k)   /* a knob tha
 {
     const mod_info_t *mi = slot_info(kind, s->type);
     uint32_t f = k < mi->np ? mi->p[k].fmt : F_NUM;
-    return f == F_LIST || f == F_OFFON || f == F_PMODE || f == F_TRACKN || f == F_ROOT || f == F_SCALE_N;
+    return f == F_LIST || f == F_OFFON || f == F_PMODE || f == F_TRACKN || f == F_ROOT || f == F_SCALE_N || f == F_MODSRC ||
+           f == F_CCSRC || f == F_CHAN;
 }
 
 uint8_t *scene_knobs(uint32_t sc, uint32_t t, uint32_t si)
@@ -146,7 +147,7 @@ static void oracle_draw(void)
         put(p, tracks[t].mute ? " RESTS" : " PLAYS AGAIN");
     } else if (deck == 2u && r < 45u) {                 /* an FX slot: a new one */
         uint32_t k = ornd() % NFX, ty = 1u + ornd() % (F_NTYPES - 1u);
-        if (ty == F_FORM || ty == F_RULES) ty = F_ECHO;
+        if (ty == F_FORM || ty == F_RULES || ty == F_CCOUT) ty = F_ECHO;
         slot_type(t, KIND_FX, k, ty);
         if (!tracks[t].fx[k].when) tracks[t].fx[k].when = W_ON;
         put(put(p, " GETS "), slot_info(KIND_FX, ty)->name);

@@ -456,7 +456,7 @@ int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i)
     const mod_info_t *mi = slot_info(kind, s->type);
     uint32_t t, si;
     int32_t v = slot_get(s, kind, i);
-    if (i >= mi->np || !where(s, &t, &si)) return v;
+    if (i >= mi->np || i >= 8u || !where(s, &t, &si)) return v;   /* (routes reach knobs 0-7; past them: the link, WHEN...) */
     v += off_slot[t][si][i];
     return v < mi->p[i].lo ? mi->p[i].lo : v > mi->p[i].hi ? mi->p[i].hi : v;
 }

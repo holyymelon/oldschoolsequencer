@@ -551,7 +551,7 @@ int main(int argc, char **argv)
     CHECK(rcs.pdepth == 100u, "PUMP kept with the set");
 
     /* 19. the modules RECESS keeps (no CHORDS, no SCALE...) and its own; partners are lanes */
-    CHECK(npick(KIND_RH) == 24u && npick(KIND_PI) == 6u && npick(KIND_FX) == 35u, "the pickers: 23 rhythm, 5 pitch, 34 FX (%u %u %u)",
+    CHECK(npick(KIND_RH) == 27u && npick(KIND_PI) == 7u && npick(KIND_FX) == 37u, "the pickers: 26 rhythm, 6 pitch, 36 FX (%u %u %u)",
           npick(KIND_RH) - 1u, npick(KIND_PI) - 1u, npick(KIND_FX) - 1u);
     {
         uint32_t k, bad = 0;
@@ -1355,6 +1355,29 @@ int main(int argc, char **argv)
         CHECK(mod_out[0] > 15500 && mod_out[0] < 17300, "FOLLOW, lane 2's PITCH: C5, half way up (%d)", mod_out[0]);
         btn(HB_BTN_PLAY);
         mod_defaults();
+    }
+
+    {                                                   /* the fourth lot: CLAVE on lane 3, CC OUT on its notes; the pickers */
+        uint32_t st, n = 0, i, bad = 0;
+        if (running) btn(HB_BTN_PLAY);
+        for (st = 0; st < MAXSTEP; st++) lanes[2].note[st] = REST;
+        lanes[2].mute = 0; lanes[2].len = 16u;
+        slot_type(LN(2), KIND_RH, 0, R_CLAVE);
+        seq_preview();
+        for (st = 0; st < 16u; st++) {
+            int on = disp[LN(2)][st].kind == K_WRITTEN || disp[LN(2)][st].kind == K_ADDED || disp[LN(2)][st].kind == K_CHANGED;
+            bad += on != (int)(0x1449u >> st & 1u);
+        }
+        CHECK(!bad, "CLAVE on lane 3: SON 3-2 (%u wrong)", bad);
+        slot_add(LN(2), KIND_FX); slot_type(LN(2), KIND_FX, 0, F_CCOUT);
+        mlog_n = 0;
+        btn(HB_BTN_PLAY); run_ms(2100.0); btn(HB_BTN_PLAY);
+        for (i = 0; i < mlog_n && i < 512u; i++) n += (mlog[i] & 0xFFFFu) == ((0xB0u | midi_ch(LN(2))) | 74u << 8);
+        CHECK(n >= 5u, "CC OUT on lane 3: CC 74 with its hits, on its channel (%u)", n);
+        slot_type(LN(2), KIND_FX, 0, 0); slot_type(LN(2), KIND_RH, 0, R_STEPS);
+        CHECK(mod_at(KIND_RH, mod_pos(KIND_RH, R_THRESHOLD)) == R_THRESHOLD && mod_at(KIND_RH, mod_pos(KIND_RH, R_QUASI)) == R_QUASI &&
+              mod_at(KIND_PI, mod_pos(KIND_PI, P_MODULATOR)) == P_MODULATOR && mod_at(KIND_FX, mod_pos(KIND_FX, F_PEDAL)) == F_PEDAL &&
+              mod_at(KIND_PI, mod_pos(KIND_PI, P_OVERTONE)) != P_OVERTONE, "the pickers: the new ones, but OVERTONE");
     }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }

@@ -8,6 +8,11 @@
  *            GRAVITY (notes thrown up, falling back, bouncing lower)
  *   FX       REPEAT (beat repeat: a slice of what plays, again and again), HOCKET (tracks take turns at a line),
  *            ACCENTS (accents of its own length, against the bar), SPEED (half, double, dotted, triplets: in time)
+ * and the fourth lot:
+ *   rhythm   THRESHOLD (where a modulator crosses a level), QUASI (the golden ratio's hits: as even as can be, never
+ *            the same twice), CLAVE (timelines from around the world)
+ *   pitch    MODULATOR (a modulator's value, as notes of the key), OVERTONE (a root's harmonic series)
+ *   FX       PEDAL (every Nth note back to a pedal note), CC OUT (a MIDI CC with each step that plays)
  * Off the grid (BOUNCE, TUPLET): a rhythm module says how late its hit is, and up to 3 more in the step. Everything
  * here runs in the audio interrupt but the preview (the screens), which is the same, without the dice. */
 #include "oss_eng.h"
@@ -21,6 +26,20 @@ static void hit_at(rh_out_t *o, uint32_t at, uint32_t vel)   /* a hit at a 48th 
     else if (o->nmore < 3u) { o->more_at[o->nmore] = (uint8_t)(at > 47u ? 47u : at); o->more_vel[o->nmore++] = (uint8_t)(vel < 1u ? 1u : vel > 127u ? 127u : vel); }
 }
 static uint32_t mix32(uint32_t h) { h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16; return h; }
+static float mod_unit(uint32_t m)                       /* modulator m now, 0..1 (OFF: 0) */
+{
+    m %= NMOD;
+    if (!mods[m].type) return 0.0f;
+    return mod_bip(m) ? ((float)mod_out[m] + 32767.0f) * (1.0f / 65534.0f) : (float)mod_out[m] * (1.0f / 32767.0f);
+}
+
+/* CLAVE: bit i, step i of the bar (the twelve-pulse ones: pulse i of 12) */
+static const uint16_t CLAVE[12] = {
+    0x1449, 0x4914, 0x1489, 0x8914,                     /* SON 3-2 (0 3 6 10 12), SON 2-3, RUMBA 3-2 (0 3 7 10 12), RUMBA 2-3 */
+    0x2449, 0x1041, 0x1141, 0x4449,                     /* BOSSA NOVA (0 3 6 10 13), TRESILLO (0 6 12), HABANERA (0 6 8 12), GAHU (0 3 6 10 14) */
+    0x0C49, 0x1451,                                     /* SOUKOUS (0 3 6 10 11), SHIKO (0 4 6 10 12) */
+    0x0AB5, 0x0295,                                     /* BEMBE (0 2 4 5 7 9 11 of 12), FUME-FUME (0 2 4 7 9) */
+};
 
 /* ---- rhythm ---- */
 int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
@@ -73,6 +92,43 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
         }
         if (KN(c, s, KIND_RH, 3)) { o->hit = (uint8_t)first; o->vel = (uint8_t)(45u + 82u * on / depth); }   /* ACCENTS */
         else o->hit = (uint8_t)(on == depth);           /* SPARSE: every level plays here (Cantor's dust) */
+        return 1;
+    }
+    case R_THRESHOLD: {                                 /* notes[0]: where it was (0 not yet, 1 below, 2 above); its bits:
+                                                         * the hits it played (the screens, stopped) */
+        uint32_t was = where(c) && s->notes[0] <= 2u ? s->notes[0] : 0u, now, cross = (uint32_t)KN(c, s, KIND_RH, 2) % 4u, hit;
+        float x, lv = (float)KN(c, s, KIND_RH, 1) * 0.01f;
+        o->vel = (uint8_t)KN(c, s, KIND_RH, 3);
+        if (c->preview) { o->hit = (uint8_t)bit(s, c->st); return 1; }
+        x = mod_unit((uint32_t)KN(c, s, KIND_RH, 0));
+        if (was == 2u) now = x < lv - 0.02f ? 1u : 2u;  /* (a little either side: a wobble at the level is one crossing) */
+        else if (was == 1u) now = x > lv + 0.02f ? 2u : 1u;
+        else now = x > lv ? 2u : 1u;
+        s->notes[0] = (uint8_t)now;
+        if (cross == 3u) hit = now == 2u;               /* ABOVE */
+        else hit = was && was != now && (cross == 2u || (cross == 0u) == (now == 2u));
+        put_bit(s, c->st, (int)hit);
+        o->hit = (uint8_t)hit;
+        return 1;
+    }
+    case R_QUASI: {                                     /* a hit where n x DENSITY (+ SHIFT) passes a whole number: the
+                                                         * golden ratio's spacing. DENSITY + 0.382%: never a fraction that
+                                                         * comes round */
+        uint32_t n = KN(c, s, KIND_RH, 3) ? where(c) : c->pos;
+        uint32_t A = (uint32_t)(((float)KN(c, s, KIND_RH, 0) + 0.381966f) * 42949672.96f), R = (uint32_t)KN(c, s, KIND_RH, 1) * 42949673u;
+        o->hit = (uint8_t)(n * A + R < A);
+        if (o->hit) {
+            uint32_t B = (uint32_t)((float)A * 0.618034f), d = (uint32_t)KN(c, s, KIND_RH, 2);
+            o->vel = (uint8_t)(n * B + R < B ? 120u : 1u + 119u * (100u - d) / 100u);   /* (a slower one agrees: louder) */
+        }
+        return 1;
+    }
+    case R_CLAVE: {                                     /* a bar of 16 (the twelve-pulse ones: as triplets, off the grid) */
+        uint32_t pat = (uint32_t)KN(c, s, KIND_RH, 0) % 12u, rot = (uint32_t)KN(c, s, KIND_RH, 1), v = (uint32_t)KN(c, s, KIND_RH, 2);
+        uint32_t q = where(c) % 16u, k;
+        if (pat < 10u) { o->hit = (uint8_t)(CLAVE[pat] >> (q + 16u - rot % 16u) % 16u & 1u); o->vel = (uint8_t)v; return 1; }
+        for (k = 0; k < 12u; k++)                       /* pulse k: 4/3 of a step each, 64 48ths */
+            if (64u * k / 48u == q && CLAVE[pat] >> (k + 12u - rot % 12u) % 12u & 1u) hit_at(o, 64u * k % 48u, v);
         return 1;
     }
     default: return 0;
@@ -169,6 +225,52 @@ static uint32_t gravity(ctx_t *c, slot_t *s)            /* thrown up from FLOOR:
     return degree_move((uint32_t)KN(c, s, KIND_PI, 0), (int32_t)(4.0f * H * u * (1.0f - u) + 0.5f));
 }
 
+static uint32_t modulated(ctx_t *c, slot_t *s)         /* the notes from LOW to HIGH that NOTES allows, one picked by where
+                                                         * the modulator is; notes[st]: the note it gave (the screens, stopped) */
+{
+    int32_t a = KN(c, s, KIND_PI, 1), b = KN(c, s, KIND_PI, 2);
+    uint32_t lo = (uint32_t)(a < b ? a : b), hi = (uint32_t)(a < b ? b : a), which = (uint32_t)KN(c, s, KIND_PI, 3) % 3u, pcs, n = 0, p, k;
+    if (c->preview) return s->notes[c->st] <= 127u ? s->notes[c->st] : lo;
+    pcs = which == 2u ? 0xFFFu : which == 1u && chord_mask ? chord_mask : pcs_of(key_now, mood_now);
+    for (p = lo; p <= hi; p++) n += pcs >> (p % 12u) & 1u;
+    if (!n) return lo;
+    k = (uint32_t)(mod_unit((uint32_t)KN(c, s, KIND_PI, 0)) * (float)n);
+    if (k >= n) k = n - 1u;
+    for (p = lo; p <= hi; p++) if (pcs >> (p % 12u) & 1u) { if (!k) break; k--; }
+    s->notes[c->st] = (uint8_t)p;
+    return p;
+}
+
+static const uint8_t PARTIAL[17] = {0, 0, 12, 19, 24, 28, 31, 34, 36, 38, 40, 42, 43, 44, 46, 47, 48};   /* partial k: semitones
+                                                         * above the root, the nearest (12 x log2 k) */
+static uint32_t overtone_root(ctx_t *c, slot_t *s)
+{
+    uint32_t r = (uint32_t)KN(c, s, KIND_PI, 3), pc = r == 0u ? key_now : r == 1u ? (chord_mask ? chord_root : key_now) : r - 2u;
+    return 12u * ((uint32_t)KN(c, s, KIND_PI, 4) + 1u) + pc % 12u;
+}
+static uint32_t overtone(ctx_t *c, slot_t *s)           /* bits[0]: WALK's partial */
+{
+    int32_t a = KN(c, s, KIND_PI, 1), b = KN(c, s, KIND_PI, 2);
+    uint32_t lo = (uint32_t)(a < b ? a : b), hi = (uint32_t)(a < b ? b : a), n = hi - lo + 1u, h = c->h, k;
+    switch (KN(c, s, KIND_PI, 0)) {
+    case 0: k = h % n; break;                           /* UP */
+    case 1: k = n - 1u - h % n; break;                  /* DOWN */
+    case 2: if (n < 2u) k = 0; else { k = h % (2u * n - 2u); if (k >= n) k = 2u * n - 2u - k; } break;   /* UP DOWN */
+    case 3:                                             /* RANDOM */
+        if (c->preview) { k = s->notes[c->st] <= 16u && s->notes[c->st] >= lo && s->notes[c->st] <= hi ? s->notes[c->st] - lo : mix32(h + 1u) % n; break; }
+        k = rnd() % n;
+        break;
+    default:                                            /* WALK: a neighbour, either side */
+        if (c->preview) { k = s->notes[c->st] <= 16u && s->notes[c->st] >= lo && s->notes[c->st] <= hi ? s->notes[c->st] - lo : (h * 2u) % n; break; }
+        k = s->bits[0] >= lo && s->bits[0] <= hi ? s->bits[0] - lo : 0u;
+        if (n > 1u) k = k == 0u ? 1u : k == n - 1u ? n - 2u : rnd() & 1u ? k + 1u : k - 1u;
+        s->bits[0] = (uint8_t)(lo + k);
+        break;
+    }
+    if (!c->preview) s->notes[c->st] = (uint8_t)(lo + k);   /* (the partial it played: the screens, stopped) */
+    return clamp_note((int32_t)(overtone_root(c, s) + PARTIAL[lo + k]));
+}
+
 uint32_t pi_play(ctx_t *c, slot_t *s)
 {
     switch (s->type) {
@@ -176,6 +278,8 @@ uint32_t pi_play(ctx_t *c, slot_t *s)
     case P_TENSION: return tension(c, s);
     case P_TWELVE: return twelve(c, s);
     case P_GRAVITY: return gravity(c, s);
+    case P_MODULATOR: return modulated(c, s);
+    case P_OVERTONE: return overtone(c, s);
     default: return REST;
     }
 }
@@ -185,6 +289,8 @@ uint32_t pi_play_base(const slot_t *s)
     case P_SHEPARD: return (uint32_t)slot_live(s, KIND_PI, 3);
     case P_TWELVE: return (uint32_t)slot_live(s, KIND_PI, 2);
     case P_GRAVITY: return (uint32_t)slot_live(s, KIND_PI, 0);
+    case P_MODULATOR: return (uint32_t)slot_live(s, KIND_PI, 1);
+    case P_OVERTONE: return 12u * ((uint32_t)slot_live(s, KIND_PI, 4) + 1u);
     default: return 60u;
     }
 }
@@ -273,6 +379,59 @@ static void hocket(ctx_t *c, slot_t *s, notes_t *n)     /* TRACK's line, a turn 
     n->nt[0].pitch = (uint8_t)p; n->nt[0].vel = c->preview ? 100u : heard_vel[x];
 }
 
+/* PEDAL: notes[0] the lowest note this pass, notes[1] the last pass's, notes[2] the pass (its low byte), notes[3] the
+ * notes counted this pass */
+static void pedal(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t every = (uint32_t)KN(c, s, KIND_FX, 0), style = (uint32_t)KN(c, s, KIND_FX, 1) % 3u, oct = (uint32_t)KN(c, s, KIND_FX, 3);
+    uint32_t lo = 127u, i, idx, p;
+    if (!n->n) return;
+    for (i = 0; i < n->n; i++) if (n->nt[i].pitch < lo) lo = n->nt[i].pitch;
+    if (c->preview) idx = c->h;
+    else {
+        if (s->notes[2] != (uint8_t)c->pass) { s->notes[1] = s->notes[0]; s->notes[0] = REST; s->notes[2] = (uint8_t)c->pass; s->notes[3] = 0; }
+        if (s->notes[0] > lo) s->notes[0] = (uint8_t)lo;
+        idx = s->notes[3];
+        if (s->notes[3] < 255u) s->notes[3]++;
+    }
+    if (idx % every != every - 1u) return;
+    switch (KN(c, s, KIND_FX, 2)) {
+    case 0: p = 12u * (oct + 1u) + key_now % 12u; break;   /* THE KEY's root */
+    case 1: p = 12u * (oct + 1u) + (chord_mask ? chord_root : key_now) % 12u; break;   /* THE CHORD's */
+    case 2: p = s->notes[0] < s->notes[1] ? s->notes[0] : s->notes[1]; if (p > 127u || p > lo) p = lo; break;   /* LOWEST */
+    default: p = (uint32_t)KN(c, s, KIND_FX, 4); break;
+    }
+    p = clamp_note((int32_t)p);
+    if (style == 0u) {                                  /* REPLACE: the note is the pedal (a chord's others, gone) */
+        uint32_t m = 0;
+        for (i = 0; i < n->n; i++) {
+            if (i && n->nt[i].flags & N_POLY && n->nt[i].at == n->nt[0].at) continue;
+            n->nt[m] = n->nt[i]; n->nt[m++].pitch = (uint8_t)p;
+        }
+        n->n = m;
+    } else if (n->n < MAXN) {                           /* BETWEEN: half a step after it; UNDER: with it, its own voice */
+        note_t q = n->nt[0];
+        q.pitch = (uint8_t)p; q.flags = (uint8_t)(q.flags & ~N_SLIDE);
+        if (style == 1u) { q.at = (uint16_t)(q.at + 24u); if (q.gate > 22u) q.gate = 22u; if (n->nt[0].gate > 24u) n->nt[0].gate = 24u; }
+        else { q.flags |= N_POLY; q.vel = (uint8_t)(1u + q.vel * 4u / 5u); }
+        n->nt[n->n++] = q;
+    }
+}
+
+static void cc_out(ctx_t *c, slot_t *s, notes_t *n)     /* sends as the step is worked out: just before its notes */
+{
+    uint32_t src = (uint32_t)KN(c, s, KIND_FX, 1), ch = (uint32_t)KN(c, s, KIND_FX, 2), v;
+    if (c->preview || !n->n) return;
+    switch (src) {
+    case 0: v = n->nt[0].vel; break;
+    case 1: v = n->nt[0].pitch; break;
+    case 2: v = (uint32_t)KN(c, s, KIND_FX, 3u + c->st % 16u); break;   /* VALUES: its 16, step by step */
+    case 3: v = rnd() % 128u; break;
+    default: v = (uint32_t)(mod_unit(src - 4u) * 127.0f + 0.5f); break;
+    }
+    midi_cc(ch ? ch - 1u : midi_ch(c->t), (uint32_t)KN(c, s, KIND_FX, 0), v);
+}
+
 int speed_ratio(const slot_t *s, uint32_t *num, uint32_t *den)
 {
     static const uint8_t R[5][2] = {{1, 2}, {2, 1}, {2, 3}, {3, 2}, {1, 4}};   /* HALF, DOUBLE, DOTTED, TRIPLETS, QUARTER */
@@ -287,6 +446,8 @@ void fx_play(ctx_t *c, slot_t *s, notes_t *n)
     switch (s->type) {
     case F_REPEAT: repeat(c, s, n); break;
     case F_HOCKET: hocket(c, s, n); break;
+    case F_PEDAL: pedal(c, s, n); break;
+    case F_CCOUT: cc_out(c, s, n); break;
     case F_ACCENTS: {                                   /* PULSES spread over LENGTH, counted on and on */
         uint32_t len = (uint32_t)KN(c, s, KIND_FX, 0), pu = (uint32_t)KN(c, s, KIND_FX, 1), d = (uint32_t)KN(c, s, KIND_FX, 2);
         uint32_t j = (where(c) + (uint32_t)KN(c, s, KIND_FX, 3)) % len;

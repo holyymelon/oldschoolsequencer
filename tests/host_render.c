@@ -2648,7 +2648,10 @@ static void sound_test(void)                            /* the engines: every fa
         el = sqrt(el / (44100.0 * 1.0));
         if (el < worst) worst = el;
         if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(ix), el);
-        if (el < 200.0 || el > 30000.0) { bad++;   /* (TAPE PAD: a little quieter or louder by where its wow is) */ snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(ix), el); }
+        if (el < (tracks[7].snd[A_AA] >= 100u ? 100.0 : 200.0) || el > 30000.0) {   /* (TAPE PAD: a little quieter or louder by
+                                                         * where its wow is; HALO's attack: a second in, by its dice, 130-230) */
+            bad++; snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(ix), el);
+        }
     }
     CHECK(!bad, "every factory sound plays (%u of them; the quietest at %.0f RMS) %s", n, worst, why);
     sound_preset(tracks[7].snd, sound_preset_of("BASS"));
@@ -4513,6 +4516,173 @@ static void play_test(void)
     seq_preview();
 }
 
+/* ---- the fourth lot: a modulator's crossings and notes, the golden ratio, claves, overtones, a pedal, CCs out ---- */
+static uint32_t hits_mask(void) { uint32_t st, m = 0; for (st = 0; st < 16u; st++) if (hs[st].n) m |= 1u << st; return m; }
+static uint32_t cc_count(uint32_t from, uint32_t st, uint32_t cc, uint32_t *vals)   /* CCs sent since from; vals: bit v/8 */
+{
+    uint32_t i, n = 0;
+    *vals = 0;
+    for (i = from; i < mrec_n; i++) if (mrec[i].st == st && mrec[i].d1 == cc) { n++; *vals |= 1u << (mrec[i].d2 / 8u); }
+    return n;
+}
+static void four_test(void)
+{
+    static track_t was[NTRACK];
+    static modl_t mwas[NMOD];
+    struct oss_set set0 = set;
+    slot_t *f;
+    uint32_t i, k, n, st, bad, total, m0, vals, pos[128], np;
+    double six;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was); memcpy(mwas, mods, sizeof mwas);
+    for (k = 0; k < NTRACK; k++) { tracks[k].mute = 1; trk_lock[k] = KY_FREE; }
+    set.walk = 0; set.key_root = 0; set.mood = 2;       /* C minor */
+    six = seq_sixteenth();
+    mod_type(0, M_STEP); mod_set(0, 0, 0); mod_set(0, 1, 16); mod_set(0, 2, 0);   /* modulator 1: low four 16ths, high four */
+    for (i = 0; i < 16u; i++) mods[0].val[i] = (int8_t)(i / 4u % 2u ? 100 : -100);
+
+    /* THRESHOLD: rising twice a bar, falling twice, both four times; above, half the steps */
+    t8(R_THRESHOLD, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    listen(7); total = listen(7);
+    k = hits_mask();
+    CHECK(total == 2u && (k & 0x0030u) && (k & 0x3000u), "THRESHOLD RISING: just after it goes up, twice a bar (%u, %04x)", total, k);
+    slot_set(f, KIND_RH, 2, 1); listen(7); total = listen(7); k = hits_mask();
+    CHECK(total == 2u && (k & 0x0300u) && (k & 0x0003u), "THRESHOLD FALLING: just after it goes down (%u, %04x)", total, k);
+    slot_set(f, KIND_RH, 2, 2); total = listen(7);
+    CHECK(total == 4u, "THRESHOLD BOTH: four a bar (%u)", total);
+    slot_set(f, KIND_RH, 2, 3); slot_set(f, KIND_RH, 1, 100); total = listen(7);
+    CHECK(total == 0u, "THRESHOLD: LEVEL 100%%, never above (%u)", total);
+    slot_set(f, KIND_RH, 1, 50); total = listen(7);
+    CHECK(total == 8u, "THRESHOLD ABOVE: every step while above it, half the bar (%u)", total);
+    btn(HB_BTN_PLAY); seq_preview();
+    for (st = 0, n = 0; st < 16u; st++) n += disp[7][st].kind == K_WRITTEN || disp[7][st].kind == K_CHANGED || disp[7][st].kind == K_ADDED;
+    CHECK(n == 8u, "THRESHOLD stopped: its last pass on the screen (%u)", n);
+
+    /* MODULATOR: ALL 12 from C4 to B4: the bottom while low, the top while high; THE KEY (C minor): its top, B flat */
+    every_step(P_MODULATOR);
+    f = &tracks[7].pi[0];
+    slot_set(f, KIND_PI, 1, 60); slot_set(f, KIND_PI, 2, 71); slot_set(f, KIND_PI, 3, 2);
+    listen(7); listen(7);
+    for (st = 0, k = 0, n = 0, bad = 0; st < 16u; st++) if (hs[st].n) { if (hs[st].p[0] == 60u) k++; else if (hs[st].p[0] == 71u) n++; else bad++; }
+    CHECK(k >= 6u && n >= 6u && !bad, "MODULATOR ALL 12: C4 while low, B4 while high (%u %u, %u others)", k, n, bad);
+    slot_set(f, KIND_PI, 3, 0);
+    listen(7);
+    for (st = 0, k = 0, bad = 0; st < 16u; st++) if (hs[st].n) { k |= hs[st].p[0] == 70u; bad += hs[st].p[0] != 60u && hs[st].p[0] != 70u; }
+    CHECK(k && !bad, "MODULATOR THE KEY: C minor's top note under B4, B flat (%u others)", bad);
+    btn(HB_BTN_PLAY);
+
+    /* QUASI: hits two or three steps apart, never another gap; about 38%; not the same two bars running. EACH PASS: the same */
+    t8(R_QUASI, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    for (k = 0, np = 0, total = 0; k < 4u; k++) {
+        uint32_t m;
+        total += listen_at(7, k > 0u);
+        m = hits_mask();
+        for (st = 0; st < 16u; st++) if (m >> st & 1u && np < 128u) pos[np++] = 16u * k + st;
+        if (k == 0u) vals = m; else if (m != vals) vals = 0xFFFFFFFFu;
+    }
+    for (i = 1, bad = 0; i < np; i++) bad += pos[i] - pos[i - 1u] != 2u && pos[i] - pos[i - 1u] != 3u;
+    CHECK(!bad && total >= 23u && total <= 26u && vals == 0xFFFFFFFFu, "QUASI 38%%: %u in four bars, always 2 or 3 apart (%u not), the bars not all alike", total, bad);
+    for (st = 0, k = 0, n = 0; st < 16u; st++) if (hs[st].n) { k |= hs[st].v[0] >= 110u; n |= hs[st].v[0] < 90u; }
+    CHECK(k && n, "QUASI ACCENTS: some loud, some softer");
+    slot_set(f, KIND_RH, 3, 0);
+    listen(7); k = hits_mask(); listen_at(7, 1);
+    CHECK(k == hits_mask(), "QUASI EACH PASS: the same bar again (%04x %04x)", k, hits_mask());
+    btn(HB_BTN_PLAY);
+
+    /* CLAVE: SON 3-2 on 1 4 7 11 13; ROTATE 8: SON 2-3; BEMBE: seven of twelve, as triplets */
+    t8(R_CLAVE, P_STEPS, 0); tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+    f = &tracks[7].rh[0];
+    listen(7);
+    CHECK(hits_mask() == 0x1449u, "CLAVE SON 3-2 (%04x)", hits_mask());
+    slot_set(f, KIND_RH, 1, 8); listen(7); k = hits_mask();
+    slot_set(f, KIND_RH, 0, 1); slot_set(f, KIND_RH, 1, 0); listen(7);
+    CHECK(k == 0x4914u && hits_mask() == 0x4914u, "CLAVE ROTATE 8 is SON 2-3 (%04x %04x)", k, hits_mask());
+    slot_set(f, KIND_RH, 0, 10); total = listen(7);
+    CHECK(total == 7u && hits_mask() == ((1u << 0) | (1u << 2) | (1u << 5) | (1u << 6) | (1u << 9) | (1u << 12) | (1u << 14)),
+          "CLAVE BEMBE: seven, on the bar's triplets (%u, %04x)", total, hits_mask());
+    if (hs[0].n && hs[2].n) {
+        double a = (double)(hs[2].at[0] - hs[0].at[0]) / six;
+        CHECK(a > 2.55 && a < 2.8, "CLAVE BEMBE: its second two triplet eighths on, off the grid (%.2f steps)", a);
+    }
+    btn(HB_BTN_PLAY);
+
+    /* OVERTONE: its track's KEY goes free; C1's partials 2-8 in turn (C2 G2 C3 E3 G3 B flat 3 C4); WALK: a neighbour each time */
+    every_step(0);
+    trk_lock[7] = KY_KEY;
+    slot_add(7, KIND_PI);
+    CHECK(slot_type(7, KIND_PI, 0, P_OVERTONE) == 1 && trk_lock[7] == KY_FREE, "OVERTONE: its track's KEY, free");
+    f = &tracks[7].pi[0];
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 1, 2); slot_set(f, KIND_PI, 2, 8); slot_set(f, KIND_PI, 3, 2); slot_set(f, KIND_PI, 4, 1);
+    listen(7);
+    {
+        static const uint8_t SER[7] = {36, 43, 48, 52, 55, 58, 60};
+        int32_t prev = -1;
+        for (i = 0, bad = 0; i < hseq_n; i++) {
+            int32_t j;
+            for (j = 0; j < 7 && SER[j] != hseq[i]; j++) {}
+            if (j == 7) { bad++; continue; }
+            if (prev >= 0 && j != (prev + 1) % 7) bad++;
+            prev = j;
+        }
+        CHECK(hseq_n >= 16u && !bad, "OVERTONE UP: C1's partials 2 to 8, in turn (%u wrong of %u)", bad, hseq_n);
+        slot_set(f, KIND_PI, 0, 4);
+        listen(7);
+        for (i = 0, bad = 0, prev = -1, k = 0; i < hseq_n; i++) {
+            int32_t j;
+            for (j = 0; j < 7 && SER[j] != hseq[i]; j++) {}
+            if (j == 7) { bad++; continue; }
+            if (prev >= 0 && j != prev + 1 && j != prev - 1) bad++;
+            if (j != 0) k |= 1u << j;
+            prev = j;
+        }
+        CHECK(!bad && k != 0u, "OVERTONE WALK: a neighbouring partial each time (%u wrong)", bad);
+    }
+    btn(HB_BTN_PLAY);
+
+    /* PEDAL: every second note C2 (the key's root); BETWEEN: added half a step on; UNDER: with it; LOWEST; ITS NOTE */
+    f = fx8(F_PEDAL); tracks[7].mute = 0;
+    listen(7);
+    CHECK(hs[0].p[0] == 60u && hs[2].p[0] == 36u && hs[4].p[0] == 64u && hs[6].p[0] == 36u && hs[14].p[0] == 36u && hs[2].n == 1u,
+          "PEDAL REPLACE: every second note the key's root, C2 (%u %u %u %u)", hs[0].p[0], hs[2].p[0], hs[4].p[0], hs[6].p[0]);
+    slot_set(f, KIND_FX, 1, 1); total = listen(7);
+    CHECK(total == 12u && hs[2].n == 2u && hs[2].p[0] == 62u && hs[2].p[1] == 36u, "PEDAL BETWEEN: twelve, each pedal after its note (%u)", total);
+    if (hs[2].n == 2u) { double a = (double)(hs[2].at[1] - hs[2].at[0]) / six; CHECK(a > 0.4 && a < 0.6, "PEDAL BETWEEN: half a step on (%.2f)", a); }
+    slot_set(f, KIND_FX, 1, 2); total = listen(7);
+    CHECK(total == 12u && hs[6].n == 2u && hs[6].at[0] == hs[6].at[1], "PEDAL UNDER: twelve, the pedal with its note (%u)", total);
+    slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 2, 2); listen(7); listen(7);
+    CHECK(hs[2].p[0] == 60u && hs[10].p[0] == 60u, "PEDAL LOWEST: the lowest it hears, C4 (%u)", hs[2].p[0]);
+    slot_set(f, KIND_FX, 2, 3); slot_set(f, KIND_FX, 4, 40); listen(7);
+    CHECK(hs[2].p[0] == 40u && hs[4].p[0] == 64u, "PEDAL ITS NOTE: E2 (%u)", hs[2].p[0]);
+    btn(HB_BTN_PLAY);
+
+    /* CC OUT: CC 74 on track 8's channel with each note, its velocity; VALUES: its own; CHANNEL 3; OUTPUT VOICE or not */
+    f = fx8(F_CCOUT); tracks[7].mute = 0;
+    m0 = mrec_n; listen(7);
+    n = cc_count(m0, 0xB0u | midi_ch(7), 74u, &vals);
+    CHECK(n >= 8u && vals == 1u << (100u / 8u), "CC OUT VELOCITY: CC 74 with each note, at 100 (%u, %x)", n, vals);
+    slot_set(f, KIND_FX, 1, 2);
+    for (k = 0; k < 16u; k++) slot_set(f, KIND_FX, 3u + k, (int32_t)(k * 8u));
+    CHECK(slot_get(f, KIND_FX, 18) == 120 && slot_get(f, KIND_FX, 12) == 72 && slot_get(f, KIND_FX, 3) == 0, "CC OUT: its 16 values kept (%d %d)",
+          slot_get(f, KIND_FX, 18), slot_get(f, KIND_FX, 12));
+    m0 = mrec_n; listen(7);
+    n = cc_count(m0, 0xB0u | midi_ch(7), 74u, &vals);
+    CHECK(n >= 8u && vals == 0x5555u, "CC OUT VALUES: step by step, its own (%u, %x)", n, vals);
+    slot_set(f, KIND_FX, 2, 3); m0 = mrec_n; listen(7);
+    n = cc_count(m0, 0xB2u, 74u, &vals);
+    CHECK(n >= 8u, "CC OUT CHANNEL 3 (%u)", n);
+    btn(HB_BTN_PLAY);
+    CHECK(mod_at(KIND_FX, mod_pos(KIND_FX, F_CCOUT)) == F_CCOUT && !strcmp(mod_group(KIND_FX, mod_pos(KIND_FX, F_CCOUT), &i, &k), "MIDI"),
+          "CC OUT: in the picker, under MIDI");
+
+    memcpy(tracks, was, sizeof was); memcpy(mods, mwas, sizeof mwas);
+    set = set0;
+    for (k = 0; k < NTRACK; k++) trk_lock[k] = KY_FREE;
+    seq_preview();
+}
+
 /* GRAINS: what a track sends, in pieces; FREEZE keeps it. CHIP: a Game Boy's voice, its chords flickering */
 static void grains_chip_test(void)
 {
@@ -5143,6 +5313,7 @@ int main(int argc, char **argv)
     qol_test();
     stuck_test();
     play_test();
+    four_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");

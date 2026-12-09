@@ -204,6 +204,7 @@ uint32_t out_of(uint32_t t);                            /* what track (or lane) 
 void midi_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t flags);   /* render: on now, off after gate */
 void midi_block(uint32_t n);                            /* render: the notes due off */
 void midi_all_off(void);                                /* render: every note still on, off */
+void midi_cc(uint32_t ch, uint32_t cc, uint32_t v);     /* render: a CC out (CC OUT) */
 void midi_t_off(uint32_t t);                            /* render: every note of t still on, off */
 void midi_rt(uint32_t st);                              /* render: clock, START, STOP (0xF8, 0xFA, 0xFC) */
 void midi_flush(void);                                  /* main loop: what render queued (a dock without midi_out) */
@@ -252,10 +253,11 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
 #ifdef RECESS                                           /* RECESS's own (recess/rcs_mods.c) */
        R_BREED, R_SPROUT, R_WANDER, R_STYLE,
 #endif
+       R_THRESHOLD, R_QUASI, R_CLAVE,                   /* (after RECESS's own: each firmware's sets keep their numbers) */
        R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
-       P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE, P_NTYPES };   /* (TWELVE last: passing it frees a KEY) */
+       P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE, P_MODULATOR, P_OVERTONE, P_NTYPES };
 enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_RULES, F_CLIMB, F_PATH, F_ROTATE, F_MIRROR, F_RATCHET, F_ECHO, F_ARP, F_HUMAN, F_GRACE, F_STRUM, F_SHUFFLE,
        F_CONNECT, F_DYNAMIC, F_MERGE, F_TIDES, F_GHOSTS, F_KEYED, F_PHASE, F_HARMONY, F_FORM, F_ERODE, F_WARP, F_XY,
@@ -263,6 +265,7 @@ enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
 #ifdef RECESS
        F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY,
 #endif
+       F_PEDAL, F_CCOUT,
        F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
@@ -358,7 +361,10 @@ typedef struct {
     uint8_t np;                                         /* knobs: 0-7 in the slot's p[]; WEIGHTS' 8-12 at its notes' end */
     const knob_info_t *p;                               /* np of them (as many as it has, no more) */
 } mod_info_t;
-enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRACKN, F_OFFON, F_STEP48 };
+enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRACKN, F_OFFON, F_STEP48,
+       F_MODSRC,                                        /* a modulator, 0..7 ("1 LORENZ") */
+       F_CCSRC,                                         /* CC OUT's SOURCE: VELOCITY, NOTE, VALUES, RANDOM, then modulators */
+       F_CHAN };                                        /* a MIDI channel: 0 the track's, 1..16 */
 enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY; STEER moves LOCK down, WILD up */
 
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];

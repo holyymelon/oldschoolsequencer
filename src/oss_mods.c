@@ -180,36 +180,38 @@ static const uint8_t BACK_16[4] = {4, 8, 16, 32};
  * first type is; the names are the screen's */
 #ifdef RECESS                                           /* RECESS: its modules (docs/RECESS.md), its own last */
 static const uint8_t RH_ORDER[] = {R_NONE, R_STEPS,
-    R_EUCLID, R_TUPLET, R_SIEVE, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,  R_FOLLOW, R_CANON, R_REPLY, R_SHADOW,
-    R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA,  R_BREED, R_SPROUT, R_WANDER, R_STYLE};
-static const uint8_t PI_ORDER[] = {P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW};
+    R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,
+    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA,
+    R_BREED, R_SPROUT, R_WANDER, R_STYLE};
+static const uint8_t PI_ORDER[] = {P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_MODULATOR, P_FOLLOW};
 static const uint8_t FX_ORDER[] = {F_NONE,
-    F_CHANCE, F_SHIFT, F_MUTATE, F_CLIMB, F_MIRROR,  F_RULES, F_ERODE, F_FORM,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
+    F_CHANCE, F_SHIFT, F_MUTATE, F_CLIMB, F_MIRROR, F_PEDAL,  F_RULES, F_ERODE, F_FORM,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
     F_RATCHET, F_ECHO, F_GRACE, F_STRUM, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
-    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY};
-static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {7, "CHANCE"},
-    {10, "FOLLOWING"}, {14, "GROWING"}, {18, "BOUNCING"}, {20, "LIVING"}},
-  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {5, "FOLLOWING"}},
-  FX_GROUP[] = {{1, "NOTES"}, {6, "RULES"}, {9, "ORDER"}, {14, "MORE NOTES"}, {22, "FEEL"}, {30, "DRUMS"}};
-#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 3u : 6u)
+    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY,
+    F_CCOUT};
+static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {9, "CHANCE"},
+    {12, "FOLLOWING"}, {17, "GROWING"}, {21, "BOUNCING"}, {23, "LIVING"}},
+  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {6, "FOLLOWING"}},
+  FX_GROUP[] = {{1, "NOTES"}, {7, "RULES"}, {10, "ORDER"}, {15, "MORE NOTES"}, {23, "FEEL"}, {31, "DRUMS"}, {36, "MIDI"}};
+#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 3u : 7u)
 #else
 static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
-    R_EUCLID, R_TUPLET, R_SIEVE, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,  R_FOLLOW, R_CANON, R_REPLY, R_SHADOW,
-    R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA};
+    R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS,  R_RANDOM, R_TURING, R_BYTES,
+    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA};
 static const uint8_t PI_ORDER[P_NTYPES] = {P_NONE, P_STEPS,
-    P_RANDOM, P_TURING, P_DRUNK, P_CHAOS, P_BYTES,  P_FOLLOW, P_CANON, P_REPLY, P_SHADOW, P_LISTEN, P_COUNTER,
+    P_RANDOM, P_TURING, P_DRUNK, P_CHAOS, P_BYTES, P_MODULATOR,  P_FOLLOW, P_CANON, P_REPLY, P_SHADOW, P_LISTEN, P_COUNTER,
     P_CHORDS, P_TONNETZ, P_VOICE, P_BASSIST,  P_MARKOV, P_GROW, P_EVOLVE, P_MOTIF, P_ENDLESS,
-    P_SHEPARD, P_TENSION, P_GRAVITY, P_TWELVE};
+    P_SHEPARD, P_TENSION, P_GRAVITY, P_OVERTONE, P_TWELVE};
 static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
-    F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_KEYED,  F_RULES, F_ERODE, F_FORM,
+    F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_KEYED, F_PEDAL,  F_RULES, F_ERODE, F_FORM,
     F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
     F_RATCHET, F_ECHO, F_ARP, F_GRACE, F_STRUM, F_CONNECT, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
-    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS};
-static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {7, "CHANCE"},
-    {10, "FOLLOWING"}, {14, "GROWING"}, {18, "BOUNCING"}},
-  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {7, "FOLLOWING"}, {13, "CHORDS"}, {17, "GROWING"}, {22, "SHAPES"}},
-  FX_GROUP[] = {{1, "NOTES"}, {10, "RULES"}, {13, "ORDER"}, {18, "MORE NOTES"}, {28, "FEEL"}};
-#define NGROUP(kind) ((kind) == KIND_RH ? 6u : (kind) == KIND_PI ? 6u : 5u)
+    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_CCOUT};
+static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {9, "CHANCE"},
+    {12, "FOLLOWING"}, {17, "GROWING"}, {21, "BOUNCING"}},
+  PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {8, "FOLLOWING"}, {14, "CHORDS"}, {18, "GROWING"}, {23, "SHAPES"}},
+  FX_GROUP[] = {{1, "NOTES"}, {11, "RULES"}, {14, "ORDER"}, {19, "MORE NOTES"}, {29, "FEEL"}, {37, "MIDI"}};
+#define NGROUP(kind) ((kind) == KIND_RH ? 6u : (kind) == KIND_PI ? 6u : 6u)
 #endif
 static const uint8_t *order_of(uint32_t kind, uint32_t *n)
 {
@@ -262,6 +264,14 @@ static const char *const SLICE_NAME[5] = {"1/32", "1/16", "1/8", "1/4", "1/2"};
 static const char *const START_NAME[5] = {"BEAT 1", "BEAT 2", "BEAT 3", "BEAT 4", "ANY BEAT"};
 static const char *const TURNS_NAME[5] = {"NOTE", "16TH", "BEAT", "BAR", "RANDOM"};
 static const char *const SPEED_NAME[5] = {"HALF", "DOUBLE", "DOTTED", "TRIPLETS", "QUARTER"};
+static const char *const CROSS_NAME[4] = {"RISING", "FALLING", "BOTH", "ABOVE"};
+static const char *const CLAVE_NAME[12] = {"SON 3-2", "SON 2-3", "RUMBA 3-2", "RUMBA 2-3", "BOSSA NOVA", "TRESILLO", "HABANERA",
+                                           "GAHU", "SOUKOUS", "SHIKO", "BEMBE", "FUME-FUME"};
+static const char *const MNOTES_NAME[3] = {"THE KEY", "THE CHORD", "ALL 12"};
+static const char *const ORDER_NAME[5] = {"UP", "DOWN", "UP DOWN", "RANDOM", "WALK"};
+static const char *const OROOT_NAME[14] = {"THE KEY", "THE CHORD", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const PSTYLE_NAME[3] = {"REPLACE", "BETWEEN", "UNDER"};
+static const char *const PEDAL_NAME[4] = {"THE KEY", "THE CHORD", "LOWEST", "ITS NOTE"};
 static const char *const HISTORY_NAME[9] = {"NOW", "1 PASS AGO", "2 PASSES", "3 PASSES", "4 PASSES", "5 PASSES", "6 PASSES",
                                             "7 PASSES", "8 PASSES"};
 
@@ -334,6 +344,15 @@ const mod_info_t RH_INFO[R_NTYPES] = {
     {"STYLE", "LEARNS THE LANE'S STEPS (WHAT FOLLOWS WHAT) AND PLAYS NEW BARS IN THEIR STYLE, EVERY N PASSES", 3,
      KP(K("MEMORY", 1, 4, 2, F_NUM), KR("WILD", 0, 100, 10, F_PCT, ROLE_WILD), K("EVERY", 1, 16, 2, F_NUM))},
 #endif
+    {"THRESHOLD", "HITS WHERE A MODULATOR CROSSES LEVEL: RISING, FALLING, BOTH WAYS, OR EVERY STEP WHILE ABOVE IT. A "
+                  "CROSSING PLAYS ON THE STEP AFTER IT", 4,
+     KP(K("MODULATOR", 0, 7, 0, F_MODSRC), K("LEVEL", 0, 100, 50, F_PCT), KL("CROSS", 3, 0, CROSS_NAME), K("VELOCITY", 1, 127, 100, F_NUM))},
+    {"QUASI", "HITS SPREAD BY THE GOLDEN RATIO: AS EVEN AS DENSITY ALLOWS, NEVER QUITE THE SAME TWICE. ACCENTS: THE OTHERS "
+              "SOFTER WHERE A SLOWER GOLDEN RHYTHM DOESN'T AGREE", 4,
+     KP(KR("DENSITY", 1, 99, 38, F_PCT, ROLE_DENSITY), K("SHIFT", 0, 99, 0, F_PCT), K("ACCENTS", 0, 100, 40, F_PCT), KL("COUNT", 1, 1, COUNT_NAME))},
+    {"CLAVE", "A TIMELINE FROM AROUND THE WORLD, A BAR LONG: THE CLAVES, BOSSA NOVA, TRESILLO, HABANERA, GAHU... BEMBE AND "
+              "FUME-FUME (12 PULSES) AS TRIPLETS", 3,
+     KP(KL("PATTERN", 11, 0, CLAVE_NAME), K("ROTATE", 0, 15, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM))},
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
@@ -405,6 +424,13 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                "ON EACH TIME ROUND. ITS TRACK'S KEY GOES FREE", 5,
      KP(KL("FORMS", 3, 0, FORMS_NAME), K("MOVE", 0, 11, 0, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("SPREAD", 1, 3, 1, F_NUM),
       KL("NEW ROW", 3, 0, NEWROW_NAME))},
+    {"MODULATOR", "NOTES FROM A MODULATOR: WHERE IT IS AT EACH HIT, BETWEEN LOW AND HIGH, ON THE KEY'S NOTES (OR THE CHORD'S, "
+                  "OR ALL 12). STOPPED, IT SHOWS ITS LAST PASS", 4,
+     KP(K("MODULATOR", 0, 7, 0, F_MODSRC), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE), KL("NOTES", 2, 0, MNOTES_NAME))},
+    {"OVERTONE", "A ROOT'S HARMONIC SERIES, PARTIALS FROM TO TO, EACH ITS NEAREST NOTE. THE 7TH, 11TH, 13TH ARE IN NO KEY: "
+                 "ITS TRACK'S KEY GOES FREE. WALK: A NEIGHBOUR EACH TIME", 5,
+     KP(KL("ORDER", 4, 4, ORDER_NAME), K("FROM", 1, 16, 2, F_NUM), K("TO", 1, 16, 12, F_NUM), KL("ROOT", 13, 0, OROOT_NAME),
+      K("OCTAVE", 0, 4, 1, F_NUM))},
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
@@ -502,6 +528,17 @@ const mod_info_t FX_INFO[F_NTYPES] = {
     {"TERRITORY", "KEEPS OUT OF THE OTHERS' STEPS, AND CLAIMS EMPTY GROUND", 3,
      KP(KL("WITH", 17, 16, WITHL_NAME), K("KEEP OUT", 0, 100, 70, F_PCT), KR("CLAIM", 0, 100, 15, F_PCT, ROLE_DENSITY))},
 #endif
+    {"PEDAL", "EVERY NTH NOTE GOES BACK TO A PEDAL NOTE (REPLACE), OR ONE COMES HALF A STEP AFTER IT (BETWEEN), OR WITH IT "
+              "(UNDER). THE KEY'S ROOT, THE CHORD'S, THE LOWEST IT HEARS, OR ITS NOTE. COUNTED FROM EACH PASS", 5,
+     KP(K("EVERY", 1, 8, 2, F_NUM), KL("STYLE", 2, 0, PSTYLE_NAME), KL("PEDAL", 3, 0, PEDAL_NAME), K("OCTAVE", 1, 6, 2, F_NUM),
+      K("NOTE", 0, 127, 36, F_NOTE))},
+    {"CC OUT", "EACH STEP THAT PLAYS ALSO SENDS A MIDI CC: ITS VELOCITY, ITS NOTE, ITS OWN 16 VALUES (STEP BY STEP), "
+               "RANDOM, OR A MODULATOR. ON THE TRACK'S CHANNEL (OR ONE OF ITS OWN), WHATEVER OUTPUT IS", 19,
+     KP(K("CC", 0, 127, 74, F_NUM), K("SOURCE", 0, 11, 0, F_CCSRC), K("CHANNEL", 0, 16, 0, F_CHAN),
+      K("STEP 1", 0, 127, 64, F_NUM), K("STEP 2", 0, 127, 64, F_NUM), K("STEP 3", 0, 127, 64, F_NUM), K("STEP 4", 0, 127, 64, F_NUM),
+      K("STEP 5", 0, 127, 64, F_NUM), K("STEP 6", 0, 127, 64, F_NUM), K("STEP 7", 0, 127, 64, F_NUM), K("STEP 8", 0, 127, 64, F_NUM),
+      K("STEP 9", 0, 127, 64, F_NUM), K("STEP 10", 0, 127, 64, F_NUM), K("STEP 11", 0, 127, 64, F_NUM), K("STEP 12", 0, 127, 64, F_NUM),
+      K("STEP 13", 0, 127, 64, F_NUM), K("STEP 14", 0, 127, 64, F_NUM), K("STEP 15", 0, 127, 64, F_NUM), K("STEP 16", 0, 127, 64, F_NUM))},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
