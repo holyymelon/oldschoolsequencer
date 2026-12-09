@@ -961,6 +961,71 @@ static void timeline(int32_t x, int32_t y, int32_t w, int32_t steps)   /* a shor
 }
 static void tick(int32_t x, int32_t y, int32_t hgt, uint16_t c) { box(x - 1, y - hgt, 3, hgt, c); }
 
+/* ---- the fifth lot's FX: BUILD's ramp, TRADE's turns, JACKPOT's reels ---- */
+static void pic_build(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    static const uint8_t EV[4] = {4, 8, 16, 32};
+    uint32_t cyc = 16u * EV[(uint32_t)slot_live(s, KIND_FX, 0) % 4u], q, in, gap, ph, now = running ? seq_where(t) % cyc : 0xFFFFu;
+    int32_t base = y + h - 6, px;
+    for (q = 0; q < cyc; q++) {                         /* each step: its height in the build, the gap empty */
+        int32_t bx = x + (int32_t)(q * (uint32_t)w / cyc), bw = (int32_t)((q + 1u) * (uint32_t)w / cyc) - (bx - x), bh;
+        ph = build_phase(0, s, q, &in, &gap);
+        if (gap) { if (q % 2u == 0u) box(bx, base, bw > 1 ? bw - 1 : 1, 1, C2); continue; }
+        bh = in ? 2 + (int32_t)ph * (h - 14) / 100 : 2;
+        box(bx, base - bh + 1, bw > 1 ? bw - 1 : 1, bh, in ? ink(1, C0) : C1);
+        if (q % 16u == 0u) box(bx, base + 2, 1, 3, C1);  /* (the bars) */
+    }
+    if (now < cyc) { px = x + (int32_t)(now * (uint32_t)w / cyc); mark(px, y); }
+    tag(x + w, y, "THE DROP", C1);
+}
+static void pic_trade(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    uint32_t q0 = running ? seq_where(t) : 0u, b0 = q0 / 16u, i, other = (uint32_t)slot_live(s, KIND_FX, 0);
+    int32_t bw = w / 8, rh = (h - 20) / 2;
+    char b[24];
+    b[0] = 0;
+    say(x, y + 4, "ITS OWN", C1);
+    cat(num(cat(b, t >= NTRACK ? "LANE " : "TRACK "), other + 1u, 0), "'S");
+    say(x, y + 14 + rh, b, C1);
+    for (i = 0; i < 8u; i++) {                          /* the next 8 bars: whose */
+        uint32_t take = trade_now(0, s, (b0 + i) * 16u);
+        int32_t bx = x + (int32_t)i * bw;
+        box(bx + 1, take ? y + 14 + rh + 10 : y + 14, bw - 2, rh - 10, i == 0u && running ? C0 : ink(1, C1));
+    }
+    if (running) mark(x + (int32_t)(q0 % 16u) * bw / 16, y);
+}
+static void pic_reel(int32_t x, int32_t y, int32_t w, uint32_t icon, uint16_t c)   /* CHERRY, BELL, BAR, SEVEN (0: blank) */
+{
+    int32_t cx = x + w / 2, cy = y + 14, i;
+    switch (icon % 5u) {
+    case 1: ln(cx, cy - 10, cx - 5, cy + 2, c); ln(cx, cy - 10, cx + 5, cy + 2, c); blob(cx - 5, cy + 4, 4, c); blob(cx + 5, cy + 4, 4, c); break;
+    case 2: for (i = 0; i < 6; i++) box(cx - 2 - i, cy - 9 + i * 2, 5 + 2 * i, 2, c); box(cx - 8, cy + 3, 17, 2, c); blob(cx, cy + 7, 2, c); break;
+    case 3: box(cx - 12, cy - 5, 25, 11, c); say(cx - 8, cy - 3, "BAR", C3); break;
+    case 4: glyphs(cx - 6, cy - 8, "7", c, 3); break;
+    default: box(cx - 6, cy, 13, 2, C2); break;
+    }
+}
+static void pic_jackpot(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    static const char *const FXN[3][5] = {{"-", "OCTAVE UP", "A FIFTH", "OCTAVE DOWN", "OCT + 5TH"},
+                                          {"-", "DOUBLE", "HALF", "RATCHET", "LATE"}, {"-", "ACCENTS", "SWING", "A BREAK", "SHORT"}};
+    static const char *const RN[3] = {"PITCH", "TIME", "FEEL"};
+    uint32_t i, q = running ? seq_where(t) : 0u, blk = jackpot_block(0, s, q), spin = running && jackpot_block(0, s, q + 4u) != blk;
+    uint32_t r[3], jack;
+    int32_t rw = (w - 8) / 3;
+    for (i = 0; i < 3u; i++) r[i] = s->notes[4] == 0xA5u ? s->notes[i] % 5u : 0u;
+    jack = r[0] && r[0] == r[1] && r[1] == r[2];
+    for (i = 0; i < 3u; i++) {
+        int32_t rx = x + (int32_t)i * (rw + 4);
+        frame(rx, y, rw, 32, ink(1, C0));
+        if (spin) pic_reel(rx, y + 2, rw, (H->ms() / 70u + i * 2u) % 5u, C1);   /* (the last beat: spinning) */
+        else pic_reel(rx, y + 2, rw, r[i], jack ? C0 : ink(0, C0));
+        say(rx + rw / 2 - width(RN[i]) / 2, y + 36, RN[i], C1);
+        if (!spin) say(rx + rw / 2 - width(FXN[i][r[i]]) / 2, y + 46, FXN[i][r[i]], jack ? C1 : C0);
+    }
+    if (jack && !spin) label(x + w / 2 - 24, y + h - 12, "JACKPOT!", (H->ms() / 250u) % 2u ? C0 : C1);
+}
+
 static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     char b[64];
@@ -1168,6 +1233,9 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         }
         break;
     }
+    case F_BUILD: pic_build(t, s, x, ry, w, rh); break;
+    case F_TRADE: pic_trade(t, s, x, ry, w, rh); break;
+    case F_JACKPOT: pic_jackpot(t, s, x, ry, w, rh); break;
     default: fx_roll(t, k, x, ry, w, rh); break;
     }
 }

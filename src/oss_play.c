@@ -520,7 +520,7 @@ void fx_play(ctx_t *c, slot_t *s, notes_t *n)
         }
         break;
     }
-    default: break;                                     /* (SPEED: the sequencer's, speed_ratio) */
+    default: fx_fun(c, s, n); break;                    /* (SPEED: the sequencer's, speed_ratio) */
     }
 }
 

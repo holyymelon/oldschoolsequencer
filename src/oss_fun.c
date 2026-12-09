@@ -633,6 +633,252 @@ uint32_t pi_fun_base(const slot_t *s)
     }
 }
 
+/* ======== FX: BUILD, BIRDS, ORNAMENT, TRADE, JACKPOT ======== */
+static void ratchet(notes_t *n, uint32_t r)             /* each note r times inside its step (as many as fit) */
+{
+    notes_t o;
+    uint32_t i, j, sp;
+    if (r < 2u || !n->n) return;
+    while (r > 1u && n->n * r > MAXN) r /= 2u;
+    if (r < 2u) return;
+    sp = TICKS / r;
+    o.n = 0;
+    for (i = 0; i < n->n; i++)
+        for (j = 0; j < r; j++) {
+            note_t nt = n->nt[i];
+            nt.at = (uint16_t)(nt.at + j * sp);
+            nt.gate = (uint8_t)(nt.gate < sp * 3u / 4u ? nt.gate : sp * 3u / 4u < 2u ? 2u : sp * 3u / 4u);
+            if (j) nt.flags &= (uint8_t)~N_SLIDE;
+            o.nt[o.n++] = nt;
+        }
+    *n = o;
+}
+static void lift(notes_t *n, int32_t semis)
+{
+    uint32_t i;
+    for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)clamp_note((int32_t)n->nt[i].pitch + semis);
+}
+
+/* ---- BUILD: every EVERY bars, its last LENGTH bars a riser: the notes ratchet (1, 2, 4, 8), climb RISE semitones,
+ * louder, the filter opening; then GAP quiet, and the drop ---- */
+static const uint8_t GAP_ST[4] = {0, 4, 8, 16};
+uint32_t build_phase(const struct ctx_s *c, const slot_t *s, uint32_t q, uint32_t *in, uint32_t *gap)   /* 0-99 in the build */
+{
+    static const uint8_t EV[4] = {4, 8, 16, 32};
+    uint32_t cyc = 16u * EV[(uint32_t)(c ? KN(c, s, KIND_FX, 0) : slot_live(s, KIND_FX, 0)) % 4u];
+    uint32_t len = 16u * (uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1)), g = GAP_ST[(uint32_t)(c ? KN(c, s, KIND_FX, 3) : slot_live(s, KIND_FX, 3)) % 4u];
+    uint32_t p = q % cyc, bs = len >= cyc ? 0u : cyc - len, gs = cyc - g;
+    *in = 0; *gap = 0;
+    if (p >= gs) { *gap = 1u; return 99u; }
+    if (p < bs || gs <= bs) return 0;
+    *in = 1u;
+    return (p - bs) * 100u / (gs - bs);
+}
+static void build(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t in, gap, ph = build_phase(c, s, where(c), &in, &gap), i;
+    if (gap) { n->n = 0; return; }
+    if (!in || !n->n) return;
+    ratchet(n, ph < 25u ? 1u : ph < 50u ? 2u : ph < 75u ? 4u : 8u);
+    lift(n, (int32_t)((uint32_t)KN(c, s, KIND_FX, 2) * ph / 100u));
+    for (i = 0; i < n->n; i++) {
+        uint32_t v = n->nt[i].vel * (55u + ph * 45u / 100u) / 100u + (ph >= 90u ? 15u : 0u);
+        n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v > 127u ? 127u : v);
+        n->nt[i].lockc = (uint8_t)(20u + ph * 107u / 100u);   /* (the filter opening) */
+    }
+}
+
+/* ---- BIRDS: each note (CHANCE of them) a call, HIGH octaves up: quick notes in the key ---- */
+static void birds(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t call = (uint32_t)KN(c, s, KIND_FX, 0) % 7u, cnt = (uint32_t)KN(c, s, KIND_FX, 1), hi = (uint32_t)KN(c, s, KIND_FX, 2), j, h, sp;
+    note_t m;
+    notes_t o;
+    if (!n->n) return;
+    h = c->preview ? mix(c->st * 2654435761u + c->pass) : rnd();
+    if (h % 100u >= (uint32_t)KN(c, s, KIND_FX, 3)) return;
+    if (call == 6u) call = (h >> 8) % 6u;               /* DAWN: any of them */
+    m = n->nt[0];
+    m.pitch = (uint8_t)clamp_note((int32_t)m.pitch + 12 * (int32_t)hi);
+    m.flags &= (uint8_t)~(N_SLIDE | N_ACCENT);
+    o = *n; o.n = 0;
+    if (call == 4u) cnt = 2u;                           /* CUCKOO: two, a third apart */
+    if (cnt + n->n - 1u > MAXN) cnt = MAXN - n->n + 1u;
+    sp = call == 4u ? 24u : TICKS / cnt;
+    for (j = 0; j < cnt; j++) {
+        note_t nt = m;
+        int32_t d;
+        switch (call) {
+        case 0: d = (int32_t)j; break;                  /* CHIRP: up */
+        case 1: d = -(int32_t)j; break;                 /* FALL */
+        case 2: d = (int32_t)(j % 2u); break;           /* TRILL */
+        case 3: d = (int32_t)(mix(h + j * 977u) % 5u) - 2; break;   /* WARBLE */
+        case 4: d = j ? 0 : 2; break;                   /* CUCKOO */
+        default: d = j < cnt / 2u ? (int32_t)j : -7 - (int32_t)(j - cnt / 2u); break;   /* ANSWER: up, then lower, falling */
+        }
+        nt.pitch = (uint8_t)degree_move(m.pitch, d);
+        nt.at = (uint16_t)(m.at + j * sp);
+        nt.gate = (uint8_t)(call == 4u ? 20u : sp * 2u / 3u < 2u ? 2u : sp * 2u / 3u);
+        nt.vel = (uint8_t)(1u + (uint32_t)m.vel * (100u - j * 30u / cnt) / 100u);
+        o.nt[o.n++] = nt;
+    }
+    for (j = 1; j < n->n && o.n < MAXN; j++) o.nt[o.n++] = n->nt[j];
+    *n = o;
+}
+
+/* ---- ORNAMENT: OLDSCHOOL, on notes at least so long: TRILL, MORDENT, LOWER (mordent), TURN; RECESS, the drummer's:
+ * FLAM, DRAG, RUFF, ROLL (on every hit, or the accents) ---- */
+static void ornament(ctx_t *c, slot_t *s, notes_t *n)
+{
+    static const uint8_t SPD[3] = {12, 8, 6};           /* 32NDS, TRIPLETS (of 16ths), 64THS: ticks a note (a step: 48) */
+    uint32_t kind = (uint32_t)KN(c, s, KIND_FX, 0) % 5u, h, j, sp = SPD[(uint32_t)KN(c, s, KIND_FX, 2) % 3u];
+    note_t m;
+    notes_t o;
+    if (!n->n) return;
+    h = c->preview ? mix(c->st * 2654435761u + 5u) : rnd();
+    if (h % 100u >= (uint32_t)KN(c, s, KIND_FX, 3)) return;
+    if (kind == 4u) kind = (h >> 8) % 4u;               /* RANDOM */
+    m = n->nt[0];
+    o.n = 0;
+#ifdef RECESS
+    if (KN(c, s, KIND_FX, 1) && !(m.flags & N_ACCENT) && m.vel < 100u) return;   /* (ACCENTS only) */
+    if (kind < 3u) {                                    /* FLAM, DRAG, RUFF: graces, soft, just before */
+        uint32_t g = kind + 1u;
+        if (n->n + g > MAXN) return;
+        for (j = 0; j < g; j++) {
+            note_t gr = m;
+            gr.vel = (uint8_t)(m.vel * (35u + 10u * j) / 100u + 1u); gr.gate = 2u; gr.flags = 0;
+            gr.at = (uint16_t)(m.at + j * 2u);
+            o.nt[o.n++] = gr;
+        }
+        m.at = (uint16_t)(m.at + 2u * g + 1u);
+        o.nt[o.n++] = m;
+    } else {                                            /* ROLL: a buzz across the step, rising to the hit's own */
+        uint32_t r = TICKS / sp;
+        if (r > MAXN - n->n + 1u) r = MAXN - n->n + 1u;
+        for (j = 0; j < r; j++) {
+            note_t nt = m;
+            nt.at = (uint16_t)(m.at + j * sp); nt.gate = 2u;
+            nt.vel = (uint8_t)(1u + m.vel * (40u + 60u * j / r) / 100u);
+            if (j) nt.flags &= (uint8_t)~N_ACCENT;
+            o.nt[o.n++] = nt;
+        }
+    }
+#else
+    static const uint8_t LONG[4] = {0, 40, 88, 180};    /* (ANY, A 16TH, AN 8TH, A BEAT: its gate, 48ths) */
+    if (m.gate < LONG[(uint32_t)KN(c, s, KIND_FX, 1) % 4u]) return;
+    {
+        static const int8_t SEQ[4][4] = {{0, 1, 0, 1}, {0, 1, 0, 0}, {0, -1, 0, 0}, {1, 0, -1, 0}};   /* (the last held) */
+        uint32_t cnt = kind == 0u ? m.gate / sp : kind == 3u ? 4u : 3u, end = (uint32_t)m.at + m.gate;
+        if (cnt < 2u) return;
+        if (cnt > MAXN - n->n + 1u) cnt = MAXN - n->n + 1u;
+        for (j = 0; j < cnt; j++) {
+            note_t nt = m;
+            int32_t d = kind == 0u ? (int32_t)(j % 2u) : SEQ[kind][j & 3u];
+            nt.pitch = (uint8_t)degree_move(m.pitch, d);
+            nt.at = (uint16_t)(m.at + j * sp);
+            nt.gate = (uint8_t)(j + 1u == cnt && kind ? (end > nt.at ? end - nt.at : 2u) : sp * 3u / 4u);
+            if (j) nt.flags &= (uint8_t)~(N_SLIDE | N_ACCENT);
+            o.nt[o.n++] = nt;
+        }
+    }
+#endif
+    for (j = 1; j < n->n && o.n < MAXN; j++) o.nt[o.n++] = n->nt[j];
+    *n = o;
+}
+
+/* ---- TRADE: every other EVERY bars, WITH's part instead of its own: its NOTES (on its own rhythm), its RHYTHM (with
+ * its own notes) or BOTH; KEEP: moved by octaves to its own register ---- */
+uint32_t trade_now(const struct ctx_s *c, const slot_t *s, uint32_t q)   /* 1: its turn to take */
+{
+    static const uint8_t EV[4] = {1, 2, 4, 8};
+    return q / (16u * EV[(uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1)) % 4u]) % 2u;
+}
+static uint32_t near_oct(uint32_t p, uint32_t ref)      /* p moved by octaves nearest ref */
+{
+    int32_t q = (int32_t)p;
+    while (q - (int32_t)ref > 6 && q >= 12) q -= 12;
+    while ((int32_t)ref - q > 6 && q <= 115) q += 12;
+    return (uint32_t)q;
+}
+static void trade(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), take = (uint32_t)KN(c, s, KIND_FX, 2) % 3u, keep = !KN(c, s, KIND_FX, 3), p, i;
+    uint32_t ref = n->n ? n->nt[0].pitch : c->last <= 127u ? c->last : 60u;
+    if (HX(x) == c->t || !trade_now(c, s, where(c))) return;
+    p = mod_heard(c, x, 0);
+    if (take == 0u) {                                   /* NOTES: theirs (the last they played), on its hits */
+        int32_t by;
+        if (!n->n) return;
+        if (p > 127u) p = mod_heard_note(c, x);
+        if (keep) p = near_oct(p, ref);
+        by = (int32_t)p - (int32_t)n->nt[0].pitch;
+        lift(n, by);
+        return;
+    }
+    if (p > 127u) { n->n = 0; return; }                 /* RHYTHM, BOTH: quiet where they are */
+    if (!n->n) { note_t nt = {0, 100u, 24u, 0, 0, 0, 0}; nt.pitch = (uint8_t)ref; n->nt[0] = nt; n->n = 1; }
+    if (take == 2u) {
+        n->n = 1;
+        n->nt[0].pitch = (uint8_t)(keep ? near_oct(p, ref) : p);
+        n->nt[0].vel = c->preview ? 100u : heard_vel[HX(x) % NHR];
+    }
+    for (i = 0; i < n->n; i++) if (!n->nt[i].vel) n->nt[i].vel = 100u;
+}
+
+/* ---- JACKPOT: every EVERY bars three reels spin (ODDS: how often each stops on something); for those bars: PITCH
+ * (CHERRY an octave up, BELL a fifth, BAR an octave down, SEVEN up an octave and a fifth), TIME (DOUBLE, HALF, RATCHET,
+ * LATE), FEEL (ACCENT, SWING, A BREAK, SHORT). Three alike: the jackpot, a fill. notes[0..2] the reels, [3] the
+ * bars they're for, [4] 0xA5 once spun ---- */
+uint32_t jackpot_block(const struct ctx_s *c, const slot_t *s, uint32_t q)
+{
+    static const uint8_t EV[4] = {1, 2, 4, 8};
+    return q / (16u * EV[(uint32_t)(c ? KN(c, s, KIND_FX, 0) : slot_live(s, KIND_FX, 0)) % 4u]);
+}
+static void jackpot(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t q = where(c), blk = jackpot_block(c, s, q), r0, r1, r2, i;
+    if (!c->preview && (s->notes[4] != 0xA5u || s->notes[3] != (uint8_t)blk)) {   /* a new spin */
+        uint32_t odds = (uint32_t)KN(c, s, KIND_FX, 1);
+        for (i = 0; i < 3u; i++) s->notes[i] = (uint8_t)(chance(odds) ? 1u + rnd() % 4u : 0u);
+        s->notes[3] = (uint8_t)blk; s->notes[4] = 0xA5u;
+    }
+    if (s->notes[4] != 0xA5u) return;
+    r0 = s->notes[0] % 5u; r1 = s->notes[1] % 5u; r2 = s->notes[2] % 5u;
+    if (r0 && r0 == r1 && r1 == r2) {                   /* the jackpot: ratchets, rising, loud */
+        if (!n->n) return;
+        ratchet(n, 4u);
+        lift(n, (int32_t)(q % 16u) / 2);
+        for (i = 0; i < n->n; i++) { n->nt[i].flags |= N_ACCENT; n->nt[i].vel = (uint8_t)(n->nt[i].vel > 107u ? 127u : n->nt[i].vel + 20u); }
+        return;
+    }
+    if (r2 == 3u || (r1 == 2u && q % 2u)) { n->n = 0; return; }   /* A BREAK; HALF: every other step */
+    if (!n->n) return;
+    if (r1 == 1u) {                                     /* DOUBLE */
+        uint32_t m = n->n;
+        for (i = 0; i < m && n->n < MAXN; i++) { note_t nt = n->nt[i]; nt.at = (uint16_t)(nt.at + 24u); if (nt.gate > 18u) nt.gate = 18u; nt.flags &= (uint8_t)~N_SLIDE; n->nt[n->n++] = nt; }
+    } else if (r1 == 3u) ratchet(n, 4u);
+    else if (r1 == 4u) for (i = 0; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[i].at + 24u);   /* LATE */
+    if (r0) lift(n, r0 == 1u ? 12 : r0 == 2u ? 7 : r0 == 3u ? -12 : 19);
+    for (i = 0; i < n->n; i++) {
+        if (r2 == 1u) { n->nt[i].flags |= N_ACCENT; n->nt[i].vel = (uint8_t)(n->nt[i].vel > 107u ? 127u : n->nt[i].vel + 20u); }
+        if (r2 == 2u && q % 2u) n->nt[i].at = (uint16_t)(n->nt[i].at + 12u);   /* SWING */
+        if (r2 == 4u) n->nt[i].gate = 6u;                /* SHORT */
+    }
+}
+
+void fx_fun(ctx_t *c, slot_t *s, notes_t *n)
+{
+    switch (s->type) {
+    case F_BUILD: build(c, s, n); break;
+    case F_BIRDS: birds(c, s, n); break;
+    case F_ORNAMENT: ornament(c, s, n); break;
+    case F_TRADE: trade(c, s, n); break;
+    case F_JACKPOT: jackpot(c, s, n); break;
+    default: break;
+    }
+}
+
 int rh_fun(ctx_t *c, slot_t *s, rh_out_t *o)            /* 0: not one of these */
 {
     switch (s->type) {

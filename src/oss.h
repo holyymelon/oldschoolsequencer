@@ -271,6 +271,7 @@ enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
        F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY,
 #endif
        F_PEDAL, F_CCOUT,
+       F_BUILD, F_BIRDS, F_ORNAMENT, F_TRADE, F_JACKPOT,
        F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
@@ -379,6 +380,10 @@ uint32_t tune_note(uint32_t tn, uint32_t j, int32_t *deg, int32_t *alt);   /* it
 uint32_t tune_pitch(uint32_t tn, int32_t deg, int32_t alt, uint32_t from, uint32_t own);
 int tunes_write(uint32_t t, slot_t *s);                 /* main loop: TUNES as t's steps (SEL + EDIT); 0 not one */
 uint32_t seq_hits(uint32_t t);                          /* (the screens) the hits a track has played since PLAY */
+uint32_t build_phase(const struct ctx_s *c, const slot_t *s, uint32_t q, uint32_t *in, uint32_t *gap);   /* BUILD at step q: 0-99 */
+uint32_t trade_now(const struct ctx_s *c, const slot_t *s, uint32_t q);   /* TRADE at step q: 1, taking */
+uint32_t jackpot_block(const struct ctx_s *c, const slot_t *s, uint32_t q);   /* JACKPOT: the spin step q is in */
+uint32_t seq_where(uint32_t t);                         /* (the screens) steps since PLAY, on a track */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
 int chords_four(const slot_t *s);                       /* CHORDS: a fourth note in its chord (SEVENTHS, ADD 9, TONES SEVENTHS) */
 #define ST_ACCENT 1u

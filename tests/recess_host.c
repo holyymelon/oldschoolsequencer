@@ -551,7 +551,7 @@ int main(int argc, char **argv)
     CHECK(rcs.pdepth == 100u, "PUMP kept with the set");
 
     /* 19. the modules RECESS keeps (no CHORDS, no SCALE...) and its own; partners are lanes */
-    CHECK(npick(KIND_RH) == 33u && npick(KIND_PI) == 7u && npick(KIND_FX) == 37u, "the pickers: 32 rhythm, 6 pitch, 36 FX (%u %u %u)",
+    CHECK(npick(KIND_RH) == 33u && npick(KIND_PI) == 7u && npick(KIND_FX) == 41u, "the pickers: 32 rhythm, 6 pitch, 40 FX (%u %u %u)",
           npick(KIND_RH) - 1u, npick(KIND_PI) - 1u, npick(KIND_FX) - 1u);
     {
         uint32_t k, bad = 0;
@@ -1417,6 +1417,18 @@ int main(int argc, char **argv)
             CHECK(slot_get(ms, KIND_RH, 11) == 20 && slot_get(ms, KIND_RH, 4) == 19 && slot_get(ms, KIND_RH, 5) == 5,
                   "MORSE on a lane: its letters 1 and 8 kept (%d %d)", slot_get(ms, KIND_RH, 4), slot_get(ms, KIND_RH, 11));
             slot_type(LN(0), KIND_RH, 0, R_STEPS); slot_type(LN(1), KIND_RH, 0, R_STEPS); slot_type(LN(2), KIND_RH, 0, R_STEPS);
+        }
+        {                                               /* ORNAMENT FLAM on lane 1: each hit two (a grace before); BIRDS: none here */
+            uint32_t h0, plain, flam, bd = 0, q;
+            btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); plain = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
+            slot_add(LN(0), KIND_FX); slot_type(LN(0), KIND_FX, 0, F_ORNAMENT);
+            slot_set(slot_of(LN(0), KIND_FX, 0), KIND_FX, 3, 100);
+            btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); flam = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
+            CHECK(plain >= 3u && flam >= plain * 2u - 1u && flam <= plain * 2u + 2u, "ORNAMENT FLAM on lane 1: a grace with each hit (%u, then %u)", plain, flam);
+            slot_type(LN(0), KIND_FX, 0, 0);
+            for (q = 0; q < npick(KIND_FX); q++) bd += mod_at(KIND_FX, q) == F_BIRDS;
+            CHECK(!bd && mod_at(KIND_FX, mod_pos(KIND_FX, F_BUILD)) == F_BUILD && mod_at(KIND_FX, mod_pos(KIND_FX, F_JACKPOT)) == F_JACKPOT &&
+                  mod_at(KIND_FX, mod_pos(KIND_FX, F_TRADE)) == F_TRADE, "the FX pickers: BUILD, JACKPOT, TRADE, ORNAMENT; not BIRDS");
         }
         CHECK(mod_at(KIND_RH, mod_pos(KIND_RH, R_THRESHOLD)) == R_THRESHOLD && mod_at(KIND_RH, mod_pos(KIND_RH, R_QUASI)) == R_QUASI &&
               mod_at(KIND_PI, mod_pos(KIND_PI, P_MODULATOR)) == P_MODULATOR && mod_at(KIND_FX, mod_pos(KIND_FX, F_PEDAL)) == F_PEDAL &&

@@ -1657,8 +1657,10 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     enc(HB_ENC_KNOB1, 1);
     CHECK(gen.free[3] == FREE_SKIP && stack_used(3, KIND_RH) >= 2 && stack_used(3, KIND_PI) >= 2, "FREE SKIP: its stacks filled in the style");
     btn(HB_BTN_PLAY);
-    n = pass_kinds(3, kinds, notes);
-    for (st = 0, k = 0; st < 16; st++) k += kinds[st] && notes[st] != 60;
+    for (quiet = 0, k = 0; quiet < 4u && !k; quiet++) {   /* (a TURING may sit a bar out: a few bars) */
+        n = pass_kinds(3, kinds, notes);
+        for (st = 0; st < 16; st++) k += kinds[st] && notes[st] != 60;
+    }
     CHECK(k > 0, "and its steps sit out: other notes play (%u)", k);
     btn(HB_BTN_PLAY);
     enc(HB_ENC_KNOB1, 1);
@@ -5032,6 +5034,123 @@ static void fun_pitch_test(void)
     set = set0;
 }
 
+/* ---- the fifth lot, FX: BUILD, BIRDS, ORNAMENT, TRADE, JACKPOT (track 8: C4 on every step, or every beat) ---- */
+static void fun_fx8(uint32_t fx, uint32_t every)        /* track 8: STEPS, C4 every so many steps, fx */
+{
+    uint32_t k;
+    t8(R_STEPS, P_STEPS, fx);
+    for (k = 0; k < MAXSTEP; k++) tracks[7].note[k] = k % every ? REST : 60;
+    tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+}
+static void fun_fx_test(void)
+{
+    struct oss_set set0 = set;
+    uint8_t mute0[NTRACK];
+    slot_t *f;
+    uint32_t i, k, n, st, bad, p, cnt[4], hi[4], q12[4];
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    set.walk = 0; set.key_root = 0; set.mood = 1; set.ntracks = NTRACK; set.swing = 0;
+    for (k = 0; k < NTRACK; k++) { mute0[k] = tracks[k].mute; tracks[k].mute = 1; }
+
+    /* BUILD: every 4 bars, the last 2 a riser: more notes, higher; the last beat quiet */
+    fun_fx8(F_BUILD, 1);
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 0, 0);
+    for (i = 0; i < 4u; i++) cnt[i] = hi[i] = q12[i] = 0;
+    for (i = 0; i < 4u; i++) {
+        listen_at(7, i > 0u);
+        p = (next_pass - 1u) % 4u;
+        for (st = 0; st < 16u; st++) { cnt[p] += hs[st].n; for (k = 0; k < hs[st].n; k++) if (hs[st].p[k] > hi[p]) hi[p] = hs[st].p[k]; if (st >= 12u) q12[p] += hs[st].n; }
+    }
+    CHECK(cnt[0] == 16u && cnt[1] == 16u && hi[0] == 60u && cnt[2] > 20u && cnt[3] > 48u && q12[3] == 0u && hi[3] >= 70u,
+          "BUILD: two bars plain (%u %u), the riser (%u then %u notes, up to %u), the last beat quiet (%u)", cnt[0], cnt[1], cnt[2], cnt[3], hi[3], q12[3]);
+    btn(HB_BTN_PLAY);
+
+    /* BIRDS: CHIRP, 4 notes, an octave up: each beat four rising from C5 */
+    fun_fx8(F_BIRDS, 4);
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 4); slot_set(f, KIND_FX, 2, 1); slot_set(f, KIND_FX, 3, 100);
+    listen(7);
+    for (st = 0, bad = 0; st < 16u; st += 4u) bad += !(hs[st].n == 4u && hs[st].p[0] == 72u && hs[st].p[1] == 74u && hs[st].p[3] == 77u);
+    CHECK(!bad, "BIRDS CHIRP: each beat C5 D5 E5 F5, quick (%u wrong; %u notes, %u %u)", bad, hs[0].n, hs[0].p[0], hs[0].p[3]);
+    slot_set(f, KIND_FX, 0, 4); listen(7);
+    CHECK(hs[0].n == 2u && hs[0].p[0] == 76u && hs[0].p[1] == 72u, "BIRDS CUCKOO: a third, falling (%u %u)", hs[0].p[0], hs[0].p[1]);
+    btn(HB_BTN_PLAY);
+
+    /* ORNAMENT: a long note trilled (C D C D...), a mordent C D C */
+    fun_fx8(F_ORNAMENT, 4);
+    for (k = 0; k < 16u; k++) tracks[7].gate[k] = 32;   /* (two steps long) */
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 3, 100);
+    listen(7);
+    CHECK(hs[0].n == 8u && hs[0].p[0] == 60u && hs[0].p[1] == 62u && hs[0].p[6] == 60u && hs[0].p[7] == 62u, "ORNAMENT TRILL: C D, all its length (%u notes)", hs[0].n);
+    slot_set(f, KIND_FX, 0, 1); listen(7);
+    CHECK(hs[4].n == 3u && hs[4].p[0] == 60u && hs[4].p[1] == 62u && hs[4].p[2] == 60u, "ORNAMENT MORDENT: C D C (%u)", hs[4].n);
+    slot_set(f, KIND_FX, 1, 3); listen(7);          /* LONGER THAN A BEAT: none */
+    CHECK(hs[0].n == 1u, "ORNAMENT: only longer notes (%u)", hs[0].n);
+    btn(HB_BTN_PLAY);
+
+    /* TRADE: track 8 (C4 every step) and track 7 (C5 every beat), every other bar track 7's part */
+    fun_fx8(F_TRADE, 1);
+    clear_track(6);
+    slot_add(6, KIND_RH); slot_type(6, KIND_RH, 0, R_STEPS); slot_add(6, KIND_PI); slot_type(6, KIND_PI, 0, P_STEPS);
+    for (k = 0; k < 16u; k++) tracks[6].note[k] = k % 4u ? REST : 72;
+    tracks[6].dest = DEST_VOICE; tracks[6].mute = 0;
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 0, 6); slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 2, 2); slot_set(f, KIND_FX, 3, 1);   /* BOTH, THEIRS */
+    for (i = 0, n = 0, k = 0; i < 2u; i++) {
+        uint32_t m;
+        listen_at(7, i > 0u);
+        m = hits_mask();
+        if (m == 0xFFFFu && hs[1].p[0] == 60u) n++;
+        if (m == 0x1111u && hs[0].p[0] == 72u) k++;
+    }
+    CHECK(n == 1u && k == 1u, "TRADE BOTH: a bar its own, a bar track 7's (%u %u)", n, k);
+    slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 3, 0);   /* NOTES, KEEP: its rhythm, their note, in its register */
+    for (i = 0, n = 0; i < 2u; i++) { listen_at(7, i > 0u); if (hits_mask() == 0xFFFFu && hs[1].p[0] == 60u && hs[0].p[0] == 60u) n++; }
+    CHECK(n == 2u, "TRADE NOTES, KEEP: every step still, C5 moved down to C4 (%u)", n);
+    clear_track(6); tracks[6].mute = 1;
+    btn(HB_BTN_PLAY);
+
+    /* JACKPOT: its reels as set: CHERRY (an octave up); HALF; three BARS, the jackpot; ODDS 0: blanks */
+    fun_fx8(F_JACKPOT, 1);
+    f = &tracks[7].fx[0];
+    slot_set(f, KIND_FX, 0, 3);                         /* 8 bars a spin */
+    f->notes[0] = 1; f->notes[1] = 0; f->notes[2] = 0; f->notes[3] = 0; f->notes[4] = 0xA5;
+    listen(7);
+    CHECK(hits_mask() == 0xFFFFu && hs[3].p[0] == 72u, "JACKPOT CHERRY: an octave up (%u)", hs[3].p[0]);
+    f->notes[0] = 0; f->notes[1] = 2;
+    listen(7);
+    CHECK(hits_mask() == 0x5555u, "JACKPOT HALF: every other step (%04x)", hits_mask());
+    f->notes[0] = f->notes[1] = f->notes[2] = 3;
+    listen(7);
+    for (st = 0, n = 0; st < 16u; st++) n += hs[st].n;
+    CHECK(n == 64u, "JACKPOT, three BARS: the jackpot, four a step (%u)", n);
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 0);   /* a spin a bar, never a symbol */
+    listen_at(7, 1); listen_at(7, 1);
+    CHECK(!f->notes[0] && !f->notes[1] && !f->notes[2] && hits_mask() == 0xFFFFu && hs[0].p[0] == 60u, "JACKPOT ODDS 0: all blanks, as it was");
+    btn(HB_BTN_PLAY);
+
+    {   /* their screens */
+        static const uint8_t TY[5] = {F_BUILD, F_BIRDS, F_ORNAMENT, F_TRADE, F_JACKPOT};
+        static const char *const NM[5] = {"build", "birds", "ornament", "trade", "jackpot"};
+        for (i = 0; i < 5u; i++) {
+            char nm[32];
+            fun_fx8(TY[i], 2);
+            if (TY[i] == F_BUILD) slot_set(&tracks[7].fx[0], KIND_FX, 0, 0);
+            if (TY[i] == F_JACKPOT) { slot_set(&tracks[7].fx[0], KIND_FX, 0, 0); slot_set(&tracks[7].fx[0], KIND_FX, 1, 100); }
+            choose(7); btn(HB_BTN_FX);
+            btn(HB_BTN_PLAY); run_ms(TY[i] == F_BUILD ? 13000 : 1700, 0);
+            sprintf(nm, "fx-%s", NM[i]); shot(nm);
+            btn(HB_BTN_PLAY); home();
+        }
+    }
+    clear_track(7);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute0[k];
+    set = set0;
+}
+
 /* ---- HELP: SEL + GLO, the screen in full; PRESETS scrolls; a button closes it and does nothing else ---- */
 static void help_test(void)
 {
@@ -5646,7 +5765,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (!strchr(getenv("OSS_FUN"), 'p')) fun_rhythm_test(); fun_pitch_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
@@ -5773,6 +5892,7 @@ int main(int argc, char **argv)
     help_test();
     fun_rhythm_test();
     fun_pitch_test();
+    fun_fx_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");

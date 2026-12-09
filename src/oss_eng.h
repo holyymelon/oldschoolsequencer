@@ -56,6 +56,7 @@ uint32_t pi_run(ctx_t *c, slot_t *s);                   /* REST: none */
 int rh_fun(ctx_t *c, slot_t *s, rh_out_t *o);            /* the fifth lot (oss_fun.c): 0, not one of them */
 uint32_t pi_fun(ctx_t *c, slot_t *s);                   /* (REST: not one of them) */
 uint32_t pi_fun_base(const slot_t *s);
+void fx_fun(ctx_t *c, slot_t *s, notes_t *n);
 uint32_t pi_base(const slot_t *s);                      /* the note ADD and PICK measure from */
 void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n);
 int fx_on_rests(uint32_t type);                         /* it can add a note where there is none */

@@ -231,14 +231,15 @@ static const uint8_t RH_ORDER[] = {R_NONE, R_STEPS,
     R_SNAKE, R_BLOCKS, R_RALLY,  R_BREED, R_SPROUT, R_WANDER, R_STYLE};
 static const uint8_t PI_ORDER[] = {P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_MODULATOR, P_FOLLOW};
 static const uint8_t FX_ORDER[] = {F_NONE,
-    F_CHANCE, F_SHIFT, F_MUTATE, F_CLIMB, F_MIRROR, F_PEDAL,  F_RULES, F_ERODE, F_FORM,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
-    F_RATCHET, F_ECHO, F_GRACE, F_STRUM, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
+    F_CHANCE, F_SHIFT, F_MUTATE, F_CLIMB, F_MIRROR, F_PEDAL,  F_RULES, F_ERODE, F_FORM, F_BUILD, F_JACKPOT,
+    F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
+    F_RATCHET, F_ECHO, F_GRACE, F_ORNAMENT, F_STRUM, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET, F_TRADE,
     F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY,
     F_CCOUT};
 static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {11, "CHANCE"},
     {14, "FOLLOWING"}, {19, "GROWING"}, {23, "BOUNCING"}, {26, "GAMES"}, {29, "LIVING"}},
   PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {6, "FOLLOWING"}},
-  FX_GROUP[] = {{1, "NOTES"}, {7, "RULES"}, {10, "ORDER"}, {15, "MORE NOTES"}, {23, "FEEL"}, {31, "DRUMS"}, {36, "MIDI"}};
+  FX_GROUP[] = {{1, "NOTES"}, {7, "RULES"}, {12, "ORDER"}, {17, "MORE NOTES"}, {27, "FEEL"}, {35, "DRUMS"}, {40, "MIDI"}};
 #define NGROUP(kind) ((kind) == KIND_RH ? 8u : (kind) == KIND_PI ? 3u : 7u)
 #else
 static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
@@ -251,13 +252,13 @@ static const uint8_t PI_ORDER[P_NTYPES] = {P_NONE, P_STEPS,
     P_SHEPARD, P_TENSION, P_GRAVITY, P_OVERTONE, P_TWELVE};
 static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
     F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_KEYED, F_PEDAL,  F_RULES, F_ERODE, F_FORM,
-    F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
-    F_RATCHET, F_ECHO, F_ARP, F_GRACE, F_STRUM, F_CONNECT, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
+    F_BUILD, F_JACKPOT,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
+    F_RATCHET, F_ECHO, F_ARP, F_GRACE, F_ORNAMENT, F_STRUM, F_CONNECT, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET, F_TRADE, F_BIRDS,
     F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_CCOUT};
 static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {11, "CHANCE"},
     {14, "FOLLOWING"}, {19, "GROWING"}, {23, "BOUNCING"}, {26, "GAMES"}},
   PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {8, "FOLLOWING"}, {14, "CHORDS"}, {18, "GROWING"}, {23, "FOUND"}, {26, "SHAPES"}},
-  FX_GROUP[] = {{1, "NOTES"}, {11, "RULES"}, {14, "ORDER"}, {19, "MORE NOTES"}, {29, "FEEL"}, {37, "MIDI"}};
+  FX_GROUP[] = {{1, "NOTES"}, {11, "RULES"}, {16, "ORDER"}, {21, "MORE NOTES"}, {34, "FEEL"}, {42, "MIDI"}};
 _Static_assert(sizeof RH_ORDER == R_NTYPES && sizeof PI_ORDER == P_NTYPES && sizeof FX_ORDER == F_NTYPES, "a picker misses a type");
 #define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 7u : 6u)
 #endif
@@ -332,6 +333,20 @@ static const char *const NUMBER_NAME[NDIGITS] = {"PI", "E", "GOLDEN", "ROOT 2", 
 static const char *const DLOOP_NAME[8] = {"ALL", "4", "6", "8", "12", "16", "24", "32"};
 static const char *const TFORM_NAME[4] = {"AS IT IS", "BACKWARDS", "UPSIDE DOWN", "BOTH"};
 static const char *const TNOTES_NAME[2] = {"THE KEY", "ITS OWN"};
+static const char *const BEVERY_NAME[4] = {"4 BARS", "8 BARS", "16 BARS", "32 BARS"};
+static const char *const BGAP_NAME[4] = {"NONE", "1 BEAT", "2 BEATS", "1 BAR"};
+static const char *const CALL_NAME[7] = {"CHIRP", "FALL", "TRILL", "WARBLE", "CUCKOO", "ANSWER", "DAWN"};
+static const char *const OSPEED_NAME[3] = {"32NDS", "TRIPLETS", "64THS"};
+#ifdef RECESS
+static const char *const ORN_NAME[5] = {"FLAM", "DRAG", "RUFF", "ROLL", "RANDOM"};
+static const char *const OON_NAME[2] = {"EVERY HIT", "ACCENTS"};
+#else
+static const char *const ORN_NAME[5] = {"TRILL", "MORDENT", "LOWER", "TURN", "RANDOM"};
+static const char *const OON_NAME[4] = {"ANY", "A 16TH", "AN 8TH", "A BEAT"};
+#endif
+static const char *const TEVERY_NAME[4] = {"1 BAR", "2 BARS", "4 BARS", "8 BARS"};
+static const char *const TAKE_NAME[3] = {"NOTES", "RHYTHM", "BOTH"};
+static const char *const TREG_NAME[2] = {"KEEP", "THEIRS"};
 static const char *const MNOTES_NAME[3] = {"THE KEY", "THE CHORD", "ALL 12"};
 static const char *const ORDER_NAME[5] = {"UP", "DOWN", "UP DOWN", "RANDOM", "WALK"};
 static const char *const OROOT_NAME[14] = {"THE KEY", "THE CHORD", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -642,6 +657,27 @@ const mod_info_t FX_INFO[F_NTYPES] = {
       K("STEP 5", 0, 127, 64, F_NUM), K("STEP 6", 0, 127, 64, F_NUM), K("STEP 7", 0, 127, 64, F_NUM), K("STEP 8", 0, 127, 64, F_NUM),
       K("STEP 9", 0, 127, 64, F_NUM), K("STEP 10", 0, 127, 64, F_NUM), K("STEP 11", 0, 127, 64, F_NUM), K("STEP 12", 0, 127, 64, F_NUM),
       K("STEP 13", 0, 127, 64, F_NUM), K("STEP 14", 0, 127, 64, F_NUM), K("STEP 15", 0, 127, 64, F_NUM), K("STEP 16", 0, 127, 64, F_NUM))},
+    {"BUILD", "EVERY SO MANY BARS A RISER, ITS LAST LENGTH BARS: THE NOTES RATCHET (1, 2, 4, 8 A STEP), CLIMB RISE SEMITONES, "
+              "LOUDER, THE FILTER OPENING; THEN GAP QUIET, AND THE DROP. EVERY TRACK'S BUILD COUNTS THE SAME BARS", 4,
+     KP(KL("EVERY", 3, 1, BEVERY_NAME), K("LENGTH", 1, 8, 2, F_NUM), K("RISE", 0, 24, 12, F_NUM), KL("GAP", 3, 1, BGAP_NAME))},
+    {"BIRDS", "EACH NOTE (CHANCE OF THEM) A BIRD'S CALL, HIGH UP: QUICK NOTES IN THE KEY, CHIRPING UP, FALLING, TRILLING, "
+              "WARBLING, A CUCKOO'S THIRD, TWO BIRDS ANSWERING; DAWN: ALL OF THEM", 4,
+     KP(KL("CALL", 6, 6, CALL_NAME), K("NOTES", 2, 8, 4, F_NUM), K("HIGH", 0, 3, 2, F_NUM), K("CHANCE", 0, 100, 60, F_PCT))},
+#ifdef RECESS
+    {"ORNAMENT", "THE DRUMMER'S ORNAMENTS: A FLAM (A SOFT GRACE JUST BEFORE), A DRAG (TWO), A RUFF (THREE), A ROLL ACROSS THE STEP; "
+                 "ON EVERY HIT OR THE ACCENTS, CHANCE OF THEM", 4,
+     KP(KL("KIND", 4, 0, ORN_NAME), KL("ON", 1, 0, OON_NAME), KL("SPEED", 2, 0, OSPEED_NAME), K("CHANCE", 0, 100, 50, F_PCT))},
+#else
+    {"ORNAMENT", "A NOTE AT LEAST SO LONG ORNAMENTED: A TRILL WITH THE NOTE ABOVE (ALL ITS LENGTH), A MORDENT (UP AND BACK), A "
+                 "LOWER ONE, A TURN (ABOVE, IT, BELOW, IT); IN THE KEY, CHANCE OF THEM", 4,
+     KP(KL("KIND", 4, 0, ORN_NAME), KL("AT LEAST", 3, 0, OON_NAME), KL("SPEED", 2, 0, OSPEED_NAME), K("CHANCE", 0, 100, 50, F_PCT))},
+#endif
+    {"TRADE", "EVERY OTHER SO MANY BARS IT PLAYS ANOTHER'S PART: ITS NOTES (ON ITS OWN RHYTHM), ITS RHYTHM (WITH ITS OWN NOTES), "
+              "OR BOTH; KEEP: MOVED BY OCTAVES TO ITS OWN RANGE. TWO TRADING WITH EACH OTHER: A SWAP", 4,
+     KP(KTRK, KL("EVERY", 3, 1, TEVERY_NAME), KL("TAKE", 2, 2, TAKE_NAME), KL("REGISTER", 1, 0, TREG_NAME))},
+    {"JACKPOT", "EVERY SO MANY BARS THREE REELS SPIN: PITCH (AN OCTAVE UP OR DOWN, A FIFTH), TIME (DOUBLE, HALF, RATCHET, LATE), "
+                "FEEL (ACCENTS, SWING, A BREAK, SHORT), FOR THOSE BARS; BLANKS BY ODDS. THREE ALIKE: THE JACKPOT, A FILL", 2,
+     KP(KL("EVERY", 3, 1, TEVERY_NAME), K("ODDS", 0, 100, 50, F_PCT))},
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -1184,9 +1220,11 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
 /* ---- FX ---- */
 #ifdef RECESS
 int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_REPEAT || type == F_HOCKET
-                                        || type == F_FILL || type == F_RECALL || type == F_PREY || type == F_FLOCK || type == F_TERRITORY; }
+                                        || type == F_FILL || type == F_RECALL || type == F_PREY || type == F_FLOCK || type == F_TERRITORY
+                                        || type == F_TRADE; }
 #else
-int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_ARP || type == F_REPEAT || type == F_HOCKET; }
+int fx_on_rests(uint32_t type) { return type == F_MUTATE || type == F_CONNECT || type == F_MERGE || type == F_GHOSTS || type == F_FORM || type == F_ARP || type == F_REPEAT || type == F_HOCKET
+                                        || type == F_TRADE; }
 #endif
 int fx_is_order(uint32_t type) { return type == F_PATH || type == F_ROTATE || type == F_SHUFFLE || type == F_XY; }
 

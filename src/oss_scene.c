@@ -147,7 +147,7 @@ static void oracle_draw(void)
         put(p, tracks[t].mute ? " RESTS" : " PLAYS AGAIN");
     } else if (deck == 2u && r < 45u) {                 /* an FX slot: a new one */
         uint32_t k = ornd() % NFX, ty = 1u + ornd() % (F_NTYPES - 1u);
-        if (ty == F_FORM || ty == F_RULES || ty == F_CCOUT) ty = F_ECHO;
+        if (ty == F_FORM || ty == F_RULES || ty == F_CCOUT || ty == F_TRADE || ty == F_BIRDS) ty = F_ECHO;
         slot_type(t, KIND_FX, k, ty);
         if (!tracks[t].fx[k].when) tracks[t].fx[k].when = W_ON;
         put(put(p, " GETS "), slot_info(KIND_FX, ty)->name);

@@ -353,7 +353,7 @@ int slot_dice(uint32_t t, uint32_t kind, uint32_t i)
         for (tries = 0; tries < 32u && n > 1u; tries++) {
             ty = mod_at(kind, 1u + urnd() % (n - 1u));
             if (!(kind == KIND_RH && (ty == R_STEPS || ty == R_THRESHOLD)) && !(kind == KIND_PI && (ty == P_STEPS || ty == P_LISTEN ||
-                ty == P_TWELVE || ty == P_MODULATOR)) && !(kind == KIND_FX && ty == F_CCOUT)) break;   /* (THRESHOLD, MODULATOR:
+                ty == P_TWELVE || ty == P_MODULATOR)) && !(kind == KIND_FX && (ty == F_CCOUT || ty == F_TRADE))) break;   /* (THRESHOLD, MODULATOR:
                                                          * a modulator to set up; CC OUT: MIDI; LISTEN, TWELVE: the KEY) */
         }
         if (!ty || slot_type(t, kind, i, ty) < 0) return -2;
@@ -1133,6 +1133,7 @@ float seq_sixteenth(void) { return base_len(); }
 float seq_since(void) { return running ? since : 0.0f; }
 uint32_t seq_pass(uint32_t t) { return pass_of[t % NSEQ]; }
 uint32_t seq_hits(uint32_t t) { return hits_of[t % NSEQ]; }
+uint32_t seq_where(uint32_t t) { return pass_of[t % NSEQ] * track_len(t % NSEQ) + stp[t % NSEQ]; }
 uint32_t seq_bar(void) { return eng_tick / 16u; }
 static float beat_ph;                                   /* HEARTBEAT: the tempo breathes, over 8 bars */
 static float breath(void)                               /* HEARTBEAT now: a sine (Bhaskara's), up to 8% either way */
