@@ -653,8 +653,71 @@ static const preset_t PRESETS[] = {
     {"CHIP KICK", E_CHIP, PK_CHIP, {CP_WAVE, CW_SQUARE, CP_ARP, 0, CP_SWEEP, 8, CP_FADE, 4, CP_RELEASE, 10, S_TUNE, 52, END}},
     {"CHIP SNARE", E_CHIP, PK_CHIP, {CP_WAVE, CW_NOISE, CP_ARP, 0, CP_FADE, 14, CP_RELEASE, 15, S_TUNE, 76, END}},
     {"CHIP HAT", E_CHIP, PK_CHIP, {CP_WAVE, CW_METAL, CP_ARP, 0, CP_FADE, 0, CP_RELEASE, 5, S_TUNE, 88, END}},
+    /* (later ones: a sound keeps its number) the newer styles' */
+    {"DUB CHORD", E_ANALOG, PK_KEYS, {A_WAVE2, 0, A_DETUNE2, 70, A_MIX, 55, A_CUTOFF, 45, A_RES, 35, A_FENV, 100, A_FD, 50, A_FS, 10,
+                                      A_AD, 60, A_AS, 30, A_AR, 50, A_L1RATE, 20, A_L1CUT, 25, S_CHORUS, 40, S_DELAY, 90, S_REVERB, 60, END}},
+    {"DUB STAB", E_FM, PK_KEYS, {F_ALGO, 3, F_OP + 2, 90, F_OP + 3, 60, F_OP + 6, 70, F_OP + 7, 40, F_OP + 10, 80, F_OP + 11, 50,
+                                 F_AD, 55, F_AS, 10, F_AR, 50, S_DELAY, 100, S_REVERB, 70, END}},
+    {"REESE", E_SWARM, PK_BASS, {A_WAVE1, 0, W_VOICES, 1, W_DETUNE, 40, W_WIDTH, 30, W_MOTION, 40, A_CUTOFF, 52, A_RES, 25, A_FENV, 64,
+                                 A_AD, 80, A_AS, 115, A_AR, 30, A_L1RATE, 25, A_L1CUT, 30, S_DRIVE, 30, END}},
+    {"HOUSE PIANO", E_FM, PK_KEYS, {F_ALGO, 3, F_TOUCH, 100, F_OP + 2, 120, F_OP + 3, 100, F_OP + 6, 90, F_OP + 7, 70, F_OP + 10, 110,
+                                    F_OP + 11, 90, F_OP + 12, 14, F_OP + 14, 60, F_OP + 15, 30, F_AD, 85, F_AS, 30, F_AR, 55, S_REVERB, 40, END}},
+    {"HOUSE ORGAN", E_FM, PK_KEYS, {F_ALGO, 7, F_OP + 2, 100, F_OP + 3, 127, F_OP + 4, 2, F_OP + 6, 100, F_OP + 7, 60, F_OP + 8, 4,
+                                    F_OP + 10, 70, F_OP + 11, 40, F_OP + 12, 8, F_OP + 14, 50, F_OP + 15, 30, F_AA, 2, F_AS, 110, F_AR, 25,
+                                    S_CHORUS, 40, S_REVERB, 35, END}},
+    {"LO-FI KEYS", E_FM, PK_KEYS, {F_ALGO, 3, F_TOUCH, 80, F_OP + 2, 105, F_OP + 3, 80, F_OP + 6, 55, F_OP + 7, 50, F_OP + 10, 95,
+                                   F_OP + 11, 70, F_OP + 12, 16, F_OP + 14, 20, F_OP + 15, 20, F_AD, 90, F_AS, 40, F_AR, 70,
+                                   S_DRIFT, 40, S_TAPE, 80, S_LOFI, 30, S_CHORUS, 40, END}},
+    {"DUSTY PAD", E_ANALOG, PK_PAD, {A_WAVE2, 0, A_DETUNE2, 74, A_MIX, 60, A_CUTOFF, 45, A_RES, 15, A_FENV, 70, A_FA, 80, A_FD, 90,
+                                     A_FS, 80, A_FR, 90, A_AA, 85, A_AD, 90, A_AS, 110, A_AR, 100, A_L1RATE, 25, A_L1CUT, 25,
+                                     S_DRIFT, 60, S_TAPE, 100, S_LOFI, 40, S_CHORUS, 40, S_REVERB, 80, END}},
+    {"SUB PLUCK", E_ANALOG, PK_BASS, {A_WAVE1, 3, A_MIX, 0, A_SUB, 50, A_CUTOFF, 70, A_AD, 55, A_AS, 40, A_AR, 20, END}},
+    {"ORGAN BASS", E_FM, PK_BASS, {F_ALGO, 7, F_OP + 2, 120, F_OP + 3, 127, F_OP + 4, 1, F_OP + 6, 80, F_OP + 7, 90, F_OP + 10, 0,
+                                   F_OP + 14, 0, F_AA, 0, F_AS, 120, F_AR, 15, END}},
+    {"RAVE STAB", E_SWARM, PK_KEYS, {A_WAVE1, 0, W_DETUNE, 85, W_WIDTH, 100, A_CUTOFF, 75, A_RES, 30, A_FENV, 100, A_FD, 50, A_FS, 20,
+                                     A_AD, 60, A_AS, 40, A_AR, 40, S_REVERB, 50, END}},
+    {"JUNGLE PAD", E_WAVE, PK_PAD, {T_TABLE, 2, T_POS, 50, T_OFFSET, 90, A_DETUNE2, 72, A_MIX, 50, A_CUTOFF, 92, A_AA, 80, A_AR, 105,
+                                    A_L2RATE, 12, A_L2SHAPE, 70, S_DELAY, 40, S_REVERB, 100, END}},
+    {"WARM BASS", E_ANALOG, PK_BASS, {A_WAVE2, 0, A_TUNE2, 52, A_MIX, 40, A_SUB, 70, A_CUTOFF, 38, A_RES, 15, A_FENV, 85, A_FD, 60,
+                                      A_FS, 30, A_AD, 80, A_AS, 100, A_AR, 25, S_DRIVE, 20, END}},
+    {"DUB SIREN", E_ANALOG, PK_LEAD, {A_WAVE1, 1, A_MIX, 0, A_CUTOFF, 90, A_L1RATE, 85, A_L1PITCH, 60, A_AS, 120, S_DELAY, 100,
+                                      S_REVERB, 60, END}},
+    {"HOOVER", E_SWARM, PK_LEAD, {A_WAVE1, 0, W_DETUNE, 110, W_WIDTH, 127, W_MOTION, 60, A_CUTOFF, 90, A_RES, 10, A_AA, 10, A_AS, 120,
+                                  A_AR, 40, A_L1RATE, 40, A_L1PITCH, 12, S_GLIDE, 60, S_CHORUS, 60, END}},
+    {"LOG DRUM", E_FM, PK_BASS, {F_ALGO, 0, F_FEEDBACK, 10, F_OP + 2, 120, F_OP + 3, 70, F_OP + 6, 70, F_OP + 7, 30, F_AD, 60, F_AS, 0,
+                                 F_AR, 40, END}},
+    {"VINYL", E_TEXTURE, PK_AMBIENT, {TX_COLOR, TC_DUST, TX_DENSITY, 80, TX_TONE, 60, TX_AIR, 0, TX_CHORD, TB_ONE, TX_RES, 0,
+                                      TX_WIDTH, 100, TX_MOTION, 30, TX_WANDER, 50, TX_GUSTS, 10, A_AA, 20, A_AS, 127, A_AR, 80, END}},
+    /* the newer tables' */
+    {"SYNC LEAD", E_WAVE, PK_LEAD, {T_TABLE, 8, T_POS, 20, T_OFFSET, 70, A_DETUNE2, 68, A_MIX, 40, A_CUTOFF, 100, A_FENV, 64, A_AD, 80,
+                                    A_AS, 100, A_L2RATE, 40, A_L2SHAPE, 90, S_GLIDE, 15, S_DELAY, 35, END}},
+    {"PWM STRINGS", E_WAVE, PK_PAD, {T_TABLE, 9, T_POS, 60, T_OFFSET, 80, A_DETUNE2, 74, A_MIX, 50, A_CUTOFF, 78, A_AA, 70, A_AR, 90,
+                                     A_L2RATE, 20, A_L2SHAPE, 60, S_CHORUS, 80, S_REVERB, 60, END}},
+    {"SAW PULSE", E_WAVE, PK_BASS, {T_TABLE, 9, T_POS, 70, A_SUB, 40, A_MIX, 0, A_CUTOFF, 55, A_RES, 40, A_FENV, 100, A_FD, 45,
+                                    A_AD, 60, A_AS, 80, A_AR, 20, END}},
+    {"BELL WAVE", E_WAVE, PK_KEYS, {T_TABLE, 10, T_POS, 90, T_OFFSET, 64, A_MIX, 0, A_CUTOFF, 110, A_AA, 0, A_AD, 85, A_AS, 0, A_AR, 85,
+                                    S_DELAY, 30, S_REVERB, 60, END}},
+    {"CLANG", E_WAVE, PK_KEYS, {T_TABLE, 11, T_POS, 100, T_OFFSET, 70, A_MIX, 30, A_CUTOFF, 100, A_AD, 60, A_AS, 0, A_AR, 50,
+                                S_REVERB, 40, END}},
+    {"NES LEAD", E_WAVE, PK_CHIP, {T_TABLE, 12, T_POS, 20, T_OFFSET, 64, A_MIX, 0, A_CUTOFF, 127, A_AD, 70, A_AS, 100, A_AR, 20,
+                                   A_L1RATE, 70, A_L1PITCH, 6, S_DELAY, 30, END}},
+    {"NES BASS", E_WAVE, PK_CHIP, {T_TABLE, 12, T_POS, 127, A_MIX, 0, A_CUTOFF, 127, A_AD, 60, A_AS, 110, A_AR, 10, END}},
+    {"GB WAVE", E_WAVE, PK_CHIP, {T_TABLE, 13, T_POS, 40, A_MIX, 0, A_CUTOFF, 127, A_AD, 70, A_AS, 90, A_AR, 30, S_DELAY, 30, END}},
+    {"CHIP CHORD", E_CHIP, PK_CHIP, {CP_WAVE, CW_P25, CP_ARP, 1, CP_SPEED, 2, CP_FADE, 60, CP_RELEASE, 40, S_DELAY, 30, END}},
+    /* made for the modulators: motion of their own, or room for a route */
+    {"WANDER PAD", E_SWARM, PK_AMBIENT, {A_WAVE1, 2, W_DETUNE, 50, W_WIDTH, 120, W_MOTION, 110, A_CUTOFF, 65, A_RES, 25, A_AA, 100,
+                                         A_AS, 120, A_AR, 115, A_L1RATE, 10, A_L1CUT, 40, S_DRIFT, 80, S_REVERB, 100, END}},
+    {"PLUCKED", E_RESON, PK_KEYS, {R_MODEL, RM_STRING, R_EXCITER, RX_PLUCK, R_DECAY, 70, R_BRIGHT, 70, R_DAMP, 50, R_HARD, 70, R_POS, 30,
+                                   A_AR, 60, S_DELAY, 50, S_REVERB, 40, END}},
+    {"GLASS RAIN", E_RESON, PK_AMBIENT, {R_MODEL, RM_GLASS, R_DECAY, 100, R_BRIGHT, 90, R_HARD, 95, R_WIDTH, 120, A_AR, 110,
+                                         S_LEVEL, 70, S_DELAY, 60, S_REVERB, 90, END}},
+    {"TUBE FLUTE", E_RESON, PK_LEAD, {R_MODEL, RM_TUBE, R_EXCITER, RX_BREATH, R_DECAY, 80, R_BRIGHT, 50, R_NOISE, 40, A_AA, 40,
+                                      A_AS, 110, A_AR, 50, A_L1RATE, 60, A_L1PITCH, 10, S_REVERB, 60, END}},
+    {"HAND DRUM", E_RESON, PK_KEYS, {R_MODEL, RM_MEMBRANE, R_EXCITER, RX_MALLET, R_DECAY, 60, R_BRIGHT, 40, R_HARD, 60, A_AR, 50,
+                                     S_REVERB, 30, END}},
 };
 #define NPRESET (sizeof PRESETS / sizeof PRESETS[0])
+typedef char npreset_fits[NPRESET <= NPRESET_MAX ? 1 : -1];   /* (S_PRESET's room: 63 + 16) */
 uint32_t sound_kind(uint32_t i) { return PRESETS[i % NPRESET].kind; }
 #ifdef RECESS
 #define NO_KIND PK_N
@@ -682,7 +745,7 @@ uint32_t sound_npresets(void)
     for (i = 0; i < NPRESET; i++) n += PRESETS[i].kind != NO_KIND;
     return n;
 }
-uint32_t sound_valid(uint32_t pv) { return pv >= 1u && pv <= NPRESET && PRESETS[pv - 1u].kind != NO_KIND; }   /* (a PRESET: in
+uint32_t sound_valid(uint32_t pv) { return preset_idx(pv) < NPRESET && PRESETS[preset_idx(pv)].kind != NO_KIND; }   /* (a PRESET: in
                                                          * PRESETS' order: OLDSCHOOL's drums not) */
 const char *sound_preset_name(uint32_t i) { return PRESETS[i % NPRESET].name; }
 
@@ -694,7 +757,7 @@ void sound_preset(uint8_t *snd, uint32_t i)
     snd[S_GRAINS] = 0;
     sound_engine(snd, p->engine);
     for (k = 0; k + 1u < sizeof p->set && p->set[k]; k += 2u) if (p->set[k] < NS) snd[p->set[k]] = p->set[k + 1u];
-    snd[S_PRESET] = (uint8_t)(i % NPRESET + 1u);
+    snd[S_PRESET] = (uint8_t)preset_code(i % NPRESET);
 }
 
 uint32_t sound_preset_of(const char *name)

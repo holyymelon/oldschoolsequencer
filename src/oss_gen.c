@@ -231,10 +231,10 @@ static int build_new(uint32_t part, uint32_t style)
     if (style < GS_DUBTECHNO) return 0;
     switch (part) {
     case PART_BASS:
-        if (style == GS_DUBTECHNO) { sound("SUB", 0, 0); sends(25, 20, 0); s = euclid(rr(2, 4), 16, 2); }
-        else if (style == GS_HOUSE) { sound("FM BASS", "BASS", 0); sends(5, 10, 0); s = rn(2) ? euclid(4, 16, 2) : breaks(1, style); }
-        else if (style == GS_BREAKS) { sound(jungle ? "SUB" : "FM BASS", "WOBBLE", 0); sends(10, 15, 0); s = breaks(1, style); }
-        else { sound("BASS", "SUB", 0); sends(5, 20, 0); s = breaks(1, style); }
+        if (style == GS_DUBTECHNO) { sound("SUB", "WARM BASS", 0); sends(25, 20, 0); s = euclid(rr(2, 4), 16, 2); }
+        else if (style == GS_HOUSE) { sound("ORGAN BASS", "FM BASS", "SUB PLUCK"); sends(5, 10, 0); s = rn(2) ? euclid(4, 16, 2) : breaks(1, style); }
+        else if (style == GS_BREAKS) { sound(jungle ? "REESE" : "WARM BASS", jungle ? "SUB" : "FM BASS", 0); sends(10, 15, 0); s = breaks(1, style); }
+        else { sound("SUB PLUCK", "WARM BASS", 0); sends(5, 20, 0); s = breaks(1, style); }
         if (jungle) feel(s, XR_LENGTH, 7);              /* (jungle: long, rolling) */
         s = put(KIND_PI, P_BASSIST);
         kn(s, KIND_PI, 0, style == GS_HOUSE ? (rn(2) ? 2 : 1) : style == GS_LOFI ? (cx(40) ? 3 : 1) : 0);
@@ -242,10 +242,10 @@ static int build_new(uint32_t part, uint32_t style)
         if (style == GS_LOFI) put(KIND_FX, F_HUMAN);
         return 1;
     case PART_STAB:
-        if (style == GS_DUBTECHNO) { sound("E.PIANO", "ORGAN", "PAD"); sends(110, 80, 30); euclid(rr(1, 3), 16, 2); }
-        else if (style == GS_HOUSE) { sound("E.PIANO", "ORGAN", "CLAV"); sends(30, 45, 20); euclid(rr(3, 5), 16, rr(1, 3)); }
-        else if (style == GS_BREAKS) { sound("ORGAN", "BRASS", "E.PIANO"); sends(45, 60, 20); euclid(rr(1, 3), 16, rr(2, 6)); }
-        else { sound("E.PIANO", "E.PIANO", "MARIMBA"); sends(25, 55, 30); euclid(rr(2, 4), 16, 0); }
+        if (style == GS_DUBTECHNO) { sound("DUB CHORD", "DUB STAB", "DUB CHORD"); sends(110, 80, 30); euclid(rr(1, 3), 16, 2); }
+        else if (style == GS_HOUSE) { sound("HOUSE PIANO", "HOUSE ORGAN", "E.PIANO"); sends(30, 45, 20); euclid(rr(3, 5), 16, rr(1, 3)); }
+        else if (style == GS_BREAKS) { sound("RAVE STAB", "ORGAN", "HOUSE PIANO"); sends(45, 60, 20); euclid(rr(1, 3), 16, rr(2, 6)); }
+        else { sound("LO-FI KEYS", "E.PIANO", "VIBES"); sends(25, 55, 30); euclid(rr(2, 4), 16, 0); }
         s = put(KIND_PI, P_CHORDS);
         kn(s, KIND_PI, 0, style == GS_DUBTECHNO ? chords_prog_n(P_DUB, 4) : style == GS_HOUSE ? chords_prog_n(P_HOU, 5) :
                           style == GS_BREAKS ? chords_prog_n(P_BRK, 4) : chords_prog_n(P_LOF, 4));
@@ -257,10 +257,10 @@ static int build_new(uint32_t part, uint32_t style)
         if (style == GS_HOUSE && cx(50)) put(KIND_FX, F_DYNAMIC);
         return 1;
     case PART_PAD:
-        if (style == GS_DUBTECHNO) sound("PAD", "HALO", 0);
-        else if (style == GS_BREAKS) sound(jungle ? "HALO" : "PAD", "GLASS PAD", 0);
-        else if (style == GS_HOUSE) sound("PAD", "GLASS PAD", 0);
-        else sound("PAD", "GLASS PAD", "HOVER");
+        if (style == GS_DUBTECHNO) sound("PAD", "DUSTY PAD", "HALO");
+        else if (style == GS_BREAKS) sound(jungle ? "JUNGLE PAD" : "PWM STRINGS", jungle ? "HALO" : "PAD", 0);
+        else if (style == GS_HOUSE) sound("PWM STRINGS", "PAD", 0);
+        else sound("DUSTY PAD", "TAPE PAD", "GLASS PAD");
         sends(style == GS_DUBTECHNO ? 60 : 30, 100, 60);
         put(KIND_RH, R_STEPS);                          /* a chord lane, as the others' pads */
         write_prog(style == GS_DUBTECHNO ? 15u : 13u);
@@ -863,7 +863,7 @@ void gen_poll(void)
             *p++ = (char)('1' + l);
             *p++ = ' ';
             if (lanes[l].snd[S_ENGINE] == E_DRUMS) q = sound_value(E_DRUMS, D_DRUM, lanes[l].snd[D_DRUM], nm);
-            else q = lanes[l].snd[S_PRESET] ? sound_preset_name(lanes[l].snd[S_PRESET] - 1u) : "";
+            else q = preset_idx(lanes[l].snd[S_PRESET]) < NPRESET_MAX ? sound_preset_name(preset_idx(lanes[l].snd[S_PRESET])) : "";
             while (*q && p < gen_said + 38) *p++ = *q++;
             *p = 0;
             gen_n = gen_n + 1u;

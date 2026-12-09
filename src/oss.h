@@ -122,7 +122,11 @@ extern const char *const KIND_NAME[PK_N];
 uint32_t sound_kind(uint32_t i);
 uint32_t sound_order(uint32_t pos);                     /* the factory sound at PRESETS' place pos (kind by kind) */
 uint32_t sound_pos(uint32_t i);                         /* and its place */
-#define NPRESET_MAX 63u                                 /* (a sound's PRESET: 1..63 a factory sound, 64.. one of yours) */
+#define NPRESET_MAX 79u                                 /* (a sound's PRESET: 1..63 a factory sound, 64.. one of yours, 112..127
+                                                         * the factory's 64th on) */
+static inline uint32_t preset_code(uint32_t i) { return i < 63u ? i + 1u : 112u + (i - 63u); }   /* factory sound i's PRESET */
+static inline uint32_t preset_idx(uint32_t v) { return v >= 1u && v <= 63u ? v - 1u : v >= 112u && v <= 127u ? v - 49u : 0xFFu; }   /* its
+                                                         * factory sound (0xFF: none) */
 #define NMINE 48u
 void mine_scan(void);                                   /* main loop: your own sounds' slots, from the banks */
 uint32_t mine_used(uint32_t s);

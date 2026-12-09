@@ -1556,8 +1556,8 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             for (t = 0; t < NSEQ; t++) voice_count[t] = 0;
             if (getenv("OSS_AMB_DEBUG")) {
                 uint32_t pe[E_N] = {0}, mx = 0, sum = 0, j, e;
-                for (l = 0; l < NLANE; l++) printf("  lane %u eng %u preset %s len %u div %u hold %u lvl %u\n", l, lanes[l].snd[S_ENGINE], lanes[l].snd[S_PRESET] ? sound_preset_name(lanes[l].snd[S_PRESET] - 1u) : "-", lanes[l].len, lanes[l].div, LANE_HELD(l), lanes[l].snd[S_LEVEL]);
-                printf("  pad eng %u %s\n", tracks[1].snd[S_ENGINE], tracks[1].snd[S_PRESET] ? sound_preset_name(tracks[1].snd[S_PRESET] - 1u) : "-");
+                for (l = 0; l < NLANE; l++) printf("  lane %u eng %u preset %s len %u div %u hold %u lvl %u\n", l, lanes[l].snd[S_ENGINE], lanes[l].snd[S_PRESET] ? sound_preset_name(preset_idx(lanes[l].snd[S_PRESET])) : "-", lanes[l].len, lanes[l].div, LANE_HELD(l), lanes[l].snd[S_LEVEL]);
+                printf("  pad eng %u %s\n", tracks[1].snd[S_ENGINE], tracks[1].snd[S_PRESET] ? sound_preset_name(preset_idx(tracks[1].snd[S_PRESET])) : "-");
                 btn(HB_BTN_PLAY);
                 for (j = 0; j < 300; j++) { uint32_t c = voice_n_sounding(pe); run_ms(100, 0); sum += c; if (c > mx) mx = c; }
                 btn(HB_BTN_PLAY);
@@ -1608,6 +1608,14 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         for (t = 0; t < 8; t++) for (k = 0; k < NRH; k++) bk += tracks[t].rh[k].type == R_BREAKS;
         CHECK(((set.tempo >= 125u && set.tempo <= 135u) || (set.tempo >= 165u && set.tempo <= 175u)) && bk >= 1u,
               "BREAKS: breakbeat or jungle tempo, the bass on the break's kick (%u, %u)", set.tempo, bk);
+        {   /* every sound GENERATE asks for by name is one (none falls back to BASS) */
+            static const char *const NM[] = {"SUB", "WARM BASS", "ORGAN BASS", "FM BASS", "SUB PLUCK", "REESE", "DUB CHORD", "DUB STAB",
+                                             "HOUSE PIANO", "HOUSE ORGAN", "E.PIANO", "RAVE STAB", "ORGAN", "LO-FI KEYS", "VIBES", "PAD",
+                                             "DUSTY PAD", "HALO", "JUNGLE PAD", "PWM STRINGS", "TAPE PAD", "GLASS PAD"};
+            uint32_t q, miss = 0;
+            for (q = 0; q < sizeof NM / sizeof NM[0]; q++) if (!sound_preset_of(NM[q])) { miss++; printf("  no sound %s\n", NM[q]); }
+            CHECK(!miss, "the newer styles' sounds, each a factory sound (%u not)", miss);
+        }
         set.clock = 1; tempo0 = set.tempo;
         gen.style = GS_LOFI; gen_build_all();
         CHECK(set.tempo == tempo0, "following USB clock: GENERATE leaves the tempo (%u)", set.tempo);
@@ -2673,6 +2681,13 @@ static void sound_test(void)                            /* the engines: every fa
         }
     }
     CHECK(!bad, "every factory sound plays (%u of them; the quietest at %.0f RMS) %s", n, worst, why);
+    {   /* past 63 factory sounds: their PRESET 112-127 (64-111: yours), named, browsed, found again */
+        uint8_t q2[NS];
+        sound_preset(q2, sound_npresets() - 1u);
+        CHECK(sound_npresets() > 63u && preset_code(63) == 112u && preset_idx(112) == 63u && preset_idx(64) == 0xFFu &&
+              q2[S_PRESET] == preset_code(sound_npresets() - 1u) && sound_valid(q2[S_PRESET]) && preset_idx(q2[S_PRESET]) == sound_npresets() - 1u,
+              "the 64th sound on: PRESET 112 and up, found again (%u)", q2[S_PRESET]);
+    }
     sound_preset(tracks[7].snd, sound_preset_of("BASS"));
     tracks[7].snd[S_PAN] = 0;
     btn(HB_BTN_PLAY); run_lr(1000, &el, &er, &uq); btn(HB_BTN_PLAY); run_ms(2000, 0);
@@ -2888,7 +2903,7 @@ static void noise_probe(void)
     voice_all_off(); run_ms(6000, 0); fx_clear();
     btn(HB_BTN_PLAY); n = run_cap(4000); btn(HB_BTN_PLAY); dump("demo", n);
     n = run_cap(6000); dump("demo-after-stop", n);
-    for (t = 0; t < 4u; t++) printf("track %u: %s, delay %u reverb %u chorus %u\n", t + 1u, sound_preset_name(tracks[t].snd[S_PRESET] ? tracks[t].snd[S_PRESET] - 1u : 0u),
+    for (t = 0; t < 4u; t++) printf("track %u: %s, delay %u reverb %u chorus %u\n", t + 1u, sound_preset_name(tracks[t].snd[S_PRESET] ? preset_idx(tracks[t].snd[S_PRESET]) : 0u),
                                      tracks[t].snd[S_DELAY], tracks[t].snd[S_REVERB], tracks[t].snd[S_CHORUS]);
 }
 
@@ -3456,15 +3471,15 @@ static void ambient_test(void)
     btn(HB_BTN_ENV);
     sound_preset(q, sound_order(0));
     for (i = 0, k = 1; i < 30u && i + 1u < sound_npresets(); i++) {   /* (not past the last: the sets of LANES) */
-        uint32_t was_k = sound_kind(q[S_PRESET] - 1u);
+        uint32_t was_k = sound_kind(preset_idx(q[S_PRESET]));
         enc(HB_ENC_PRESETS, 1);
-        if (q[S_PRESET] < 1u || q[S_PRESET] > NPRESET_MAX || sound_kind(q[S_PRESET] - 1u) < was_k) k = 0;
+        if (preset_idx(q[S_PRESET]) >= NPRESET_MAX || sound_kind(preset_idx(q[S_PRESET])) < was_k) k = 0;
     }
     CHECK(k && sound_kind(sound_order(0)) == PK_BASS && sound_kind(sound_order(sound_npresets() - 1u)) == PK_CHIP,
           "PRESETS: BASS first, then each kind in turn, CHIP last");
     sound_preset(q, sound_preset_of("HALO"));
     enc(HB_ENC_PRESETS, 1);
-    CHECK(sound_kind(q[S_PRESET] - 1u) == PK_AMBIENT, "the next after HALO: ambient still (%s)", sound_preset_name(q[S_PRESET] - 1u));
+    CHECK(sound_kind(preset_idx(q[S_PRESET])) == PK_AMBIENT, "the next after HALO: ambient still (%s)", sound_preset_name(preset_idx(q[S_PRESET])));
     sound_preset(q, sound_preset_of("SUPERSAW")); q[S_ENGINE] = E_SWARM;
     enc(HB_ENC_SELECT, 2); shot("env-swarm");
     sound_preset(q, sound_preset_of("BOWL")); enc(HB_ENC_SELECT, -2); enc(HB_ENC_SELECT, 1); shot("env-reson-body");
@@ -5194,7 +5209,7 @@ static void dice_morph_test(void)
     CHECK(ui_where() == (5u << 8 | 12u), "ENV, the last page: MORPH (%u)", ui_where() & 255u);
     enc(HB_ENC_PRESETS, 1);
     CHECK(other_how[7] == OH_PICKED && other_snd[7][S_ENGINE] == E_ANALOG && q[S_PRESET] == sound_preset_of("PAD") + 1u,
-          "PRESETS on MORPH: an OTHER of the same engine, the sound as it was (%s)", sound_preset_name(other_snd[7][S_PRESET] - 1u));
+          "PRESETS on MORPH: an OTHER of the same engine, the sound as it was (%s)", sound_preset_name(preset_idx(other_snd[7][S_PRESET])));
     for (i = 0; i < 40u && other_snd[7][S_PRESET] != sound_preset_of("ACID") + 1u; i++) enc(HB_ENC_PRESETS, 1);
     for (i = 0, bad = 0; i < 40u; i++) { enc(HB_ENC_PRESETS, 1); if (other_snd[7][S_ENGINE] != E_ANALOG) bad = 1; }
     CHECK(!bad, "and only ANALOG ones");
@@ -5317,7 +5332,7 @@ static void bench(void)
     else if (!strcmp(w, "info")) {                       /* (the demo's tracks: where ENV's PRESETS starts, how far the kits) */
         uint32_t t;
         seq_demo();
-        for (t = 0; t < 4u; t++) printf("track %u: preset %u (pos %u)\n", t + 1u, tracks[t].snd[S_PRESET], tracks[t].snd[S_PRESET] ? sound_pos(tracks[t].snd[S_PRESET] - 1u) : 0u);
+        for (t = 0; t < 4u; t++) printf("track %u: preset %u (pos %u)\n", t + 1u, tracks[t].snd[S_PRESET], tracks[t].snd[S_PRESET] ? sound_pos(preset_idx(tracks[t].snd[S_PRESET])) : 0u);
         printf("sounds %u, kits %u\n", sound_npresets(), kit_count());
     }
     else if (!strcmp(w, "idle")) { bench_kit(0, 0, 0, 0); bench_run("kit, nothing playing", secs); }

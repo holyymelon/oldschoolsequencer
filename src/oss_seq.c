@@ -2159,7 +2159,7 @@ static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from, const uint8_t
 }
 int mine_save(uint32_t s, const uint8_t *snd, const uint8_t *oth, uint32_t how)
 {
-    uint32_t p = snd[S_PRESET], from = p >= 1u && p <= NPRESET_MAX ? p : p >= 64u && p < 64u + NMINE ? mine_of[p - 64u] : 0u;
+    uint32_t p = snd[S_PRESET], from = preset_idx(p) < NPRESET_MAX ? preset_idx(p) + 1u : p >= 64u && p < 64u + NMINE ? mine_of[p - 64u] : 0u;
     return sound_ok(snd) ? mine_put(s, snd, from, oth, how) : -1;
 }
 int mine_clear(uint32_t s) { return mine_put(s, 0, 0, 0, 0); }

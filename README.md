@@ -5,7 +5,7 @@ up to 8 tracks of stacked rhythm, pitch and FX modules (79 of them) that mutate 
 tracks from them in a style (and keeps doing so), 8 modulators routed to any knob, a key that walks, scenes and a
 song, a performance page, **LANES** (8 lanes on one track, each any synth sound, each its own steps, length, speed
 and modules: ambient loops drifting in and out of phase, or eight parts on one track), and a sound for every track on
-seven engines (analog, FM, a Game Boy's chip, and for ambient: a swarm, a resonator, textures, wavetables), with 41
+seven engines (analog, FM, a Game Boy's chip, and for ambient: a swarm, a resonator, textures, wavetables), with 71
 factory sounds, 48 slots of your own, 4 sets of 8 for LANES and a shared delay, reverb (with a shimmer) and chorus.
 Any track can play out over MIDI too, and send the clock. 16 skins. No drums: RECESS (below) plays them, so the
 FM-1's time and room go to the synths.
@@ -498,12 +498,18 @@ then your own, then the sets of 8 for LANES:
 
 | Kind | Factory sounds |
 | --- | --- |
-| BASS | BASS, ACID, SUB, WOBBLE, FM BASS |
-| LEAD | LEAD, BRASS |
-| KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS |
-| PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD |
-| AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE |
-| CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT |
+| BASS | BASS, ACID, SUB, WOBBLE, FM BASS, REESE, SUB PLUCK, ORGAN BASS, WARM BASS, LOG DRUM, SAW PULSE |
+| LEAD | LEAD, BRASS, DUB SIREN, HOOVER, SYNC LEAD, TUBE FLUTE |
+| KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS, DUB CHORD, DUB STAB, HOUSE PIANO, HOUSE ORGAN, LO-FI KEYS, RAVE STAB, BELL WAVE, CLANG, PLUCKED, HAND DRUM |
+| PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD, DUSTY PAD, JUNGLE PAD, PWM STRINGS |
+| AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE, VINYL, WANDER PAD, GLASS RAIN |
+| CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT, NES LEAD, NES BASS, GB WAVE, CHIP CHORD |
+
+(The newer ones: the newer GENERATE styles' (DUB CHORD and DUB STAB drowned in echo, REESE, HOUSE PIANO and ORGAN,
+ORGAN BASS, LO-FI KEYS and DUSTY PAD on worn tape, RAVE STAB, HOOVER, JUNGLE PAD, LOG DRUM, VINYL's crackle), the
+newer tables' (SYNC LEAD, PWM STRINGS, SAW PULSE, BELL WAVE, CLANG, NES LEAD and BASS, GB WAVE), and ones that move on
+their own or wait for a route (WANDER PAD, PLUCKED, GLASS RAIN, TUBE FLUTE, HAND DRUM). A sound's PRESET keeps the
+first 63 as 1-63, yours as 64-111, the 64th factory sound on as 112-127.)
 
 **Your own sounds**: SAVE held on ENV shows 48 slots; PRESETS picks one (empty, or one to replace), SAVE puts the
 track's sound there, named after the sound it came from and its slot ("BOWL 7"); SEL + SAVE empties the slot picked.

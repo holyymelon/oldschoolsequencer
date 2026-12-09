@@ -435,7 +435,7 @@ static char *preset_label(uint32_t pv, char *b)         /* a sound's PRESET: "HA
         uint32_t f = mine_from(pv - 64u);
         return num(cat(cat(b, f ? sound_preset_name(f - 1u) : "MINE"), " "), pv - 64u + 1u, 0);
     }
-    if (pv >= 1u && pv <= NPRESET_MAX) return cat(b, sound_preset_name(pv - 1u));
+    if (preset_idx(pv) < NPRESET_MAX) return cat(b, sound_preset_name(preset_idx(pv)));
     return cat(b, "");
 }
 #ifdef RECESS
@@ -4245,14 +4245,14 @@ static void pick_other(int32_t arg)                     /* PRESETS on MORPH: the
     uint8_t *snd = tracks[sel].snd, *o = other_snd[sel % NTRACK];
     uint32_t e = snd[S_ENGINE], np = sound_npresets(), list[64 + NMINE], nl = 0, k, cur = 0, pv;
     char b[48];
-    for (k = 0; k < np && nl < 64u; k++) if (sound_engine_of(sound_order(k)) == e) list[nl++] = sound_order(k) + 1u;
+    for (k = 0; k < np && nl < 64u; k++) if (sound_engine_of(sound_order(k)) == e) list[nl++] = preset_code(sound_order(k));
     for (k = 0; k < NMINE; k++) if (mine_used(k) && mine_engine(k) == e) list[nl++] = 64u + k;
     if (!nl) { toast("NO OTHER SOUND OF THIS ENGINE"); return; }
     pv = other_how[sel] == OH_PICKED && o[S_ENGINE] == e ? o[S_PRESET] : 0u;
     for (k = 0; k < nl; k++) if (list[k] == pv) cur = k + 1u;
     cur = cur ? (uint32_t)wrap((int32_t)cur - 1 + arg, (int32_t)nl) : arg > 0 ? 0u : nl - 1u;
-    if (list[cur] >= 64u) { if (mine_load(list[cur] - 64u, o) != 0) { toast("COULD NOT READ IT"); return; } }
-    else sound_preset(o, list[cur] - 1u);
+    if (list[cur] >= 64u && list[cur] < 64u + NMINE) { if (mine_load(list[cur] - 64u, o) != 0) { toast("COULD NOT READ IT"); return; } }
+    else sound_preset(o, preset_idx(list[cur]));
     o[S_ENGINE] = (uint8_t)e;
     other_how[sel] = OH_PICKED;
     b[0] = 0;
@@ -4468,7 +4468,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             uint8_t *snd = lanes[lane % NLANE].snd, tmp[NS];
             uint32_t pv = snd[S_PRESET], cur, i, k, n0 = 0, of = 0, step, tries;
             char *q;
-            cur = sound_valid(pv) ? sound_pos(pv - 1u) : arg > 0 ? np - 1u : 0u;
+            cur = sound_valid(pv) ? sound_pos(preset_idx(pv)) : arg > 0 ? np - 1u : 0u;
             for (step = 0; step < (uint32_t)(arg < 0 ? -arg : arg); step++)
                 for (tries = 0; tries < np; tries++) {
                     cur = wrap((int32_t)cur + (arg > 0 ? 1 : -1), np);
@@ -4512,7 +4512,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             uint32_t nm = 0, mi[NMINE], pv = snd[S_PRESET], cur, nx, k, all;
             for (k = 0; k < NMINE; k++) if (mine_used(k)) mi[nm++] = k;
             all = np + nm + nk;
-            if (sound_valid(pv)) cur = sound_pos(pv - 1u);
+            if (sound_valid(pv)) cur = sound_pos(preset_idx(pv));
             else if (pv >= 64u && pv < 64u + NMINE) { for (cur = np, k = 0; k < nm && mi[k] < pv - 64u; k++) cur++; }
             else cur = all - 1u;                        /* (none yet: the first, or the last) */
             nx = (uint32_t)wrap((int32_t)cur + ((sound_valid(pv)) || (pv >= 64u && pv < 64u + NMINE) || arg < 0 ? arg : arg - 1), all);
