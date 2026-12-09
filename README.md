@@ -215,7 +215,8 @@ longer). A set saved with drums loads with each drum track and lane a plain synt
 
 ## Generating
 
-**HOME > GENERATE** builds tracks from the modules, in a **STYLE**: RANDOM, AMBIENT, IDM, TECHNO or ACID. Each track
+**HOME > GENERATE** builds tracks from the modules, in a **STYLE**: RANDOM, AMBIENT, IDM, TECHNO, ACID, DUB TECHNO,
+BREAKS, HOUSE or LO-FI. Each track
 gets a melodic part by its place (TECHNO: bass, stabs, pad, bells, lead, stabs, bells, pad; ACID: a 303 line first
 and sixth; IDM starts with bells; no drums: RECESS plays them), a sound for that part, rhythm and
 pitch modules, FX (SCALE keeps the notes in the key), and its sends. The first **pad is a chord lane**: its steps
@@ -223,7 +224,9 @@ pitch modules, FX (SCALE keeps the notes in the key), and its sends. The first *
 borrowed chord), and every other CHORDS built (the stabs, a second pad) plays THE CHORD, so they all move together.
 **COMPLEX** sets how many modules and how
 strange (high: links, MUTATE, WARP, ERODE); **DENSITY** how many notes. **SEL** builds. The black keys **keep** a
-track as it is (lit); with none kept, the key and the shared effects come from the style too. **ENDLESS** (4-32
+track as it is (lit); with none kept, the key, the shared effects, the **tempo** and the swing come from the style too
+(AMBIENT 60-85 BPM, IDM 90-140, TECHNO 126-134, ACID 124-132, DUB TECHNO 118-124, BREAKS 125-135 or 165-175 jungle,
+HOUSE 120-126 with a little swing, LO-FI 72-88 swung; following USB clock or a LINK, the tempo stays). **ENDLESS** (4-32
 bars) builds one track again every so many bars while playing, in turn, so the piece keeps changing.
 
 **AMBIENT** builds otherwise: **LANES** on the first track not kept, as 8 loops (bells, pads, a voice, a texture,
@@ -232,6 +235,15 @@ of time), each one or a few notes, pulled into the chord now (the LANES track's 
 (7, 9, 11 ... 31 steps) at a slow divider and its own
 DRIFT (0.1 to 1 %, slow or fast: a few cents off, as tape), so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next, the chord lane (4 or 8 chords,
 two bars each, held to the next: triads, SUS 2 or ADD 9; a SWARM on VOICES CHORD, so each chord is one voice); the rest left empty. ENDLESS rebuilds those two only.
+
+**The newer styles** build their drums (RECESS) from one BREAKS pattern for the whole kit, each lane its own part of it
+(DUB TECHNO: TECHNO, FOUR FLOOR, MINIMAL, STEPPERS; HOUSE: HOUSE, DEEP HOUSE, TECH HOUSE, UK GARAGE, DISCO, AFRO HOUSE;
+BREAKS: AMEN, JUNGLE, ROLLER... at jungle tempo, CHOPPED now and then, or BREAKBEAT, BIG BEAT, APACHE, LEVEE...;
+LO-FI: BOOM BAP, DILLA, IMPEACH...), and in OLDSCHOOL: a bass from the chord now (BASSIST: the root; HOUSE octaves or
+fifths; LO-FI walking now and then), on the break's kick (BREAKS, LO-FI, sometimes HOUSE) or the offbeats (DUB
+TECHNO, HOUSE); chords (DUB TECHNO: I IV, I VI, I VII or I II, two bars each, SUS 2 or sevenths, drowned in a long
+echo; HOUSE: II V, VI V IV V... sevenths; BREAKS: minor, ANDALUSIA; LO-FI: II V I VI, IV III VI... sevenths and
+ninths, HUMAN and a WARP of worn tape); the pad's chord lane as the others'. On track 1 the chords, the bass on 2.
 
 **HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
 

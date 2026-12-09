@@ -1581,8 +1581,8 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             continue;
         }
         for (t = 0, total = 0; t < 8; t++) total += stack_used(t, KIND_RH) > 0 || t == kit_track();
+        for (t = 0; t < 8; t++) voice_count[t] = 0;     /* (before PLAY: the first step counts, a slow pad's first chord) */
         btn(HB_BTN_PLAY);
-        for (t = 0; t < 8; t++) voice_count[t] = 0;
         if (getenv("OSS_STYLE_WAV") && k / GS_N == 1u) {   /* (each style at COMPLEX 50, as a WAV to hear) */
             char path[128];
             snprintf(path, sizeof path, "%s/generate-%s.wav", getenv("OSS_STYLE_WAV"), STYLE_NAME[gen.style]);
@@ -1594,6 +1594,25 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         voice_all_off(); run_ms(200, 0);
     }
     CHECK(!quiet, "every style, simple to strange: eight tracks with rhythms, most of them heard; AMBIENT: LANES' loops, a pad (%u quiet)", quiet);
+    {   /* the newer styles' world: their tempo and swing (not while following a clock); LO-FI's worn feel; DUB TECHNO's echoes */
+        uint32_t w = 0, e = 0, bk = 0, tempo0;
+        gen.complexity = 50; gen.density = 50; gen.lock = 0;
+        gen.style = GS_LOFI; gen_build_all();
+        for (t = 0; t < 8; t++) for (k = 0; k < NFX; k++) w += tracks[t].fx[k].type == F_WARP || tracks[t].fx[k].type == F_HUMAN;
+        CHECK(set.tempo >= 72u && set.tempo <= 88u && set.swing >= 22u && set.swing <= 34u && w >= 3u,
+              "LO-FI: 72-88 BPM, swung, played and worn (%u, %u%%, %u)", set.tempo, set.swing, w);
+        gen.style = GS_DUBTECHNO; gen_build_all();
+        for (t = 0; t < 8; t++) for (k = 0; k < NFX; k++) e += tracks[t].fx[k].type == F_ECHO;
+        CHECK(set.tempo >= 118u && set.tempo <= 124u && e >= 2u && fxs[X_DFEED] >= 70u, "DUB TECHNO: 118-124, its chords in echoes (%u, %u)", set.tempo, e);
+        gen.style = GS_BREAKS; gen_build_all();
+        for (t = 0; t < 8; t++) for (k = 0; k < NRH; k++) bk += tracks[t].rh[k].type == R_BREAKS;
+        CHECK(((set.tempo >= 125u && set.tempo <= 135u) || (set.tempo >= 165u && set.tempo <= 175u)) && bk >= 1u,
+              "BREAKS: breakbeat or jungle tempo, the bass on the break's kick (%u, %u)", set.tempo, bk);
+        set.clock = 1; tempo0 = set.tempo;
+        gen.style = GS_LOFI; gen_build_all();
+        CHECK(set.tempo == tempo0, "following USB clock: GENERATE leaves the tempo (%u)", set.tempo);
+        set.clock = 0; set.tempo = 120; set.swing = 0;
+    }
     {                                                   /* (AMBIENT's LANES gone again: the kit's tests start from none) */
         uint32_t l, i;
         for (l = 0; l < NLANE; l++) {

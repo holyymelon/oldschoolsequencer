@@ -35,7 +35,7 @@ static float mod_unit(uint32_t m)                       /* modulator m now, 0..1
 }
 
 #include "oss_breaks.inc"
-static uint32_t breaks_auto(uint32_t t)                 /* PART AUTO: by the lane's drum (1 KICK .. 5 PERC); a track: KICK */
+uint32_t breaks_part(uint32_t t)                        /* PART AUTO: by the lane's drum (1 KICK .. 5 PERC); a track: KICK */
 {
 #ifdef RECESS
     if (t >= NTRACK && t < NSEQ) {
@@ -52,6 +52,16 @@ static uint32_t breaks_auto(uint32_t t)                 /* PART AUTO: by the lan
 #endif
     return 1u;
 }
+uint32_t breaks_find(const char *name)
+{
+    uint32_t i, k;
+    for (i = 0; i < NBREAK; i++) {
+        for (k = 0; name[k] && name[k] == BREAK_NAME[i][k]; k++) {}
+        if (!name[k] && !BREAK_NAME[i][k]) return i;
+    }
+    return 0;
+}
+int breaks_has(uint32_t pat, uint32_t part) { return part >= 1u && part <= 5u && BREAK[pat % NBREAK][part - 1u] != 0u; }
 static const uint8_t BREAK_NOTE[5] = {48, 50, 54, 58, 49};   /* (ALL: each part its kit note, as MAPS') */
 static uint32_t breaks_at(uint32_t pat, uint32_t part, uint32_t st32, uint32_t *note)   /* part 1-5, or 6 ALL: its level */
 {
@@ -168,7 +178,7 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
     case R_BREAKS: {                                    /* (CHOPPED, stopped: as it is) */
         uint32_t pat = (uint32_t)KN(c, s, KIND_RH, 0) % NBREAK, part = (uint32_t)KN(c, s, KIND_RH, 1) % 7u, note = REST, lv;
         uint32_t st32 = breaks_step(pat, (uint32_t)KN(c, s, KIND_RH, 2) % 4u, where(c), !c->preview);
-        lv = breaks_at(pat, part ? part : breaks_auto(c->t), st32, &note);
+        lv = breaks_at(pat, part ? part : breaks_part(c->t), st32, &note);
         o->hit = (uint8_t)(lv != 0u);
         o->vel = (uint8_t)breaks_vel(lv, (uint32_t)KN(c, s, KIND_RH, 3));
         if (lv && part == 6u) o->note = (uint8_t)note;
@@ -529,7 +539,7 @@ int breaks_write(uint32_t t, slot_t *s)
     if (!s || s->type != R_BREAKS || t >= NSEQ) return 0;
     pat = (uint32_t)slot_get(s, KIND_RH, 0) % NBREAK; part = (uint32_t)slot_get(s, KIND_RH, 1) % 7u;
     var = (uint32_t)slot_get(s, KIND_RH, 2) % 4u; v = (uint32_t)slot_get(s, KIND_RH, 3);
-    if (!part) part = breaks_auto(t);
+    if (!part) part = breaks_part(t);
     tr = TR(t);
     for (st = 0; st < track_len(t) && base > 127u; st++) if (tr->note[st] <= 127u) base = tr->note[st];   /* (its note: the
                                                          * first written, or C3 a lane's, C4 a track's) */

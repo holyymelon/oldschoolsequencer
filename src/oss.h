@@ -341,7 +341,10 @@ uint32_t chords_prog(uint32_t t, const slot_t *s, uint8_t *deg, uint32_t *now); 
 enum { PG_WRITTEN = 8, PG_THECHORD = 9 };
 #define NBREAK 60u                                      /* BREAKS' patterns (src/oss_breaks.inc) */
 extern const char *const BREAK_NAME[NBREAK];
-int breaks_write(uint32_t t, slot_t *s);                /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
+int breaks_write(uint32_t t, slot_t *s);
+uint32_t breaks_find(const char *name);                 /* a BREAKS PATTERN by its name (0: AMEN, if none) */
+int breaks_has(uint32_t pat, uint32_t part);            /* its part 1-5 (KICK .. PERC) has hits */
+uint32_t breaks_part(uint32_t t);                       /* PART AUTO's for t: a lane's by its drum, a track's KICK */                /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
 #define NPROG 40u                                       /* CHORDS' fixed progressions: 8, WRITTEN, THE CHORD, then 32 more */               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
                                                          * chord lane), the chord now */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
@@ -760,7 +763,7 @@ float seq_clock(void);
 float seq_sixteenth(void);                              /* samples in a 16th at the tempo (no swing) */
 
 /* GENERATE and FREE (oss_gen.c, HOME): tracks built in a style; a track free of its steps. Saved with the set */
-enum { GS_RANDOM, GS_AMBIENT, GS_IDM, GS_TECHNO, GS_ACID, GS_N };
+enum { GS_RANDOM, GS_AMBIENT, GS_IDM, GS_TECHNO, GS_ACID, GS_DUBTECHNO, GS_BREAKS, GS_HOUSE, GS_LOFI, GS_N };
 enum { PART_KICK, PART_HAT, PART_SNARE, PART_PERC, PART_KIT, PART_BASS, PART_ACID, PART_LEAD, PART_PAD, PART_BELL, PART_STAB, PART_N };
 enum { FREE_OFF, FREE_SKIP, FREE_WRITE, FREE_N };
 #define ENDLESS_N 5u                                    /* ENDLESS: off, every 4, 8, 16, 32 bars */

@@ -12,7 +12,7 @@
 #include "oss_eng.h"
 
 gen_t gen;
-const char *const STYLE_NAME[GS_N] = {"RANDOM", "AMBIENT", "IDM", "TECHNO", "ACID"};
+const char *const STYLE_NAME[GS_N] = {"RANDOM", "AMBIENT", "IDM", "TECHNO", "ACID", "DUB TECHNO", "BREAKS", "HOUSE", "LO-FI"};
 #ifdef RECESS
 const char *const PART_NAME[PART_N] = {"KICK", "HAT", "SNARE", "PERC", "KIT", "BASS", "ACID", "LEAD", "PAD", "BELL", "STAB"};
 #else
@@ -31,6 +31,10 @@ static const uint8_t PARTS[GS_N][8] = {
     {PART_KIT, PART_BELL, PART_BASS, PART_PERC, PART_PAD, PART_LEAD, PART_HAT, PART_STAB},    /* IDM */
     {PART_KICK, PART_HAT, PART_BASS, PART_SNARE, PART_PERC, PART_STAB, PART_PAD, PART_BELL},  /* TECHNO */
     {PART_KICK, PART_HAT, PART_ACID, PART_SNARE, PART_PERC, PART_PAD, PART_BELL, PART_LEAD},  /* ACID */
+    {PART_KICK, PART_HAT, PART_BASS, PART_STAB, PART_PAD, PART_PERC, PART_SNARE, PART_BELL},  /* DUB TECHNO */
+    {PART_KIT, PART_BASS, PART_PAD, PART_STAB, PART_LEAD, PART_BELL, PART_PERC, PART_HAT},    /* BREAKS */
+    {PART_KICK, PART_HAT, PART_BASS, PART_STAB, PART_SNARE, PART_PAD, PART_PERC, PART_BELL},  /* HOUSE */
+    {PART_KIT, PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_PERC, PART_HAT},    /* LO-FI */
 };
 #else                                                   /* (OLDSCHOOL: no drums, RECESS plays them; melodic parts only) */
 static const uint8_t PARTS[GS_N][8] = {
@@ -39,6 +43,11 @@ static const uint8_t PARTS[GS_N][8] = {
     {PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_STAB, PART_BELL, PART_LEAD, PART_PAD},   /* IDM */
     {PART_BASS, PART_STAB, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_BELL, PART_PAD},   /* TECHNO */
     {PART_ACID, PART_STAB, PART_PAD, PART_BELL, PART_LEAD, PART_ACID, PART_BELL, PART_PAD},   /* ACID */
+    {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_STAB, PART_PAD, PART_LEAD, PART_BELL},   /* DUB TECHNO: chords drowned in echo */
+    {PART_PAD, PART_BASS, PART_STAB, PART_LEAD, PART_BELL, PART_PAD, PART_STAB, PART_BELL},   /* BREAKS: the bass on the break's kick */
+    {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_PAD, PART_BELL},   /* HOUSE (the bass on track 2: LANES
+                                                         * on track 1 leaves it) */
+    {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_PAD, PART_BELL},   /* LO-FI: keys first */
 };
 #endif
 
@@ -129,6 +138,45 @@ static slot_t *maps(int32_t drum, int32_t density)
     kn(s, KIND_RH, 0, rr(0, 100)); kn(s, KIND_RH, 1, rr(0, gen.complexity)); kn(s, KIND_RH, 2, drum); kn(s, KIND_RH, 3, dens(density));
     return s;
 }
+/* the newer styles' drums: one BREAKS pattern for the whole build (its kick under the bass too), chopped or not */
+static uint32_t gpat = 0xFFFFFFFFu, gpat_style, gchop;
+static uint32_t pat_for(uint32_t style)
+{
+    static const char *const DUB[4] = {"TECHNO", "FOUR FLOOR", "MINIMAL", "STEPPERS"};
+    static const char *const HOU[6] = {"HOUSE", "DEEP HOUSE", "TECH HOUSE", "UK GARAGE", "DISCO", "AFRO HOUSE"};
+    static const char *const JUN[6] = {"AMEN", "JUNGLE", "TWO STEP", "ROLLER", "TECHSTEP", "FUNKY DRUM"};
+    static const char *const BEAT[6] = {"BREAKBEAT", "BIG BEAT", "FUNKY DRUM", "APACHE", "LEVEE", "AMEN"};
+    static const char *const LOFI[5] = {"BOOM BAP", "BOOM BAP 2", "DILLA", "LO-FI", "IMPEACH"};
+    if (gpat == 0xFFFFFFFFu || gpat_style != style) {
+        const char *n;
+        switch (style) {
+        case GS_DUBTECHNO: n = DUB[rn(4)]; break;
+        case GS_HOUSE: n = HOU[rn(6)]; break;
+        case GS_BREAKS: n = set.tempo >= 150u ? JUN[rn(6)] : BEAT[rn(6)]; break;
+        default: n = LOFI[rn(5)]; break;
+        }
+        gpat = breaks_find(n); gpat_style = style;
+        gchop = style == GS_BREAKS && set.tempo >= 150u && cx(45);   /* (jungle: chopped, every lane alike) */
+    }
+    return gpat;
+}
+static slot_t *breaks(uint32_t part, uint32_t style)    /* BREAKS: the style's pattern, one part (0: AUTO) */
+{
+    slot_t *s = put(KIND_RH, R_BREAKS);
+    kn(s, KIND_RH, 0, (int32_t)pat_for(style)); kn(s, KIND_RH, 1, (int32_t)part); kn(s, KIND_RH, 2, gchop ? 3 : 0);
+    return s;
+}
+static int chords_prog_n(const char *const *names, uint32_t n)   /* a PROGRESS among these, by name */
+{
+    const char *want = names[rn(n)];
+    uint32_t i, k;
+    const knob_info_t *p = &slot_info(KIND_PI, P_CHORDS)->p[0];
+    for (i = 0; (int32_t)i <= p->hi; i++) {
+        for (k = 0; want[k] && want[k] == p->list[i][k]; k++) {}
+        if (!want[k] && !p->list[i][k]) return (int)i;
+    }
+    return 0;
+}
 static slot_t *range(uint32_t type, int32_t lo, int32_t hi)   /* a pitch module with LOW and HIGH */
 {
     slot_t *s = put(KIND_PI, type);
@@ -172,6 +220,60 @@ static void write_prog(uint32_t div)
     }
 }
 
+/* ---- the newer styles' own parts: the bass from the chord now, the chords, the pad (the rest: as TECHNO builds them) ---- */
+static int build_new(uint32_t part, uint32_t style)
+{
+    static const char *const P_DUB[4] = {"I IV", "I VI", "I VII", "I II"}, *const P_HOU[5] = {"II V", "I VI", "VI V IV V", "I IV VI V", "I VI II V"};
+    static const char *const P_BRK[4] = {"I VI III VII", "I VII VI VII", "ANDALUSIA", "I VI"};
+    static const char *const P_LOF[4] = {"II V I VI", "IV III VI", "I VI II V", "II V I I"};
+    uint32_t jungle = style == GS_BREAKS && set.tempo >= 150u;
+    slot_t *s;
+    if (style < GS_DUBTECHNO) return 0;
+    switch (part) {
+    case PART_BASS:
+        if (style == GS_DUBTECHNO) { sound("SUB", 0, 0); sends(25, 20, 0); s = euclid(rr(2, 4), 16, 2); }
+        else if (style == GS_HOUSE) { sound("FM BASS", "BASS", 0); sends(5, 10, 0); s = rn(2) ? euclid(4, 16, 2) : breaks(1, style); }
+        else if (style == GS_BREAKS) { sound(jungle ? "SUB" : "FM BASS", "WOBBLE", 0); sends(10, 15, 0); s = breaks(1, style); }
+        else { sound("BASS", "SUB", 0); sends(5, 20, 0); s = breaks(1, style); }
+        if (jungle) feel(s, XR_LENGTH, 7);              /* (jungle: long, rolling) */
+        s = put(KIND_PI, P_BASSIST);
+        kn(s, KIND_PI, 0, style == GS_HOUSE ? (rn(2) ? 2 : 1) : style == GS_LOFI ? (cx(40) ? 3 : 1) : 0);
+        kn(s, KIND_PI, 1, style == GS_LOFI ? 60 : 30); kn(s, KIND_PI, 2, 2);
+        if (style == GS_LOFI) put(KIND_FX, F_HUMAN);
+        return 1;
+    case PART_STAB:
+        if (style == GS_DUBTECHNO) { sound("E.PIANO", "ORGAN", "PAD"); sends(110, 80, 30); euclid(rr(1, 3), 16, 2); }
+        else if (style == GS_HOUSE) { sound("E.PIANO", "ORGAN", "CLAV"); sends(30, 45, 20); euclid(rr(3, 5), 16, rr(1, 3)); }
+        else if (style == GS_BREAKS) { sound("ORGAN", "BRASS", "E.PIANO"); sends(45, 60, 20); euclid(rr(1, 3), 16, rr(2, 6)); }
+        else { sound("E.PIANO", "E.PIANO", "MARIMBA"); sends(25, 55, 30); euclid(rr(2, 4), 16, 0); }
+        s = put(KIND_PI, P_CHORDS);
+        kn(s, KIND_PI, 0, style == GS_DUBTECHNO ? chords_prog_n(P_DUB, 4) : style == GS_HOUSE ? chords_prog_n(P_HOU, 5) :
+                          style == GS_BREAKS ? chords_prog_n(P_BRK, 4) : chords_prog_n(P_LOF, 4));
+        kn(s, KIND_PI, 1, style == GS_DUBTECHNO ? 2 : 1); kn(s, KIND_PI, 2, 4); kn(s, KIND_PI, 4, 3);
+        kn(s, KIND_PI, 5, style == GS_DUBTECHNO ? (rn(2) ? CT_SUS2 : CT_SEVENTHS) : style == GS_LOFI ? (rn(2) ? CT_SEVENTHS : CT_ADD9) :
+                          style == GS_HOUSE ? CT_SEVENTHS : (cx(50) ? CT_SEVENTHS : CT_TRIADS));
+        if (style == GS_DUBTECHNO) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 0, 4); kn(s, KIND_FX, 1, 5); kn(s, KIND_FX, 2, 25); }
+        if (style == GS_LOFI) { s = put(KIND_FX, F_HUMAN); kn(s, KIND_FX, 0, 45); s = put(KIND_FX, F_WARP); kn(s, KIND_FX, 0, 30); kn(s, KIND_FX, 2, 3); }
+        if (style == GS_HOUSE && cx(50)) put(KIND_FX, F_DYNAMIC);
+        return 1;
+    case PART_PAD:
+        if (style == GS_DUBTECHNO) sound("PAD", "HALO", 0);
+        else if (style == GS_BREAKS) sound(jungle ? "HALO" : "PAD", "GLASS PAD", 0);
+        else if (style == GS_HOUSE) sound("PAD", "GLASS PAD", 0);
+        else sound("PAD", "GLASS PAD", "HOVER");
+        sends(style == GS_DUBTECHNO ? 60 : 30, 100, 60);
+        put(KIND_RH, R_STEPS);                          /* a chord lane, as the others' pads */
+        write_prog(style == GS_DUBTECHNO ? 15u : 13u);
+        s = put(KIND_PI, P_CHORDS);
+        kn(s, KIND_PI, 0, PG_WRITTEN); kn(s, KIND_PI, 2, 4); kn(s, KIND_PI, 3, rr(0, 2)); kn(s, KIND_PI, 4, 3 + rr(0, 1));
+        kn(s, KIND_PI, 5, style == GS_LOFI || style == GS_HOUSE ? (rn(3) ? CT_SEVENTHS : CT_ADD9) : style == GS_DUBTECHNO ? CT_SUS2 : CT_TRIADS);
+        if (style == GS_LOFI) { s = put(KIND_FX, F_WARP); kn(s, KIND_FX, 0, 35); kn(s, KIND_FX, 2, 0); }
+        else if (style == GS_DUBTECHNO && cx(40)) { s = put(KIND_FX, F_DYNAMIC); kn(s, KIND_FX, 0, 3); }   /* (a slow WAVE) */
+        return 1;
+    default: return 0;                                  /* (LEAD, BELL, ACID: as TECHNO's; LO-FI's: their feel after) */
+    }
+}
+
 /* ---- the parts ---- */
 static void build_part(uint32_t part, uint32_t style)
 {
@@ -182,6 +284,10 @@ static void build_part(uint32_t part, uint32_t style)
                                                          * set's drum part, a melodic one) */
     if (part <= PART_KIT) part = TO[part];
 #endif
+    if (build_new(part, style)) {
+        if (cx(80) && part != PART_PAD) put(KIND_FX, rn(2) ? F_MUTATE : F_WARP);   /* (the strange end) */
+        return;
+    }
     switch (part) {
 #ifdef RECESS
     case PART_KICK:
@@ -287,6 +393,9 @@ static void build_part(uint32_t part, uint32_t style)
         if (cx(55)) put(KIND_FX, F_HUMAN);
         break;
     }
+    if (style == GS_LOFI && part != PART_ACID) { slot_t *h = put(KIND_FX, F_HUMAN); kn(h, KIND_FX, 0, 40); }   /* (LO-FI: played,
+                                                         * not placed) */
+    if (style == GS_DUBTECHNO && (part == PART_BELL || part == PART_LEAD)) { slot_t *e = put(KIND_FX, F_ECHO); kn(e, KIND_FX, 0, 4); }
     if (cx(80)) {                                       /* the strange end: it changes itself as it goes */
         uint32_t m = part <= PART_KIT ? F_ERODE : rn(2) && part != PART_PAD ? F_MUTATE : F_WARP;   /* (a chord lane's chords
                                                          * as written: the others follow them) */
@@ -306,6 +415,20 @@ static void build_lane(uint32_t l, uint32_t style, uint32_t order)
     for (k = 0; k < NRH; k++) slot_type(T, KIND_RH, k, 0);
     lanes[l].mute = 0; lanes[l].div = 1u;
     lanes[l].len = (uint8_t)(idm && order >= 2u && cx(35) ? rr(11, 15) : 16);   /* (IDM: some lanes their own length) */
+    if (style >= GS_DUBTECHNO) {                        /* the newer styles: the style's BREAKS, each lane its own part */
+        uint32_t part = breaks_part(T);
+        if (breaks_has(pat_for(style), part)) {
+            s = breaks(0, style);
+            if (style == GS_LOFI) { s = put(KIND_FX, F_HUMAN); kn(s, KIND_FX, 0, 35); }
+            if (style == GS_DUBTECHNO && (part == 2u || part == 5u) && cx(40)) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 0, 4); kn(s, KIND_FX, 1, 3); }
+            if (part == 3u && cx(50)) { s = put(KIND_FX, F_GHOSTS); kn(s, KIND_FX, 0, 8 + (int32_t)gen.complexity / 8); }
+        } else if (part == 5u && order < 10u && cx(25 + (int32_t)order * 5)) {   /* (a perc the pattern has none for: a little) */
+            euclid(rr(2, 3), 16, rr(1, 7));
+            if (style == GS_DUBTECHNO) { s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 0, 4); }
+        } else put(KIND_RH, R_STEPS);                   /* (its steps, as written: often none) */
+        if (cx(85)) put(KIND_FX, F_ERODE);
+        return;
+    }
     switch (drum) {
     case DR_KICK:
         if (idm) maps(0, 60);
@@ -444,15 +567,30 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 
 static void style_world(uint32_t style)                 /* none kept: the key and the shared effects, in the style */
 {
-    static const uint8_t MOODS[GS_N][4] = {{1, 2, 3, 5}, {5, 7, 3, 1}, {3, 5, 8, 1}, {2, 3, 4, 2}, {2, 4, 2, 4}};
+    static const uint8_t MOODS[GS_N][4] = {{1, 2, 3, 5}, {5, 7, 3, 1}, {3, 5, 8, 1}, {2, 3, 4, 2}, {2, 4, 2, 4},
+                                           {2, 3, 2, 3}, {2, 3, 4, 2}, {3, 2, 1, 6}, {1, 3, 2, 5}};
+    static const uint8_t BPM[GS_N][2] = {{90, 130}, {60, 85}, {90, 140}, {126, 134}, {124, 132},
+                                         {118, 124}, {125, 135}, {120, 126}, {72, 88}};   /* (BREAKS: or 165-175, jungle) */
+    static const uint8_t SWING[GS_N][2] = {{0, 0}, {0, 0}, {0, 12}, {0, 0}, {0, 8}, {0, 6}, {0, 10}, {6, 16}, {22, 34}};
     set.key_root = (uint8_t)rn(12);
     set.mood = MOODS[style][rn(4)];
+    if (!set.clock && midi_cfg.link != 2u) {            /* (following a clock or a LINK: its tempo stays) */
+        if (style == GS_BREAKS && rn(2)) set.tempo = (uint8_t)rr(165, 175);
+        else set.tempo = (uint8_t)rr(BPM[style][0], BPM[style][1]);
+    }
+    set.swing = (uint8_t)rr(SWING[style][0], SWING[style][1]);
+    gpat = 0xFFFFFFFFu;                                 /* (a new world: a new pattern) */
     fx_defaults();
     switch (style) {
     case GS_AMBIENT: fxs[X_RDECAY] = 72; fxs[X_RSIZE] = 90; fxs[X_DTIME] = 7; fxs[X_DFEED] = 55; fxs[X_WASH] = 50; fxs[X_RMOTION] = 70; break;
     case GS_IDM: fxs[X_DTIME] = (uint8_t)rr(1, 6); fxs[X_DFEED] = 40; fxs[X_RDECAY] = 55; fxs[X_RMOTION] = 70; break;
     case GS_TECHNO: fxs[X_RDECAY] = 40; fxs[X_DTIME] = 7; fxs[X_DFEED] = 35; fxs[X_WASH] = 15; break;
     case GS_ACID: fxs[X_RDECAY] = 35; fxs[X_DTIME] = 7; fxs[X_DFEED] = 45; break;
+    case GS_DUBTECHNO: fxs[X_RDECAY] = 70; fxs[X_RSIZE] = 85; fxs[X_DTIME] = (uint8_t)(rn(2) ? 7 : 9); fxs[X_DFEED] = 72; fxs[X_WASH] = 60;
+        fxs[X_RMOTION] = 50; break;
+    case GS_BREAKS: fxs[X_RDECAY] = 45; fxs[X_DTIME] = 7; fxs[X_DFEED] = 35; fxs[X_WASH] = 20; break;
+    case GS_HOUSE: fxs[X_RDECAY] = 45; fxs[X_DTIME] = 7; fxs[X_DFEED] = 30; fxs[X_WASH] = 10; break;
+    case GS_LOFI: fxs[X_RDECAY] = 55; fxs[X_RSIZE] = 50; fxs[X_DTIME] = 5; fxs[X_DFEED] = 25; break;
     default: fxs[X_DTIME] = (uint8_t)rr(2, 10); fxs[X_RDECAY] = (uint8_t)rr(30, 75); break;
     }
 }

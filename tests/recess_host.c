@@ -1357,6 +1357,26 @@ int main(int argc, char **argv)
         mod_defaults();
     }
 
+    {                                                   /* GENERATE HOUSE: the lanes on one house pattern, each its own part */
+        uint32_t l, nb = 0, pat = 0xFFu, same = 1, tempo0 = set.tempo;
+        gen.style = GS_HOUSE; gen.complexity = 50; gen.density = 50; gen.lock = 0;
+        gen_build_all();
+        for (l = 0; l < NLANE; l++) {
+            slot_t *s0 = slot_of(LN(l), KIND_RH, 0);
+            if (s0->type != R_BREAKS) continue;
+            nb++;
+            if (pat == 0xFFu) pat = (uint32_t)slot_get(s0, KIND_RH, 0); else same &= (uint32_t)slot_get(s0, KIND_RH, 0) == pat;
+        }
+        CHECK(nb >= 3u && same && set.tempo >= 120u && set.tempo <= 126u, "GENERATE HOUSE: %u lanes on one BREAKS pattern (%s), 120-126 BPM (%u)",
+              nb, pat < NBREAK ? BREAK_NAME[pat] : "-", set.tempo);
+        set.tempo = (uint8_t)tempo0; set.swing = 0;
+        for (l = 0; l < NLANE; l++) {
+            uint32_t k;
+            for (k = 0; k < NFX; k++) slot_type(LN(l), KIND_FX, k, 0);
+            for (k = 0; k < NPI; k++) slot_type(LN(l), KIND_PI, k, 0);
+            for (k = 0; k < NRH; k++) slot_type(LN(l), KIND_RH, k, k ? 0u : R_STEPS);
+        }
+    }
     {                                                   /* the fourth lot: CLAVE on lane 3, CC OUT on its notes; the pickers */
         uint32_t st, n = 0, i, bad = 0;
         if (running) btn(HB_BTN_PLAY);
