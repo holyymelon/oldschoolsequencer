@@ -4788,6 +4788,43 @@ static void breaks_test(void)
     seq_preview();
 }
 
+/* ---- HELP: SEL + GLO, the screen in full; PRESETS scrolls; a button closes it and does nothing else ---- */
+static void help_test(void)
+{
+    uint32_t w;
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    home();
+    w = ui_where();
+    down(HB_BTN_SEL); btn(HB_BTN_GLO); up(HB_BTN_SEL);
+    CHECK(ui_help() == 1u && ui_where() == w, "SEL + GLO on HOME: HELP open, HOME still under it (%u)", ui_help());
+    shot("help-home");
+    enc(HB_ENC_PRESETS, 3); run_ms(40, 0);
+    CHECK(ui_help() >= 1u, "PRESETS scrolls it (%u)", ui_help());
+    btn(HB_BTN_EDIT);
+    CHECK(!ui_help() && ui_where() == w, "a button closes it, and nothing else (%04X)", ui_where());
+    t8(R_BREAKS, P_STEPS, 0);                           /* EDIT on a module: its whole text and knobs */
+    choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT); tap(BK[0]);
+    down(HB_BTN_SEL); btn(HB_BTN_GLO); up(HB_BTN_SEL);
+    CHECK(ui_help() == 1u, "SEL + GLO on EDIT: HELP");
+    shot("help-edit-breaks");
+    enc(HB_ENC_PRESETS, 50); run_ms(40, 0);
+    CHECK(ui_help() > 1u, "a long one scrolls to its end (%u)", ui_help());
+    shot("help-edit-breaks-end");
+    enc(HB_ENC_KNOB1, 1);
+    CHECK(!ui_help() && slot_get(&tracks[7].rh[0], KIND_RH, 0) == 0, "another knob closes it, its knob not turned (%d)", slot_get(&tracks[7].rh[0], KIND_RH, 0));
+    btn(HB_BTN_LFO); run_ms(20, 0);
+    down(HB_BTN_SEL); btn(HB_BTN_GLO); up(HB_BTN_SEL);
+    shot("help-lfo"); btn(HB_BTN_HOME);
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    down(HB_BTN_SEL); btn(HB_BTN_GLO); up(HB_BTN_SEL);
+    CHECK(ui_help() == 1u && ui_where() >> 8 == 6u, "and on GLO itself: HELP, GLO not turned on (%04X)", ui_where());
+    shot("help-glo");
+    btn(HB_BTN_HOME);
+    home();
+    clear_track(7);
+}
+
 /* ---- more harmony: 32 more progressions (after WRITTEN and THE CHORD), 8 more moods (SCALE's after THE KEY, THE CHORD) ---- */
 static void harmony_test(void)
 {
@@ -5488,6 +5525,7 @@ int main(int argc, char **argv)
     four_test();
     harmony_test();
     breaks_test();
+    help_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");

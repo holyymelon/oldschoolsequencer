@@ -819,4 +819,5 @@ void ui_note(uint32_t key, uint32_t vel);               /* a note from MIDI: in 
 uint32_t ui_track(void);                                /* the track chosen (MIDI in plays and sets its voice) */
 uint32_t ui_edit(void);                                 /* what ENV shows: the track, or (the drum machine) its lane */
 uint32_t ui_where(void);                                /* the section and its page: section << 8 | page (the tests) */
+uint32_t ui_help(void);                                 /* (the tests) HELP: 0 closed, else 1 + its first line shown */
 #endif

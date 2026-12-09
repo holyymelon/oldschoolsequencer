@@ -3137,6 +3137,7 @@ static void paint_sel(void)
     r[n++] = "REC"; r[n++] = "CAPTURE WHAT IT PLAYED";
     if (sec == S_HOME && page == HP_SCENES) { r[n++] = "BLACK KEY"; r[n++] = "KEEP THE SET IN THAT SCENE"; }
     r[n++] = "SAVE"; r[n++] = "BACK TO THE SAVED SET";
+    r[n++] = "GLO"; r[n++] = "HELP: THIS SCREEN IN FULL";
     box(0, 12, 240, 217, C3);
     frame(2, 14, 236, 212, C0);
     say(10, 22, "SEL HELD, AND ...", C1);
@@ -3158,9 +3159,12 @@ static void paint_sel(void)
 }
 
 /* ---- the frame ---- */
+#include "oss_help.inc"                                 /* (HELP: SEL + GLO) */
+
 static void paint(void)
 {
     nzone = 0;
+    if (help_on) { paint_help(); return; }
     box(0, 0, 240, 240, C3);
     switch (sec) {
     case S_SEQ: paint_seq(); break;
@@ -4849,6 +4853,7 @@ static void button(uint32_t id, int down)
 void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
+    if (help_event(HB_EV_KIND(ev), id, arg)) return;    /* (HELP open: PRESETS scrolls, the rest closes it) */
 #ifdef RECESS
     lane_ctx();
     if (rcs_event(ev, arg)) { lane_ctx(); return; }

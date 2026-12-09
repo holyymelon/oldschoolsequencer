@@ -1405,6 +1405,27 @@ int main(int argc, char **argv)
               mod_at(KIND_PI, mod_pos(KIND_PI, P_OVERTONE)) != P_OVERTONE, "the pickers: the new ones, but OVERTONE");
     }
 
+    {   /* HELP: SEL + GLO on the grid; PRESETS scrolls; a button closes it, nothing else; a module's text on EDIT */
+        uint32_t w;
+        btn(HB_BTN_HOME); while (ui_where() >> 8 != 0u || (ui_where() & 255u) != 0u) btn(HB_BTN_HOME);
+        w = ui_where();
+        bdown(HB_BTN_SEL); btn(HB_BTN_GLO); bup(HB_BTN_SEL);
+        CHECK(ui_help() == 1u && ui_where() == w, "SEL + GLO on the grid: HELP (%u)", ui_help());
+        shot("help-grid");
+        enc(HB_ENC_PRESETS, 2);
+        CHECK(ui_help() >= 1u, "PRESETS scrolls it");
+        btn(HB_BTN_FX);
+        CHECK(!ui_help() && ui_where() == w, "a button closes it, FX not opened (%04x)", ui_where());
+        btn(HB_BTN_EDIT);
+        w = ui_where();
+        bdown(HB_BTN_SEL); btn(HB_BTN_GLO); bup(HB_BTN_SEL);
+        CHECK(ui_help() == 1u && ui_where() == w && w >> 8 == 7u, "and on EDIT's chain (%04x)", ui_where());
+        shot("help-edit");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_help(), "closed");
+        btn(HB_BTN_HOME);
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

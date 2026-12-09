@@ -1,0 +1,322 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* HELP (SEL + GLO): the screen you're on, in full. PRESETS scrolls; any button, or another knob, closes it. On EDIT and FX
+ * the module's whole text and its knobs; on LFO's modulator its own; on ENV the page's. Included by oss_ui.c. */
+
+static uint8_t help_on;
+static uint16_t help_at;                                /* the first line shown */
+static uint8_t help_eat;                                /* 1 + the button whose release HELP keeps (the one that opened or closed it) */
+uint32_t ui_help(void) { return help_on ? 1u + help_at : 0u; }   /* (the tests) 0: closed; else 1 + the first line shown */
+#define HELP_W 38u                                      /* characters a line */
+#define HELP_ROWS 20u
+
+#ifdef RECESS
+static const char *const HELP_HOME[HP_N] = {
+    "THE GRID: ALL 16 LANES, THEIR STEPS, THE PLAYHEAD. ALGORITHM CHOOSES THE LANE YOU WORK ON; THE KNOBS ARE ITS OWN. "
+    "BLACK KEYS 1-8 MUTE LANES 1-8 AT THE NEXT BAR (SEL: 9-16; HELD A SECOND: SOLO). BLACK KEY 9 HELD: FILL; 10: PADS "
+    "(THE WHITE KEYS HIT THE LANES); 11: THE SONG. HOME AGAIN: PERFORM, PATTERNS, SCENES, SONG, GENERATE, DICE, MACROS.",
+    "PERFORM: ENERGY (MORE HITS OR FEWER, EVERY DENSITY KNOB), STEER (WILDER OR CALMER), WEATHER (BOTH DRIFT ON THEIR "
+    "OWN), HEARTBEAT (THE TEMPO BREATHES). HOLD A WHITE KEY: STUTTER, REVERSE, HALF, JUMP, RE-ROLL, FREEZE, BURST, "
+    "INVERT, FILL, RESLICE (THE LAST BAR'S 16THS RE-ORDERED, GLO > THROWS: ORDER). FX HELD + A WHITE KEY: THAT LANE "
+    "THROWN TO THE DELAY.",
+    "PATTERNS: 16 IN A SET. A WHITE KEY QUEUES ONE (IT STARTS AT THE NEXT BAR); SEL + A KEY COPIES, SEL + ANOTHER "
+    "PASTES; SEL + OCT- HELD A SECOND CLEARS THE PLAYING ONE. SET (KNOB 1): WHICH OF THE 3 SETS SAVE KEEPS INTO, SEL "
+    "LOADS IT. ALL STEPS: EVERY LANE'S LENGTH AT ONCE.",
+    "SCENES: SEL + A BLACK KEY KEEPS THE KIT IN SCENE 1-4 (SOUNDS, FILTERS, MIX, MUTES, MODULE KNOBS); A BLACK KEY "
+    "BRINGS ONE BACK. FADE CROSSFADES FROM SCENE A TO SCENE B. A LOCK STILL WINS OVER A FADED KNOB.",
+    "SONG: THE PATTERNS IN ORDER, EACH FOR SO MANY BARS; SONG ON PLAYS THEM THROUGH, AND ROUND AGAIN.",
+    "GENERATE: SEL WRITES THE PLAYING PATTERN'S 16 LANES ANEW IN A STYLE (HOUSE / TECHNO, BREAKS / JUNGLE / DNB, HIP HOP "
+    "/ LO-FI, IDM / GLITCH, DUB TECHNO); THE SOUNDS, MODULES AND OTHER PATTERNS STAY. DENSITY: HOW MANY OF THE "
+    "OPTIONAL HITS; WILD: HOW FAR FROM THE STYLE'S HABITS. SEL + OCT+ UNDOES IT.",
+    "DICE: A BLACK KEY ROLLS ITS LANE (SEL: 9-16), BY WHAT PLAYS ON IT: A KICK ON THE BEATS, A SNARE ON 2 AND 4... "
+    "PRESETS RIGHT ROLLS THE CHOSEN LANE AGAIN, LEFT GOES BACK. THE KNOBS: STEPS, MODULES, FX (WHAT A ROLL CHANGES), "
+    "WILD.",
+    "MACROS: DECAY AND TONE (EVERY LANE'S CUTOFF) -100 TO +100 %, SPACE (THE SENDS) AND CRUSH 0-100 %, ADDED TO EACH "
+    "LANE AS IT PLAYS (UNLESS ITS ENV > GROUP > MACROS IS OFF). REC ON, PLAYING: A TURN LOCKS THE MOVE ON THE STEP.",
+};
+static const char *const HELP_KIT[KP_N] = {
+    "THE LANE'S STEPS, ON THE 16 WHITE KEYS (OCT- / OCT+: THEIR PAGES, UP TO 64 STEPS). A TAP SELECTS A STEP (AN EMPTY "
+    "ONE GETS A HIT); A TAP ON THE SELECTED ONE TURNS IT OFF. THIS PAGE: ITS VELOCITY, LENGTH, ACCENT. HOLD STEPS AND "
+    "TURN ANY SOUND KNOB (ENV) TO LOCK IT ON THEM. PRESETS MOVES THE SELECTED STEP; SEL + PRESETS: THE LANE.",
+    "THE STEP'S CHANCE, HOW LATE, ITS NOTE (BASS AND VOX: THE PITCH).",
+    "THE STEP'S CONDITION (FILL, NOT FILL, FIRST, NOT FIRST, PREVIOUS, NEIGHBOUR, A:B) AND RETRIG (COUNT, RATE, FADE).",
+    "THE LANE: STEPS (1-64; SEL + STEPS: TWICE AS LONG, THE STEPS COPIED; LEFT: HALF), DIVIDER (1/4 TO 32), OUTPUT, HOLD.",
+};
+#else
+static const char *const HELP_HOME[HP_N] = {
+    "HOME: EVERY TRACK AT ONCE, WHAT IT PLAYS AND ITS MODULES. THE BLACK KEYS (OR ALGORITHM) CHOOSE A TRACK; THE KNOBS: "
+    "ITS MAIN KNOBS. SEL + A BLACK KEY MUTES IT (HELD A SECOND: SOLO). SEL + ALGO COPIES THE WHOLE TRACK INTO THE NEXT "
+    "EMPTY ONE. HOME AGAIN: LANES, PERFORM, ORACLE, SCENES, SONG, GENERATE, DICE, FREE.",
+    "LANES: THE LANES TRACK'S 8 LANES AT ONCE, EACH ITS OWN STEPS, LENGTH, DIVIDER, DRIFT AND MODULES, AND HOW THEY PHASE. "
+    "THE BLACK KEYS MUTE A LANE AT THE NEXT BAR. THE KNOBS: THE CHOSEN LANE'S STEPS, DIVIDER, LEVEL, DRIFT (A LITTLE "
+    "SLOW OR FAST, OFF THE CLOCK, AS TAPE). MAKE LANES: ENV, PRESETS PAST THE LAST SOUND.",
+    "PERFORM: ENERGY (MORE NOTES OR FEWER, EVERY DENSITY KNOB), STEER (WILDER OR CALMER), WEATHER (BOTH DRIFT ON THEIR "
+    "OWN), HEARTBEAT (THE TEMPO BREATHES OVER 8 BARS). HOLD A WHITE KEY: STUTTER, REVERSE, HALF, JUMP, RE-ROLL, FREEZE, "
+    "BURST, INVERT, FILL. THE BLACK KEYS MUTE THE TRACKS (HELD A SECOND: SOLO; AGAIN: AS THEY WERE).",
+    "ORACLE: EVERY 4-32 BARS A CARD: A KNOB TURNED (GENTLE), A TRACK IN OR OUT (BOLD), A NEW FX (WILD), SHOWN AS IT "
+    "HAPPENS. TRANSPOSE MOVES EVERY TRACK; KEYS TRANSPOSE: A KEY SETS IT, FROM C4. THE BLACK KEYS MUTE.",
+    "SCENES: SEL + A BLACK KEY KEEPS THE SET'S KNOBS IN SCENE 1-4; A BLACK KEY BRINGS ONE BACK. FADE CROSSFADES EVERY "
+    "KNOB FROM SCENE A TO SCENE B (THE TRACKS' KEYS SWITCH HALFWAY).",
+    "SONG: 16 ENTRIES, EACH A SCENE FOR SO MANY BARS; SONG ON PLAYS THEM IN TURN, AND ROUND AGAIN.",
+    "GENERATE: SEL (ALONE) BUILDS THE TRACKS FROM THE MODULES IN A STYLE (RANDOM, AMBIENT, IDM, TECHNO, ACID, DUB TECHNO, "
+    "BREAKS, HOUSE, LO-FI): EACH TRACK A PART, A SOUND, RHYTHM AND PITCH MODULES, FX. COMPLEX: HOW MANY MODULES AND HOW "
+    "STRANGE; DENSITY: HOW MANY NOTES. THE BLACK KEYS KEEP A TRACK AS IT IS; NOTHING KEPT, THE KEY, EFFECTS, TEMPO AND "
+    "SWING COME FROM THE STYLE TOO. ENDLESS: ONE TRACK BUILT AGAIN EVERY 4-32 BARS, IN TURN.",
+    "DICE: A BLACK KEY ROLLS THAT LANE OF LANES: ITS SOUND AND MODULES, NEAR WHAT IT WAS. AUTO DICE ROLLS ONE EVERY SO "
+    "MANY BARS.",
+    "FREE: A TRACK FREED FROM ITS WRITTEN STEPS (THE BLACK KEYS PICK IT). SKIP: IT PLAYS WITHOUT ITS STEPS MODULES, AN "
+    "EMPTY STACK FILLED IN THE STYLE. WRITE: NEW STEPS IN THE KEY EVERY 1-32 BARS (EVERY), AS ITS PART WOULD PLAY.",
+};
+static const char *const HELP_KIT[KP_N] = {
+    "THE LANE'S STEPS, ON THE 16 WHITE KEYS. A TAP SELECTS A STEP (AN EMPTY ONE GETS A NOTE); A TAP ON THE SELECTED ONE "
+    "TURNS IT OFF. THIS PAGE: ITS NOTE, VELOCITY, LENGTH. PRESETS MOVES THE SELECTED STEP; SEL + PRESETS: THE LANE.",
+    "THE STEP'S CHANCE, HOW LATE, ITS SLIDE.",
+    "THE LANE: STEPS (SEL + STEPS: TWICE AS LONG, THE STEPS COPIED; LEFT: HALF), DIVIDER, OUTPUT, HOLD (ITS NOTES HELD "
+    "TO THE NEXT: A DRONE).",
+};
+#endif
+static const char *const HELP_SEQ[SP_N] = {
+    "SEQ: THE TRACK'S STEPS ON THE 16 WHITE KEYS (OCT- / OCT+: THEIR PAGES). A TAP SELECTS A STEP (AN EMPTY ONE GETS THE "
+    "LAST NOTE YOU USED); A TAP ON THE SELECTED ONE TURNS IT OFF. THIS PAGE: ITS NOTE, VELOCITY, LENGTH, ACCENT. HOLD "
+    "SEVERAL STEPS TO SET THEM TOGETHER; HOLD STEPS + OCT- REMOVES THEM. REC: STEP RECORD (EACH KEY WRITES A STEP AND "
+    "MOVES ON; SEL TAPPED: A REST). PRESETS MOVES THE SELECTED STEP.",
+    "THE STEP: SLIDE (GLIDES INTO IT WITHOUT STARTING AGAIN), CHANCE, LATE (UP TO HALF A STEP).",
+    "THE STEP'S OWN CUTOFF AND DECAY FOR ITS VOICE (0: AS THE SOUND HAS THEM).",
+    "THE TRACK: STEPS (1-128; SEL + STEPS: TWICE AS LONG, THE STEPS COPIED AFTER; LEFT: HALF), DIVIDER (1/4, 1/3, 1/2, 2/3 "
+    "PLAY FASTER; 1 TO 32 SLOWER: 32 IS A STEP EVERY TWO BARS), OUTPUT (VOICE, MIDI, BOTH, OFF), MUTE.",
+    "THE VIEW: LIST, GRID, BARS OR ROLL (SEL + PRESETS); BARS AND ROLL ZOOM OUT TO 32, 64, 128 STEPS. SOLID: PLAYED AS "
+    "WRITTEN; DIM AND SOLID: A MODULE CHANGED IT; AN OUTLINE: DROPPED; SMALL: ADDED.",
+};
+#ifdef RECESS
+#define HELP_TRK "LANE"
+#else
+#define HELP_TRK "TRACK"
+#endif
+static const char HELP_CHAIN[] =
+    "THE CHAIN: ALL TEN SLOTS OF THE " HELP_TRK " IN THE ORDER THEY PLAY: 3 RHYTHM (WHICH STEPS PLAY), 3 PITCH (WHICH NOTE), 4 FX "
+    "(WHAT HAPPENS ON THE WAY OUT), AND THE LINKS BETWEEN THEM (OR, AND, XOR, NOT, FLIP; ADD, ALT, PICK, FLIP). SELECT OR A "
+    "BLACK KEY PICKS A SLOT, PRESETS SWAPS ITS MODULE (A QUICK FLICK: THE NEXT GROUP), THE KNOBS TURN ITS FIRST FOUR. EDIT "
+    "OPENS THE MODULE'S OWN PAGES. SEL + SELECT MOVES IT, SEL + PRESETS COPIES IT INTO AN EMPTY SLOT, SEL + ALGO COPIES IT "
+    "TO THE NEXT " HELP_TRK ".";
+static const char HELP_MOD_RH[] =
+    "A RHYTHM MODULE SAYS WHICH STEPS PLAY. ITS LINK TO THE ONE BEFORE: OR, AND, XOR, NOT, OR FLIP (IT FLIPS THE ONE "
+    "BEFORE'S STEPS FOR GOOD). EDIT: ITS NEXT PAGE (ITS LINK, ITS SHARED FEEL: VELOCITY, LENGTH, SWING...). SEL + PRESETS: "
+    "ITS DICE (LEFT: BACK); SEL + OCT+ UNDOES.";
+static const char HELP_MOD_PI[] =
+    "A PITCH MODULE GIVES EACH HIT ITS NOTE. ITS LINK: ADD (IT MOVES THE ONE BEFORE'S NOTES), ALT (THEY TAKE TURNS), PICK "
+    "(IT CHOOSES WHICH WRITTEN NOTE), FLIP (IT REWRITES THEM OVER TIME). EDIT: ITS NEXT PAGE (REGISTER, REACH, HOLD...). "
+    "SEL + PRESETS: ITS DICE.";
+static const char HELP_MOD_FX[] =
+    "AN FX MODULE CHANGES THE NOTES ON THE WAY OUT, IN THE ORDER OF THE SLOTS; LAST THE TRACK'S KEY (THE FIFTH BLACK KEY). "
+    "EDIT: ITS NEXT PAGE: WHEN (ON, SOMETIMES, EVERY NTH PASS, FILL WHILE SEL + ARP IS HELD, ALTERNATE), ON WHICH STEPS, "
+    "ITS CHANCE. SEL + PRESETS: ITS DICE.";
+static const char HELP_KEY[] =
+    "THE TRACK'S KEY, ITS LAST STAGE: AFTER THE FX EACH NOTE IS PULLED INTO IT, AS THE KEY WALKS. KEY: FREE, THE KEY, THE "
+    "CHORD (THE CHORD NOW), BRIGHTER, DARKER OR PARALLEL (A COLOUR OF THE KEY), PENTATONIC (ITS FIVE SAFEST NOTES). SPICE: "
+    "OFF THE BEAT, THE CHANCE A NOTE OUTSIDE STAYS OUTSIDE. LIVE KEYS: LOCKED (YOUR KEYS PLAY INTO IT TOO) OR FREE. "
+    "PRESETS: THE KEY.";
+static const char HELP_ROSTER[] =
+    "THE ROSTER: EVERY ROUTE, A LINE EACH, BY MODULATOR THEN WHERE IT GOES, WITH A LIVE BAR. PRESETS CHOOSES A ROUTE; THE "
+    "KNOBS: SOURCE (WHICH MODULATOR), AMOUNT (0 KEEPS IT), VIA (A SECOND ONE SCALES IT), ROUTE. EDIT: WHERE IT GOES (PART, "
+    "MODULE, KNOB). SEL + EDIT REMOVES IT. THE LAST LINE, + NEW: SOURCE, EDIT FOR WHERE, AMOUNT MAKES IT. SEL + A BLACK "
+    "KEY: ONLY THAT TRACK'S ROUTES. OR HOLD LFO AND TURN ANY KNOB: THE CHOSEN MODULATOR GOES THERE. LFO AGAIN: THE "
+    "MODULATOR ITSELF.";
+static const char HELP_MODTOR[] =
+    "A MODULATOR: PRESETS CHOOSES ITS TYPE, THE BLACK KEYS WHICH OF THE 8, THE KNOBS ITS OWN. THE SCOPES SHOW WHAT EACH "
+    "PLAYED, THE LAST 7 SECONDS. LFO AGAIN: THE ROSTER.";
+static const char HELP_ENV[] =
+    "ENV: THE TRACK'S SOUND, A SECTION A PAGE (ENV AGAIN: THE NEXT), WITH A PICTURE. PRESETS: THE FACTORY SOUNDS KIND BY "
+    "KIND, THEN YOURS, THEN THE SETS OF 8 FOR LANES. SEL + PRESETS: DICE THIS PAGE (LEFT: BACK). SAVE HELD: INTO ONE OF "
+    "YOUR 48 SLOTS. MORPH (THE LAST PAGE): PRESETS PICKS AN OTHER SOUND, ITS KNOB BLENDS TOWARD IT.";
+#ifdef RECESS
+static const char *const HELP_GLO[GP_N] = {
+    "SETTINGS: TEMPO (FOUR TAPS ON A WHITE KEY TAPS IT), CLOCK (INTERNAL OR USB), SWING. PRESETS: START FRESH; SEL LOADS "
+    "IT. THE BUILD'S DATE.",
+    "MIDI: EACH LANE'S CHANNEL (THE DRUMS', BASS AND VOX'S), CLOCK OUT, THE LINK BETWEEN FM-1S.",
+    "LINK: TWO FM-1S TOGETHER OVER BLUETOOTH: ONE LEADS, ONE FOLLOWS; NUDGE MOVES THE FOLLOWER EARLIER OR LATER.",
+    "THE DRUM BUS: EVERY LANE TOGETHER, BEFORE THE DELAY AND REVERB COME BACK: COMPRESS, ITS ATTACK, DRIVE, MIX.",
+    "EFFECTS: WHAT COMES BACK OF THE DELAY, THE REVERB, THE CHORUS; WASH: THE DELAY INTO THE REVERB.",
+    "DELAY: TIME (IN STEPS), FEEDBACK, TONE, WIDTH (EACH SIDE'S ECHO CROSSING OVER).",
+    "REVERB: DECAY (FOREVER AT THE TOP), SIZE, TONE, MOTION.",
+    "PUMP: THE SOURCE'S HITS (A LANE, OR A STEADY QUARTER) DUCK EVERY OTHER LANE, DEPTH DEEP, BACK OVER RELEASE; EACH LANE "
+    "HOW MUCH: ENV > GROUP > PUMP.",
+    "CHORUS: RATE, DEPTH, FEEDBACK, MIX.",
+    "THROWS: WHERE FX + A WHITE KEY THROWS A LANE (DELAY, REVERB, BOTH); RESLICE'S ORDER (SHUFFLE, BACKWARDS, STEPS, DICE).",
+    "THE KEY: THE ROOT AND MOOD BASS AND VOX PLAY IN (THE WHITE KEYS PLAY ITS NOTES).",
+    "STUTTER: HOW LONG A SLICE PERFORM'S STUTTER, REVERSE AND HALF REPEAT.",
+    "SKIN: THE SCREEN'S COLOURS; PULSE: IT BRIGHTENS ON THE BEAT.",
+    "CONTROLS: WHAT EVERY BUTTON, KNOB AND KEY DOES.",
+};
+#else
+static const char *const HELP_GLO[GP_N] = {
+    "SETTINGS: TEMPO (FOUR TAPS ON A WHITE KEY TAPS IT), CLOCK (INTERNAL OR USB), TRACKS (1-8 IN USE), SWING. PRESETS: A "
+    "PLAIN SET OR THE DEMO; SEL LOADS IT. THE BUILD'S DATE.",
+    "MIDI: EACH TRACK'S CHANNEL, CLOCK OUT (START, 24 A QUARTER, STOP), THE LINK BETWEEN FM-1S.",
+    "LINK: TWO FM-1S TOGETHER OVER BLUETOOTH: ONE LEADS, ONE FOLLOWS ITS TEMPO AND STEPS; NUDGE MOVES THE FOLLOWER EARLIER "
+    "OR LATER.",
+    "THE KEY: A ROOT AND A MOOD (22: MAJOR, MINOR, THE MODES, PENTATONICS, BLUES, HUNGARIAN MINOR, HIRAJOSHI, PELOG...) "
+    "FOR EVERY TRACK'S KEY, SCALE, HARMONY AND CHORDS. WALK MOVES IT EVERY 1-8 BARS BY DIRECTION: FIFTHS, FOURTHS, STEPS, "
+    "RANDOM, RELATIVE, PARALLEL, BRIGHTER, DARKER, MEDIANTS, NEAR HOME.",
+    "EFFECTS: WHAT COMES BACK OF THE DELAY, THE REVERB, THE CHORUS; WASH: THE DELAY INTO THE REVERB.",
+    "DELAY: TIME (IN STEPS), FEEDBACK, TONE, WIDTH (EACH SIDE'S ECHO CROSSING OVER).",
+    "REVERB: DECAY (FOREVER AT THE TOP), SIZE, TONE, MOTION.",
+    "SHIMMER: THE REVERB'S TAIL AN OCTAVE (OR A FIFTH) UP, FED BACK INTO IT; HOW MUCH, WHICH, HOW BRIGHT.",
+    "CHORUS: RATE, DEPTH, FEEDBACK, MIX.",
+    "GRAINS: WHAT A TRACK SENDS (ITS GRAINS SEND), PLAYED BACK IN PIECES: SIZE, DENSITY, SPREAD; FREEZE KEEPS IT.",
+    "GRAIN PITCH: THE GRAINS' PITCH, AND HOW FAR EACH ONE STRAYS.",
+    "STUTTER: HOW LONG A SLICE PERFORM'S STUTTER, REVERSE AND HALF REPEAT.",
+    "SKIN: THE SCREEN'S COLOURS (16); PULSE: IT BRIGHTENS ON THE BEAT, HARDER ON THE BAR.",
+    "CONTROLS: WHAT EVERY BUTTON, KNOB AND KEY DOES.",
+};
+#endif
+static const char HELP_TAIL[] = "SEL HELD: WHAT IT DOES WITH EACH BUTTON, ON THIS SCREEN. SEL + GLO: THIS HELP.";
+
+/* the knobs of a module, by name: "KNOBS: PATTERN (AMEN .. FUNK), VELOCITY 1-127, ..." */
+static void help_knobs(const mod_info_t *mi, char *b, uint32_t cap)
+{
+    uint32_t i;
+    char *p = cat(b, "ITS KNOBS: ");
+    for (i = 0; i < mi->np && (uint32_t)(p - b) + 40u < cap; i++) {
+        const knob_info_t *k = &mi->p[i];
+        p = cat(p, k->name);
+        if (k->fmt == F_LIST && k->list) p = cat(cat(cat(cat(cat(p, " ("), k->list[0]), " .. "), k->list[k->hi - k->lo]), ")");
+        else if (k->fmt == F_NUM || k->fmt == F_SIGNED || k->fmt == F_PCT) {
+            const char *u = k->fmt == F_PCT ? "%" : "";
+            if (k->lo < 0) p = cat(num(cat(cat(num(cat(p, " -"), (uint32_t)-k->lo, 0), u), " TO +"), (uint32_t)k->hi, 0), u);
+            else p = cat(num(cat(num(cat(p, " "), (uint32_t)k->lo, 0), "-"), (uint32_t)k->hi, 0), u);
+        }
+        p = cat(p, i + 1u < mi->np ? ", " : ".");
+    }
+}
+
+static void help_name(char *t, const char *s)           /* " > LINK": a page's text up to its colon */
+{
+    uint32_t k = 0;
+    while (s[k] && s[k] != ':' && k < 20u) k++;
+    if (s[k] != ':' || (k == 4u && s[0] == 'H')) return;   /* (HOME's own page: no more) */
+    t = cat(t, " > ");
+    while (*s != ':') *t++ = *s++;
+    *t = 0;
+}
+
+static uint32_t help_text(const char **seg, char *kb, uint32_t cap, char *title)   /* this screen's: up to 4 paragraphs */
+{
+    uint32_t n = 0;
+    kb[0] = 0;
+    switch (sec) {
+    case S_HOME: help_name(cat(title, "HOME"), HELP_HOME[page % HP_N]); seg[n++] = HELP_HOME[page % HP_N]; break;
+    case S_SEQ:
+        cat(title, "SEQ");
+        seg[n++] = on_kit() ? HELP_KIT[page % KP_N] : HELP_SEQ[page % SP_N];
+        break;
+    case S_CHAIN: cat(title, "EDIT > CHAIN"); seg[n++] = HELP_CHAIN; break;
+    case S_EDIT: case S_FX: {
+        uint32_t kind, idx;
+        const slot_t *s;
+        if (keystage()) { cat(title, "FX > KEY"); seg[n++] = HELP_KEY; break; }
+        chosen(&kind, &idx);
+        s = slot_of(ed(), kind, idx);
+        if (!s->type) { cat(title, sec == S_FX ? "FX" : "EDIT"); seg[n++] = "AN EMPTY SLOT: PRESETS PUTS A MODULE IN IT."; }
+        else {
+            const mod_info_t *mi = slot_info(kind, s->type);
+            cat(cat(title, sec == S_FX ? "FX > " : "EDIT > "), mi->name);
+            seg[n++] = mi->about;
+            help_knobs(mi, kb, cap);
+            seg[n++] = kb;
+        }
+        seg[n++] = kind == KIND_RH ? HELP_MOD_RH : kind == KIND_PI ? HELP_MOD_PI : HELP_MOD_FX;
+        break;
+    }
+    case S_LFO:
+        if (page == 0u) { cat(title, "LFO > ROSTER"); seg[n++] = HELP_ROSTER; }
+        else {
+            const mod_info_t *mi = &MOD_INFO[mods[mod_sel % NMOD].type < M_NTYPES ? mods[mod_sel % NMOD].type : 0];
+            cat(cat(title, "LFO > "), mi->name);
+            if (mods[mod_sel % NMOD].type) { seg[n++] = mi->about; help_knobs(mi, kb, cap); seg[n++] = kb; }
+            seg[n++] = HELP_MODTOR;
+        }
+        break;
+    case S_ENV: {
+        uint32_t np2;
+        const spage_t *pg = env_page(&np2);
+        cat(cat(title, "ENV > "), pg->name);
+        if (pg->about) seg[n++] = pg->about;
+        seg[n++] = HELP_ENV;
+        break;
+    }
+    default: help_name(cat(title, "GLO"), HELP_GLO[page % GP_N]); seg[n++] = HELP_GLO[page % GP_N]; break;
+    }
+    seg[n++] = HELP_TAIL;
+    return n;
+}
+
+/* wrapped lines of the paragraphs; draw: the ones from help_at on. Returns how many in all */
+static uint32_t help_lines(const char *const *seg, uint32_t n, int draw)
+{
+    uint32_t i, line = 0;
+    for (i = 0; i < n; i++) {
+        const char *s = seg[i];
+        while (*s) {
+            char ln[HELP_W + 1u];
+            uint32_t k = 0, cut = 0;
+            while (s[k] && k < HELP_W) { if (s[k] == ' ') cut = k; k++; }
+            if (!s[k]) cut = k; else if (!cut) cut = k;
+            if (draw && line >= help_at && line < help_at + HELP_ROWS) {
+                for (k = 0; k < cut; k++) ln[k] = s[k];
+                ln[cut] = 0;
+                say(6, 16 + (int32_t)(line - help_at) * 10, ln, C0);
+            }
+            line++;
+            s += cut;
+            while (*s == ' ') s++;
+        }
+        line++;                                         /* (a gap between paragraphs) */
+    }
+    return line ? line - 1u : 0u;
+}
+
+static void paint_help(void)
+{
+    const char *seg[6];
+    char kb[400], title[40], b[48];
+    uint32_t n, total;
+    title[0] = 0;
+    n = help_text(seg, kb, sizeof kb, title);
+    total = help_lines(seg, n, 0);
+    if (help_at + HELP_ROWS > total) help_at = (uint16_t)(total > HELP_ROWS ? total - HELP_ROWS : 0u);
+    box(0, 0, 240, 240, C3);
+    box(0, 0, 240, 12, C0);
+    cat(cat(b, "HELP: "), title);
+    say(4, 3, b, C3);
+    help_lines(seg, n, 1);
+    box(0, 228, 240, 12, C0);
+    if (total > HELP_ROWS)                              /* "PRESETS: 1-20 OF 23. A BUTTON CLOSES" */
+        cat(num(cat(num(cat(num(cat(b, "PRESETS: "), help_at + 1u, 0), "-"),
+                        help_at + HELP_ROWS < total ? help_at + HELP_ROWS : total, 0), " OF "), total, 0), ". A BUTTON CLOSES");
+    else cat(b, "A BUTTON CLOSES IT");
+    say(4, 231, b, C3);
+}
+
+static int help_event(uint32_t kind, uint32_t id, int32_t arg)   /* (before anything else) 1: HELP took it */
+{
+    if (kind == HB_EV_BTN_UP && help_eat && id + 1u == help_eat) { help_eat = 0; return 1; }
+    if (!help_on) {
+        if (kind == HB_EV_BTN_DOWN && id == HB_BTN_GLO && sel_held) {
+            help_on = 1u; help_at = 0; help_eat = (uint8_t)(id + 1u); sel_used = 1u; dirty = 1u;
+            return 1;
+        }
+        return 0;
+    }
+    if (kind == HB_EV_ENC && id == HB_ENC_PRESETS) {
+        int32_t a = (int32_t)help_at + arg;
+        help_at = (uint16_t)(a < 0 ? 0 : a > 400 ? 400 : a);
+        dirty = 1u;
+        return 1;
+    }
+    if (kind == HB_EV_ENC || kind == HB_EV_BTN_DOWN) {   /* (another knob or a button: closed, nothing else) */
+        help_on = 0; dirty = 1u;
+        if (kind == HB_EV_BTN_DOWN && id == HB_BTN_SEL) return 0;   /* (SEL: held as ever) */
+        if (kind == HB_EV_BTN_DOWN) help_eat = (uint8_t)(id + 1u);   /* (its release too: FX, LFO act on it) */
+        return 1;
+    }
+    return 0;
+}
