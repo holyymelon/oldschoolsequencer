@@ -193,7 +193,7 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
             if (64u * k / 48u == q && CLAVE[pat] >> (k + 12u - rot % 12u) % 12u & 1u) hit_at(o, 64u * k % 48u, v);
         return 1;
     }
-    default: return 0;
+    default: return rh_fun(c, s, o);
     }
 }
 

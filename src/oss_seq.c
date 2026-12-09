@@ -365,6 +365,7 @@ int slot_dice(uint32_t t, uint32_t kind, uint32_t i)
         int32_t lo = p->lo, hi = p->hi, v;
         if (p->fmt == F_TRACKN || p->fmt == F_NOTE || p->fmt == F_ROOT || p->fmt == F_SCALE_N || p->fmt == F_MODSRC || p->fmt == F_CHAN) continue;
         if (kind == KIND_FX && s->type == F_CCOUT && k < 2u) continue;   /* (its CC and SOURCE: the gear it drives) */
+        if (kind == KIND_RH && s->type == R_MORSE && k >= 4u) continue;   /* (YOURS: the word you spelled) */
         if (kind == KIND_RH && s->type == R_BREAKS && k == 1u) continue;   /* (BREAKS' PART: the drum it is for) */
         if (kind == KIND_FX && s->type == F_WEIGHTS && k) continue;   /* (its notes' weights: a scale of its own) */
         if (p->fmt == F_LIST || p->fmt == F_OFFON || p->fmt == F_PMODE) v = lo + (int32_t)(urnd() % (uint32_t)(hi - lo + 1));

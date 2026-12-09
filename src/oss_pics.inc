@@ -355,6 +355,115 @@ static void pic_steps(uint32_t t, int32_t x, int32_t y, int32_t w, int32_t h)   
     }
 }
 
+/* ---- the fifth lot: games, a code, orbits ---- */
+static float pic_where(uint32_t t)                      /* (steps since PLAY: where the stateless ones are) */
+{
+    return running ? (float)(seq_pass(t) * track_len(t) + pos[t % NSEQ]) : 0.0f;
+}
+static void pic_snake(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    uint32_t cells = s->notes[5] ? s->notes[5] : snake_cells(track_len(t)), bw = cells > 16u ? 8u : 4u, bh = cells / bw, q;
+    int32_t cs = w / (int32_t)bw < h / (int32_t)bh ? w / (int32_t)bw : h / (int32_t)bh, ox, oy, dead = s->notes[4] != 0u;
+    if (cs > 26) cs = 26;
+    ox = x + (w - cs * (int32_t)bw) / 2; oy = y + (h - cs * (int32_t)bh) / 2;
+    frame(ox - 2, oy - 2, cs * (int32_t)bw + 4, cs * (int32_t)bh + 4, ink(2, C1));   /* the walls */
+    for (q = 0; q < cells; q++) {
+        int32_t bx = ox + (int32_t)(q % bw) * cs, by = oy + (int32_t)(q / bw) * cs;
+        uint32_t at = snake_at(s, q);
+        if (at == 2u) { box(bx + 1, by + 1, cs - 2, cs - 2, C0); box(bx + cs / 2, by + cs / 3, 2, 2, C3); }   /* (its eye) */
+        else if (at == 1u) { if (dead) frame(bx + 1, by + 1, cs - 2, cs - 2, C0); else box(bx + 2, by + 2, cs - 4, cs - 4, ink(0, C1)); }
+        else if (at == 3u) blob(bx + cs / 2, by + cs / 2, cs >= 12 ? 3 : 2, ink(1, C0));
+        else box(bx + cs / 2, by + cs / 2, 1, 1, C2);
+        if (running && pos[t % NSEQ] % cells == q) frame(bx, by, cs, cs, C0);
+    }
+}
+static void pic_blocks(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    int32_t cw = w / 16, ch = (h - 4) / 8, r, c, ox = x + (w - 16 * cw) / 2;
+    uint32_t m = BLOCK[s->notes[0] % 7u][s->notes[1] % 4u], k, burst = s->notes[6] == 0xA5u ? s->notes[4] : 0u;
+    if (ch > cw) ch = cw;
+    box(ox - 2, y, 1, 8 * ch + 1, C1); box(ox + 16 * cw + 1, y, 1, 8 * ch + 1, C1); box(ox - 2, y + 8 * ch + 1, 16 * cw + 4, 1, C1);
+    for (r = 0; r < 8; r++)
+        for (c = 0; c < 16; c++) {
+            int32_t bx = ox + c * cw, by = y + (7 - r) * ch;
+            if (blocks_row(s, (uint32_t)r) >> c & 1u) box(bx + 1, by + 1, cw - 2, ch - 1, r == 0 ? C0 : ink(0, C1));
+        }
+    if (s->notes[6] == 0xA5u)                           /* the piece falling */
+        for (k = 0; k < 16u; k++) if (m >> k & 1u) {
+            int32_t cx = (int32_t)s->notes[2] + (int32_t)(k % 4u), cy = (int32_t)s->notes[3] + (int32_t)(k / 4u);
+            if (cy < 8 && cx < 16) frame(ox + cx * cw + 1, y + (7 - cy) * ch + 1, cw - 2, ch - 1, C0);
+        }
+    if (burst) box(ox, y + 7 * ch, 16 * cw, ch + 1, (burst & 2u) ? C0 : C1);   /* a line cleared: the bar of 16ths */
+    frame(ox - 1, y + 7 * ch, 16 * cw + 2, ch + 2, ink(1, C0));   /* the row that plays */
+    if (running) mark(ox + (int32_t)(pos[t % NSEQ] % 16u) * cw + cw / 2, y + 8 * ch + 3);
+}
+static void pic_rally(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    float nx, gap, f;
+    uint32_t side, cnt;
+    int32_t bx, by, pl, pr, i;
+    char b[12];
+    (void)t;
+    rally_state(s, &nx, &gap, &side, &cnt);
+    f = gap > 0.0f ? 1.0f - nx / gap : 1.0f;            /* how far across */
+    if (f < 0.0f) f = 0.0f;
+    if (f > 1.0f) f = 1.0f;
+    for (i = 0; i < h; i += 6) box(x + w / 2, y + i, 1, 3, C2);   /* the net */
+    bx = side ? x + 8 + (int32_t)(f * (float)(w - 16)) : x + w - 8 - (int32_t)(f * (float)(w - 16));
+    by = y + h / 2 + (int32_t)((float)(h / 3) * bsin((float)(cnt % 7u) * 0.13f + f * 0.5f));
+    pl = side ? by - 8 + (int32_t)(cnt % 3u) * 4 : by - 8;   /* (the paddle it heads to waits for it) */
+    pr = side ? by - 8 : by - 4 - (int32_t)(cnt % 3u) * 4;
+    if (pl < y) pl = y;
+    if (pr < y) pr = y;
+    if (pl > y + h - 16) pl = y + h - 16;
+    if (pr > y + h - 16) pr = y + h - 16;
+    box(x, pl, 3, 16, ink(2, C0)); box(x + w - 3, pr, 3, 16, ink(2, C0));
+    if (nx > gap * 1.5f && !cnt) label(x + w / 2 - 12, y + 2, "MISS", C0);
+    else { b[0] = 0; num(b, cnt, 0); label(x + w / 2 - width(b) / 2, y + 2, b, ink(1, C0)); }
+    blob(bx, by, 3, C0);
+}
+static void pic_morse(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    char wd[10];
+    uint32_t n = morse_word(0, s, wd), per, u, unit = (uint32_t)slot_live(s, KIND_RH, 1) % 3u, now;
+    int32_t ux, i;
+    float q = pic_where(t);
+    if (!n) { say(x + w / 2 - 30, y + h / 2 - 4, "NO WORD YET", C1); return; }
+    glyphs(x + w / 2 - (int32_t)n * 6, y + 2, wd, ink(0, C0), 2);
+    morse_mark(wd, 0, &per);
+    now = (uint32_t)(unit == 0u ? q * 2.0f : unit == 1u ? q : q * 0.5f) % (per ? per : 1u);
+    ux = (w - 4) / (int32_t)per; if (ux < 1) ux = 1;
+    for (u = 0; u < per; u++) {
+        uint32_t m = morse_mark(wd, u, &per);
+        int32_t bx = x + 2 + (int32_t)u * ux;
+        if (m == 1u) box(bx, y + h - 14, ux > 2 ? ux - 1 : 1, 6, C0);
+        else if (m == 2u) box(bx, y + h - 14, ux * 3 - 1, 6, ink(2, C0));
+        if (running && u == now) { for (i = 0; i < 3; i++) box(bx + ux / 2 - 1 + i - 1, y + h - 5 + i, 3 - 2 * (i > 1), 1, C0); }
+    }
+}
+static void pic_planets(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    uint32_t n = planets_n(0, s), i, k, marks = (uint32_t)slot_live(s, KIND_RH, 4) % 3u;
+    float e = (float)slot_live(s, KIND_RH, 3) * 0.01f, q = pic_where(t), bq = 1.0f - 0.5f * e * e - 0.125f * e * e * e * e;
+    int32_t cx = x + w / 2, cy = y + h / 2 + (int32_t)((float)(h / 2) * e * 0.4f), R = (h < w ? h : w) / 2 - 3;
+    blob(cx, cy, 3, C0);                                /* the sun */
+    if (marks != 1u) box(cx, y, 1, 4, ink(4, C0));      /* the marks: the top; the sides */
+    if (marks) { box(x + 2, cy, 4, 1, ink(4, C0)); box(x + w - 6, cy, 4, 1, ink(4, C0)); }
+    for (i = 0; i < n; i++) {
+        float a = (float)R * (float)(i + 1u) / (float)n, per = planets_period(0, s, i), M, E;
+        int32_t px, py;
+        for (k = 0; k < 40u; k++) {                     /* its orbit, the sun at a focus, nearest at the top */
+            float ph = (float)k / 40.0f;
+            box(cx + (int32_t)(a * bq * bsin(ph)), cy - (int32_t)(a * (bcos(ph) - e)), 1, 1, C2);
+        }
+        M = per > 0.0f ? q / per : 0.0f;
+        M -= (float)(uint32_t)M;
+        for (E = M, k = 0; k < 4u; k++) E = M + e * bsin(E) * 0.159155f;   /* Kepler's, in turns */
+        px = cx + (int32_t)(a * bq * bsin(E)); py = cy - (int32_t)(a * (bcos(E) - e));
+        blob(px, py, i == 0u ? 2 : 3, ink(i == 0u ? 2 : 0, C0));
+    }
+}
+
 static void pic_rhythm(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     switch (s->type) {
@@ -370,6 +479,11 @@ static void pic_rhythm(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32
     case R_TOMBOLA: pic_tombola(t, k, s, x, y, w, h); break;
     case R_EVOLVE: pic_evolve(t, s, x, y, w, h); break;
     case R_SHADOW: pic_shadow(t, k, s, x, y, w, h); break;
+    case R_SNAKE: pic_snake(t, s, x, y, w, h); break;
+    case R_BLOCKS: pic_blocks(t, s, x, y, w, h); break;
+    case R_RALLY: pic_rally(t, s, x, y, w, h); break;
+    case R_MORSE: pic_morse(t, s, x, y, w, h); break;
+    case R_PLANETS: pic_planets(t, s, x, y, w, h); break;
     default: {
         uint8_t hit[16];
         rhythm_preview(t, k, hit, 16);

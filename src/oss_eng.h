@@ -22,7 +22,7 @@ typedef struct {                                        /* gate: 1/16 of a step;
     uint8_t late, nmore, more_at[3], more_vel[3];       /* off the grid: how late (1/48 step); more hits in the step */
 } rh_out_t;
 
-typedef struct {                                        /* what a module sees of the step being played */
+typedef struct ctx_s {                                     /* what a module sees of the step being played */
     uint32_t t, pos, st, h, pass, len, preview;         /* pos: the playhead; st: the step it plays (PATH...) */
     track_t *tr;
     uint32_t dropped;                                   /* a note dropped at this step (by a link or an FX): its pitch */
@@ -53,6 +53,7 @@ void rcs_pass(ctx_t *c, uint32_t kind, slot_t *s);
 /* the modules (oss_mods.c) */
 rh_out_t rh_run(ctx_t *c, slot_t *s);
 uint32_t pi_run(ctx_t *c, slot_t *s);                   /* REST: none */
+int rh_fun(ctx_t *c, slot_t *s, rh_out_t *o);            /* the fifth lot (oss_fun.c): 0, not one of them */
 uint32_t pi_base(const slot_t *s);                      /* the note ADD and PICK measure from */
 void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n);
 int fx_on_rests(uint32_t type);                         /* it can add a note where there is none */

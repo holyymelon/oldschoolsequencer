@@ -56,7 +56,7 @@ the filled slot before it sits a **link**, and links are where the modules mutat
 
 A link's AMOUNT sets how often a FLIP happens; BOTH WAYS makes A change B too. PRESETS chooses what goes in a slot
 (EMPTY at the left end); every module's first page says what it does. The modules come **in groups** (rhythm:
-WRITTEN, PATTERNS, CHANCE, FOLLOWING, GROWING, BOUNCING; pitch: WRITTEN, CHANCE, FOLLOWING, CHORDS, GROWING, SHAPES;
+WRITTEN, PATTERNS, CHANCE, FOLLOWING, GROWING, BOUNCING, GAMES; pitch: WRITTEN, CHANCE, FOLLOWING, CHORDS, GROWING, SHAPES;
 FX: NOTES, RULES, ORDER, MORE NOTES, FEEL), the group's name shown at its first; a quick flick of PRESETS (three
 clicks at once) jumps to the next group's first, back: this group's first (or the last group's).
 
@@ -82,7 +82,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | Pitch | REGISTER | OCTAVE (-3 to +3), RANGE (folded into 1-4 octaves around its base), HOLD (one note for 2-16 hits) |
 | FX | REACH | AMOUNT (the chance it acts on each note), STEPS (ALL, BEATS, OFFBEATS, ODD, EVEN, EARLY, LATE, LAST BEAT) |
 
-**Rhythm** (23): which steps play
+**Rhythm** (28): which steps play
 
 | Module | What it does |
 | --- | --- |
@@ -109,6 +109,11 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | QUASI | hits spread by the golden ratio: as even as DENSITY allows, gaps of only two sizes, never quite the same bar twice (DENSITY is nudged a hair off true, so it never comes round). SHIFT moves it; ACCENTS: louder where a slower golden rhythm agrees; COUNT: ON AND ON, or EACH PASS (the same bar again) |
 | BREAKS | 60 drum patterns, after the breaks and styles they're named for: breaks and hip hop (AMEN, FUNKY DRUM, IMPEACH, LEVEE, APACHE, BOOM BAP, DILLA...), house and techno, garage and bass, drum and bass and jungle, trap and its kin, Latin, African and Caribbean (DEMBOW, SAMBA, AFROBEAT, AMAPIANO, ONE DROP...), rock, pop and soul. PART: KICK, SNARE, HAT, OPEN, PERC, or ALL (each its kit note); AUTO: a lane's own drum (a track: KICK). VARIATION: AS IS (two bars where it has them), FIRST or SECOND BAR, CHOPPED (each bar's beats but the first picked from the two bars' eight, the same for every lane). Accents and ghost notes by VELOCITY. **SEL + EDIT** writes it as the track's (or lane's) own steps, 16 or 32, and makes it STEPS (SEL + OCT+: back) |
 | CLAVE | a timeline from around the world, a bar long: SON 3-2 and 2-3, RUMBA 3-2 and 2-3, BOSSA NOVA, TRESILLO, HABANERA, GAHU, SOUKOUS, SHIKO, and the twelve-pulse BEMBE and FUME-FUME as triplets, off the grid. ROTATE, VELOCITY |
+| MORSE | a word in Morse code: a dot a unit, a dash three (DASH: LONG, or an ACCENT a unit long); a unit between a letter's marks, three between letters, seven after the word; FIT: BARS (then to the bar's end) or RUN ON. UNIT: 1/32, 1/16 or 1/8. WORD: SOS, CQ, HELLO, OLDSCHOOL, RECESS, the styles, music words, MAYDAY, 73, FM1... or YOURS: up to 8 letters and digits on its LETTER knobs (pages 2 and 3; DICE leaves them be) |
+| PLANETS | up to 4 BODIES round a sun, a hit as each passes a mark (MARKS: ONE, the top; TWO, the sides; FOUR), off the grid, each body its own loudness. SYSTEM: INNER (Mercury to Mars), OUTER (Jupiter to Neptune), JUPITER (Io, Europa, Ganymede: 1:2:4, and Callisto), SATURN's moons, TRAPPIST-1, PLUTO 2:3 (Neptune and Pluto), their orbits as they are, SPEED the first's in steps; or CUSTOM: ORBIT 1-4 in steps (pages 2 and 3). ECCENTRIC: ellipses, quicker near the sun (Kepler's law), so the sides' hits bunch toward the top and spread at the bottom. Drawn: the orbits and the bodies where they are |
+| SNAKE | the game, on a board the track's size (16 steps: 4 x 4, a row a beat; 32: 8 x 4; 64: 8 x 8): its body plays, its head an accent, the food a ghost note. It moves SPEED times a bar (1, 2, 4, 8), eats and grows; bitten (or into a SOLID wall; WRAP goes round) it lies there a move, softly, and starts again 3 long; the whole board eaten, the same. HUNGER: how often it heads for the food (and steers clear of itself); less, it wanders |
+| BLOCKS | falling blocks in a well 16 wide (the steps) and 8 deep: the bottom row plays, louder where the column is piled higher. SPEED: rows a bar; SKILL: how well each piece is placed (the rest anywhere); PIECES: ALL seven, EASY (squares, lines, the Ls) or HARD (S, Z, T). A line cleared: a bar of 16ths, rising (four at once: 32nds); topped out: the well empties |
+| RALLY | a ball between two paddles: each return a hit, the left louder, off the grid (SNAP: FREE, 32NDS, 16THS), each gap FASTER % shorter and at an angle; a miss (less SKILL: sooner; too quick to reach: always) leaves a bar's rest, then a slow serve (SPEED: its gap in steps). Each rally's returns come from its own dice, so the screen shows what's coming |
 
 **Pitch** (27): which note each hit gets
 

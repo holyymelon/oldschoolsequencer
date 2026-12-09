@@ -258,6 +258,7 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
        R_BREED, R_SPROUT, R_WANDER, R_STYLE,
 #endif
        R_THRESHOLD, R_QUASI, R_CLAVE, R_BREAKS,         /* (after RECESS's own: each firmware's sets keep their numbers) */
+       R_SNAKE, R_BLOCKS, R_RALLY, R_MORSE, R_PLANETS,
        R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
@@ -345,14 +346,27 @@ uint32_t chords_prog(uint32_t t, const slot_t *s, uint8_t *deg, uint32_t *now); 
 enum { PG_WRITTEN = 8, PG_THECHORD = 9 };
 #define NBREAK 60u                                      /* BREAKS' patterns (src/oss_breaks.inc) */
 extern const char *const BREAK_NAME[NBREAK];
-int breaks_write(uint32_t t, slot_t *s);
+int breaks_write(uint32_t t, slot_t *s);               /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
 uint32_t breaks_find(const char *name);                 /* a BREAKS PATTERN by its name (0: AMEN, if none) */
 int breaks_has(uint32_t pat, uint32_t part);            /* its part 1-5 (KICK .. PERC) has hits */
 uint32_t breaks_part(uint32_t t);                       /* PART AUTO's for t: a lane's by its drum, a track's KICK */
 uint32_t breaks_level(uint32_t pat, uint32_t part, uint32_t st32);   /* its part 1-5 at step st32 of its two bars: 0 none, 1 ghost,
-                                                         * 2 a hit, 3 an accent */                /* main loop: BREAKS (its PART, its bars) as t's written steps; 0 not one */
-#define NPROG 40u                                       /* CHORDS' fixed progressions: 8, WRITTEN, THE CHORD, then 32 more */               /* CHORDS' PROGRESS past the 8 fixed: the track's own steps (its
-                                                         * chord lane), the chord now */
+                                                         * 2 a hit, 3 an accent */
+#define NPROG 40u                                       /* CHORDS' fixed progressions: 8, WRITTEN, THE CHORD, then 32 more */
+/* the fifth lot (src/oss_fun.c): its state and words, for the screens */
+struct ctx_s;                                           /* (oss_eng.h's ctx_t) */
+#define NMORSE 33u                                      /* MORSE's words: 32, then YOURS (its knobs 5-12) */
+extern const char *const MORSE_WORD[NMORSE], *const MORSE_LETTER[37];
+extern const uint16_t BLOCK[7][4];                      /* BLOCKS' pieces, each turn a 4 x 4 (bit y x 4 + x, y up) */
+uint32_t snake_cells(uint32_t len);                     /* SNAKE's board for a track this long: 16, 32 or 64 cells */
+uint32_t snake_at(const slot_t *s, uint32_t cell);      /* 0 empty, 1 its body, 2 its head, 3 the food */
+uint32_t blocks_row(const slot_t *s, uint32_t r);       /* BLOCKS: row r of the well (0 the bottom), a bit a column */
+void rally_state(const slot_t *s, float *next, float *gap, uint32_t *side, uint32_t *count);
+uint32_t morse_word(const struct ctx_s *c, const slot_t *s, char *b);   /* (c 0: as set) the word, its length */
+uint32_t morse_mark(const char *w, uint32_t u, uint32_t *period);   /* at unit u: 0, 1 a dot, 2 a dash; the units it takes */
+uint32_t planets_n(const struct ctx_s *c, const slot_t *s);
+float planets_period(const struct ctx_s *c, const slot_t *s, uint32_t i);   /* body i's orbit, in steps */
+float planets_side(uint32_t ecc);                       /* the side mark's share of an orbit, by ECCENTRIC % */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
 int chords_four(const slot_t *s);                       /* CHORDS: a fourth note in its chord (SEVENTHS, ADD 9, TONES SEVENTHS) */
 #define ST_ACCENT 1u

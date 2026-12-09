@@ -226,24 +226,25 @@ static const uint8_t BACK_16[4] = {4, 8, 16, 32};
  * first type is; the names are the screen's */
 #ifdef RECESS                                           /* RECESS: its modules (docs/RECESS.md), its own last */
 static const uint8_t RH_ORDER[] = {R_NONE, R_STEPS,
-    R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS, R_BREAKS,  R_RANDOM, R_TURING, R_BYTES,
-    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA,
-    R_BREED, R_SPROUT, R_WANDER, R_STYLE};
+    R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS, R_BREAKS, R_MORSE,  R_RANDOM, R_TURING, R_BYTES,
+    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA, R_PLANETS,
+    R_SNAKE, R_BLOCKS, R_RALLY,  R_BREED, R_SPROUT, R_WANDER, R_STYLE};
 static const uint8_t PI_ORDER[] = {P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_MODULATOR, P_FOLLOW};
 static const uint8_t FX_ORDER[] = {F_NONE,
     F_CHANCE, F_SHIFT, F_MUTATE, F_CLIMB, F_MIRROR, F_PEDAL,  F_RULES, F_ERODE, F_FORM,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
     F_RATCHET, F_ECHO, F_GRACE, F_STRUM, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
     F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_FILL, F_RECALL, F_PREY, F_FLOCK, F_TERRITORY,
     F_CCOUT};
-static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {10, "CHANCE"},
-    {13, "FOLLOWING"}, {18, "GROWING"}, {22, "BOUNCING"}, {24, "LIVING"}},
+static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {11, "CHANCE"},
+    {14, "FOLLOWING"}, {19, "GROWING"}, {23, "BOUNCING"}, {26, "GAMES"}, {29, "LIVING"}},
   PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {6, "FOLLOWING"}},
   FX_GROUP[] = {{1, "NOTES"}, {7, "RULES"}, {10, "ORDER"}, {15, "MORE NOTES"}, {23, "FEEL"}, {31, "DRUMS"}, {36, "MIDI"}};
-#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 3u : 7u)
+#define NGROUP(kind) ((kind) == KIND_RH ? 8u : (kind) == KIND_PI ? 3u : 7u)
 #else
 static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
-    R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS, R_BREAKS,  R_RANDOM, R_TURING, R_BYTES,
-    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA};
+    R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS, R_BREAKS, R_MORSE,  R_RANDOM, R_TURING, R_BYTES,
+    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA, R_PLANETS,
+    R_SNAKE, R_BLOCKS, R_RALLY};
 static const uint8_t PI_ORDER[P_NTYPES] = {P_NONE, P_STEPS,
     P_RANDOM, P_TURING, P_DRUNK, P_CHAOS, P_BYTES, P_MODULATOR,  P_FOLLOW, P_CANON, P_REPLY, P_SHADOW, P_LISTEN, P_COUNTER,
     P_CHORDS, P_TONNETZ, P_VOICE, P_BASSIST,  P_MARKOV, P_GROW, P_EVOLVE, P_MOTIF, P_ENDLESS,
@@ -253,11 +254,11 @@ static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
     F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
     F_RATCHET, F_ECHO, F_ARP, F_GRACE, F_STRUM, F_CONNECT, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET,
     F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_CCOUT};
-static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {10, "CHANCE"},
-    {13, "FOLLOWING"}, {18, "GROWING"}, {22, "BOUNCING"}},
+static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {11, "CHANCE"},
+    {14, "FOLLOWING"}, {19, "GROWING"}, {23, "BOUNCING"}, {26, "GAMES"}},
   PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {8, "FOLLOWING"}, {14, "CHORDS"}, {18, "GROWING"}, {23, "SHAPES"}},
   FX_GROUP[] = {{1, "NOTES"}, {11, "RULES"}, {14, "ORDER"}, {19, "MORE NOTES"}, {29, "FEEL"}, {37, "MIDI"}};
-#define NGROUP(kind) ((kind) == KIND_RH ? 6u : (kind) == KIND_PI ? 6u : 6u)
+#define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 6u : 6u)
 #endif
 static const uint8_t *order_of(uint32_t kind, uint32_t *n)
 {
@@ -315,6 +316,15 @@ static const char *const BVAR_NAME[4] = {"AS IS", "FIRST BAR", "SECOND BAR", "CH
 static const char *const CROSS_NAME[4] = {"RISING", "FALLING", "BOTH", "ABOVE"};
 static const char *const CLAVE_NAME[12] = {"SON 3-2", "SON 2-3", "RUMBA 3-2", "RUMBA 2-3", "BOSSA NOVA", "TRESILLO", "HABANERA",
                                            "GAHU", "SOUKOUS", "SHIKO", "BEMBE", "FUME-FUME"};
+static const char *const ABAR_NAME[4] = {"1 A BAR", "2 A BAR", "4 A BAR", "8 A BAR"};
+static const char *const WALLS_NAME[2] = {"WRAP", "SOLID"};
+static const char *const PIECES_NAME[3] = {"ALL", "EASY", "HARD"};
+static const char *const SNAP_NAME[3] = {"FREE", "32NDS", "16THS"};
+static const char *const UNIT_NAME[3] = {"1/32", "1/16", "1/8"};
+static const char *const DASH_NAME[2] = {"LONG", "ACCENT"};
+static const char *const FIT_NAME[2] = {"BARS", "RUN ON"};
+static const char *const SYSTEM_NAME[7] = {"INNER", "OUTER", "JUPITER", "SATURN", "TRAPPIST-1", "PLUTO 2:3", "CUSTOM"};
+static const char *const MARKS_NAME[3] = {"ONE", "TWO", "FOUR"};
 static const char *const MNOTES_NAME[3] = {"THE KEY", "THE CHORD", "ALL 12"};
 static const char *const ORDER_NAME[5] = {"UP", "DOWN", "UP DOWN", "RANDOM", "WALK"};
 static const char *const OROOT_NAME[14] = {"THE KEY", "THE CHORD", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -405,6 +415,29 @@ const mod_info_t RH_INFO[R_NTYPES] = {
                "EACH BAR'S BEATS PICKED FROM THE TWO BARS. SEL + EDIT: WRITTEN AS STEPS", 4,
      KP(KL("PATTERN", NBREAK - 1u, 0, BREAK_NAME), KL("PART", 6, 0, BPART_NAME), KL("VARIATION", 3, 0, BVAR_NAME),
       K("VELOCITY", 1, 127, 100, F_NUM))},
+    {"SNAKE", "THE GAME, ON A BOARD THE TRACK'S SIZE (16 STEPS: 4 X 4, A ROW A BEAT): ITS BODY PLAYS, ITS HEAD AN ACCENT, "
+              "THE FOOD A GHOST. IT EATS AND GROWS; BITTEN (OR THE WALL): A MOVE LYING THERE, THEN 3 LONG AGAIN. HUNGER: "
+              "HOW STRAIGHT FOR THE FOOD", 4,
+     KP(KL("SPEED", 3, 2, ABAR_NAME), K("HUNGER", 0, 100, 70, F_PCT), KL("WALLS", 1, 0, WALLS_NAME), K("VELOCITY", 1, 127, 100, F_NUM))},
+    {"BLOCKS", "FALLING BLOCKS IN A WELL 16 WIDE (THE STEPS) AND 8 DEEP: THE BOTTOM ROW PLAYS, LOUDER WHERE IT'S PILED HIGHER. "
+               "A LINE CLEARED: A BAR OF 16THS (FOUR AT ONCE: 32NDS); TOPPED OUT: THE WELL EMPTIES. SKILL: HOW WELL THEY'RE "
+               "PLACED; SPEED: ROWS A BAR", 4,
+     KP(KL("SPEED", 3, 2, ABAR_NAME), K("SKILL", 0, 100, 60, F_PCT), KL("PIECES", 2, 0, PIECES_NAME), K("VELOCITY", 1, 127, 100, F_NUM))},
+    {"RALLY", "A BALL BETWEEN TWO PADDLES: EACH RETURN A HIT, OFF THE GRID (OR SNAPPED TO IT), EACH QUICKER BY FASTER AND AT "
+              "AN ANGLE. A MISS (LESS SKILL: SOONER): A BAR'S REST, THEN A SLOW SERVE. SPEED: THE SERVE'S GAP, IN STEPS", 4,
+     KP(K("SPEED", 1, 16, 4, F_NUM), K("FASTER", 0, 30, 6, F_PCT), K("SKILL", 0, 100, 70, F_PCT), KL("SNAP", 2, 0, SNAP_NAME))},
+    {"MORSE", "A WORD IN MORSE CODE: A DOT A UNIT, A DASH THREE (OR AN ACCENT); A WORD'S GAP, THEN TO THE BAR'S END (FIT: BARS) "
+              "OR STRAIGHT ON. YOURS: THE WORD ON ITS LETTER KNOBS (PAGES 2 AND 3)", 12,
+     KP(KL("WORD", NMORSE - 1u, 0, MORSE_WORD), KL("UNIT", 2, 1, UNIT_NAME), KL("DASH", 1, 0, DASH_NAME), KL("FIT", 1, 0, FIT_NAME),
+      KL("LETTER 1", 36, 8, MORSE_LETTER), KL("LETTER 2", 36, 5, MORSE_LETTER), KL("LETTER 3", 36, 12, MORSE_LETTER),
+      KL("LETTER 4", 36, 12, MORSE_LETTER), KL("LETTER 5", 36, 15, MORSE_LETTER), KL("LETTER 6", 36, 0, MORSE_LETTER),
+      KL("LETTER 7", 36, 0, MORSE_LETTER), KL("LETTER 8", 36, 0, MORSE_LETTER))},
+    {"PLANETS", "UP TO 4 BODIES ROUND A SUN, A HIT AS EACH PASSES A MARK: THE TOP, THE TWO SIDES, OR ALL FOUR. A REAL SYSTEM'S "
+                "ORBITS (SPEED: THE FIRST'S, IN STEPS) OR YOUR OWN (CUSTOM: PAGES 2 AND 3). ECCENTRIC: ELLIPSES, QUICKER NEAR "
+                "THE SUN, SO THE SIDES' HITS BUNCH AND SPREAD", 9,
+     KP(KL("SYSTEM", 6, 0, SYSTEM_NAME), K("BODIES", 1, 4, 4, F_NUM), K("SPEED", 1, 32, 4, F_NUM), K("ECCENTRIC", 0, 90, 0, F_PCT),
+      KL("MARKS", 2, 0, MARKS_NAME), K("ORBIT 1", 1, 64, 3, F_NUM), K("ORBIT 2", 1, 64, 4, F_NUM), K("ORBIT 3", 1, 64, 5, F_NUM),
+      K("ORBIT 4", 1, 64, 7, F_NUM))},
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},

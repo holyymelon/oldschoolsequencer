@@ -551,7 +551,7 @@ int main(int argc, char **argv)
     CHECK(rcs.pdepth == 100u, "PUMP kept with the set");
 
     /* 19. the modules RECESS keeps (no CHORDS, no SCALE...) and its own; partners are lanes */
-    CHECK(npick(KIND_RH) == 28u && npick(KIND_PI) == 7u && npick(KIND_FX) == 37u, "the pickers: 27 rhythm, 6 pitch, 36 FX (%u %u %u)",
+    CHECK(npick(KIND_RH) == 33u && npick(KIND_PI) == 7u && npick(KIND_FX) == 37u, "the pickers: 32 rhythm, 6 pitch, 36 FX (%u %u %u)",
           npick(KIND_RH) - 1u, npick(KIND_PI) - 1u, npick(KIND_FX) - 1u);
     {
         uint32_t k, bad = 0;
@@ -1399,6 +1399,24 @@ int main(int argc, char **argv)
             CHECK(breaks_write(LN(1), slot_of(LN(1), KIND_RH, 0)) && lanes[1].len == 32u && lanes[1].note[4] <= 127u && lanes[1].vel[7] < 60u,
                   "BREAKS written on lane 2: 32 steps, its ghosts soft (%u)", lanes[1].vel[7]);
             slot_type(LN(0), KIND_RH, 0, R_STEPS); slot_type(LN(1), KIND_RH, 0, R_STEPS);
+        }
+        {                                               /* the fifth lot on lanes: SNAKE and BLOCKS play; MORSE's and PLANETS' far knobs */
+            uint32_t a = 0, b = 0, q;
+            slot_t *ms;
+            slot_type(LN(0), KIND_RH, 0, R_SNAKE); slot_type(LN(1), KIND_RH, 0, R_BLOCKS);
+            slot_set(slot_of(LN(1), KIND_RH, 0), KIND_RH, 0, 3);
+            btn(HB_BTN_PLAY); run_ms(6000.0);
+            for (q = 0; q < 16u; q++) {
+                a += disp[LN(0)][q].kind == K_WRITTEN || disp[LN(0)][q].kind == K_ADDED || disp[LN(0)][q].kind == K_CHANGED;
+                b += disp[LN(1)][q].kind == K_WRITTEN || disp[LN(1)][q].kind == K_ADDED || disp[LN(1)][q].kind == K_CHANGED;
+            }
+            btn(HB_BTN_PLAY);
+            CHECK(a >= 2u && b >= 1u && slot_of(LN(0), KIND_RH, 0)->notes[5] == 16u, "SNAKE and BLOCKS on lanes 1 and 2 (%u, %u hits)", a, b);
+            slot_type(LN(2), KIND_RH, 0, R_MORSE); ms = slot_of(LN(2), KIND_RH, 0);
+            slot_set(ms, KIND_RH, 11, 20); slot_set(ms, KIND_RH, 4, 19);
+            CHECK(slot_get(ms, KIND_RH, 11) == 20 && slot_get(ms, KIND_RH, 4) == 19 && slot_get(ms, KIND_RH, 5) == 5,
+                  "MORSE on a lane: its letters 1 and 8 kept (%d %d)", slot_get(ms, KIND_RH, 4), slot_get(ms, KIND_RH, 11));
+            slot_type(LN(0), KIND_RH, 0, R_STEPS); slot_type(LN(1), KIND_RH, 0, R_STEPS); slot_type(LN(2), KIND_RH, 0, R_STEPS);
         }
         CHECK(mod_at(KIND_RH, mod_pos(KIND_RH, R_THRESHOLD)) == R_THRESHOLD && mod_at(KIND_RH, mod_pos(KIND_RH, R_QUASI)) == R_QUASI &&
               mod_at(KIND_PI, mod_pos(KIND_PI, P_MODULATOR)) == P_MODULATOR && mod_at(KIND_FX, mod_pos(KIND_FX, F_PEDAL)) == F_PEDAL &&

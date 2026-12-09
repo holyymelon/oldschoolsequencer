@@ -4788,6 +4788,147 @@ static void breaks_test(void)
     seq_preview();
 }
 
+/* ---- the fifth lot, rhythm: SNAKE, BLOCKS, RALLY, MORSE, PLANETS ---- */
+static uint32_t snake_len_now(const slot_t *f) { uint32_t q, n = 0; for (q = 0; q < 64u; q++) n += snake_at(f, q) == 1u || snake_at(f, q) == 2u; return n; }
+static void fun_t8(uint32_t rh)                         /* track 8: rh alone, C4 on every step, heard */
+{
+    uint32_t k;
+    t8(rh, P_STEPS, 0);
+    for (k = 0; k < MAXSTEP; k++) tracks[7].note[k] = 60;
+    tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
+}
+static uint32_t fun_off_grid(double six)               /* the pass's hits off the 16ths (from its first 16th on the grid) */
+{
+    uint32_t st, k, off = 0;
+    double base = -1.0;
+    for (st = 0; st < 16u && base < 0.0; st++) if (hs[st].n) base = (double)hs[st].at[0] - (double)st * six;   /* (the grid, from the first) */
+    for (st = 0; st < 16u; st++) for (k = 0; k < hs[st].n; k++) {
+        double r = fmod((double)hs[st].at[k] - base + 64.0 * six, six);
+        off += r > six * 0.1 && r < six * 0.9;
+    }
+    return off;
+}
+static void fun_rhythm_test(void)
+{
+    static const uint8_t SEGS[14] = {1, 1, 2, 3, 3, 3, 2, 1, 1, 1, 2, 3, 3, 3};   /* a body filling 4 x 4 but cell 0 */
+    slot_t *f;
+    uint32_t i, k, n, st, m, total, mx, first, quiet, off;
+    double six = seq_sixteenth();
+    uint32_t ntr0 = set.ntracks, swing0 = set.swing;
+    uint8_t mute0[NTRACK];
+    hush();
+    if (running) btn(HB_BTN_PLAY);
+    set.ntracks = NTRACK; set.swing = 0;
+    for (k = 0; k < NTRACK; k++) { mute0[k] = tracks[k].mute; tracks[k].mute = 1; }
+
+    /* SNAKE: its body plays, the head accented, the food a ghost; it eats and grows */
+    fun_t8(R_SNAKE);
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 1, 100);
+    for (i = 0, k = 0, n = 0, mx = 0, first = 99; i < 4u; i++) {
+        total = listen_at(7, i > 0u);
+        if (total > mx) mx = total;
+        if (total < first) first = total;
+        for (st = 0; st < 16u; st++) if (hs[st].n) { k |= hs[st].v[0] >= 120u; n |= hs[st].v[0] < 40u; }
+    }
+    CHECK(first >= 2u && k && n, "SNAKE: its body (an accented head) and the food, a ghost (%u-%u hits a bar, head %u, food %u)", first, mx, k, n);
+    for (i = 0, mx = 0; i < 10u; i++) { listen(7); if (f->notes[1] > mx) mx = f->notes[1]; }
+    CHECK(mx > 3u && snake_len_now(f) == f->notes[1], "SNAKE: it eats and grows (%u long; %u cells on the board)", mx, snake_len_now(f));
+    btn(HB_BTN_PLAY);
+    f->notes[0] = 1; f->notes[1] = 15; f->notes[2] = 3; f->notes[3] = 0; f->notes[4] = 0; f->notes[5] = 16; f->notes[6] = 0xA5;
+    for (i = 0; i < 16u; i++) f->bits[i] = 0;
+    for (i = 0; i < 14u; i++) f->bits[i >> 2] |= (uint8_t)(SEGS[i] << ((i & 3u) * 2u));
+    CHECK(snake_len_now(f) == 15u && snake_at(f, 12) == 1u && snake_at(f, 0) == 3u, "SNAKE: a body set by hand (%u)", snake_len_now(f));
+    btn(HB_BTN_PLAY);
+    while (pos[7] < 6u) run_ms(2, 0);
+    k = f->notes[1]; n = f->notes[4];
+    while (pos[7] < 10u) run_ms(2, 0);
+    CHECK(k == 16u && n == 1u && f->notes[1] == 3u, "SNAKE: the whole board eaten (%u long, lying %u), then 3 long again (%u)", k, n, f->notes[1]);
+    btn(HB_BTN_PLAY);
+
+    /* BLOCKS: the bottom row plays; a line cleared, a bar of 16ths */
+    fun_t8(R_BLOCKS);
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 0, 3); slot_set(f, KIND_RH, 1, 100); slot_set(f, KIND_RH, 2, 1);   /* 8 rows a bar, skilled, EASY */
+    for (i = 0, mx = 0, first = 99; i < 40u && mx < 16u; i++) { n = listen_at(7, i > 0u); if (n > mx) mx = n; if (n >= 16u && first == 99) first = i; }
+    CHECK(mx >= 16u, "BLOCKS: a line cleared, a bar of 16ths (the most in a bar %u, at bar %u)", mx, first);
+    for (st = 0, k = 0; st < 16u; st++) k += hs[st].n > 0u;
+    for (i = 0, n = 0; i < 16u; i++) n += blocks_row(f, 0) >> i & 1u;
+    btn(HB_BTN_PLAY);
+    CHECK(blocks_row(f, 7) == 0u || n < 16u, "BLOCKS: the well never full (%u at the bottom)", n);
+
+    /* RALLY: returns off the grid, quicker each; FASTER 30%: soon missed, a bar's rest */
+    fun_t8(R_RALLY);
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 1, 30); slot_set(f, KIND_RH, 2, 100);
+    for (i = 0, total = 0, quiet = 0, off = 0; i < 6u; i++) {
+        n = listen_at(7, i > 0u); total += n; quiet += n == 0u;
+        off += fun_off_grid(six);
+    }
+    CHECK(total >= 8u && quiet >= 1u && off >= 3u, "RALLY: %u returns in 6 bars, %u bars of rest after a miss, %u off the grid", total, quiet, off);
+    slot_set(f, KIND_RH, 3, 2);                         /* SNAP 16THS: all on the grid */
+    for (i = 0, off = 0, total = 0; i < 4u; i++) { total += listen_at(7, i > 0u); off += fun_off_grid(six); }
+    CHECK(total >= 4u && !off, "RALLY SNAP 16THS: on the grid (%u of %u off)", off, total);
+    btn(HB_BTN_PLAY);
+
+    /* MORSE: SOS, a 16th a unit: S O S over three bars (9 marks); ACCENT; YOURS */
+    fun_t8(R_MORSE);
+    f = &tracks[7].rh[0];
+    k = 0;
+    for (i = 0; i < 6u; i++) {                          /* (find SOS's first bar: the one with 0, 2, 4, 8, 12) */
+        listen_at(7, i > 0u);
+        m = hits_mask();
+        if (m == 0x1115u) { listen_at(7, 1); k = hits_mask(); listen_at(7, 1); n = hits_mask(); break; }
+    }
+    CHECK(m == 0x1115u && k == 0x0541u && n == 0u, "MORSE SOS: ... --- ... over three bars (%04x %04x %04x)", m, k, n);
+    slot_set(f, KIND_RH, 2, 1);
+    for (i = 0, k = 0, n = 0; i < 3u; i++) { listen_at(7, i > 0u); for (st = 0; st < 16u; st++) if (hs[st].n) { k += hs[st].v[0] == 127u; n++; } }
+    CHECK(k == 3u && n == 9u, "MORSE DASH ACCENT: O's three loud (%u of %u)", k, n);
+    slot_set(f, KIND_RH, 0, NMORSE - 1u); slot_set(f, KIND_RH, 4, 5); slot_set(f, KIND_RH, 5, 0);   /* YOURS: E */
+    listen(7);
+    CHECK(hits_mask() == 0x0001u, "MORSE YOURS: E, a dot a bar (%04x)", hits_mask());
+    slot_set(f, KIND_RH, 0, 0); slot_set(f, KIND_RH, 1, 0); slot_set(f, KIND_RH, 2, 0);   /* SOS in 32nds: a bar and a bit */
+    for (i = 0, total = 0; i < 2u; i++) total += listen_at(7, i > 0u);
+    CHECK(total == 9u, "MORSE 1/32: SOS's 9 marks in two bars (%u)", total);
+    btn(HB_BTN_PLAY);
+
+    /* PLANETS: CUSTOM 4 and 3: their multiples; the sides with ECCENTRIC: bunched at the top */
+    fun_t8(R_PLANETS);
+    f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 0, 6); slot_set(f, KIND_RH, 1, 2); slot_set(f, KIND_RH, 5, 4); slot_set(f, KIND_RH, 6, 3);
+    btn(HB_BTN_PLAY);
+    while (seq_pass(7) == 0u) run_ms(5, 0);
+    k = 0; m = 0;
+    for (i = 0; i < 4u; i++) { uint32_t mm; listen_at(7, i > 0u); mm = hits_mask(); if (mm == 0x9359u) k = 1; if (mm == 0x5935u) m = 1; }
+    CHECK(k && m, "PLANETS CUSTOM 4 and 3: their beats, bar by bar (%u %u)", k, m);
+    slot_set(f, KIND_RH, 1, 1); slot_set(f, KIND_RH, 5, 16); slot_set(f, KIND_RH, 4, 1);   /* one body, 16 steps, the sides */
+    listen(7); k = hits_mask();
+    slot_set(f, KIND_RH, 3, 90); listen(7); m = hits_mask();
+    CHECK(k == 0x1010u && m == 0x8001u, "PLANETS: the sides at 4 and 12; ECCENTRIC 90%%, either side of the top (%04x %04x)", k, m);
+    slot_set(f, KIND_RH, 0, 0); slot_set(f, KIND_RH, 1, 4); slot_set(f, KIND_RH, 3, 0); slot_set(f, KIND_RH, 4, 0);   /* INNER */
+    total = listen(7);
+    CHECK(total >= 4u && (hits_mask() & 0x1111u) == 0x1111u, "PLANETS INNER: Mercury every 4, the others between (%u)", total);
+    btn(HB_BTN_PLAY);
+
+    /* their screens */
+    {
+        static const uint8_t TY[5] = {R_SNAKE, R_BLOCKS, R_RALLY, R_MORSE, R_PLANETS};
+        static const char *const NM[5] = {"snake", "blocks", "rally", "morse", "planets"};
+        for (i = 0; i < 5u; i++) {
+            char nm[32];
+            fun_t8(TY[i]);
+            if (TY[i] == R_BLOCKS) slot_set(&tracks[7].rh[0], KIND_RH, 0, 3);
+            choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT);
+            btn(HB_BTN_PLAY); run_ms(4000, 0);
+            sprintf(nm, "edit-%s", NM[i]); shot(nm);
+            btn(HB_BTN_PLAY); home();
+        }
+    }
+    clear_track(7);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = mute0[k];
+    set.ntracks = (uint8_t)ntr0; set.swing = (uint8_t)swing0;
+}
+
 /* ---- HELP: SEL + GLO, the screen in full; PRESETS scrolls; a button closes it and does nothing else ---- */
 static void help_test(void)
 {
@@ -5402,6 +5543,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); fun_rhythm_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
@@ -5526,6 +5668,7 @@ int main(int argc, char **argv)
     harmony_test();
     breaks_test();
     help_test();
+    fun_rhythm_test();
     grains_chip_test();
     steady_key_test();
     shot("home-8");
