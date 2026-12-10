@@ -1538,6 +1538,21 @@ int main(int argc, char **argv)
         slot_type(LN(0), KIND_RH, 0, sv.type); *slot_of(LN(0), KIND_RH, 0) = sv;
         btn(HB_BTN_HOME);
     }
+    {   /* FAVOURITES: SAVE stars a lane's sound; first, black key 1 */
+        uint32_t u;
+        btn(HB_BTN_ENV);
+        mach_preset(lanes[0].snd, mach_preset_at(5)); drum_ctx(lanes[0].snd[D_DRUM]);
+        enc(HB_ENC_PRESETS, 1);
+        u = ui_pick();
+        btn(HB_BTN_SAVE);
+        CHECK(u == 6u && ui_pick() == 7u, "SAVE: the sound a favourite, FAVOURITES first (%u %u)", u, ui_pick());
+        tap(BK[0]);
+        CHECK(ui_pick() == 1u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(5), "black key 1: FAVOURITES, it");
+        M.draw(1); shot("pick-favourites");
+        btn(HB_BTN_SAVE); btn(HB_BTN_EDIT);
+        CHECK(!ui_pick(), "SAVE again, EDIT: no longer a favourite, closed");
+        btn(HB_BTN_HOME);
+    }
 
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");

@@ -3302,14 +3302,24 @@ static uint32_t pulse_now(void)
 }
 
 /* the skin and PULSE: the FM-1's (the module's settings record), whatever set is loaded */
-typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } prefs_t;
+typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } prefs_t;   /* (as it was before FAVOURITES) */
 #define PREFS_MAGIC 0x4E4B534Fu                         /* "OSKN" */
+typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; uint8_t fav[FAV_BYTES]; } prefs2_t;   /* and PICK's FAVOURITES */
+#define PREFS2_MAGIC 0x324B534Fu                        /* "OSK2" */
+_Static_assert(sizeof(prefs2_t) <= 240u, "the FM-1's settings record holds 240 bytes");
+static void prefs_put(void)
+{
+    prefs2_t r;
+    uint32_t i;
+    r.magic = PREFS2_MAGIC; r.skin = skin; r.pulse = pulse;
+    for (i = 0; i < sizeof r.spare; i++) r.spare[i] = 0;
+    for (i = 0; i < FAV_BYTES; i++) r.fav[i] = pk_favs[i];
+    H->save(&r, sizeof r);                              /* (fm1-dock writes it when nothing plays) */
+}
 void ui_skin_set(uint32_t s, uint32_t p)
 {
-    prefs_t r = {PREFS_MAGIC, 0, 0, {0}};
     skin = (uint8_t)(s % NSKIN); pulse = (uint8_t)(p < PULSE_N ? p : PULSE_OFF);
-    r.skin = skin; r.pulse = pulse;
-    H->save(&r, sizeof r);                              /* (fm1-dock writes it when nothing plays) */
+    prefs_put();
     dirty = 1u;
 }
 uint32_t ui_skin(void) { return skin; }
@@ -4881,8 +4891,13 @@ void ui_init(void)
 #endif
     {
         prefs_t r;
+        prefs2_t r2;
         skin = 0; pulse = PULSE_OFF;
-        if (H->load(&r, sizeof r) == 0 && r.magic == PREFS_MAGIC) { skin = (uint8_t)(r.skin % NSKIN); pulse = (uint8_t)(r.pulse < PULSE_N ? r.pulse : 0u); }
+        if (H->load(&r2, sizeof r2) == 0 && r2.magic == PREFS2_MAGIC) {   /* (and the FAVOURITES) */
+            uint32_t i;
+            skin = (uint8_t)(r2.skin % NSKIN); pulse = (uint8_t)(r2.pulse < PULSE_N ? r2.pulse : 0u);
+            for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = r2.fav[i];
+        } else if (H->load(&r, sizeof r) == 0 && r.magic == PREFS_MAGIC) { skin = (uint8_t)(r.skin % NSKIN); pulse = (uint8_t)(r.pulse < PULSE_N ? r.pulse : 0u); }
     }
     dirty = 1u;
 }

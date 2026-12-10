@@ -3242,13 +3242,24 @@ static void skin_test(void)
 
     /* the FM-1's, not the set's: in the settings record, back at the next start */
     {
-        struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } r;
+        struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } r;   /* (its start; PICK's FAVOURITES after) */
         memcpy(&r, rec_buf, sizeof r);
-        CHECK(rec_n == sizeof r && r.skin == 8 && r.pulse == PULSE_HARD, "kept in the module's settings record (%u %u)", r.skin, r.pulse);
+        CHECK(rec_n > sizeof r && rec_n <= 240u && !memcmp(rec_buf, "OSK2", 4) && r.skin == 8 && r.pulse == PULSE_HARD,
+              "kept in the module's settings record (%u %u)", r.skin, r.pulse);
         r.skin = 5; r.pulse = PULSE_SOFT;
         memcpy(rec_buf, &r, sizeof r);
         ui_init();
         CHECK(ui_skin() == 5 && ui_pulse() == PULSE_SOFT, "at the next start: as kept (%u %u)", ui_skin(), ui_pulse());
+        {
+            uint8_t keep[240];
+            uint32_t kn = rec_n;
+            memcpy(keep, rec_buf, sizeof keep);
+            memcpy(rec_buf, "OSKN", 4); rec_buf[4] = 3; rec_buf[5] = PULSE_SOFT; rec_n = 16;   /* (a record from before FAVOURITES) */
+            ui_init();
+            CHECK(ui_skin() == 3 && ui_pulse() == PULSE_SOFT, "an older record: its skin still read");
+            memcpy(rec_buf, keep, sizeof keep); rec_n = kn;
+            ui_init();
+        }
     }
     home(); run_ms(50, 0); shot("skin-phosphor-home");
     ui_skin_set(11, 0); home(); btn(HB_BTN_SEQ); run_ms(50, 0); shot("skin-midnight-seq");
@@ -3510,6 +3521,7 @@ static void ambient_test(void)
     for (i = 0; i < 120u && q[S_PRESET] != 64u + s0 + 2u; i++) turn(HB_ENC_PRESETS, 1);
     CHECK(q[S_PRESET] == 64u + s0 + 2u && q[R_DECAY] == 77 && q[S_LEVEL] == 99 && q[S_ENGINE] == E_RESON,
           "PRESETS: past the factory sounds, yours, as saved");
+    btn(HB_BTN_EDIT);                                   /* (kept: SAVE in the list would star it) */
     seq_save(); mine_scan();
     CHECK(mine_used(s0 + 2u), "a set's save keeps your sounds; read back at the start");
     down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
@@ -4483,6 +4495,51 @@ static void qol_test(void)
         set.mood = mood0;
         clear_track(6);
         choose(7);
+    }
+
+    /* FAVOURITES: SAVE in a list stars the highlighted one (again: not); the starred come first (after EMPTY), in their own
+     * group, black key 1; marked * in their own group too; kept in the FM-1's settings record */
+    {
+        uint32_t at = mod_pos(KIND_RH, R_EUCLID), u;
+        t8(R_EUCLID, P_STEPS, 0);
+        choose(7); btn(HB_BTN_EDIT); tap(BK[0]);
+        enc(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == at + 1u, "the list, on EUCLID");
+        btn(HB_BTN_SAVE);
+        CHECK(ui_pick() == at + 2u && rec_n > 16u && !memcmp(rec_buf, "OSK2", 4), "SAVE: EUCLID a favourite, FAVOURITES after EMPTY, still on it in its own group; kept on the FM-1");
+        tap(BK[0]);
+        CHECK(ui_pick() == 2u && tracks[7].rh[0].type == R_EUCLID, "black key 1: FAVOURITES, EUCLID");
+        run_ms(300, 0); turn(HB_ENC_PRESETS, 1);
+        CHECK(tracks[7].rh[0].type == mod_at(KIND_RH, 1u), "a step on: out of FAVOURITES, WRITTEN's first (%u)", tracks[7].rh[0].type);
+        btn(HB_BTN_SAVE);
+        tap(BK[0]);
+        CHECK(ui_pick() == 2u && tracks[7].rh[0].type == mod_at(KIND_RH, 1u), "two favourites, in the list's order: STEPS first");
+        tap(WK[1]);
+        CHECK(ui_pick() == 3u && tracks[7].rh[0].type == R_EUCLID, "white key 2: EUCLID");
+        shot("pick-favourites");
+        btn(HB_BTN_SAVE);
+        CHECK(ui_pick() == at + 2u && tracks[7].rh[0].type == R_EUCLID, "SAVE again: EUCLID no longer a favourite, on it in its own group (%u)", ui_pick());
+        tap(BK[0]); btn(HB_BTN_SAVE);
+        CHECK(ui_pick() == 2u, "STEPS no longer either: no FAVOURITES (%u)", ui_pick());
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && tracks[7].rh[0].type == R_EUCLID, "HOME: EUCLID back");
+        enc(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == at + 1u, "opened again: as it was, no FAVOURITES");
+        btn(HB_BTN_HOME);
+
+        btn(HB_BTN_ENV);                                /* a sound, kept the same way */
+        sound_preset(tracks[7].snd, sound_order(3));
+        enc(HB_ENC_PRESETS, 1);
+        u = ui_pick();
+        btn(HB_BTN_SAVE);
+        CHECK(u == 4u && ui_pick() == 5u, "ENV: SAVE, a sound a favourite: FAVOURITES first (%u %u)", u, ui_pick());
+        tap(BK[0]);
+        CHECK(ui_pick() == 1u && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(3), "black key 1: FAVOURITES, it");
+        btn(HB_BTN_SAVE);
+        CHECK(ui_pick() == 4u, "SAVE: no longer");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick(), "EDIT: closed");
+        home();
     }
 
     /* DICE, then SEL + OCT+: the sound as it was */

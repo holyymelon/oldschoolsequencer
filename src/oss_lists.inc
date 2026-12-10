@@ -264,7 +264,7 @@ static void vl_pic(int32_t x, int32_t y, int32_t w, int32_t h)
 {
     uint32_t root, m, d;
     if (vl_lib != LIB_SCALE && vl_lib != LIB_MOOD) { pic_slot(vl_t, vl_kind, vl_idx, x, y, w, h); return; }   /* (the module, as it plays) */
-    m = vl_mood(vl_order()[pk_at % vl_n()], &root);
+    m = vl_mood(vl_order()[pk_u() % vl_n()], &root);
     (void)w;
     for (d = 0; d < 12u; d++) {                         /* an octave from the root: its notes lit */
         int32_t bx = x + 4 + (int32_t)d * 19, on = m < NSCALE && (mood_mask(m) >> d & 1u);

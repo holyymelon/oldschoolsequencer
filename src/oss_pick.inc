@@ -13,7 +13,7 @@ static uint8_t pk_tried, pk_t, pk_page, pk_pend;        /* something tried; the 
                                                          * the highlight moved on, not yet tried */
 static uint32_t pk_ms;                                  /* (the last turn: tried once PRESETS rests this long) */
 #define PK_SETTLE 180u
-static uint16_t pk_was;                                 /* the item in place when it opened */
+static uint16_t pk_was;                                 /* the item in place when it opened (as listed, not as shown) */
 static void pk_cpy(uint8_t *d, const uint8_t *f, uint32_t n) { while (n--) *d++ = *f++; }   /* (no libc here) */
 static union {                                          /* what was in place, to put back */
     struct { slot_t s; uint8_t x[4], lock; } m;
@@ -84,8 +84,9 @@ static uint32_t pk_synth_at(uint32_t i)                 /* (a synth lane) the it
     for (k = 0; k < np; k++) if (sound_kind(sound_order(k)) != PK_DRUMS) { if (n == i) return k; n++; }
     return 0;
 }
+static uint32_t pk_u(void);                             /* (the highlighted one, as listed) */
 #include "oss_lists.inc"                                /* (a knob's long list: BREAKS, TUNES, MORSE's words, the moods) */
-static uint32_t pk_n(void)
+static uint32_t u_n(void)                               /* (u_*: the list itself; pk_*: as shown, FAVOURITES and all) */
 {
     if (pk_on == PK_VALUE) return vl_n();
     switch (pk_on) {
@@ -105,9 +106,9 @@ static uint32_t pk_n(void)
     }
     }
 }
-static const char *pk_group(uint32_t i, uint32_t *g0, uint32_t *g1)
+static const char *u_group(uint32_t i, uint32_t *g0, uint32_t *g1)
 {
-    uint32_t n = pk_n(), g;
+    uint32_t n = u_n(), g;
     if (pk_on == PK_VALUE) return vl_group(i, g0, g1);
     switch (pk_on) {
     case PK_MODULE: return mod_group(pk_kind, i, g0, g1);
@@ -151,7 +152,7 @@ static const char *pk_group(uint32_t i, uint32_t *g0, uint32_t *g1)
     *g0 = 0; *g1 = n;
     return "";
 }
-static void pk_name(uint32_t i, char *b)
+static void u_name(uint32_t i, char *b)
 {
     b[0] = 0;
     if (pk_on == PK_VALUE) { cat(b, vl_name(i)); return; }
@@ -175,9 +176,9 @@ static void pk_name(uint32_t i, char *b)
 #endif
     }
 }
-static uint32_t pk_now(void)                            /* the item in place now */
+static uint32_t u_now(void)                             /* the item in place now */
 {
-    uint32_t i, n = pk_n();
+    uint32_t i, n = u_n();
     if (pk_on == PK_VALUE) return vl_pos((uint32_t)vl_get());
     switch (pk_on) {
     case PK_MODULE: return mod_pos(pk_kind, slot_of(pk_t, pk_kind, pk_idx)->type);
@@ -202,7 +203,7 @@ static uint32_t pk_now(void)                            /* the item in place now
 #endif
     }
 }
-static void pk_apply(uint32_t i)                        /* in place, now */
+static void u_apply(uint32_t i)                         /* in place, now */
 {
     char b[48];
     b[0] = 0;
@@ -258,6 +259,112 @@ static void pk_apply(uint32_t i)                        /* in place, now */
     }
 }
 
+/* ---- FAVOURITES: SAVE stars the highlighted one (again: not); the starred come first, in their own group, after EMPTY
+ * or OFF; kept on the FM-1 (its settings record, with the skin), for every set ---- */
+#ifdef RECESS
+enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_MACH = FB_LFO + 24, FB_STYLE = FB_MACH + 128,
+       FB_BRK = FB_STYLE + 8, FB_WORD = FB_BRK + 64, FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_N = FB_SKEY + 8 };
+#else
+enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_SND = FB_LFO + 24, FB_MINE = FB_SND + 80,
+       FB_KIT = FB_MINE + 48, FB_STYLE = FB_KIT + 16, FB_BRK = FB_STYLE + 16, FB_TUNE = FB_BRK + 64, FB_WORD = FB_TUNE + 40,
+       FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_N = FB_SKEY + 8 };
+_Static_assert(NPRESET_MAX <= 80u && NMINE <= 48u && GS_N <= 16u && NTUNE <= 40u, "FAVOURITES: a list outgrew its room");
+#endif
+_Static_assert(R_NTYPES <= 64 && P_NTYPES <= 48 && F_NTYPES <= 48 && M_NTYPES <= 24 && NBREAK <= 64u && NMORSE <= 40u && NSCALE <= 24u,
+               "FAVOURITES: a list outgrew its room");
+#define FAV_BYTES ((FB_N + 7) / 8)
+static uint8_t pk_favs[FAV_BYTES];                      /* (a bit each; prefs_put keeps them) */
+static uint8_t pk_fl[256], pk_nf, pk_lead;              /* the starred, in the list's order; EMPTY or OFF first (1) */
+static void prefs_put(void);                            /* (oss_ui.c: the FM-1's settings record) */
+static int32_t u_fav_bit(uint32_t i)                    /* item i's star (-1: none to be had) */
+{
+    uint32_t v, lim = 256u;
+    int32_t b = -1;
+    switch (pk_on) {
+    case PK_MODULE:
+        if (!i) return -1;
+        v = mod_at(pk_kind, i); b = (int32_t)(pk_kind == KIND_RH ? FB_RH : pk_kind == KIND_PI ? FB_PI : FB_FX) + (int32_t)v;
+        lim = pk_kind == KIND_RH ? 64u : 48u;
+        break;
+    case PK_LFO: v = LFO_ORDER[i % M_NTYPES]; if (v == M_OFF) return -1; b = FB_LFO + (int32_t)v; lim = 24u; break;
+    case PK_STYLE: v = STYLE_ORDER[i % NSTYLE]; b = FB_STYLE + (int32_t)v; lim = 8u; break;
+    case PK_VALUE: {
+        v = vl_order()[i % vl_n()];
+        switch (vl_lib) {
+        case LIB_BREAK: b = FB_BRK + (int32_t)v; lim = 64u; break;
+#ifndef RECESS
+        case LIB_TUNE: b = FB_TUNE + (int32_t)v; lim = 40u; break;
+        case LIB_MOOD: b = FB_MOOD + (int32_t)v; lim = 24u; break;
+#endif
+        case LIB_WORD: b = FB_WORD + (int32_t)v; lim = 40u; break;
+        default:                                        /* (SCALE's: the moods shared with the KEY's; THE KEY, THE CHORD) */
+            if (v == SC_THEKEY || v == SC_THECHORD) { b = FB_SKEY + (int32_t)(v - SC_THEKEY); lim = 8u; }
+            else { v = v < SC_THEKEY ? v : v - 2u; b = FB_MOOD + (int32_t)v; lim = 24u; }
+            break;
+        }
+        break;
+    }
+    default: {
+#ifdef RECESS
+        v = mach_preset_at(i); b = FB_MACH + (int32_t)v; lim = 128u;
+#else
+        uint32_t np = sound_npresets(), mi[NMINE], nm = pk_mine(mi);
+        if (pk_src == PS_KITS) { if (i >= kit_count()) return -1; v = i; b = FB_KIT + (int32_t)v; lim = 16u; }
+        else if (pk_src == PS_SYNTH) { v = sound_order(pk_synth_at(i)); b = FB_SND + (int32_t)v; lim = 80u; }
+        else if (i < np) { v = sound_order(i); b = FB_SND + (int32_t)v; lim = 80u; }
+        else if (i < np + nm) { v = mi[i - np]; b = FB_MINE + (int32_t)v; lim = 48u; }
+        else { v = i - np - nm; b = FB_KIT + (int32_t)v; lim = 16u; }
+#endif
+        break;
+    }
+    }
+    return v < lim ? b : -1;
+}
+static uint32_t u_starred(uint32_t i) { int32_t b = u_fav_bit(i); return b >= 0 && (pk_favs[b >> 3] >> (b & 7) & 1u); }
+static void pk_refav(void)                              /* the starred, again */
+{
+    uint32_t i, n = u_n();
+    pk_lead = pk_on == PK_MODULE || pk_on == PK_LFO;
+    for (i = pk_nf = 0; i < n && pk_nf < 255u; i++) if (u_starred(i)) pk_fl[pk_nf++] = (uint8_t)i;
+}
+static uint32_t u_of(uint32_t p)                        /* a place as shown: its item */
+{
+    return p < pk_lead ? p : p < pk_lead + (uint32_t)pk_nf ? pk_fl[p - pk_lead] : p - pk_nf;
+}
+static uint32_t p_of(uint32_t u) { return u < pk_lead ? u : u + pk_nf; }   /* an item: its place in its own group */
+static uint32_t pk_u(void) { return u_of(pk_at); }      /* the highlighted one */
+static uint32_t pk_n(void) { return u_n() + pk_nf; }
+static uint32_t pk_now(void) { return p_of(u_now()); }
+static void pk_apply(uint32_t p) { u_apply(u_of(p)); }
+static void pk_name(uint32_t p, char *b) { u_name(u_of(p), b); }
+static uint32_t pk_in_favs(uint32_t p) { return p >= pk_lead && p < pk_lead + (uint32_t)pk_nf; }
+static const char *pk_group(uint32_t p, uint32_t *g0, uint32_t *g1)
+{
+    uint32_t a, b;
+    const char *nm;
+    if (pk_in_favs(p)) { *g0 = pk_lead; *g1 = pk_lead + pk_nf; return "FAVOURITES"; }
+    nm = u_group(u_of(p), &a, &b);
+    *g0 = p_of(a); *g1 = p_of(b - 1u) + 1u;
+    return nm;
+}
+static void pk_star(void)                               /* SAVE: the highlighted one a favourite, or no longer */
+{
+    uint32_t u = pk_u();
+    int32_t b = u_fav_bit(u);
+    char t[48], nm[24];
+    if (b < 0) { toast("NOTHING TO STAR THERE"); return; }
+    pk_favs[b >> 3] ^= (uint8_t)(1u << (b & 7));
+    prefs_put();
+    pk_refav();
+    pk_at = (uint16_t)p_of(u);                          /* (still on it, in its own group) */
+    pk_seen = (uint16_t)pk_now();
+    u_name(u, nm);
+    t[0] = 0;
+    cat(cat(t, nm), u_starred(u) ? ": A FAVOURITE" : ": NO LONGER A FAVOURITE");
+    toast(t);
+    dirty = 1u;
+}
+
 /* ---- open, the keys, closing ---- */
 static int pk_open(uint32_t what)                       /* 1: open */
 {
@@ -284,8 +391,10 @@ static int pk_open(uint32_t what)                       /* 1: open */
         pk_cpy(pk_old.s.snd, pk_snd(), NS);
     }
     if (what == PK_VALUE) pk_old.v = vl_get();
+    pk_refav();
     if (!pk_n()) { pk_on = 0; return 0; }
-    pk_at = pk_seen = pk_was = (uint16_t)pk_now();
+    pk_at = pk_seen = (uint16_t)pk_now();
+    pk_was = (uint16_t)u_now();
     dirty = 1u;
     return 1;
 }
@@ -431,6 +540,7 @@ static int pick_event(uint32_t kind, uint32_t id, int32_t arg)   /* (after HELP,
     }
     if (kind == HB_EV_BTN_DOWN) {
         if (id == HB_BTN_PLAY || id == HB_BTN_REC || id == HB_BTN_SEL) return 0;   /* (as ever, the list stays) */
+        if (id == HB_BTN_SAVE) { pk_star(); pk_eat = (uint8_t)(id + 1u); return 1; }   /* (SAVE: a favourite; the list stays) */
         if (id == HB_BTN_EDIT || pk_on == PK_STYLE) pk_keep(); else pk_back();   /* (EDIT keeps; the rest put it back) */
         if (id != HB_BTN_EDIT && id != HB_BTN_HOME) return 0;   /* (the rest go on as themselves) */
         pk_eat = (uint8_t)(id + 1u);                    /* (EDIT, HOME: just that) */
@@ -457,7 +567,7 @@ static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in pl
 #ifdef RECESS
         say(x + 4, y + h / 2 - 4, "THE PATTERN PLAYING: ITS 16 LANES ANEW", C1);
 #else
-        uint32_t t, st = STYLE_ORDER[pk_at % NSTYLE];
+        uint32_t t, st = STYLE_ORDER[pk_u() % NSTYLE];
         for (t = 0; t < 8u; t++) {                      /* the part each track gets */
             char b[16];
             int32_t bx = x + 2 + (int32_t)(t % 4u) * 58, by = y + 6 + (int32_t)(t / 4u) * 20;
@@ -490,20 +600,20 @@ static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in pl
 }
 static const char *pk_words(char *b)                    /* what's in place, in words */
 {
-    if (pk_on == PK_VALUE) return vl_words(pk_at, b);
+    if (pk_on == PK_VALUE) return vl_words(pk_u(), b);
     switch (pk_on) {
-    case PK_MODULE: return pk_at ? slot_info(pk_kind, mod_at(pk_kind, pk_at))->about : "NOTHING IN THIS SLOT: IT PASSES THE NOTES ON AS THEY ARE.";
-    case PK_LFO: return MOD_INFO[LFO_ORDER[pk_at % M_NTYPES]].about;
+    case PK_MODULE: return pk_u() ? slot_info(pk_kind, mod_at(pk_kind, pk_u()))->about : "NOTHING IN THIS SLOT: IT PASSES THE NOTES ON AS THEY ARE.";
+    case PK_LFO: return MOD_INFO[LFO_ORDER[pk_u() % M_NTYPES]].about;
     case PK_STYLE:
 #ifdef RECESS
-        return STYLE_TEXT[pk_at % NSTYLE];
+        return STYLE_TEXT[pk_u() % NSTYLE];
 #else
-        return STYLE_TEXT[STYLE_ORDER[pk_at % NSTYLE]];
+        return STYLE_TEXT[STYLE_ORDER[pk_u() % NSTYLE]];
 #endif
     default:
 #ifndef RECESS
-        if (pk_src == PS_KITS || (pk_src == PS_TRACK && pk_at >= sound_npresets() + pk_mine((uint32_t[NMINE]){0})))
-            return pk_src == PS_KITS && pk_at >= kit_count() ? "NO LANES: THE TRACK PLAYS ITS OWN SOUND AGAIN."
+        if (pk_src == PS_KITS || (pk_src == PS_TRACK && pk_u() >= sound_npresets() + pk_mine((uint32_t[NMINE]){0})))
+            return pk_src == PS_KITS && pk_u() >= kit_count() ? "NO LANES: THE TRACK PLAYS ITS OWN SOUND AGAIN."
                                                               : "A SET OF 8 DRUMS AND SOUNDS: THE LANES TRACK (THE DRUM MACHINE) ON THIS TRACK.";
 #endif
         return sound_line(pk_snd(), b);
@@ -546,16 +656,22 @@ static void paint_pick(void)
         int32_t y = 15 + (int32_t)rows * 12;
         char nm[24];
         pk_name(i, nm);
+        if (!pk_in_favs(i) && u_starred(u_of(i))) {     /* (a favourite, in its own group too: *) */
+            uint32_t q;
+            for (q = 0; nm[q]; q++) {}
+            for (; q + 1u > 0u && q < 22u; q--) nm[q + 1u] = nm[q];
+            nm[0] = '*';
+        }
         b[0] = 0;
         if (i - g0 < 16u) num(b, i - g0 + 1u, 0);
         if (i == pk_at) {
-            const char *tag = pk_on == PK_STYLE ? "CHOSEN" : i != pk_was && pk_tried ? "TRYING" : "ON";
+            const char *tag = pk_on == PK_STYLE ? "CHOSEN" : u_of(i) != pk_was && pk_tried ? "TRYING" : "ON";
             box(89, y - 2, 149, 11, C0);
             say_r(103, y, b, C2); say(109, y, nm, C3);
             if (!pk_pend && 109 + width(nm) + 6 <= 236 - width(tag)) say_r(236, y, tag, C2);   /* (where the name leaves room) */
         } else {
             say_r(103, y, b, C2); say(109, y, nm, C0);
-            if (i == pk_was && pk_tried && pk_on != PK_STYLE && pk_on != PK_SOUND && 109 + width(nm) + 6 <= 236 - width("WAS"))
+            if (u_of(i) == pk_was && !pk_in_favs(i) && pk_tried && pk_on != PK_STYLE && pk_on != PK_SOUND && 109 + width(nm) + 6 <= 236 - width("WAS"))
                 say_r(236, y, "WAS", C2);               /* (what HOME puts back) */
         }
     }
@@ -594,8 +710,9 @@ static uint32_t pick_help(const char **seg, char *kb, uint32_t cap, char *title)
     cat(cat(title, "PICK > "), nm);
     seg[n++] = pk_words(kb);                            /* (a sound's line is written in kb: no knobs then) */
     {
-        const mod_info_t *mi = pk_on == PK_MODULE && pk_at ? slot_info(pk_kind, mod_at(pk_kind, pk_at))
-                             : pk_on == PK_LFO && pk_at ? &MOD_INFO[LFO_ORDER[pk_at % M_NTYPES]] : 0;
+        uint32_t u = pk_u();
+        const mod_info_t *mi = pk_on == PK_MODULE && u ? slot_info(pk_kind, mod_at(pk_kind, u))
+                             : pk_on == PK_LFO && u ? &MOD_INFO[LFO_ORDER[u % M_NTYPES]] : 0;
         if (mi && mi->np) { help_knobs(mi, kb, cap); seg[n++] = kb; }
     }
     seg[n++] = HELP_PICK;
