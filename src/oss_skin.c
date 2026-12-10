@@ -31,6 +31,23 @@ const skin_t SKINS[NSKIN] = {
     FLAT("MINT",       0x1C4638, 0x4A8670, 0xA6DCC6, 0xDCF6EA,                         0x9CF4CC),
     FLAT("PEACH",      0x5A2A1E, 0xA0604A, 0xF0BCA4, 0xFFE8DC,                         0xFFC0A0),
     FADE("OCEAN",      0xA8ECFF, 0x52A8CC, 0x145470, 0x06304A, 0x0A3044, 0x02131E,     0x0E5478),   /* deeper further down */
+    /* (16 more: a set keeps its number, so new ones only after; PICK lists them by kind) */
+    FLAT("CGA",        0x55FFFF, 0xFF55FF, 0x6A1A8A, 0x000000,                         0x1A1A5A),   /* early PC graphics */
+    FLAT("VFD",        0x5CFFE4, 0x2FB8A0, 0x12483F, 0x030D0C,                         0x0F3A33),   /* a hi-fi's fluorescent display */
+    FLAT("SEGMENTS",   0x22281E, 0x4F5847, 0x8F9A80, 0xB4BEA4,                         0xD6E0C4),   /* a calculator's LCD */
+    FLAT("PAPER",      0x1A1A18, 0x55544E, 0xB0ADA2, 0xEDEAE0,                         0xFFFFFA),   /* e-ink */
+    FLAT("PLASMA",     0xFF7A1E, 0xC2520E, 0x5A2406, 0x140600,                         0x4A1A04),   /* an orange gas-plasma panel */
+    FLAT("CASSETTE",   0x3A2416, 0x7A5236, 0xE08A3C, 0xF0E2C0,                         0xFFD08A),   /* a tape's label */
+    FADE("FOREST",     0xDDF2C8, 0x8DBA74, 0x2E5A2A, 0x12301A, 0x1E4020, 0x081A0E,     0x2C5A30),
+    FADE("DESERT",     0x4A2A10, 0x7A4A22, 0xD8A868, 0xF2D6A2, 0xD89A58, 0xE8BE82,     0xFFE8B8),
+    FLAT("ICE",        0x12304A, 0x40688A, 0xA8D4EC, 0xE6F4FC,                         0xFFFFFF),
+    FLAT("MOSS",       0xC8D89A, 0x8C9C62, 0x3A4424, 0x1C2212,                         0x3A4628),
+    FADE("RUST",       0xFFC8A0, 0xD07A4A, 0x6A2E14, 0x2A1008, 0x4A1E0C, 0x1A0804,     0x5A2410),
+    FLAT("CANDY",      0x6A0A3A, 0xB02A6A, 0xFFA0CC, 0xFFD8EC,                         0xFFB0DA),
+    FLAT("COFFEE",     0xF2E0C8, 0xC0A080, 0x5A3A26, 0x2A1A10,                         0x5A3A22),
+    FADE("BLOSSOM",    0x6A2A44, 0xA0506E, 0xF4C0D4, 0xFFEEF4, 0xE8A8C0, 0xF8D8E6,     0xFFD0E2),
+    FADE("GOLDEN",     0x3A1A08, 0x7A4416, 0xF0B048, 0xFFD890, 0xF08060, 0xFFB088,     0xFFE8B0),   /* the golden hour */
+    FADE("STORM",      0xE4ECF4, 0x9AAABA, 0x3A4656, 0x1E2632, 0x2A323E, 0x0E1218,     0x4A5A70),
 };
 
 /* a role's colour at row y of h, with the ground flashed by f (0..256), as the panel takes it */

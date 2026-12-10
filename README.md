@@ -7,7 +7,7 @@ song, a performance page, **LANES** (8 lanes on one track, each any synth sound,
 and modules: ambient loops drifting in and out of phase, or eight parts on one track), and a sound for every track on
 seven engines (analog, FM, a Game Boy's chip, and for ambient: a swarm, a resonator, textures, wavetables), with 71
 factory sounds, 48 slots of your own, 4 sets of 8 for LANES and a shared delay, reverb (with a shimmer) and chorus.
-Any track can play out over MIDI too, and send the clock. 16 skins. No drums: RECESS (below) plays them, so the
+Any track can play out over MIDI too, and send the clock. 32 skins. No drums: RECESS (below) plays them, so the
 FM-1's time and room go to the synths.
 
 The plan, step by step: [SPEC.md](SPEC.md).
@@ -594,17 +594,21 @@ ACCENT, SLIDE and a step's own cutoff and decay shape each note. The voices are 
 
 ## Skins
 
-**GLO > SKIN**: 16 looks for the screen, each shown as a little screen in its own colours. KNOB 1 or PRESETS
-chooses; the screen changes as you turn. The skin is the FM-1's, not the set's: loading a set or the demo keeps it.
+**GLO > SKIN**: 32 looks for the screen, in six kinds; the page shows the chosen one's kind, each as a little screen in
+its own colours. KNOB 1 steps through all of them, kind by kind, the screen changing as you turn; **PRESETS** opens them
+all as a list (PICK): moving in it tries each on the whole screen, EDIT keeps it, HOME puts the old one back, SAVE
+stars favourites. The skin is the FM-1's, not the set's: loading a set or the demo keeps it.
 
 | | |
 | --- | --- |
-| Handhelds | **GREEN** (the first, and as new), **POCKET**, **TEAL**, **VIRTUAL** (red on black) |
-| Terminals | **AMBER**, **PHOSPHOR** (a green CRT, glowing at the top), **COMMODORE**, **NIGHT** (the green, dark) |
-| Synthwave | **NEON**, **SUNSET**, **VAPOR**, **MIDNIGHT** |
-| Pastels | **LAVENDER**, **MINT**, **PEACH**; and **OCEAN**, deeper further down |
+| HANDHELDS | **GREEN** (the first, and as new), **POCKET**, **TEAL**, **VIRTUAL** (red on black), **SEGMENTS** (a calculator's LCD) |
+| SCREENS | **AMBER**, **PHOSPHOR** (a green CRT, glowing at the top), **COMMODORE**, **NIGHT** (the green, dark), **CGA** (cyan and magenta on black), **VFD** (a hi-fi's fluorescent display), **PLASMA** (orange gas-plasma), **PAPER** (e-ink) |
+| SYNTHWAVE | **NEON**, **SUNSET**, **VAPOR**, **MIDNIGHT** |
+| PASTEL | **LAVENDER**, **MINT**, **PEACH**, **CANDY**, **BLOSSOM** |
+| NATURE | **OCEAN** (deeper further down), **FOREST**, **DESERT**, **ICE**, **MOSS**, **RUST** |
+| MOODS | **CASSETTE** (a tape's label), **COFFEE**, **GOLDEN** (the golden hour), **STORM** |
 
-Some fade top to bottom (PHOSPHOR, SUNSET, VAPOR, MIDNIGHT, OCEAN): the ground and the rules do, the text stays
+Some fade top to bottom (PHOSPHOR, SUNSET, VAPOR, MIDNIGHT, OCEAN, FOREST, DESERT, RUST, BLOSSOM, GOLDEN, STORM): the ground and the rules do, the text stays
 one colour so it reads the same everywhere. **PULSE** (KNOB 4: OFF, SOFT, HARD) brightens the ground on each beat
 while playing, harder on the bar's first, gone in a sixth of a second. Every skin is checked for reading: text at
 4.5:1 against its ground (at PULSE's brightest too), quiet text at 3:1.

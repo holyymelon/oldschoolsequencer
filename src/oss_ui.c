@@ -2917,27 +2917,40 @@ static void paint_effects(void)
 }
 
 /* ---- GLO: settings, and every control ---- */
-/* GLO > SKIN: every skin as a little screen in its own colours, the chosen one framed */
+static void skin_swatch(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t s)   /* skin s as a little screen, in its own colours */
+{
+    uint32_t j;
+    box(x, y, w, h, C3);                                /* its ground, a header, text, quiet text, a rule, steps */
+    box(x, y, w, h / 6, C0);
+    box(x + 3, y + h * 7 / 24, w / 2, 2, C0);
+    box(x + 3, y + h * 11 / 24, w * 3 / 8, 2, C1);
+    box(x + 3, y + h * 15 / 24, w - 6, 1, C2);
+    for (j = 0; j < 8u; j++) box(x + 3 + (int32_t)j * (w - 6) / 8, y + h * 18 / 24, (w - 6) / 8 - 1, h / 6, j % 3u == 0u ? C0 : j % 3u == 1u ? C2 : C1);
+    if (nzone < NSKIN) { zone_t zn = {(int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, (uint8_t)s}; zone[nzone++] = zn; }
+}
+/* GLO > SKIN: the chosen skin's kind, each as a little screen in its own colours, the chosen one framed; PRESETS: all of
+ * them (PICK) */
+static const char *skin_group(uint32_t s, uint32_t *g0, uint32_t *g1);   /* (oss_pick.inc: a skin's kind, as listed) */
+static uint32_t skin_at(uint32_t i);                    /* (oss_pick.inc: the ith, as listed) */
 static void paint_skin(void)
 {
-    static const char *const F[] = {"PRESETS", "SKIN", "GLO", "NEXT PAGE"};
+    static const char *const F[] = {"PRESETS", "ALL OF THEM", "GLO", "NEXT PAGE"};
     static const char *const N[4] = {"SKIN", "", "", "PULSE"};
     static const char *const PN[PULSE_N] = {"OFF", "SOFT", "HARD"};
     const char *values[4] = {SKINS[skin % NSKIN].name, "", "", PN[pulse % PULSE_N]};
-    uint32_t i, j;
+    uint32_t i, g0, g1;
+    char b[40];
     header("GLO > SKIN");
     pagedots(14, GP_N, page);
-    for (i = 0; i < NSKIN; i++) {
-        int32_t x = 4 + (int32_t)(i % 4u) * 59, y = 26 + (int32_t)(i / 4u) * 40;
-        if (i == skin) { box(x - 2, y - 2, 59, 28, C0); box(x - 1, y - 1, 57, 26, C3); }
-        box(x, y, 55, 24, C3);                          /* its ground, a header, text, quiet text, a rule, steps */
-        box(x, y, 55, 4, C0);
-        box(x + 3, y + 7, 28, 2, C0);
-        box(x + 3, y + 11, 20, 2, C1);
-        box(x + 3, y + 15, 49, 1, C2);
-        for (j = 0; j < 8u; j++) box(x + 3 + (int32_t)j * 6, y + 18, 5, 4, j % 3u == 0u ? C0 : j % 3u == 1u ? C2 : C1);
-        if (nzone < NSKIN) { zone_t zn = {(int16_t)x, (int16_t)y, 55, 24, (uint8_t)i}; zone[nzone++] = zn; }
-        say(x, y + 27, SKINS[i].name, i == skin ? C0 : C1);
+    b[0] = 0;
+    cat(cat(b, skin_group(skin, &g0, &g1)), " (PRESETS: ALL 32)");
+    say(4, 14, b, C1);
+    for (i = g0; i < g1 && i < g0 + 8u; i++) {
+        uint32_t s = skin_at(i);
+        int32_t x = 4 + (int32_t)((i - g0) % 4u) * 59, y = 26 + (int32_t)((i - g0) / 4u) * 40;
+        if (s == skin) { box(x - 2, y - 2, 59, 28, C0); box(x - 1, y - 1, 57, 26, C3); }
+        skin_swatch(x, y, 55, 24, s);
+        say(x, y + 27, SKINS[s].name, s == skin ? C0 : C1);
     }
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
@@ -4288,7 +4301,7 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
             else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
         } else if (page == GP_SKIN) {
-            if (k == 0u) ui_skin_set(wrap((int32_t)skin + arg, NSKIN), pulse);
+            if (k == 0u) ui_skin_set(skin_at((uint32_t)wrap((int32_t)skin_pos(skin) + arg, NSKIN)), pulse);   /* (by kind, as PICK lists them) */
             else if (k == 3u) ui_skin_set(skin, (uint32_t)clampi((int32_t)pulse + arg, 0, PULSE_N - 1));
         } else if (page == GP_LINK) {
             if (k == 0u) {
@@ -4534,7 +4547,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
 #else
         if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 2);
 #endif
-        else if (page == GP_SKIN) ui_skin_set(wrap((int32_t)skin + arg, NSKIN), pulse);
+        else if (page == GP_SKIN) pk_start(PK_SKIN, arg);   /* (the list of all of them, by kind) */
         break;
     case S_ENV: {                                       /* a factory sound for the chosen track, or a kit (the drum machine, here) */
         uint32_t np = sound_npresets(), nk = kit_count(), n;

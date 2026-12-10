@@ -6,7 +6,7 @@
  * and so does a knob or another button, which then does its own (a knob turns the old one). The style is only chosen:
  * SEL builds. Included by oss_ui.c. */
 
-enum { PK_MODULE = 1, PK_LFO, PK_SOUND, PK_STYLE, PK_VALUE };   /* (PK_VALUE: a knob's long list: oss_lists.inc) */
+enum { PK_MODULE = 1, PK_LFO, PK_SOUND, PK_STYLE, PK_VALUE, PK_SKIN };   /* (PK_VALUE: a knob's long list: oss_lists.inc) */
 enum { PS_TRACK, PS_SYNTH, PS_KITS, PS_MACH };          /* (the sounds: a track's; a synth lane's; the kits; RECESS's lanes) */
 static uint8_t pk_on, pk_kind, pk_idx, pk_src, pk_eat;  /* (pk_eat: 1 + the button that closed it, its release kept) */
 static uint8_t pk_tried, pk_t, pk_page, pk_pend;        /* something tried; the track (or modulator) and page it opened on;
@@ -62,6 +62,32 @@ static const char *const STYLE_TEXT[NSTYLE] = {   /* (in STYLE_NAME's order) */
 };
 #endif
 static const char *const STYLE_GROUP_NAME[4] = {"ANY", "CALM", "DANCE", "BROKEN"};
+/* the skins by kind (SKINS' own order is kept: a skin's number is what's saved) */
+static const uint8_t SKIN_ORDER[NSKIN] = {0, 1, 2, 3, 18,  4, 5, 6, 7, 16, 17, 20, 19,  8, 9, 10, 11,  12, 13, 14, 27, 29,
+    15, 22, 23, 24, 25, 26,  21, 28, 30, 31};
+static const struct { uint8_t at; const char *name; } SKIN_GROUP[6] = {{0, "HANDHELDS"}, {5, "SCREENS"}, {13, "SYNTHWAVE"},
+    {17, "PASTEL"}, {22, "NATURE"}, {28, "MOODS"}};
+static const char *const SKIN_TEXT[NSKIN] = {   /* (in SKINS' order) */
+    "THE FIRST HANDHELD'S PEA-GREEN SCREEN.", "ITS SLIMMER, GREY SUCCESSOR.", "THE BACKLIT ONE, GLOWING TEAL.",
+    "RED ON BLACK, LIKE THE 3D GOGGLES.", "AN AMBER TERMINAL.", "A GREEN CRT, GLOWING, DARKER AT THE BOTTOM.", "BLUE, AND READY.",
+    "THE HANDHELD'S GREEN, AFTER DARK.", "CYAN AND PINK ON PURPLE.", "PURPLE FADING INTO RED.", "PINK FADING INTO SKY BLUE.",
+    "A GRID AT NIGHT.", "SOFT PURPLE.", "SOFT GREEN.", "SOFT ORANGE.", "DEEPER FURTHER DOWN.",
+    "CYAN AND MAGENTA ON BLACK: EARLY PC GRAPHICS.", "A HI-FI'S BLUE-GREEN FLUORESCENT DISPLAY.",
+    "A POCKET CALCULATOR'S GREY-GREEN LCD.", "E-INK: BLACK ON PAPER WHITE.", "AN ORANGE GAS-PLASMA PANEL.",
+    "A TAPE'S CREAM LABEL AND ITS ORANGE STRIPE.", "PALE LEAVES ON A DARK FOREST FLOOR, DARKER BELOW.",
+    "SAND IN THE SUN, WARMER BELOW.", "PALE BLUE ICE.", "DARK MOSS.", "RUST ON IRON, DARKER BELOW.", "BUBBLEGUM PINK.",
+    "CREAM IN COFFEE.", "CHERRY BLOSSOM: PALE PINK, DEEP ROSE.", "THE GOLDEN HOUR, ROSE BELOW.", "SLATE STORM CLOUDS, DARKER BELOW.",
+};
+_Static_assert(sizeof SKIN_ORDER == NSKIN && sizeof SKIN_TEXT / sizeof *SKIN_TEXT == NSKIN, "a skin missing from PICK");
+static uint32_t skin_pos(uint32_t s) { uint32_t i; for (i = 0; i < NSKIN; i++) if (SKIN_ORDER[i] == s) return i; return 0; }
+static uint32_t skin_at(uint32_t i) { return SKIN_ORDER[i % NSKIN]; }
+static const char *skin_group(uint32_t s, uint32_t *g0, uint32_t *g1)   /* skin s's kind: its places in the list */
+{
+    uint32_t p = skin_pos(s), g;
+    for (g = 6u; g-- > 0u;) if (p >= SKIN_GROUP[g].at) { *g0 = SKIN_GROUP[g].at; *g1 = g + 1u < 6u ? SKIN_GROUP[g + 1u].at : NSKIN; return SKIN_GROUP[g].name; }
+    *g0 = 0; *g1 = NSKIN;
+    return "";
+}
 
 /* ---- the lists: how many, the group an item is in, its name, putting it in place, which is in place now ---- */
 static uint8_t *pk_snd(void)                            /* the sound PICK changes */
@@ -128,6 +154,7 @@ static uint32_t u_n(void)                               /* (u_*: the list itself
     case PK_MODULE: return npick(pk_kind) + pk_ny + pk_nc;   /* (then YOURS, then CHAINS) */
     case PK_LFO: return M_NTYPES;
     case PK_STYLE: return NSTYLE;
+    case PK_SKIN: return NSKIN;
     default: {
         uint32_t np = sound_npresets(), mi[NMINE], k, n = 0;
 #ifdef RECESS
@@ -152,6 +179,9 @@ static const char *u_group(uint32_t i, uint32_t *g0, uint32_t *g1)
         if (i < np + pk_ny) { *g0 = np; *g1 = np + pk_ny; return "YOURS"; }
         *g0 = np + pk_ny; *g1 = n; return "CHAINS";
     }
+    case PK_SKIN:
+        for (g = 6u; g-- > 0u;) if (i >= SKIN_GROUP[g].at) { *g0 = SKIN_GROUP[g].at; *g1 = g + 1u < 6u ? SKIN_GROUP[g + 1u].at : n; return SKIN_GROUP[g].name; }
+        break;
     case PK_LFO:
         if (!i) { *g0 = 0; *g1 = 1; return "OFF"; }
         for (g = 6u; g-- > 0u;) if (i >= LFO_GROUP[g].at) { *g0 = LFO_GROUP[g].at; *g1 = g + 1u < 6u ? LFO_GROUP[g + 1u].at : n; return LFO_GROUP[g].name; }
@@ -196,6 +226,7 @@ static void u_name(uint32_t i, char *b)
 {
     b[0] = 0;
     if (pk_on == PK_VALUE) { cat(b, vl_name(i)); return; }
+    if (pk_on == PK_SKIN) { cat(b, SKINS[SKIN_ORDER[i % NSKIN]].name); return; }
     switch (pk_on) {
     case PK_MODULE: {
 #ifndef RECESS
@@ -228,6 +259,7 @@ static uint32_t u_now(void)                             /* the item in place now
 {
     uint32_t i, n = u_n();
     if (pk_on == PK_VALUE) return vl_pos((uint32_t)vl_get());
+    if (pk_on == PK_SKIN) return skin_pos(skin);
     switch (pk_on) {
     case PK_MODULE: return mod_pos(pk_kind, slot_of(pk_t, pk_kind, pk_idx)->type);
     case PK_LFO: for (i = 0; i < n; i++) if (LFO_ORDER[i] == mods[pk_t].type) return i; return 0;
@@ -255,6 +287,10 @@ static void u_apply(uint32_t i)                         /* in place, now */
 {
     char b[48];
     b[0] = 0;
+    if (pk_on == PK_SKIN) {                             /* (tried: the whole screen in it; kept to the FM-1 only by EDIT) */
+        if (skin != SKIN_ORDER[i % NSKIN]) { skin = SKIN_ORDER[i % NSKIN]; pk_tried = 1u; dirty = 1u; }
+        return;
+    }
     if (pk_on == PK_VALUE) {
         int32_t v = (int32_t)vl_order()[i % vl_n()];
         if (v != vl_get()) { vl_set(v); pk_tried = 1u; }
@@ -328,16 +364,18 @@ static void u_apply(uint32_t i)                         /* in place, now */
  * or OFF; kept on the FM-1 (its settings record, with the skin), for every set ---- */
 #ifdef RECESS
 enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_MACH = FB_LFO + 24, FB_STYLE = FB_MACH + 128,
-       FB_BRK = FB_STYLE + 8, FB_WORD = FB_BRK + 64, FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_N = FB_SKEY + 8 };
+       FB_BRK = FB_STYLE + 8, FB_WORD = FB_BRK + 64, FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_SKIN = FB_SKEY + 8,
+       FB_N = FB_SKIN + 64 };
 #define FAV_OLD2 57u                                    /* (OSK2's: as it was before your modules) */
 #else
 enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_SND = FB_LFO + 24, FB_MINE = FB_SND + 80,
        FB_KIT = FB_MINE + 48, FB_STYLE = FB_KIT + 16, FB_BRK = FB_STYLE + 16, FB_TUNE = FB_BRK + 64, FB_WORD = FB_TUNE + 40,
-       FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_OWNM = FB_SKEY + 8, FB_OWNC = FB_OWNM + 16, FB_N = FB_OWNC + 8 };
+       FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_OWNM = FB_SKEY + 8, FB_OWNC = FB_OWNM + 16,
+       FB_SKIN = FB_OWNC + 8, FB_N = FB_SKIN + 64 };
 #define FAV_OLD2 65u                                    /* (OSK2's: as it was before your modules; new ones only after it) */
 _Static_assert(NPRESET_MAX <= 80u && NMINE <= 48u && GS_N <= 16u && NTUNE <= 40u, "FAVOURITES: a list outgrew its room");
 #endif
-_Static_assert(R_NTYPES <= 64 && P_NTYPES <= 48 && F_NTYPES <= 48 && M_NTYPES <= 24 && NBREAK <= 64u && NMORSE <= 40u && NSCALE <= 24u,
+_Static_assert(NSKIN <= 64u && R_NTYPES <= 64 && P_NTYPES <= 48 && F_NTYPES <= 48 && M_NTYPES <= 24 && NBREAK <= 64u && NMORSE <= 40u && NSCALE <= 24u,
                "FAVOURITES: a list outgrew its room");
 #define FAV_BYTES ((FB_N + 7) / 8)
 static uint8_t pk_favs[FAV_BYTES];                      /* (a bit each; prefs_put keeps them) */
@@ -359,6 +397,7 @@ static int32_t u_fav_bit(uint32_t i)                    /* item i's star (-1: no
         break;
     case PK_LFO: v = LFO_ORDER[i % M_NTYPES]; if (v == M_OFF) return -1; b = FB_LFO + (int32_t)v; lim = 24u; break;
     case PK_STYLE: v = STYLE_ORDER[i % NSTYLE]; b = FB_STYLE + (int32_t)v; lim = 8u; break;
+    case PK_SKIN: v = SKIN_ORDER[i % NSKIN]; b = FB_SKIN + (int32_t)v; lim = 64u; break;
     case PK_VALUE: {
         v = vl_order()[i % vl_n()];
         switch (vl_lib) {
@@ -470,6 +509,7 @@ static int pk_open(uint32_t what)                       /* 1: open */
         pk_cpy(pk_old.s.snd, pk_snd(), NS);
     }
     if (what == PK_VALUE) pk_old.v = vl_get();
+    if (what == PK_SKIN) pk_old.v = skin;
     pk_refav();
     if (!pk_n()) { pk_on = 0; return 0; }
     pk_at = pk_seen = (uint16_t)pk_now();
@@ -494,6 +534,7 @@ static void pk_keep(void)                               /* kept: closed; a modul
             if (!pass) seq_keep(pk_t);
         }
     }
+    if (pk_on == PK_SKIN && pk_tried) ui_skin_set(skin, pulse);   /* (kept: to the FM-1) */
     pk_on = 0; dirty = 1u;
 }
 static void pk_back(void)                               /* not kept: what was in place, as it was; closed */
@@ -501,7 +542,8 @@ static void pk_back(void)                               /* not kept: what was in
     char b[40];
     b[0] = 0;
     pk_pend = 0;
-    if (pk_tried && pk_on == PK_VALUE) { vl_set(pk_old.v); cat(cat(b, vl_name(vl_pos((uint32_t)pk_old.v))), " AS IT WAS"); }
+    if (pk_tried && pk_on == PK_SKIN) { skin = (uint8_t)pk_old.v; cat(cat(b, SKINS[skin % NSKIN].name), " AS IT WAS"); }
+    else if (pk_tried && pk_on == PK_VALUE) { vl_set(pk_old.v); cat(cat(b, vl_name(vl_pos((uint32_t)pk_old.v))), " AS IT WAS"); }
     else if (pk_tried) switch (pk_on) {
     case PK_MODULE: {
         const slot_t *o = &pk_old.m.s[slot_index(pk_kind, pk_idx)];
@@ -630,6 +672,7 @@ static int pick_event(uint32_t kind, uint32_t id, int32_t arg)   /* (after HELP,
 static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in place, as it plays */
 {
     if (pk_on == PK_VALUE) { vl_pic(x, y, w, h); return; }
+    if (pk_on == PK_SKIN) { skin_swatch(x + w / 2 - 60, y + 2, 120, h - 4, SKIN_ORDER[pk_u() % NSKIN]); return; }   /* (the highlighted one) */
     switch (pk_on) {
     case PK_MODULE:
         if (slot_of(ed(), pk_kind, pk_idx)->type) pic_slot(ed(), pk_kind, pk_idx, x, y, w, h);
@@ -677,6 +720,7 @@ static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in pl
 static const char *pk_words(char *b)                    /* what's in place, in words */
 {
     if (pk_on == PK_VALUE) return vl_words(pk_u(), b);
+    if (pk_on == PK_SKIN) return SKIN_TEXT[SKIN_ORDER[pk_u() % NSKIN]];
     switch (pk_on) {
     case PK_MODULE: {
 #ifndef RECESS
@@ -704,7 +748,7 @@ static const char *pk_words(char *b)                    /* what's in place, in w
 }
 static void paint_pick(void)
 {
-    static const char *const WHAT[6] = {"", "", "LFO ", "SOUND", "GENERATE: STYLE", ""};
+    static const char *const WHAT[7] = {"", "", "LFO ", "SOUND", "GENERATE: STYLE", "", "SKIN"};
     char t[48], b[48], words[200];
     uint32_t n = pk_n(), i, g0, g1, ng = 0, gsel = 0, at, top, rows = 0;
     const char *gn[16];

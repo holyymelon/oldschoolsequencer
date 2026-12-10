@@ -192,7 +192,7 @@ float reson_mode(const uint8_t *snd, uint32_t k, float *st);   /* RESONATOR's mo
 
 /* ---- skins (oss_skin.c): the screen's four shades (text, quiet text, rules, the ground); GLO > SKIN ---- */
 typedef struct { const char *name; uint8_t c[4][3], bot[2][3], flash[3], grad; } skin_t;   /* bot: rules, ground at the bottom */
-#define NSKIN 16u
+#define NSKIN 32u
 extern const skin_t SKINS[NSKIN];
 uint16_t skin_shade(uint32_t s, uint32_t role, uint32_t y, uint32_t h, uint32_t f);   /* row y of h; the ground flashed f/256 */
 enum { PULSE_OFF, PULSE_SOFT, PULSE_HARD, PULSE_N };

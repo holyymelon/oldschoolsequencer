@@ -3203,22 +3203,36 @@ static void skin_test(void)
     /* GLO > SKIN */
     for (k = 0; k < 13u; k++) btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 12u), "GLO, twelve times again: SKIN (%04X)", ui_where());
-    enc(HB_ENC_KNOB1, 9);
+    enc(HB_ENC_KNOB1, 14);                              /* (KNOB 1 by kind, as PICK lists them: SUNSET the 15th) */
     CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
     CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
           && skin_shade(9, 3, 20, 240, 0) != skin_shade(9, 3, 220, 240, 0),
           "the screen in SUNSET: its header, its ground fading to the bottom");
-    for (s = 0; s < NSKIN; s++) {                        /* each swatch in its own colours */
-        int32_t x = 4 + (int32_t)(s % 4u) * 59, y = 26 + (int32_t)(s / 4u) * 40;
+    for (k = 0; k < 4u; k++) {                          /* its kind, SYNTHWAVE: each swatch in its own colours */
+        int32_t x = 4 + (int32_t)k * 59, y = 26;
+        s = (uint32_t[]){8, 9, 10, 11}[k];
         if (screen[(y + 1) * 240 + x + 50] != skin_shade(s, 0, 1, 24, 0) || screen[(y + 20) * 240 + x + 52] != skin_shade(s, 3, 20, 24, 0)) break;
     }
-    CHECK(s == NSKIN, "every skin's swatch in its own colours (not %u)", s);
+    CHECK(k == 4u, "SYNTHWAVE's four, each swatch in its own colours (not %u)", k);
     shot("glo-skin-sunset");
     enc(HB_ENC_PRESETS, 1);
-    CHECK(ui_skin() == 10, "PRESETS: the next (%u)", ui_skin());
-    enc(HB_ENC_PRESETS, -11);
-    CHECK(ui_skin() == NSKIN - 1u, "round from GREEN to the last (%u)", ui_skin());
-    enc(HB_ENC_KNOB1, -7);
+    CHECK(ui_pick() == 15u && ui_skin() == 9, "PRESETS: every skin, by kind (PICK), on SUNSET (%u)", ui_pick());
+    enc(HB_ENC_PRESETS, 1); run_ms(200, 0);
+    CHECK(ui_skin() == 10 && row_ground(200) == skin_shade(10, 3, 200, 240, 0) && rec_buf[4] == 9,
+          "the next, VAPOR, tried: the whole screen in it, not yet kept (%u)", ui_skin());
+    tap(BK[4]);
+    CHECK(ui_skin() == 15, "black key 5: NATURE, OCEAN (%u)", ui_skin());
+    shot("pick-skin");
+    btn(HB_BTN_HOME);
+    CHECK(!ui_pick() && ui_skin() == 9 && rec_buf[4] == 9, "HOME: SUNSET as it was");
+    enc(HB_ENC_PRESETS, 1); tap(BK[4]); tap(WK[3]); btn(HB_BTN_EDIT);
+    CHECK(!ui_pick() && ui_skin() == 24 && !strcmp(SKINS[24].name, "ICE") && rec_buf[4] == 24, "white key 4, EDIT: ICE kept on the FM-1 (%u)", ui_skin());
+    shot("glo-skin-ice");
+    enc(HB_ENC_KNOB1, -(int32_t)25);
+    CHECK(ui_skin() == 0, "KNOB 1 back to the first, GREEN (%u)", ui_skin());
+    enc(HB_ENC_KNOB1, -1);
+    CHECK(ui_skin() == 31 && !strcmp(SKINS[31].name, "STORM"), "round from GREEN to the last, STORM (%u)", ui_skin());
+    enc(HB_ENC_KNOB1, -18);
     CHECK(ui_skin() == 8 && !strcmp(SKINS[8].name, "NEON"), "NEON (%u)", ui_skin());
 
     /* PULSE: the ground on the beat, harder on the bar's first */
