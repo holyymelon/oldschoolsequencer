@@ -1522,6 +1522,23 @@ int main(int argc, char **argv)
         btn(HB_BTN_HOME);
     }
 
+    {   /* a knob's long list: BREAKS' PATTERN on a lane, grouped by genre */
+        slot_t sv = *slot_of(LN(0), KIND_RH, 0);
+        enc(HB_ENC_ALGORITHM, -20);                     /* (lane 1) */
+        btn(HB_BTN_HOME); btn(HB_BTN_EDIT); tap(BK[0]);
+        slot_type(LN(0), KIND_RH, 0, R_BREAKS);
+        slot_of(LN(0), KIND_RH, 0)->p[0] = 0;
+        enc(HB_ENC_KNOB1, 1);
+        CHECK(ui_pick() == 1u && slot_of(LN(0), KIND_RH, 0)->p[0] == 0, "BREAKS' PATTERN: its list on AMEN, nothing changed (%u)", ui_pick());
+        tap(BK[1]);
+        CHECK(slot_of(LN(0), KIND_RH, 0)->p[0] == 5, "black key 2: HIP HOP's first, BOOM BAP (%u)", slot_of(LN(0), KIND_RH, 0)->p[0]);
+        M.draw(1); shot("pick-breaks");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && slot_of(LN(0), KIND_RH, 0)->p[0] == 0, "HOME: AMEN back");
+        slot_type(LN(0), KIND_RH, 0, sv.type); *slot_of(LN(0), KIND_RH, 0) = sv;
+        btn(HB_BTN_HOME);
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

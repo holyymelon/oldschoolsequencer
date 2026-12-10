@@ -4026,6 +4026,7 @@ static void knob(uint32_t k, int32_t arg)
 {
     track_t *tr = TR(ed());
     if (lfo_held) { route_knob(k, arg); dirty = 1u; return; }
+    if (pick_knob(k)) return;                           /* (a long list: its first turn opens PICK on it) */
     if (sel_held && k == 0u && sec == S_SEQ && page == (on_kit() ? (uint32_t)KP_LANE : (uint32_t)SP_TRACK)) { steps_twice(arg); return; }
 #ifdef RECESS
     if (sel_held && k == 0u && sec == S_HOME && page == HP_TRACKS) { steps_twice(arg); return; }   /* (the grid's STEPS too) */

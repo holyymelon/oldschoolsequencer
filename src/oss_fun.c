@@ -319,6 +319,7 @@ uint32_t morse_word(const struct ctx_s *c, const slot_t *s, char *b)   /* the wo
     return n;
 }
 static const char *mcode(char ch) { return ch >= 'A' && ch <= 'Z' ? MCODE[ch - 'A'] : ch >= '0' && ch <= '9' ? MCODE[26 + ch - '0'] : ""; }
+const char *morse_code(char ch) { return mcode(ch); }
 uint32_t morse_mark(const char *w, uint32_t u, uint32_t *period)   /* what starts at unit u: 0 nothing, 1 a dot, 2 a dash */
 {
     uint32_t at = 0, i, j, mark = 0;

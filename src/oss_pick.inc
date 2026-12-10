@@ -6,7 +6,7 @@
  * and so does a knob or another button, which then does its own (a knob turns the old one). The style is only chosen:
  * SEL builds. Included by oss_ui.c. */
 
-enum { PK_MODULE = 1, PK_LFO, PK_SOUND, PK_STYLE };
+enum { PK_MODULE = 1, PK_LFO, PK_SOUND, PK_STYLE, PK_VALUE };   /* (PK_VALUE: a knob's long list: oss_lists.inc) */
 enum { PS_TRACK, PS_SYNTH, PS_KITS, PS_MACH };          /* (the sounds: a track's; a synth lane's; the kits; RECESS's lanes) */
 static uint8_t pk_on, pk_kind, pk_idx, pk_src, pk_eat;  /* (pk_eat: 1 + the button that closed it, its release kept) */
 static uint8_t pk_tried, pk_t, pk_page, pk_pend;        /* something tried; the track (or modulator) and page it opened on;
@@ -17,6 +17,7 @@ static uint16_t pk_was;                                 /* the item in place whe
 static void pk_cpy(uint8_t *d, const uint8_t *f, uint32_t n) { while (n--) *d++ = *f++; }   /* (no libc here) */
 static union {                                          /* what was in place, to put back */
     struct { slot_t s; uint8_t x[4], lock; } m;
+    int32_t v;                                          /* (a knob's value) */
     modl_t l;
     struct {
         uint8_t snd[NS];
@@ -83,8 +84,10 @@ static uint32_t pk_synth_at(uint32_t i)                 /* (a synth lane) the it
     for (k = 0; k < np; k++) if (sound_kind(sound_order(k)) != PK_DRUMS) { if (n == i) return k; n++; }
     return 0;
 }
+#include "oss_lists.inc"                                /* (a knob's long list: BREAKS, TUNES, MORSE's words, the moods) */
 static uint32_t pk_n(void)
 {
+    if (pk_on == PK_VALUE) return vl_n();
     switch (pk_on) {
     case PK_MODULE: return npick(pk_kind);
     case PK_LFO: return M_NTYPES;
@@ -105,6 +108,7 @@ static uint32_t pk_n(void)
 static const char *pk_group(uint32_t i, uint32_t *g0, uint32_t *g1)
 {
     uint32_t n = pk_n(), g;
+    if (pk_on == PK_VALUE) return vl_group(i, g0, g1);
     switch (pk_on) {
     case PK_MODULE: return mod_group(pk_kind, i, g0, g1);
     case PK_LFO:
@@ -150,6 +154,7 @@ static const char *pk_group(uint32_t i, uint32_t *g0, uint32_t *g1)
 static void pk_name(uint32_t i, char *b)
 {
     b[0] = 0;
+    if (pk_on == PK_VALUE) { cat(b, vl_name(i)); return; }
     switch (pk_on) {
     case PK_MODULE: cat(b, i ? slot_info(pk_kind, mod_at(pk_kind, i))->name : "EMPTY"); break;
     case PK_LFO: cat(b, MOD_INFO[LFO_ORDER[i % M_NTYPES]].name); break;
@@ -173,6 +178,7 @@ static void pk_name(uint32_t i, char *b)
 static uint32_t pk_now(void)                            /* the item in place now */
 {
     uint32_t i, n = pk_n();
+    if (pk_on == PK_VALUE) return vl_pos((uint32_t)vl_get());
     switch (pk_on) {
     case PK_MODULE: return mod_pos(pk_kind, slot_of(pk_t, pk_kind, pk_idx)->type);
     case PK_LFO: for (i = 0; i < n; i++) if (LFO_ORDER[i] == mods[pk_t].type) return i; return 0;
@@ -200,6 +206,11 @@ static void pk_apply(uint32_t i)                        /* in place, now */
 {
     char b[48];
     b[0] = 0;
+    if (pk_on == PK_VALUE) {
+        int32_t v = (int32_t)vl_order()[i % vl_n()];
+        if (v != vl_get()) { vl_set(v); pk_tried = 1u; }
+        return;
+    }
     switch (pk_on) {
     case PK_MODULE: {
         uint32_t ty = mod_at(pk_kind, i);
@@ -272,6 +283,7 @@ static int pk_open(uint32_t what)                       /* 1: open */
 #endif
         pk_cpy(pk_old.s.snd, pk_snd(), NS);
     }
+    if (what == PK_VALUE) pk_old.v = vl_get();
     if (!pk_n()) { pk_on = 0; return 0; }
     pk_at = pk_seen = pk_was = (uint16_t)pk_now();
     dirty = 1u;
@@ -304,7 +316,8 @@ static void pk_back(void)                               /* not kept: what was in
     char b[40];
     b[0] = 0;
     pk_pend = 0;
-    if (pk_tried) switch (pk_on) {
+    if (pk_tried && pk_on == PK_VALUE) { vl_set(pk_old.v); cat(cat(b, vl_name(vl_pos((uint32_t)pk_old.v))), " AS IT WAS"); }
+    else if (pk_tried) switch (pk_on) {
     case PK_MODULE: {
         slot_t *s = slot_of(pk_t, pk_kind, pk_idx);
         if (s->type != pk_old.m.s.type) slot_type(pk_t, pk_kind, pk_idx, pk_old.m.s.type);   /* (the lanes' pool given back, or taken) */
@@ -401,7 +414,7 @@ static int pick_event(uint32_t kind, uint32_t id, int32_t arg)   /* (after HELP,
     if (kind == HB_EV_KEY_UP && id < 27u && pk_keys >> id & 1u) { pk_keys &= ~(1u << id); return 1; }   /* (even closed by it) */
     if (kind == HB_EV_BTN_UP && pk_eat && id + 1u == pk_eat) { pk_eat = 0; return 1; }
     if (!pk_on) return 0;
-    if (kind == HB_EV_ENC && id == HB_ENC_PRESETS && !sel_held) { pk_turn(arg); return 1; }   /* (SEL + PRESETS: closed, and its own) */
+    if (kind == HB_EV_ENC && ((id == HB_ENC_PRESETS && !sel_held) || (pk_on == PK_VALUE && id == vl_enc))) { pk_turn(arg); return 1; }   /* (a knob's list: that knob too) */   /* (SEL + PRESETS: closed, and its own) */
     if (kind == HB_EV_KEY_DOWN && id < 27u) {
         uint32_t g0, g1, st;
         pk_keys |= 1u << id;
@@ -430,6 +443,7 @@ static int pick_event(uint32_t kind, uint32_t id, int32_t arg)   /* (after HELP,
 /* ---- the screen ---- */
 static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in place, as it plays */
 {
+    if (pk_on == PK_VALUE) { vl_pic(x, y, w, h); return; }
     switch (pk_on) {
     case PK_MODULE:
         if (slot_of(ed(), pk_kind, pk_idx)->type) pic_slot(ed(), pk_kind, pk_idx, x, y, w, h);
@@ -476,6 +490,7 @@ static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in pl
 }
 static const char *pk_words(char *b)                    /* what's in place, in words */
 {
+    if (pk_on == PK_VALUE) return vl_words(pk_at, b);
     switch (pk_on) {
     case PK_MODULE: return pk_at ? slot_info(pk_kind, mod_at(pk_kind, pk_at))->about : "NOTHING IN THIS SLOT: IT PASSES THE NOTES ON AS THEY ARE.";
     case PK_LFO: return MOD_INFO[LFO_ORDER[pk_at % M_NTYPES]].about;
@@ -496,7 +511,7 @@ static const char *pk_words(char *b)                    /* what's in place, in w
 }
 static void paint_pick(void)
 {
-    static const char *const WHAT[5] = {"", "", "LFO ", "SOUND", "GENERATE: STYLE"};
+    static const char *const WHAT[6] = {"", "", "LFO ", "SOUND", "GENERATE: STYLE", ""};
     char t[48], b[48], words[200];
     uint32_t n = pk_n(), i, g0, g1, ng = 0, gsel = 0, at, top, rows = 0;
     const char *gn[16];
@@ -505,6 +520,7 @@ static void paint_pick(void)
     t[0] = 0;
     if (pk_on == PK_MODULE) num(cat(cat(cat(t, "PICK > "), KIND_LABEL[pk_kind]), " "), pk_idx + 1u, 0);
     else if (pk_on == PK_LFO) num(cat(t, "PICK > LFO "), mod_sel % NMOD + 1u, 0);
+    else if (pk_on == PK_VALUE) vl_title(cat(t, "PICK > "));
     else cat(cat(t, "PICK > "), WHAT[pk_on]);
     header(t);
     for (at = 0; at < n && ng < 16u; at = g1) {         /* the groups */
@@ -533,12 +549,14 @@ static void paint_pick(void)
         b[0] = 0;
         if (i - g0 < 16u) num(b, i - g0 + 1u, 0);
         if (i == pk_at) {
+            const char *tag = pk_on == PK_STYLE ? "CHOSEN" : i != pk_was && pk_tried ? "TRYING" : "ON";
             box(89, y - 2, 149, 11, C0);
             say_r(103, y, b, C2); say(109, y, nm, C3);
-            if (!pk_pend) say_r(236, y, pk_on == PK_STYLE ? "CHOSEN" : i != pk_was && pk_tried ? "TRYING" : "ON", C2);
+            if (!pk_pend && 109 + width(nm) + 6 <= 236 - width(tag)) say_r(236, y, tag, C2);   /* (where the name leaves room) */
         } else {
             say_r(103, y, b, C2); say(109, y, nm, C0);
-            if (i == pk_was && pk_tried && pk_on != PK_STYLE && pk_on != PK_SOUND) say_r(236, y, "WAS", C2);   /* (what HOME puts back) */
+            if (i == pk_was && pk_tried && pk_on != PK_STYLE && pk_on != PK_SOUND && 109 + width(nm) + 6 <= 236 - width("WAS"))
+                say_r(236, y, "WAS", C2);               /* (what HOME puts back) */
         }
     }
     if (top) say_r(236, 15, "MORE", C2);
@@ -582,4 +600,29 @@ static uint32_t pick_help(const char **seg, char *kb, uint32_t cap, char *title)
     }
     seg[n++] = HELP_PICK;
     return n;
+}
+
+static int pick_knob(uint32_t k)                        /* (knob) a knob with a long list: its first turn opens PICK on it; 1: opened */
+{
+    uint32_t lib = LIB_NONE;
+    if (sel_held || lfo_held || pk_on) return 0;        /* (SEL + the knob: ten at a time, no list) */
+#ifndef RECESS
+    if (sec == S_GLO && page == GP_KEY && k == 1u) lib = LIB_MOOD;
+    else
+#endif
+    if (sec == S_EDIT || sec == S_FX || sec == S_CHAIN) {
+        uint32_t kind, idx, what = PG_KNOBS, kp = 0, i;
+        slot_t *s;
+        if (keystage()) return 0;
+        chosen(&kind, &idx);
+        s = slot_of(ed(), kind, idx);
+        if (sec != S_CHAIN) slot_pages(page, &what, &kp);
+        i = kp * 4u + k;
+        if (what != PG_KNOBS || !s->type || i >= slot_info(kind, s->type)->np) return 0;
+        lib = knob_lib(slot_info(kind, s->type)->p[i].list);
+        vl_kind = (uint8_t)kind; vl_idx = (uint8_t)idx; vl_t = (uint8_t)ed(); vl_param = (uint8_t)i;
+    }
+    if (!lib) return 0;
+    vl_lib = (uint8_t)lib; vl_enc = (uint8_t)(HB_ENC_KNOB1 + k);
+    return pk_open(PK_VALUE);
 }

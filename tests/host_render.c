@@ -3851,7 +3851,8 @@ static void steady_key_test(void)                       /* the load guard, the c
     set.key_root = 0; set.mood = 2; seq_preview();
     shot("fx-key");
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
-    enc(HB_ENC_KNOB2, 20); enc(HB_ENC_KNOB4, 20);
+    down(HB_BTN_SEL); enc(HB_ENC_KNOB2, 2); up(HB_BTN_SEL);   /* (SEL: ten at a time, no list) */
+    enc(HB_ENC_KNOB4, 20);
     CHECK(set.mood == NSCALE - 1u && set.walk_dir == WD_N - 1u, "GLO > THE KEY: up to PELOG, NEAR HOME (%u %u)", set.mood, set.walk_dir);
     snprintf(nm, sizeof nm, "glo-key-walks");
     shot(nm);
@@ -4406,6 +4407,82 @@ static void qol_test(void)
         btn(HB_BTN_HOME);
         CHECK(!ui_pick() && ui_where() == (0u << 8 | 6u) && !memcmp(tw, tracks, sizeof tw), "HOME: closed, on GENERATE, nothing built");
         gen.style = GS_RANDOM;
+    }
+
+    /* PICK for a knob's long list (BREAKS' PATTERN, MORSE's WORD, TUNES' TUNE, SCALE's SCALE, the KEY's MOOD): its first turn
+     * opens it on the value; that knob or PRESETS a step a click, tried where it rests; a black key a group, a white key its
+     * own; EDIT keeps, HOME puts back, another knob puts back and turns; SEL + the knob ten at a time, no list */
+    {
+        uint8_t mood0 = set.mood;
+        clear_track(6);
+        slot_add(6, KIND_RH); slot_type(6, KIND_RH, 0, R_BREAKS);
+        tracks[6].rh[0].p[0] = 0;                       /* AMEN */
+        choose(6); btn(HB_BTN_EDIT); tap(BK[0]);
+        enc(HB_ENC_KNOB1, 1);
+        CHECK(ui_pick() == 1u && tracks[6].rh[0].p[0] == 0, "BREAKS' PATTERN: the first turn opens its list on AMEN, nothing changed (%u)", ui_pick());
+        enc(HB_ENC_KNOB1, 1); run_ms(200, 0);
+        CHECK(ui_pick() == 2u && tracks[6].rh[0].p[0] == 1, "the knob again: FUNKY DRUM, tried where it rests (%u)", tracks[6].rh[0].p[0]);
+        enc(HB_ENC_PRESETS, 1); run_ms(200, 0);
+        CHECK(tracks[6].rh[0].p[0] == 2, "PRESETS moves in it too: IMPEACH");
+        tap(BK[2]);
+        CHECK(tracks[6].rh[0].p[0] == 10, "black key 3: HOUSE's first, FOUR FLOOR (%u)", tracks[6].rh[0].p[0]);
+        tap(WK[1]);
+        CHECK(tracks[6].rh[0].p[0] == 11, "white key 2: HOUSE");
+        shot("pick-breaks");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && tracks[6].rh[0].p[0] == 0, "HOME: AMEN back");
+        enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB1, 3); run_ms(200, 0);
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick() && tracks[6].rh[0].p[0] == 3, "EDIT: LEVEE kept");
+        enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB1, 1); run_ms(200, 0);
+        k = tracks[6].rh[0].p[1];
+        enc(HB_ENC_KNOB2, 1);
+        CHECK(!ui_pick() && tracks[6].rh[0].p[0] == 3 && tracks[6].rh[0].p[1] != k, "another knob: LEVEE back, and PART turned");
+        down(HB_BTN_SEL); enc(HB_ENC_KNOB1, 1); up(HB_BTN_SEL);
+        CHECK(!ui_pick() && tracks[6].rh[0].p[0] == 13, "SEL + the knob: ten on, no list (%u)", tracks[6].rh[0].p[0]);
+
+        slot_type(6, KIND_RH, 0, R_MORSE);
+        enc(HB_ENC_KNOB1, 1);
+        CHECK(ui_pick() == 1u, "MORSE's WORD: its list, on SOS");
+        tap(BK[5]);
+        CHECK(tracks[6].rh[0].p[0] == NMORSE - 1u, "black key 6: YOURS");
+        tap(BK[1]);
+        shot("pick-morse");
+        btn(HB_BTN_EDIT);
+        CHECK(tracks[6].rh[0].p[0] == 5, "black key 2: GENRES' first, TECHNO, kept (%u)", tracks[6].rh[0].p[0]);
+
+        slot_add(6, KIND_PI); slot_type(6, KIND_PI, 0, P_TUNES);
+        tap(BK[5]);                                     /* (pitch 1) */
+        enc(HB_ENC_KNOB1, 1);
+        CHECK(ui_pick() == 20u, "TUNES' TUNE: its list, on ODE TO JOY, CLASSICAL's first (%u)", ui_pick());
+        tap(BK[0]);
+        CHECK(tracks[6].pi[0].p[0] == 3, "black key 1: SINGALONG's first, TWINKLE");
+        shot("pick-tunes");
+        btn(HB_BTN_HOME);
+        CHECK(tracks[6].pi[0].p[0] == 0, "HOME: ODE TO JOY back");
+
+        slot_add(6, KIND_FX); slot_type(6, KIND_FX, 0, F_SCALE);
+        btn(HB_BTN_FX); tap(BK[0]);
+        enc(HB_ENC_KNOB2, 1);
+        CHECK(ui_pick() == 1u && tracks[6].fx[0].p[1] == SC_THEKEY, "SCALE's SCALE: its list, THE KEY first (%u)", ui_pick());
+        tap(BK[2]);
+        CHECK(tracks[6].fx[0].p[1] == 2, "black key 3: DARK's first, MINOR (%u)", tracks[6].fx[0].p[1]);
+        shot("pick-scale");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick() && tracks[6].fx[0].p[1] == 2, "EDIT: MINOR kept");
+
+        set.mood = 1;
+        btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+        enc(HB_ENC_KNOB2, 1);
+        CHECK(ui_pick() == 1u && set.mood == 1u, "GLO > KEY's MOOD: its list, on MAJOR");
+        enc(HB_ENC_KNOB2, 1); run_ms(200, 0);
+        CHECK(set.mood == 5u, "the next: LYDIAN (%u)", set.mood);
+        shot("pick-mood");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && set.mood == 1u, "HOME: MAJOR back");
+        set.mood = mood0;
+        clear_track(6);
+        choose(7);
     }
 
     /* DICE, then SEL + OCT+: the sound as it was */

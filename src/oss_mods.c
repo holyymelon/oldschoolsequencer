@@ -1741,3 +1741,16 @@ void slot_init(slot_t *s, uint32_t kind, uint32_t type)
     if (kind == KIND_FX && type == F_MUTATE) for (i = 0; i < MAXSTEP; i++) s->notes[i] = 64u;   /* no change yet */
     if (kind == KIND_FX && type == F_SHUFFLE) for (i = 0; i < MAXSTEP; i++) s->notes[i] = (uint8_t)i;
 }
+
+uint32_t knob_lib(const char *const *list)              /* (PICK) a knob whose names read like a library: its list */
+{
+    if (!list) return LIB_NONE;
+    if (list == BREAK_NAME) return LIB_BREAK;
+    if (list == MORSE_WORD) return LIB_WORD;
+    if (list == SCALEKEY_NAME) return LIB_SCALE;
+#ifndef RECESS
+    if (list == TUNE_NAME) return LIB_TUNE;
+#endif
+    return LIB_NONE;
+}
+uint32_t mood_mask(uint32_t mood) { return SCALE_MASK[mood % NSCALE]; }

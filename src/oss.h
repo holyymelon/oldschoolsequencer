@@ -378,6 +378,10 @@ extern const char *const TUNE_NAME[NTUNE];
 uint32_t tune_len(uint32_t tn);                         /* its notes (rests too) */
 uint32_t tune_dur(uint32_t tn, uint32_t j);             /* its jth's 16ths (a rest's too) */
 uint32_t tune_note(uint32_t tn, uint32_t j, int32_t *deg, int32_t *alt);   /* its jth: 16ths (0: a rest), degree, raised */
+enum { LIB_NONE, LIB_BREAK, LIB_TUNE, LIB_WORD, LIB_SCALE, LIB_MOOD };   /* PICK's lists for a knob (oss_pick.inc) */
+uint32_t knob_lib(const char *const *list);             /* the list a knob's names make, if one (else LIB_NONE) */
+uint32_t mood_mask(uint32_t mood);                      /* a mood's notes: bit d, d semitones above the root */
+const char *morse_code(char ch);                        /* a letter's dots and dashes ("" for others) */
 uint32_t tune_pitch(uint32_t tn, int32_t deg, int32_t alt, uint32_t from, uint32_t own);
 int tunes_write(uint32_t t, slot_t *s);                 /* main loop: TUNES as t's steps (SEL + EDIT); 0 not one */
 uint32_t seq_hits(uint32_t t);                          /* (the screens) the hits a track has played since PLAY */
