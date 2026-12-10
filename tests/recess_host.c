@@ -1463,6 +1463,8 @@ int main(int argc, char **argv)
         btn(HB_BTN_ENV);
         mach_preset(lanes[0].snd, mach_preset_at(0)); drum_ctx(lanes[0].snd[D_DRUM]);
         enc(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 1u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(0), "ENV: PRESETS' first turn, the list, nothing changed");
+        enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == 2u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(1u), "ENV: PRESETS, the sounds by drum machine: the next in place");
         for (g = 0; g < mach_npresets() && mach_preset_machine(mach_preset_at(g)) == mach_preset_machine(mach_preset_at(0)); g++) {}
         tap(BK[1]);
@@ -1471,33 +1473,44 @@ int main(int argc, char **argv)
         CHECK(mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(g + 1u), "white key 2: its second");
         M.draw(1); shot("pick-sound");
         btn(HB_BTN_EDIT);
-        CHECK(!ui_pick() && ui_where() >> 8 == 5u, "EDIT: done, still ENV");
+        CHECK(!ui_pick() && ui_where() >> 8 == 5u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(g + 1u), "EDIT: kept, still ENV");
+        {
+            uint8_t sw[NS];
+            lanes[0].snd[S_PAN] = 33;
+            for (k = 0; k < NS; k++) sw[k] = lanes[0].snd[k];
+            enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 3);
+            CHECK(mach_preset_of(lanes[0].snd[S_PRESET]) != mach_preset_at(g + 1u), "tried: another");
+            btn(HB_BTN_HOME);
+            CHECK(!ui_pick() && !memcmp(sw, lanes[0].snd, NS), "HOME: the lane's sound back as it was, the tweak too");
+        }
 
         btn(HB_BTN_HOME); btn(HB_BTN_LFO); btn(HB_BTN_LFO); tap(BK[7]);
         mods[7].type = M_OFF;
-        enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == 2u && mods[7].type == M_LFO, "LFO: OFF first, then LFO (%u)", mods[7].type);
         tap(BK[4]);
         CHECK(mods[7].type == M_BREATH, "black key 5: ALIVE, BREATH (%u)", mods[7].type);
         M.draw(1); shot("pick-lfo");
-        btn(HB_BTN_EDIT);
-        mod_type(7, M_OFF);
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && mods[7].type == M_OFF, "HOME: OFF again");
 
         btn(HB_BTN_HOME); btn(HB_BTN_EDIT);
         w = ui_where();
         for (k = 0, sum0 = 0; k < 3u; k++) sum0 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
-        enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);
         for (k = 0, sum1 = 0; k < 3u; k++) sum1 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
-        CHECK(ui_pick() != 0u && sum1 != sum0, "EDIT: PRESETS, the modules' list, the next in place");
+        CHECK(ui_pick() != 0u && sum1 != sum0, "EDIT: PRESETS, the modules' list, the next tried");
         M.draw(1); shot("pick-module");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick() && ui_where() == w, "EDIT: kept");
         bdown(HB_BTN_SEL); btn(HB_BTN_OCT_UP); bup(HB_BTN_SEL);
         for (k = 0, sum1 = 0; k < 3u; k++) sum1 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
-        CHECK(!ui_pick() && sum1 == sum0 && ui_where() == w, "SEL + OCT+: closed, and as it was");
+        CHECK(!ui_pick() && sum1 == sum0 && ui_where() == w, "SEL + OCT+ after EDIT: as before the visit");
 
         btn(HB_BTN_HOME); while (ui_where() != (0u << 8 | 5u)) btn(HB_BTN_HOME);
         for (l2 = 0; l2 < NLANE; l2++) memcpy(nw[l2], lanes[l2].note, MAXSTEP);
         GEN_ST = 0;
-        enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == 2u && GEN_ST == 1u, "GENERATE: PRESETS chooses the next style (%u)", GEN_ST);
         tap(WK[4]);
         CHECK(GEN_ST == 4u, "white key 5: DUB TECHNO");

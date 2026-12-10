@@ -1,13 +1,27 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* PICK: a list to choose from, opened by PRESETS where it chooses a module (EDIT, FX, the CHAIN), a modulator's type (LFO),
  * a sound (ENV) or GENERATE's style. Its groups down the left (a black key each), the group's own on the right (a white key
- * each, as numbered), what's there drawn below with its words. What you land on is in place at once (the style: chosen,
- * SEL builds); any way out keeps it: EDIT, HOME (just closes), the same white key again; a knob or another button closes it
- * and does its own. Included by oss_ui.c. */
+ * each, as numbered), what's there drawn below with its words. PRESETS' first turn only opens it; then what you land on
+ * plays at once, tried. EDIT or the same white key again keeps it; HOME puts the old one back as it was, knobs and all,
+ * and so does a knob or another button, which then does its own (a knob turns the old one). The style is only chosen:
+ * SEL builds. Included by oss_ui.c. */
 
 enum { PK_MODULE = 1, PK_LFO, PK_SOUND, PK_STYLE };
 enum { PS_TRACK, PS_SYNTH, PS_KITS, PS_MACH };          /* (the sounds: a track's; a synth lane's; the kits; RECESS's lanes) */
-static uint8_t pk_on, pk_kind, pk_idx, pk_src, pk_kept, pk_eat;   /* (pk_eat: 1 + the button that closed it, its release kept) */
+static uint8_t pk_on, pk_kind, pk_idx, pk_src, pk_eat;  /* (pk_eat: 1 + the button that closed it, its release kept) */
+static uint8_t pk_tried, pk_t, pk_page;                 /* something tried; the track (or modulator) and page it opened on */
+static uint16_t pk_was;                                 /* the item in place when it opened */
+static void pk_cpy(uint8_t *d, const uint8_t *f, uint32_t n) { while (n--) *d++ = *f++; }   /* (no libc here) */
+static union {                                          /* what was in place, to put back */
+    struct { slot_t s; uint8_t x[4], lock; } m;
+    modl_t l;
+    struct {
+        uint8_t snd[NS];
+#ifndef RECESS
+        uint8_t other[NS], how, spare0, spare1, lane, lanes[NLANE][NS];   /* (a set of 8 tried: the drum machine as it was) */
+#endif
+    } s;
+} pk_old;
 static uint16_t pk_at, pk_seen;                         /* (pk_seen: what was in place last we looked; moved elsewhere, the list follows) */
 static uint32_t pk_keys;                                /* keys pressed in it: their release kept */
 uint32_t ui_pick(void) { return pk_on ? 1u + pk_at : 0u; }   /* (the tests) 0: closed; else 1 + the item highlighted */
@@ -157,8 +171,8 @@ static uint32_t pk_now(void)                            /* the item in place now
 {
     uint32_t i, n = pk_n();
     switch (pk_on) {
-    case PK_MODULE: return mod_pos(pk_kind, slot_of(ed(), pk_kind, pk_idx)->type);
-    case PK_LFO: for (i = 0; i < n; i++) if (LFO_ORDER[i] == mods[mod_sel % NMOD].type) return i; return 0;
+    case PK_MODULE: return mod_pos(pk_kind, slot_of(pk_t, pk_kind, pk_idx)->type);
+    case PK_LFO: for (i = 0; i < n; i++) if (LFO_ORDER[i] == mods[pk_t].type) return i; return 0;
 #ifdef RECESS
     case PK_STYLE: return GEN_ST % NSTYLE;
     default: { uint32_t m = mach_preset_of(pk_snd()[S_PRESET]); return m < mach_npresets() ? mach_preset_pos(m) : 0u; }
@@ -187,23 +201,24 @@ static void pk_apply(uint32_t i)                        /* in place, now */
     case PK_MODULE: {
         uint32_t ty = mod_at(pk_kind, i);
         int r;
-        if (ty == slot_of(ed(), pk_kind, pk_idx)->type) return;
-        if (!pk_kept) { seq_keep(ed()); pk_kept = 1u; }  /* (one undo for the whole visit: SEL + OCT+) */
-        r = slot_type(ed(), pk_kind, pk_idx, ty);
+        if (ty == slot_of(pk_t, pk_kind, pk_idx)->type) return;
+        pk_tried = 1u;
+        r = slot_type(pk_t, pk_kind, pk_idx, ty);
         if (r < 0) { cat(num(cat(b, "THE LANES' "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
         else if (r > 0) toast("ALL TWELVE NOTES: THE TRACK'S KEY IS FREE");
         page = 0;
         return;
     }
-    case PK_LFO: if (mods[mod_sel % NMOD].type != LFO_ORDER[i % M_NTYPES]) mod_type(mod_sel, LFO_ORDER[i % M_NTYPES]); page = 1; return;
+    case PK_LFO: if (mods[pk_t].type != LFO_ORDER[i % M_NTYPES]) { mod_type(pk_t, LFO_ORDER[i % M_NTYPES]); pk_tried = 1u; } page = 1; return;
 #ifdef RECESS
     case PK_STYLE: GEN_ST = (uint8_t)STYLE_ORDER[i % NSTYLE]; return;
-    default: { uint8_t *snd = pk_snd(); mach_preset(snd, mach_preset_at(i)); drum_ctx(snd[D_DRUM]); break; }
+    default: { uint8_t *snd = pk_snd(); mach_preset(snd, mach_preset_at(i)); drum_ctx(snd[D_DRUM]); pk_tried = 1u; break; }
 #else
     case PK_STYLE: gen.style = STYLE_ORDER[i % NSTYLE]; return;
     default: {
         uint8_t *snd = pk_snd();
         uint32_t np = sound_npresets(), mi[NMINE], nm = pk_mine(mi), nk = kit_count();
+        pk_tried = 1u;
         if (pk_src == PS_KITS) {
             if (i < nk) kit_load(sel, i); else kit_park();
         } else if (pk_src == PS_SYNTH) {
@@ -232,19 +247,102 @@ static void pk_apply(uint32_t i)                        /* in place, now */
 /* ---- open, the keys, closing ---- */
 static int pk_open(uint32_t what)                       /* 1: open */
 {
-    pk_on = (uint8_t)what; pk_kept = 0;
-    if (what == PK_MODULE) { uint32_t kind, idx; chosen(&kind, &idx); pk_kind = (uint8_t)kind; pk_idx = (uint8_t)idx; }
+    pk_on = (uint8_t)what; pk_tried = 0; pk_page = (uint8_t)page;
+    if (what == PK_MODULE) {
+        uint32_t kind, idx;
+        chosen(&kind, &idx);
+        pk_kind = (uint8_t)kind; pk_idx = (uint8_t)idx; pk_t = (uint8_t)ed();
+        pk_old.m.s = *slot_of(pk_t, kind, idx);
+        pk_cpy(pk_old.m.x, TR(pk_t)->xtra[slot_index(kind, idx)], 4);
+        pk_old.m.lock = pk_t < NTRACK ? trk_lock[pk_t] : 0u;
+    }
+    if (what == PK_LFO) { pk_t = (uint8_t)(mod_sel % NMOD); pk_old.l = mods[pk_t]; }
     if (what == PK_SOUND) {
 #ifdef RECESS
         pk_src = PS_MACH;
 #else
         pk_src = on_kit() ? (LANE_SYNTH(lane) ? PS_SYNTH : PS_KITS) : PS_TRACK;
+        pk_t = (uint8_t)(sel % NTRACK);
+        pk_cpy(pk_old.s.other, other_snd[pk_t], NS); pk_old.s.how = other_how[pk_t];
+        pk_old.s.spare0 = set.spare[0]; pk_old.s.spare1 = set.spare[1]; pk_old.s.lane = (uint8_t)lane;
+        { uint32_t l; for (l = 0; l < NLANE; l++) pk_cpy(pk_old.s.lanes[l], lanes[l].snd, NS); }
 #endif
+        pk_cpy(pk_old.s.snd, pk_snd(), NS);
     }
     if (!pk_n()) { pk_on = 0; return 0; }
-    pk_at = pk_seen = (uint16_t)pk_now();
+    pk_at = pk_seen = pk_was = (uint16_t)pk_now();
     dirty = 1u;
     return 1;
+}
+static void slot_put(slot_t *s, const slot_t *v)        /* (a slot written whole: nothing while it's written, as slot_type does) */
+{
+    slot_t o = *v;
+    uint8_t ty = o.type;
+    o.type = 0; s->type = 0;
+    *s = o;
+    s->type = ty;
+}
+static void pk_keep(void)                               /* kept: closed; a module's visit, one undo (SEL + OCT+: as before it) */
+{
+    if (pk_on == PK_MODULE && pk_tried) {
+        slot_t *s = slot_of(pk_t, pk_kind, pk_idx), now = *s;
+        uint8_t *x = TR(pk_t)->xtra[slot_index(pk_kind, pk_idx)], nx[4];
+        pk_cpy(nx, x, 4);
+        slot_put(s, &pk_old.m.s); pk_cpy(x, pk_old.m.x, 4);   /* (the track as it was, kept for the undo, then the new one again) */
+        seq_keep(pk_t);
+        slot_put(s, &now); pk_cpy(x, nx, 4);
+    }
+    pk_on = 0; dirty = 1u;
+}
+static void pk_back(void)                               /* not kept: what was in place, as it was; closed */
+{
+    char b[40];
+    b[0] = 0;
+    if (pk_tried) switch (pk_on) {
+    case PK_MODULE: {
+        slot_t *s = slot_of(pk_t, pk_kind, pk_idx);
+        if (s->type != pk_old.m.s.type) slot_type(pk_t, pk_kind, pk_idx, pk_old.m.s.type);   /* (the lanes' pool given back, or taken) */
+        slot_put(s, &pk_old.m.s);
+        pk_cpy(TR(pk_t)->xtra[slot_index(pk_kind, pk_idx)], pk_old.m.x, 4);
+        if (pk_t < NTRACK) trk_lock[pk_t] = pk_old.m.lock;
+        seq_preview();
+        cat(cat(b, pk_old.m.s.type ? slot_info(pk_kind, pk_old.m.s.type)->name : "EMPTY"), " AS IT WAS");
+        break;
+    }
+    case PK_LFO:
+        if (mods[pk_t].type != pk_old.l.type) mod_type(pk_t, pk_old.l.type);
+        mods[pk_t] = pk_old.l;
+        cat(cat(b, MOD_INFO[pk_old.l.type < M_NTYPES ? pk_old.l.type : 0].name), " AS IT WAS");
+        break;
+    case PK_SOUND: {
+        uint8_t *snd = pk_snd();
+#ifdef RECESS
+        pk_cpy(snd, pk_old.s.snd, NS);
+        drum_ctx(snd[D_DRUM]);
+        cat(b, "THE SOUND AS IT WAS");
+#else
+        uint32_t l;
+        if (pk_src == PS_SYNTH) { pk_cpy(snd, pk_old.s.snd, NS); voice_lane_off(lane % NLANE); cat(b, "THE SOUND AS IT WAS"); }
+        else {                                          /* (a track's sound, or a set of 8 tried: the drum machine too) */
+            uint32_t kits = set.spare[0] != pk_old.s.spare0 || set.spare[1] != pk_old.s.spare1;
+            for (l = 0; l < NLANE; l++) pk_cpy(lanes[l].snd, pk_old.s.lanes[l], NS);
+            set.spare[1] = pk_old.s.spare1; set.spare[0] = pk_old.s.spare0;
+            if (pk_src == PS_TRACK) {
+                pk_cpy(tracks[pk_t].snd, pk_old.s.snd, NS);
+                pk_cpy(other_snd[pk_t], pk_old.s.other, NS); other_how[pk_t] = pk_old.s.how;
+            }
+            choose_lane(pk_old.s.lane);
+            cat(b, pk_src == PS_KITS ? "THE LANES AS THEY WERE" : kits ? "THE TRACK AS IT WAS" : "THE SOUND AS IT WAS");
+        }
+        seq_preview();
+#endif
+        break;
+    }
+    default: break;
+    }
+    page = pk_page;
+    pk_on = 0; dirty = 1u;
+    if (b[0]) toast(b);
 }
 static void pk_go(uint32_t i)
 {
@@ -273,9 +371,10 @@ static void pk_turn(int32_t arg)                        /* PRESETS: one on a cli
     } else at = (uint32_t)clampi((int32_t)at + arg, 0, (int32_t)n - 1);
     if (at != pk_at || pk_on == PK_STYLE) pk_go(at); else dirty = 1u;
 }
-static void pk_start(uint32_t what, int32_t arg)        /* PRESETS turned: the list opens where you are, and the turn moves in it */
+static void pk_start(uint32_t what, int32_t arg)        /* PRESETS turned: the list opens where you are (a bump: nothing changes) */
 {
-    if (pk_open(what)) pk_turn(arg);
+    (void)arg;
+    pk_open(what);
 }
 static uint32_t pk_first_real(void)                     /* the first group a black key reaches (EMPTY, OFF, ANY: not one) */
 {
@@ -308,19 +407,19 @@ static int pick_event(uint32_t kind, uint32_t id, int32_t arg)   /* (after HELP,
             pk_group(pk_at, &g0, &g1);
             if (g1 - g0 == 1u && g0 == 0u && pk_first_real()) pk_group(1u, &g0, &g1);   /* (on EMPTY: the first group's) */
             if (g0 + w >= g1) return 1;
-            if (g0 + w == pk_at) { pk_on = 0; dirty = 1u; return 1; }   /* (the same again: done) */
+            if (g0 + w == pk_at) { pk_keep(); return 1; }   /* (the same again: kept) */
             pk_go(g0 + w);
         }
         return 1;
     }
     if (kind == HB_EV_BTN_DOWN) {
         if (id == HB_BTN_PLAY || id == HB_BTN_REC || id == HB_BTN_SEL) return 0;   /* (as ever, the list stays) */
-        pk_on = 0; dirty = 1u;
+        if (id == HB_BTN_EDIT || pk_on == PK_STYLE) pk_keep(); else pk_back();   /* (EDIT keeps; the rest put it back) */
         if (id != HB_BTN_EDIT && id != HB_BTN_HOME) return 0;   /* (the rest go on as themselves) */
-        pk_eat = (uint8_t)(id + 1u);                    /* (EDIT, HOME: just closed) */
+        pk_eat = (uint8_t)(id + 1u);                    /* (EDIT, HOME: just that) */
         return 1;
     }
-    if (kind == HB_EV_ENC) { pk_on = 0; dirty = 1u; return 0; }   /* (a knob: closed, and turned) */
+    if (kind == HB_EV_ENC) { if (pk_on == PK_STYLE) pk_keep(); else pk_back(); return 0; }   /* (a knob: put back, and it turns the old one) */
     return 0;
 }
 
@@ -432,8 +531,11 @@ static void paint_pick(void)
         if (i == pk_at) {
             box(89, y - 2, 149, 11, C0);
             say_r(103, y, b, C2); say(109, y, nm, C3);
-            say_r(236, y, pk_on == PK_STYLE ? "CHOSEN" : "ON", C2);
-        } else { say_r(103, y, b, C2); say(109, y, nm, C0); }
+            say_r(236, y, pk_on == PK_STYLE ? "CHOSEN" : i != pk_was && pk_tried ? "TRYING" : "ON", C2);
+        } else {
+            say_r(103, y, b, C2); say(109, y, nm, C0);
+            if (i == pk_was && pk_tried && pk_on != PK_STYLE && pk_on != PK_SOUND) say_r(236, y, "WAS", C2);   /* (what HOME puts back) */
+        }
     }
     if (top) say_r(236, 15, "MORE", C2);
     if (g1 - g0 > top + 8u) say_r(236, 99, "MORE", C2);
@@ -458,7 +560,7 @@ static void paint_pick(void)
         }
     }
     box(0, 229, 240, 11, C0);
-    say(4, 231, pk_on == PK_STYLE ? "PRESETS OR A KEY: CHOOSE  SEL: BUILD" : "PRESETS OR A KEY: TRY  EDIT: DONE", C3);
+    say(4, 231, pk_on == PK_STYLE ? "PRESETS OR A KEY: CHOOSE  SEL: BUILD" : "PRESETS: TRY  EDIT: KEEP  HOME: BACK", C3);
 }
 
 static uint32_t pick_help(const char **seg, char *kb, uint32_t cap, char *title)   /* HELP over PICK: the highlighted one in full */
