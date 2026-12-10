@@ -119,6 +119,12 @@ static const char *const EVERY_NAME[17] = {"FIXED", "1 PASS", "2 PASSES", "3 PAS
                                            "7 PASSES", "8 PASSES", "9 PASSES", "10 PASSES", "11 PASSES", "12 PASSES",
                                            "13 PASSES", "14 PASSES", "15 PASSES", "16 PASSES"};
 static const char *const MIRROR_NAME[3] = {"INVERT", "BACKWARDS", "BOTH"};
+static const char *const CKEEP_NAME[4] = {"NONE", "ACCENTS", "THE ONE", "BEATS"};   /* (CHANCE: notes never dropped) */
+static const char *const ROUND_NAME[3] = {"NEAREST", "UP", "DOWN"};
+static const char *const OUTSIDE_NAME[2] = {"PULL", "DROP"};
+static const char *const AXFROM_NAME[3] = {"FIXED", "FIRST", "THE KEY"};
+static const char *const MWHICH_NAME[3] = {"ALL", "LAST HALF", "ALTERNATE"};
+static const char *const ONTIME_NAME[3] = {"OFF", "ACCENTS", "THE BEATS"};
 static const char *const CURVE_NAME[4] = {"EVEN", "FASTER", "SLOWER", "FADING"};
 static const char *const TIME_NAME[6] = {"1/4 STEP", "1/2 STEP", "1 STEP", "2 STEPS", "3 STEPS", "4 STEPS"};
 static const uint16_t TIME_TICKS[6] = {12, 24, 48, 96, 144, 192};
@@ -552,10 +558,17 @@ const mod_info_t PI_INFO[P_NTYPES] = {
 };
 const mod_info_t FX_INFO[F_NTYPES] = {
     {"EMPTY", "", 0, KP(K(0, 0, 0, 0, 0))},
-    {"CHANCE", "EACH NOTE PLAYS WITH THIS CHANCE", 1, KP(KR("AMOUNT", 0, 100, 70, F_PCT, ROLE_DENSITY))},
-    {"SHIFT", "MOVES NOTES, ON EVERY NTH STEP", 2, KP(K("SEMITONES", -24, 24, 12, F_SIGNED), K("EVERY", 1, 16, 1, F_NUM))},
-    {"SCALE", "PULLS NOTES INTO A SCALE: ONE OF ITS OWN, THE KEY (GLO), OR THE CHORD NOW (CHORDS, TONNETZ)", 2,
-     KP(KL("ROOT", 12, 12, ROOTKEY_NAME), KL("SCALE", NSCALE + 1u, SC_THEKEY, SCALEKEY_NAME))},
+    {"CHANCE", "EACH NOTE PLAYS WITH THIS CHANCE; KEEP: SOME NEVER DROPPED; LOCK: THE SAME ONES DROP FOR N PASSES; QUIET: SOFTER "
+               "NOTES DROP FIRST", 4,
+     KP(KR("AMOUNT", 0, 100, 70, F_PCT, ROLE_DENSITY), KL("KEEP", 3, 0, CKEEP_NAME), K("LOCK", 0, 16, 0, F_OFF0), K("QUIET", 0, 100, 0, F_PCT))},
+    {"SHIFT", "MOVES NOTES, ON EVERY NTH STEP (OFFSET: WHICH OF THE N); IN KEY: BY THE KEY'S NOTES, NEVER LEAVING IT; ALTERNATE: "
+              "UP, THEN DOWN", 5,
+     KP(K("SEMITONES", -24, 24, 12, F_SIGNED), K("EVERY", 1, 16, 1, F_NUM), K("IN KEY", 0, 1, 0, F_OFFON), K("OFFSET", 0, 15, 0, F_NUM),
+        K("ALTERNATE", 0, 1, 0, F_OFFON))},
+    {"SCALE", "PULLS NOTES INTO A SCALE: ONE OF ITS OWN, THE KEY (GLO), OR THE CHORD NOW (CHORDS, TONNETZ); LEAVE: SOME LEFT OUT "
+              "OF IT; ROUND: WHICH WAY THEY MOVE; OUTSIDE: PULLED IN, OR DROPPED", 5,
+     KP(KL("ROOT", 12, 12, ROOTKEY_NAME), KL("SCALE", NSCALE + 1u, SC_THEKEY, SCALEKEY_NAME), K("LEAVE", 0, 100, 0, F_PCT),
+        KL("ROUND", 2, 0, ROUND_NAME), KL("OUTSIDE", 1, 0, OUTSIDE_NAME))},
     {"MUTATE", "EVERY PASS A FEW STEPS CHANGE A LITTLE AND THE CHANGES STAY: THE LINE SLOWLY BECOMES ANOTHER (MOOG LABYRINTH). "
                "FREEZE KEEPS IT; HISTORY GOES BACK", 5,
      KP(KR("AMOUNT", 0, 100, 25, F_PCT, ROLE_WILD), K("PITCH", 1, 12, 2, F_NUM), K("RHYTHM", 0, 100, 20, F_PCT),
@@ -570,12 +583,17 @@ const mod_info_t FX_INFO[F_NTYPES] = {
     {"CLIMB", "EACH PASS THE LINE MOVES ON BY INTERVAL, UP TO LIMIT SEMITONES: THEN BACK TO THE START (WRAP), DOWN AGAIN "
               "(FOLD) OR STAYING THERE (HOLD)", 4,
      KP(K("INTERVAL", -12, 12, 2, F_SIGNED), K("LIMIT", 1, 24, 12, F_NUM), KL("MODE", 2, 0, CLIMB_NAME), K("EVERY", 1, 16, 1, F_NUM))},
-    {"PATH", "THE ORDER THE STEPS PLAY IN: BACKWARD, THERE AND BACK (PINGPONG), ANY STEP (RANDOM), OR MOSTLY ON (WANDER)", 1,
-     KP(KL("MODE", 4, 1, PATH_NAME))},
-    {"ROTATE", "THE STEPS PLAY BY STEPS LATER (OR EARLIER); WITH EVERY, IT MOVES ON BY THAT MUCH AGAIN AND AGAIN", 2,
-     KP(K("BY", -16, 16, 1, F_SIGNED), KL("EVERY", 16, 0, EVERY_NAME))},
-    {"MIRROR", "INVERT: THE NOTES UPSIDE DOWN AROUND AXIS. BACKWARDS: THE NOTES IN THE OTHER ORDER, THE RHYTHM AS IT IS", 2,
-     KP(KL("MODE", 2, 0, MIRROR_NAME), K("AXIS", 0, 127, 60, F_NOTE))},
+    {"PATH", "THE ORDER THE STEPS PLAY IN: BACKWARD, THERE AND BACK (PINGPONG), ANY STEP (RANDOM), OR MOSTLY ON (WANDER); "
+             "START: WHERE IT BEGINS; LENGTH: ONLY THE FIRST N STEPS; LOCK: RANDOM AND WANDER THE SAME FOR N PASSES", 4,
+     KP(KL("MODE", 4, 1, PATH_NAME), K("START", 1, 64, 1, F_NUM), K("LENGTH", 0, 64, 0, F_ALL0), K("LOCK", 0, 16, 0, F_OFF0))},
+    {"ROTATE", "THE STEPS PLAY BY STEPS LATER (OR EARLIER); WITH EVERY, IT MOVES ON BY THAT MUCH AGAIN AND AGAIN. WITHIN: IN "
+               "GROUPS OF N STEPS; BACK: AFTER N MOVES, FROM THE START AGAIN; BOUNCE: A FULL TURN, THEN BACK", 5,
+     KP(K("BY", -16, 16, 1, F_SIGNED), KL("EVERY", 16, 0, EVERY_NAME), K("WITHIN", 0, 16, 0, F_ALL0), K("BACK", 0, 16, 0, F_NEVER0),
+        K("BOUNCE", 0, 1, 0, F_OFFON))},
+    {"MIRROR", "INVERT: THE NOTES UPSIDE DOWN AROUND AXIS (AXIS FROM: THE KNOB, THE PASS'S FIRST NOTE, THE KEY'S ROOT; IN KEY: "
+               "KEPT IN IT). BACKWARDS: THE NOTES IN THE OTHER ORDER, THE RHYTHM AS IT IS. WHICH: ALL, THE LAST HALF, ALTERNATE ONES", 5,
+     KP(KL("MODE", 2, 0, MIRROR_NAME), K("AXIS", 0, 127, 60, F_NOTE), K("IN KEY", 0, 1, 0, F_OFFON), KL("AXIS FROM", 2, 0, AXFROM_NAME),
+        KL("WHICH", 2, 0, MWHICH_NAME))},
     {"RATCHET", "A NOTE PLAYS COUNT TIMES INSIDE ITS STEP, WITH THIS CHANCE", 3,
      KP(K("COUNT", 2, 8, 2, F_NUM), KR("CHANCE", 0, 100, 50, F_PCT, ROLE_WILD), KL("CURVE", 3, 0, CURVE_NAME))},
     {"ECHO", "A NOTE COMES BACK, QUIETER EACH TIME; PITCH MOVES EACH ONE. ITS ECHOES RING ON THEIR OWN VOICES", 4,
@@ -584,8 +602,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
             "OWN SPEED. HOLD KEYS ON ITS TRACK: IT PLAYS THEM; LATCH KEEPS THEM", 5,
      KP(KL("MODE", 7, 0, ARP_NAME), KL("RATE", 10, 0, RATE_NAME), K("OCTAVES", 1, 4, 2, F_NUM), KL("SOURCE", 10, 0, ARPSRC_NAME),
       K("LATCH", 0, 1, 0, F_OFFON))},
-    {"HUMAN", "A LITTLE LATE AND A LITTLE UNEVEN, NOTE BY NOTE, AS A PLAYER WOULD", 2,
-     KP(KR("TIME", 0, 100, 30, F_PCT, ROLE_WILD), K("VELOCITY", 0, 100, 30, F_PCT))},
+    {"HUMAN", "A LITTLE LATE AND A LITTLE UNEVEN, NOTE BY NOTE, AS A PLAYER WOULD; DRIFT: THE TIMING WANDERS SLOWLY; LENGTH: "
+              "UNEVEN LENGTHS; ON TIME: ACCENTS OR THE BEATS KEPT ON THE GRID; LAID BACK: THE WHOLE TRACK A LITTLE BEHIND", 6,
+     KP(KR("TIME", 0, 100, 30, F_PCT, ROLE_WILD), K("VELOCITY", 0, 100, 30, F_PCT), K("DRIFT", 0, 100, 0, F_PCT), K("LENGTH", 0, 100, 0, F_PCT),
+        KL("ON TIME", 2, 0, ONTIME_NAME), K("LAID BACK", 0, 100, 0, F_PCT))},
     {"GRACE", "A QUICK NOTE JUST BEFORE THE NOTE: THE SAME ONE (FLAM, DRAG: TWO) OR ONE ABOVE OR BELOW", 2,
      KP(KL("KIND", 3, 0, GRACE_NAME), KR("CHANCE", 0, 100, 50, F_PCT, ROLE_WILD))},
     {"STRUM", "A CHORD'S NOTES ONE AFTER ANOTHER, SPEED 48THS OF A STEP APART", 2,
@@ -632,8 +652,9 @@ const mod_info_t FX_INFO[F_NTYPES] = {
                 "THE REST SOFTER BY DEPTH", 4,
      KP(K("LENGTH", 2, 16, 3, F_NUM), K("PULSES", 1, 16, 1, F_NUM), K("DEPTH", 0, 100, 50, F_PCT), K("SHIFT", 0, 15, 0, F_NUM))},
     {"SPEED", "THE TRACK AT ANOTHER SPEED, STILL IN TIME WITH THE REST: HALF, DOUBLE, DOTTED, TRIPLETS, QUARTER. WHEN: "
-              "SOMETIMES, EVERY NTH PASS, OR A FILL", 1,
-     KP(KL("SPEED", 4, 0, SPEED_NAME))},
+              "SOMETIMES, EVERY NTH PASS, OR A FILL. FOR: ONLY THE BAR'S FIRST N BEATS; OFFSET: STEPS ON INTO THE TRACK; REVERSE: "
+              "FROM ITS END", 4,
+     KP(KL("SPEED", 4, 0, SPEED_NAME), K("FOR", 0, 3, 0, F_ALL0), K("OFFSET", 0, 63, 0, F_NUM), K("REVERSE", 0, 1, 0, F_OFFON))},
 #ifdef RECESS
     {"FILL", "A FILL AT THE END OF EVERY N BARS (AND WHILE FILL): A ROLL, A BUILD, SCATTERED, OR A RAMP OF DOUBLES", 4,
      KP(KL("KIND", 3, 0, FILL_NAME), KL("EVERY", 4, 2, FEVERY_NAME), K("STEPS", 2, 16, 4, F_NUM), KR("AMOUNT", 0, 100, 70, F_PCT, ROLE_DENSITY))},
@@ -694,6 +715,33 @@ uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask)
 }
 
 uint16_t key_mask(void) { return SCALE_MASK[mood_now < NSCALE ? mood_now : 0]; }
+static uint32_t quantize_dir(uint32_t p, uint32_t root, uint32_t mask, int32_t dir)   /* the next degree up (or down) */
+{
+    uint32_t d = (p + 12u - root % 12u) % 12u, off;
+    if (!(mask & 0xFFFu)) return p;
+    for (off = 0; off < 12u; off++) {
+        uint32_t q = dir > 0 ? (d + off) % 12u : (d + 12u - off) % 12u;
+        if (mask & (1u << q)) return dir > 0 ? (p + off <= 127u ? p + off : p) : (p >= off ? p - off : p);
+    }
+    return p;
+}
+static uint32_t key_steps(uint32_t p, int32_t by)       /* p moved by the key's notes (into it first) */
+{
+    uint32_t mask = key_mask(), root = key_now % 12u;
+    int32_t q = (int32_t)quantize_mask(p, root, mask), dir = by < 0 ? -1 : 1, k;
+    if (!(mask & 0xFFFu)) return (uint32_t)clamp_note(q + by);
+    for (k = 0; k != by; k += dir) {
+        do q += dir; while (q > 0 && q < 127 && !(mask & (1u << (((uint32_t)q + 12u - root) % 12u))));
+        if (q <= 0 || q >= 127) break;
+    }
+    return (uint32_t)clamp_note(q);
+}
+static uint32_t hash3(uint32_t a, uint32_t b, uint32_t c)   /* (LOCK: the same dice for the same pass group and step) */
+{
+    uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ c * 0xC2B2AE3Du;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return h;
+}
 
 static uint32_t key_degrees(uint8_t *deg)               /* the key's notes, semitones above its root */
 {
@@ -1245,26 +1293,39 @@ uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st)
     uint32_t len = c->len;
     st %= len;
     switch (s->type) {
-    case F_PATH:
+    case F_PATH: {                                      /* START: where it begins; LENGTH: the first N; LOCK: the same dice */
+        uint32_t start = (uint32_t)KN(c, s, KIND_FX, 1) - 1u, wl = (uint32_t)KN(c, s, KIND_FX, 2), lock = (uint32_t)KN(c, s, KIND_FX, 3);
+        uint32_t w = wl && wl < len ? wl : len, i = st % w, r, salt = (uint32_t)(uintptr_t)s;
         switch (KN(c, s, KIND_FX, 0)) {
-        case 1: return len - 1u - st;
-        case 2: return c->pass & 1u ? len - 1u - st : st;
-        case 3: return c->preview ? st : rnd() % len;
+        case 1: r = w - 1u - i; break;
+        case 2: r = c->pass & 1u ? w - 1u - i : i; break;
+        case 3: r = c->preview ? i : (lock ? hash3(c->pass / lock, st, salt) : rnd()) % w; break;
         case 4: {                                       /* WANDER: mostly on, sometimes back or still */
-            uint32_t p = reg16(s) % len, r;
-            if (c->preview) return st;
-            r = rnd() % 100u;
-            p = r < 60u ? (p + 1u) % len : r < 80u ? (p + len - 1u) % len : p;
+            uint32_t p = reg16(s) % w, d;
+            if (c->preview) { r = i; break; }
+            if (lock && !st) p = w - 1u;                /* (LOCK: each pass from the same place, the same way) */
+            d = (lock ? hash3(c->pass / lock, st, salt) : rnd()) % 100u;
+            p = d < 60u ? (p + 1u) % w : d < 80u ? (p + w - 1u) % w : p;
             put16(s, p);
-            return p;
+            r = p;
+            break;
         }
-        default: return st;
+        default: r = i; break;
         }
-    case F_ROTATE: {
-        int32_t by = KN(c, s, KIND_FX, 0), every = KN(c, s, KIND_FX, 1), sh;
-        sh = every ? by * (int32_t)(c->pass / (uint32_t)every) : by;
-        sh %= (int32_t)len;
-        return (uint32_t)(((int32_t)st - sh + 2 * (int32_t)len) % (int32_t)len);
+        return (start + r) % len;
+    }
+    case F_ROTATE: {                                    /* WITHIN: in groups of N; BACK: after N moves, again; BOUNCE: back */
+        int32_t by = KN(c, s, KIND_FX, 0), every = KN(c, s, KIND_FX, 1), within = KN(c, s, KIND_FX, 2), back = KN(c, s, KIND_FX, 3), sh, m, wl;
+        uint32_t w = within > 0 && (uint32_t)within < len ? (uint32_t)within : len, base = st / w * w;
+        wl = (int32_t)(len - base < w ? len - base : w);
+        m = every ? (int32_t)(c->pass / (uint32_t)every) : 1;
+        if (back > 0 && every) m %= back;
+        if (KN(c, s, KIND_FX, 4) && every && by) {
+            int32_t ab = by < 0 ? -by : by, T = (wl + ab - 1) / ab, ph = m % (2 * T);
+            m = ph <= T ? ph : 2 * T - ph;
+        }
+        sh = (by * m) % wl;
+        return base + (uint32_t)(((int32_t)(st - base) - sh + 2 * wl) % wl);
     }
     case F_SHUFFLE:
         switch (KN(c, s, KIND_FX, 0)) {
@@ -1279,7 +1340,12 @@ uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st)
 
 uint32_t fx_pstep(ctx_t *c, slot_t *s, uint32_t pst)
 {
-    if (s->type == F_MIRROR && KN(c, s, KIND_FX, 0) >= 1) return c->len - 1u - pst % c->len;
+    if (s->type == F_MIRROR && KN(c, s, KIND_FX, 0) >= 1) {   /* BACKWARDS (WHICH: the last half's own, or the odd ones') */
+        uint32_t len = c->len, p = pst % len, which = (uint32_t)KN(c, s, KIND_FX, 4), h = len / 2u;
+        if (which == 1u) return p < h ? p : h + (len - 1u - p);
+        if (which == 2u) return p & 1u ? 2u * (h - 1u - p / 2u) + 1u : p;
+        return len - 1u - p;
+    }
     return pst;
 }
 
@@ -1410,20 +1476,41 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
     uint32_t i;
     (void)k;
     switch (s->type) {
-    case F_CHANCE:
-        if (n->n && !c->preview && !chance((uint32_t)KN(c, s, KIND_FX, 0))) n->n = 0;
-        break;
-    case F_SHIFT: {
-        int32_t every = KN(c, s, KIND_FX, 1);
-        if (every > 1 && c->st % (uint32_t)every) break;
-        transpose(n, KN(c, s, KIND_FX, 0));
+    case F_CHANCE: {                                    /* KEEP: some never dropped; LOCK: the same dice; QUIET: softer first */
+        uint32_t amt = (uint32_t)KN(c, s, KIND_FX, 0), keep = (uint32_t)KN(c, s, KIND_FX, 1), lock = (uint32_t)KN(c, s, KIND_FX, 2);
+        uint32_t quiet = (uint32_t)KN(c, s, KIND_FX, 3), acc = 0, v = 0, r;
+        if (!n->n || c->preview) break;
+        for (i = 0; i < n->n; i++) { acc |= n->nt[i].flags & N_ACCENT; if (n->nt[i].vel > v) v = n->nt[i].vel; }
+        if ((keep == 1u && acc) || (keep == 2u && c->st % 16u == 0u) || (keep == 3u && c->st % 4u == 0u)) break;
+        if (quiet) amt = amt * (100u - quiet * (127u - (v > 127u ? 127u : v)) / 127u) / 100u;
+        r = (lock ? hash3(c->pass / lock, c->st, (uint32_t)(uintptr_t)s) : rnd()) % 100u;
+        if (r >= amt) n->n = 0;
         break;
     }
-    case F_SCALE: {
-        uint32_t root = (uint32_t)KN(c, s, KIND_FX, 0), sc = (uint32_t)KN(c, s, KIND_FX, 1), mask;
+    case F_SHIFT: {                                     /* IN KEY: by its notes; OFFSET: which of each EVERY; ALTERNATE */
+        int32_t by = KN(c, s, KIND_FX, 0), every = KN(c, s, KIND_FX, 1);
+        uint32_t e = every > 1 ? (uint32_t)every : 1u;
+        if (e > 1u && c->st % e != (uint32_t)KN(c, s, KIND_FX, 3) % e) break;
+        if (KN(c, s, KIND_FX, 4) && (c->st / e) & 1u) by = -by;
+        if (KN(c, s, KIND_FX, 2)) { for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)key_steps(n->nt[i].pitch, by); }
+        else transpose(n, by);
+        break;
+    }
+    case F_SCALE: {                                     /* LEAVE: some outside left; ROUND: which way; OUTSIDE: PULL, DROP */
+        uint32_t root = (uint32_t)KN(c, s, KIND_FX, 0), sc = (uint32_t)KN(c, s, KIND_FX, 1), mask, j = 0;
+        uint32_t leave = (uint32_t)KN(c, s, KIND_FX, 2), round = (uint32_t)KN(c, s, KIND_FX, 3), drop = (uint32_t)KN(c, s, KIND_FX, 4);
         if (sc == SC_THECHORD) { mask = chord_mask ? chord_mask : 1u; root = 0; }   /* THE CHORD: its notes, as they are */
         else { mask = sc == SC_THEKEY ? key_mask() : SCALE_MASK[sc_mood(sc) % NSCALE]; if (root >= 12u) root = key_now; }
-        for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)quantize_mask(n->nt[i].pitch, root, mask);
+        for (i = 0; i < n->n; i++) {
+            note_t nt = n->nt[i];
+            if (!(mask & (1u << ((nt.pitch + 12u - root % 12u) % 12u)))) {   /* (outside it) */
+                if (leave && !c->preview && rnd() % 100u < leave) {}
+                else if (drop) continue;
+                else nt.pitch = (uint8_t)(round ? quantize_dir(nt.pitch, root, mask, round == 1u ? 1 : -1) : quantize_mask(nt.pitch, root, mask));
+            }
+            n->nt[j++] = nt;
+        }
+        n->n = j;
         break;
     }
     case F_HARMONY: {
@@ -1487,10 +1574,24 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         transpose(n, at * iv);
         break;
     }
-    case F_MIRROR:
-        if (KN(c, s, KIND_FX, 0) != 1)                  /* INVERT, BOTH: upside down around AXIS */
-            for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)clamp_note(2 * KN(c, s, KIND_FX, 1) - (int32_t)n->nt[i].pitch);
+    case F_MIRROR: {                                    /* INVERT, BOTH: upside down around AXIS (AXIS FROM; IN KEY; WHICH) */
+        int32_t axis = KN(c, s, KIND_FX, 1);
+        uint32_t from = (uint32_t)KN(c, s, KIND_FX, 3), which = (uint32_t)KN(c, s, KIND_FX, 4);
+        if (KN(c, s, KIND_FX, 0) == 1) break;
+        if ((which == 1u && c->st < c->len / 2u) || (which == 2u && !(c->st & 1u))) break;
+        if (from == 1u) {                               /* FIRST: the pass's first note (kept in its bits) */
+            if (!c->preview && n->n && s->bits[5] != (uint8_t)(c->pass + 1u)) { s->bits[4] = n->nt[0].pitch; s->bits[5] = (uint8_t)(c->pass + 1u); }
+            if (s->bits[5]) axis = s->bits[4];
+        } else if (from == 2u) {                        /* THE KEY: its root, nearest the AXIS knob */
+            int32_t a = axis - (int32_t)(((uint32_t)axis + 12u - key_now % 12u) % 12u);
+            axis = axis - a > 6 ? a + 12 : a;
+        }
+        for (i = 0; i < n->n; i++) {
+            uint32_t q = (uint32_t)clamp_note(2 * axis - (int32_t)n->nt[i].pitch);
+            n->nt[i].pitch = (uint8_t)(KN(c, s, KIND_FX, 2) ? quantize_mask(q, key_now, key_mask()) : q);
+        }
         break;
+    }
     case F_RATCHET: {
         uint32_t cnt = (uint32_t)KN(c, s, KIND_FX, 0), curve = (uint32_t)KN(c, s, KIND_FX, 2), m = n->n, j, out = 0;
         notes_t r;
@@ -1531,15 +1632,31 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         break;
     }
     case F_ARP: fx_arp(c, s, n); break;
-    case F_HUMAN:
+    case F_HUMAN: {                                     /* DRIFT: a slow walk late; LENGTH; ON TIME: some kept on the grid; LAID BACK */
+        uint32_t drift = (uint32_t)KN(c, s, KIND_FX, 2), lenv = (uint32_t)KN(c, s, KIND_FX, 3), ontime = (uint32_t)KN(c, s, KIND_FX, 4);
+        uint32_t back = (uint32_t)KN(c, s, KIND_FX, 5) * 12u / 100u, walk = 0;
         if (c->preview) break;
+        if (drift && n->n) {                            /* (its place in its bits: a step at a time, up, down or still) */
+            uint32_t most = drift * 12u / 100u, d = rnd() % 3u;
+            walk = s->bits[6];
+            walk = d == 0u && walk ? walk - 1u : d == 2u && walk < most ? walk + 1u : walk;
+            if (walk > most) walk = most;
+            s->bits[6] = (uint8_t)walk;
+        }
         for (i = 0; i < n->n; i++) {
-            uint32_t late = (uint32_t)KN(c, s, KIND_FX, 0) * 12u / 100u, vv = (uint32_t)KN(c, s, KIND_FX, 1) * 40u / 100u;
+            uint32_t late = (uint32_t)KN(c, s, KIND_FX, 0) * 12u / 100u, vv = (uint32_t)KN(c, s, KIND_FX, 1) * 40u / 100u, a;
             int32_t v = (int32_t)n->nt[i].vel + (int32_t)(rnd() % (2u * vv + 1u)) - (int32_t)vv;
-            n->nt[i].at = (uint16_t)(n->nt[i].at + rnd() % (late + 1u));
+            a = rnd() % (late + 1u);
+            if (!((ontime == 1u && (n->nt[i].flags & N_ACCENT)) || (ontime == 2u && c->st % 4u == 0u))) n->nt[i].at = (uint16_t)(n->nt[i].at + a + walk + back);
             n->nt[i].vel = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
+            if (lenv) {
+                int32_t g = n->nt[i].gate, r = g * (int32_t)lenv / 200;
+                g += (int32_t)(rnd() % (uint32_t)(2 * r + 1)) - r;
+                n->nt[i].gate = (uint8_t)(g < 1 ? 1 : g > 255 ? 255 : g);
+            }
         }
         break;
+    }
     case F_GRACE: {
         uint32_t kind = (uint32_t)KN(c, s, KIND_FX, 0), g = kind == 1u ? 2u : 1u, j;
         note_t main;

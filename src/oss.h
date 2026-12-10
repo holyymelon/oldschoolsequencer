@@ -425,7 +425,8 @@ typedef struct {
 enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRACKN, F_OFFON, F_STEP48,
        F_MODSRC,                                        /* a modulator, 0..7 ("1 LORENZ") */
        F_CCSRC,                                         /* CC OUT's SOURCE: VELOCITY, NOTE, VALUES, RANDOM, then modulators */
-       F_CHAN };                                        /* a MIDI channel: 0 the track's, 1..16 */
+       F_CHAN,                                          /* a MIDI channel: 0 the track's, 1..16 */
+       F_ALL0, F_OFF0, F_NEVER0 };                      /* a number; 0 says ALL, OFF or NEVER */
 enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY; STEER moves LOCK down, WILD up */
 
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];

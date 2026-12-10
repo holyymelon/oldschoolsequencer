@@ -1190,7 +1190,8 @@ static void pass_begins(uint32_t t, uint32_t pass)      /* a track's pass begins
         }
 }
 
-static void speed_now(uint32_t t, uint32_t pass, uint32_t *num, uint32_t *den)   /* its SPEED this pass (1/1: none) */
+static const slot_t *speed_now(uint32_t t, uint32_t pass, uint32_t *num, uint32_t *den)   /* its SPEED this pass (1/1:
+                                                         * none, and 0) */
 {
     slot_t *FX[NFX];
     int on[NFX];
@@ -1198,7 +1199,8 @@ static void speed_now(uint32_t t, uint32_t pass, uint32_t *num, uint32_t *den)  
     *num = *den = 1u;
     for (k = 0; k < NFX; k++) FX[k] = slot_of(t, KIND_FX, k);
     fx_active(FX, t, pass, 0, on);
-    for (k = 0; k < NFX; k++) if (FX[k]->type == F_SPEED && on[k] && speed_ratio(FX[k], num, den)) return;
+    for (k = 0; k < NFX; k++) if (FX[k]->type == F_SPEED && on[k] && speed_ratio(FX[k], num, den)) return FX[k];
+    return 0;
 }
 
 static int listens(uint32_t t)                          /* a module of it hears another track (FOLLOW...) */
@@ -1381,11 +1383,19 @@ static void track_tick(uint32_t t, float last)
         st = stp[t] % MAXSTEP;
         pass = pass_of[t];
         if (st == 0u) pass_begins(t, pass);
-        speed_now(t, pass, &num, &den);                 /* SPEED: this step plays steps k..k1-1, each at its place */
+        const slot_t *sp = speed_now(t, pass, &num, &den);   /* SPEED: this step plays steps k..k1-1, each at its place */
+        if (sp) {                                       /* FOR: only the bar's first beats at its speed */
+            int32_t fo = slot_live(sp, KIND_FX, 1);
+            if (fo > 0 && (tick_n % 16u) / 4u >= (uint32_t)fo) { num = den = 1u; sp = 0; }
+        }
         k = (st * num + den - 1u) / den; k1 = ((st + 1u) * num + den - 1u) / den;
         for (; k < k1; k++) {
-            uint32_t off = 48u * (k * den - st * num) / den;   /* (in 48ths of a played step: den/num of a step) */
-            step_play(t, k, len, pass, off, last * (float)div * (float)den / (float)num, div, 1u, &said);
+            uint32_t off = 48u * (k * den - st * num) / den, kk = k;   /* (in 48ths of a played step: den/num of a step) */
+            if (sp) {                                   /* OFFSET: steps on into the track; REVERSE: from its end */
+                kk += (uint32_t)slot_live(sp, KIND_FX, 2);
+                if (slot_live(sp, KIND_FX, 3)) kk = len - 1u - kk % len;
+            }
+            step_play(t, kk, len, pass, off, last * (float)div * (float)den / (float)num, div, 1u, &said);
         }
         if (++stp[t] >= cur_len[t]) { stp[t] = 0; pass_of[t]++; take_len(t); }
     }
@@ -1727,6 +1737,9 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
         return mod_name((uint32_t)(v - 4) % NMOD, b);
     }
     case F_CHAN: if (v) put_num(b, v); else put_str(b, "TRACK'S"); return b;
+    case F_ALL0: if (v) put_num(b, v); else put_str(b, "ALL"); return b;
+    case F_OFF0: if (v) put_num(b, v); else put_str(b, "OFF"); return b;
+    case F_NEVER0: if (v) put_num(b, v); else put_str(b, "NEVER"); return b;
     default: put_num(b, v); return b;
     }
 }

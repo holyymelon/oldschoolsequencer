@@ -16,6 +16,7 @@
 #include <math.h>
 #include <stddef.h>
 #include "../src/oss.h"
+#include "../src/oss_eng.h"
 uint32_t stutter_len(void);
 uint32_t degree_move(uint32_t p, int32_t k);
 void fx_setup(void);
@@ -1811,6 +1812,163 @@ static uint32_t listen_at(uint32_t t, int cont)         /* a whole pass of track
     return total;
 }
 static uint32_t listen(uint32_t t) { return listen_at(t, 0); }
+
+/* the FX's new knobs, lot 1: CHANCE, PATH, SPEED, SHIFT, SCALE, ROTATE, MIRROR, HUMAN (each at its first: as before) */
+static void fx_more_test(void)
+{
+    uint8_t seq[100], na[MAXSTEP], nb[MAXSTEP];
+    uint32_t n, k, i, root = set.key_root, mood = set.mood;
+    slot_t *f;
+    set.key_root = 0; set.mood = 1;                     /* C major */
+
+    f = fx8(F_CHANCE);                                  /* KEEP BEATS: none else */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 3);
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, 0, 0);
+    CHECK(n == 4, "CHANCE 0 %%, KEEP BEATS: the four beats only (%u)", n);
+    slot_set(f, KIND_FX, 0, 50); slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 2, 16);
+    pass_kinds(7, na, 0); pass_kinds(7, nb, 0);
+    CHECK(!memcmp(na, nb, 16), "LOCK 16: the same notes dropped pass after pass");
+    btn(HB_BTN_PLAY);
+    slot_set(f, KIND_FX, 0, 100); slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 3, 100);
+    memcpy(nb, tracks[7].vel, 16);
+    for (i = 0; i < 16u; i++) tracks[7].vel[i] = 1;
+    btn(HB_BTN_PLAY);
+    n = pass_kinds(7, 0, 0);
+    CHECK(n == 0, "QUIET 100 %%, the notes as soft as can be: dropped first (%u)", n);
+    btn(HB_BTN_PLAY);
+    memcpy(tracks[7].vel, nb, 16);
+
+    f = fx8(F_PATH);                                    /* START, LENGTH, LOCK */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 5);
+    play_order(seq, 3);
+    CHECK(seq[1] == 5 && seq[2] == 6, "PATH FORWARD, START 5: from the 5th step (%u %u)", seq[1] + 1, seq[2] + 1);
+    slot_set(f, KIND_FX, 1, 1); slot_set(f, KIND_FX, 2, 4);
+    play_order(seq, 9);
+    CHECK(seq[4] == 0 && seq[5] == 1 && seq[8] == 0, "LENGTH 4: the first 4, again and again (%u %u %u)", seq[4] + 1, seq[5] + 1, seq[8] + 1);
+    slot_set(f, KIND_FX, 0, 3); slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 3, 16);
+    {
+        ctx_t c;
+        memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+        for (i = 0; i < 16u; i++) { c.pass = 1; na[i] = (uint8_t)fx_order(&c, f, i); c.pass = 9; nb[i] = (uint8_t)fx_order(&c, f, i); }
+        k = !memcmp(na, nb, 16);
+        for (i = 0, n = 0; i < 16u; i++) { c.pass = 17; n += fx_order(&c, f, i) != na[i]; }
+        CHECK(k && n, "RANDOM, LOCK 16: the same order pass after pass, a new one after 16 (%u changed)", n);
+    }
+
+    f = fx8(F_SPEED);                                   /* DOUBLE: 16 notes a bar; FOR 1: 4 + 6; REVERSE: the odd ones */
+    slot_set(f, KIND_FX, 0, 1);
+    n = notes_in(1940);
+    k = (slot_set(f, KIND_FX, 1, 1), notes_in(1940));
+    CHECK(n == 16 && k == 10, "SPEED DOUBLE: 16 a bar; FOR 1 BEAT: the first beat's 4, then 6 (%u %u)", n, k);
+    slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 3, 1);
+    listen(7);
+    btn(HB_BTN_PLAY);
+    for (i = 1, n = 0; i < hseq_n; i++) n += hseq[i] == hseq[i - 1u] - 2u || (hseq[i - 1u] == 60 && hseq[i] == 74);
+    CHECK(hseq_n >= 4u && n == hseq_n - 1u, "DOUBLE, REVERSE: from the end, down (%u of %u)", n, hseq_n);
+
+    f = fx8(F_SHIFT);                                   /* IN KEY, OFFSET, ALTERNATE */
+    slot_set(f, KIND_FX, 0, 2); slot_set(f, KIND_FX, 2, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[0] == 64 && na[2] == 65, "SHIFT +2 IN KEY: C to E, D to F (%u %u)", na[0], na[2]);
+    btn(HB_BTN_PLAY);
+    slot_set(f, KIND_FX, 0, 12); slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 1, 2); slot_set(f, KIND_FX, 3, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[0] == 60 && na[2] == 62, "EVERY 2, OFFSET 1: the odd steps only, not these (%u %u)", na[0], na[2]);
+    btn(HB_BTN_PLAY);
+    slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 4, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[0] == 72 && na[2] == 50, "ALTERNATE: up, then down (%u %u)", na[0], na[2]);
+    btn(HB_BTN_PLAY);
+
+    f = fx8(F_SCALE);                                   /* C MAJOR: F# G# A# (66 68 70) outside */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[6] == 65 && na[8] == 67 && na[10] == 69, "SCALE C MAJOR, NEAREST: down first (%u %u %u)", na[6], na[8], na[10]);
+    slot_set(f, KIND_FX, 3, 1);
+    pass_kinds(7, 0, na);
+    CHECK(na[6] == 67 && na[8] == 69 && na[10] == 71, "ROUND UP (%u %u %u)", na[6], na[8], na[10]);
+    slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 4, 1);
+    n = pass_kinds(7, 0, na);
+    CHECK(n == 5 && na[6] == REST, "OUTSIDE DROP: the three outside gone (%u)", n);
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 2, 100);
+    pass_kinds(7, 0, na);
+    CHECK(na[6] == 66 && na[8] == 68, "LEAVE 100 %%: all left as they are (%u %u)", na[6], na[8]);
+    btn(HB_BTN_PLAY);
+
+    f = fx8(F_ROTATE);                                  /* WITHIN 4; BACK 2; BOUNCE: its order, pass by pass */
+    {
+        ctx_t c;
+        memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+        slot_set(f, KIND_FX, 2, 4);
+        CHECK(fx_order(&c, f, 0) == 3 && fx_order(&c, f, 1) == 0 && fx_order(&c, f, 4) == 7, "ROTATE BY 1 WITHIN 4: 4 1 2 3, 8 5 6 7");
+        slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 1, 1); slot_set(f, KIND_FX, 3, 2);
+        for (i = 0, k = 0; i < 6u; i++) { c.pass = i; k |= (fx_order(&c, f, 0) != (i % 2u ? 15u : 0u)) << i; }
+        CHECK(!k, "EVERY PASS, BACK 2: on one, then from the start again (%X)", k);
+        slot_set(f, KIND_FX, 0, 4); slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 4, 1);
+        c.pass = 5;
+        n = fx_order(&c, f, 0);
+        slot_set(f, KIND_FX, 4, 0);
+        k = fx_order(&c, f, 0);
+        CHECK(n == 4 && k == 12, "BY 4, BOUNCE: the sixth pass turned back (step %u, not %u)", n + 1, k + 1);
+        play_order(seq, 3);
+    }
+
+    f = fx8(F_MIRROR);                                  /* IN KEY; AXIS FROM; WHICH */
+    slot_set(f, KIND_FX, 2, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[2] == 57, "MIRROR IN KEY: 62 -> 58, A# -> A in C major (%u)", na[2]);
+    btn(HB_BTN_PLAY);
+    slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 1, 70); slot_set(f, KIND_FX, 3, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na); pass_kinds(7, 0, na);
+    CHECK(na[2] == 58, "AXIS FROM FIRST: the pass's first note, C4 (%u)", na[2]);
+    btn(HB_BTN_PLAY);
+    set.key_root = 2; seq_preview();
+    slot_set(f, KIND_FX, 1, 60); slot_set(f, KIND_FX, 3, 2);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[2] == 62 && na[4] == 60, "AXIS FROM THE KEY: D, the nearest to C4 (%u %u)", na[2], na[4]);
+    btn(HB_BTN_PLAY);
+    set.key_root = 0;
+    slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 4, 1);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na);
+    CHECK(na[2] == 62 && na[10] == 50, "WHICH LAST HALF: the first half as written (%u %u)", na[2], na[10]);
+    btn(HB_BTN_PLAY);
+
+    {                                                   /* HUMAN, note by note: ON TIME, LAID BACK, DRIFT, LENGTH */
+        ctx_t c;
+        notes_t nn;
+        uint32_t late = 0, ontime = 0, most = 0, gates = 0;
+        f = fx8(F_HUMAN);
+        slot_set(f, KIND_FX, 0, 100); slot_set(f, KIND_FX, 4, 2); slot_set(f, KIND_FX, 5, 100);
+        memset(&c, 0, sizeof c); c.t = 7; c.len = 16;
+        for (i = 0; i < 40u; i++) {
+            memset(&nn, 0, sizeof nn); nn.n = 1; nn.nt[0].pitch = 60; nn.nt[0].vel = 100; nn.nt[0].gate = 24;
+            c.st = i % 16u;
+            fx_note(&c, f, 0, &nn);
+            if (c.st % 4u == 0u) ontime |= nn.nt[0].at; else if (nn.nt[0].at < 12u) late = 1;
+        }
+        CHECK(!ontime && !late, "HUMAN ON TIME BEATS: the beats on the grid; LAID BACK 100 %%: the rest a quarter step behind or more");
+        slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 5, 0); slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 2, 100); slot_set(f, KIND_FX, 3, 100);
+        for (i = 0; i < 200u; i++) {
+            memset(&nn, 0, sizeof nn); nn.n = 1; nn.nt[0].pitch = 60; nn.nt[0].vel = 100; nn.nt[0].gate = 24;
+            c.st = i % 16u;
+            fx_note(&c, f, 0, &nn);
+            if (nn.nt[0].at > most) most = nn.nt[0].at;
+            gates |= nn.nt[0].gate != 24u;
+        }
+        CHECK(most > 2u && most <= 12u && gates, "DRIFT: the timing wanders, never past a quarter step (%u); LENGTH: uneven", most);
+    }
+    set.key_root = (uint8_t)root; set.mood = (uint8_t)mood;
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -2842,6 +3000,7 @@ static void modules_test(void)
     btn(HB_BTN_PLAY);
 
     m5_test();
+    fx_more_test();
     m6_test();
     m7_test();
     m8_test();
@@ -6203,7 +6362,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) fx_more_test(); printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
@@ -6466,7 +6625,7 @@ int main(int argc, char **argv)
     /* 8. FX: the first four black keys */
     btn(HB_BTN_FX);
     tap(BK[1]);                                         /* FX 2: SCALE */
-    enc(HB_ENC_SELECT, 2);                              /* past its knobs and its REACH: its WHEN */
+    enc(HB_ENC_SELECT, 3);                              /* past its two pages of knobs and its REACH: its WHEN */
     shot("fx-when");
     enc(HB_ENC_KNOB1, 1);
     CHECK(tracks[1].fx[1].when == W_SOMETIMES, "WHEN page, KNOB 1: ON > SOMETIMES (%u)", tracks[1].fx[1].when);
