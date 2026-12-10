@@ -1464,7 +1464,7 @@ int main(int argc, char **argv)
         mach_preset(lanes[0].snd, mach_preset_at(0)); drum_ctx(lanes[0].snd[D_DRUM]);
         enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == 1u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(0), "ENV: PRESETS' first turn, the list, nothing changed");
-        enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); run_ms(200.0);          /* (tried once PRESETS rests) */
         CHECK(ui_pick() == 2u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(1u), "ENV: PRESETS, the sounds by drum machine: the next in place");
         for (g = 0; g < mach_npresets() && mach_preset_machine(mach_preset_at(g)) == mach_preset_machine(mach_preset_at(0)); g++) {}
         tap(BK[1]);
@@ -1478,7 +1478,7 @@ int main(int argc, char **argv)
             uint8_t sw[NS];
             lanes[0].snd[S_PAN] = 33;
             for (k = 0; k < NS; k++) sw[k] = lanes[0].snd[k];
-            enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 3);
+            enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 3); run_ms(200.0);
             CHECK(mach_preset_of(lanes[0].snd[S_PRESET]) != mach_preset_at(g + 1u), "tried: another");
             btn(HB_BTN_HOME);
             CHECK(!ui_pick() && !memcmp(sw, lanes[0].snd, NS), "HOME: the lane's sound back as it was, the tweak too");
@@ -1486,7 +1486,7 @@ int main(int argc, char **argv)
 
         btn(HB_BTN_HOME); btn(HB_BTN_LFO); btn(HB_BTN_LFO); tap(BK[7]);
         mods[7].type = M_OFF;
-        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); run_ms(200.0);
         CHECK(ui_pick() == 2u && mods[7].type == M_LFO, "LFO: OFF first, then LFO (%u)", mods[7].type);
         tap(BK[4]);
         CHECK(mods[7].type == M_BREATH, "black key 5: ALIVE, BREATH (%u)", mods[7].type);
@@ -1497,7 +1497,7 @@ int main(int argc, char **argv)
         btn(HB_BTN_HOME); btn(HB_BTN_EDIT);
         w = ui_where();
         for (k = 0, sum0 = 0; k < 3u; k++) sum0 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
-        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); run_ms(200.0);
         for (k = 0, sum1 = 0; k < 3u; k++) sum1 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
         CHECK(ui_pick() != 0u && sum1 != sum0, "EDIT: PRESETS, the modules' list, the next tried");
         M.draw(1); shot("pick-module");

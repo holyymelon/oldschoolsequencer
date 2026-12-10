@@ -2259,7 +2259,7 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     enc(HB_ENC_KNOB1, 1);
     shot("lanes-env");
     enc(HB_ENC_PRESETS, 1);
-    for (i = 0; i < 6u; i++) { enc(HB_ENC_PRESETS, 1); CHECK(lanes[0].snd[S_ENGINE] != E_DRUMS && lanes[0].snd[S_PRESET], "PRESETS: a factory sound, never a drum"); }
+    for (i = 0; i < 6u; i++) { turn(HB_ENC_PRESETS, 1); CHECK(lanes[0].snd[S_ENGINE] != E_DRUMS && lanes[0].snd[S_PRESET], "PRESETS: a factory sound, never a drum"); }
     btn(HB_BTN_EDIT);
     k = sound_preset_of("HALO");
     sound_preset(lanes[0].snd, k);
@@ -2435,7 +2435,7 @@ static void kit_test(void)                              /* LANES (no drums: RECE
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 4);
     CHECK(ui_track() == 4, "ALGO: track 5");
     btn(HB_BTN_ENV);
-    for (i = 0; i < 80u && kit_track() != 4u; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 80u && kit_track() != 4u; i++) turn(HB_ENC_PRESETS, 1);
     btn(HB_BTN_EDIT);                                   /* (kept) */
     trk_lock[4] = KY_FREE;                              /* (the notes as written, for the checks below) */
     for (l = 0, n = 0; l < NLANE; l++) n += lanes[l].snd[S_ENGINE] == E_DRUMS;
@@ -2642,7 +2642,7 @@ static void kit_test(void)                              /* LANES (no drums: RECE
     enc(HB_ENC_PRESETS, 1);
     CHECK(kit_track() == 4u && lanes[ui_edit() % NLANE].snd[S_PRESET] != 0u, "ENV PRESETS on LANES: the chosen lane's sound");
     down(HB_BTN_SEL);
-    for (i = 0; i < 10u && kit_track() == 4u; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 10u && kit_track() == 4u; i++) turn(HB_ENC_PRESETS, 1);
     up(HB_BTN_SEL);
     CHECK(kit_track() == NTRACK && ui_edit() == 4, "ENV SEL + PRESETS past the last set: no LANES, track 5 as it was");
     home(); enc(HB_ENC_ALGORITHM, -7);
@@ -3507,7 +3507,7 @@ static void ambient_test(void)
     CHECK(!(ui_where() & 0x10000u) && mine_used(s0 + 2u) && q[S_PRESET] == 64u + s0 + 2u && mine_from(s0 + 2u) == sound_preset_of("BOWL") + 1u,
           "PRESETS twice, SAVE: in slot %u, named after BOWL", s0 + 3u);
     sound_preset(q, sound_preset_of("BASS"));
-    for (i = 0; i < 120u && q[S_PRESET] != 64u + s0 + 2u; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 120u && q[S_PRESET] != 64u + s0 + 2u; i++) turn(HB_ENC_PRESETS, 1);
     CHECK(q[S_PRESET] == 64u + s0 + 2u && q[R_DECAY] == 77 && q[S_LEVEL] == 99 && q[S_ENGINE] == E_RESON,
           "PRESETS: past the factory sounds, yours, as saved");
     seq_save(); mine_scan();
@@ -4247,7 +4247,8 @@ static void qol_test(void)
     CHECK(leds[HB_BTN_OCT_UP] == 1 && leds[HB_BTN_OCT_DOWN] == 0, "and back: the first page");
     tracks[1].len = 16;
 
-    /* the pickers: in groups, a quick turn a group at a time; one undo for the turn through the list */
+    /* the pickers: in groups; a click a step however quick, straight on into the next group, tried where it rests; one
+     * undo for the visit */
     t8(R_EUCLID, P_STEPS, 0);
     choose(7); btn(HB_BTN_FX); tap(BK[0]);
     enc(HB_ENC_PRESETS, 1);
@@ -4255,18 +4256,21 @@ static void qol_test(void)
     run_ms(300, 0);
     turn(HB_ENC_PRESETS, 1);
     CHECK(tracks[7].fx[0].type == F_CHANCE, "FX 1, PRESETS from EMPTY: CHANCE, NOTES' first (%u)", tracks[7].fx[0].type);
-    enc(HB_ENC_PRESETS, 3);                             /* a flick */
-    CHECK(tracks[7].fx[0].type == F_RULES, "a quick turn: the next group, RULES (%u)", tracks[7].fx[0].type);
-    enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);   /* (quick too) */
-    CHECK(tracks[7].fx[0].type == F_PATH, "three quick clicks: ORDER, PATH (%u)", tracks[7].fx[0].type);
-    run_ms(300, 0);
-    turn(HB_ENC_PRESETS, 1);
-    CHECK(tracks[7].fx[0].type == F_ROTATE, "slowly: one on, ROTATE (%u)", tracks[7].fx[0].type);
-    enc(HB_ENC_PRESETS, -3);
-    CHECK(tracks[7].fx[0].type == F_PATH, "a quick turn back: its group's first (%u)", tracks[7].fx[0].type);
-    run_ms(300, 0);
-    btn(HB_BTN_EDIT);
-    CHECK(!ui_pick() && tracks[7].fx[0].type == F_PATH, "EDIT: PATH kept");
+    {
+        uint32_t g0, g1;
+        mod_group(KIND_FX, mod_pos(KIND_FX, F_CHANCE), &g0, &g1);
+        for (k = g0; k < g1; k++) M.ui(HB_EV_ENC | HB_ENC_PRESETS, 1);   /* (quick: no time between) */
+        run_ms(20, 0);
+        CHECK(ui_pick() == g1 + 1u && tracks[7].fx[0].type == F_CHANCE, "a quick turn: a click a step, straight on into the next group; nothing tried yet (%u)", ui_pick());
+        run_ms(250, 0);
+        CHECK(tracks[7].fx[0].type == mod_at(KIND_FX, g1) && tracks[7].fx[0].type == F_RULES, "at rest: RULES tried (%u)", tracks[7].fx[0].type);
+        enc(HB_ENC_PRESETS, 3);                         /* (three clicks at once: three on) */
+        run_ms(250, 0);
+        CHECK(tracks[7].fx[0].type == mod_at(KIND_FX, g1 + 3u), "three at once: three on (%u)", tracks[7].fx[0].type);
+        enc(HB_ENC_PRESETS, -1); enc(HB_ENC_PRESETS, -1);
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick() && tracks[7].fx[0].type == mod_at(KIND_FX, g1 + 1u), "EDIT before it rests: the highlighted one kept (%u)", tracks[7].fx[0].type);
+    }
     down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
     CHECK(tracks[7].fx[0].type == 0, "SEL + OCT+: as before the visit, EMPTY (%u)", tracks[7].fx[0].type);
     for (k = 1, t = 0; k < F_NTYPES; k++) t |= mod_at(KIND_FX, mod_pos(KIND_FX, k)) != k;
@@ -4337,7 +4341,7 @@ static void qol_test(void)
         mods[7].type = M_OFF;
         enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == 1u && mods[7].type == M_OFF, "LFO: the list, on OFF");
-        enc(HB_ENC_PRESETS, 1);
+        enc(HB_ENC_PRESETS, 1); run_ms(200, 0);         /* (tried once PRESETS rests) */
         CHECK(ui_pick() == 2u && mods[7].type == M_LFO, "LFO: OFF first, then SHAPES: LFO (%u)", mods[7].type);
         tap(BK[3]);
         CHECK(mods[7].type == M_BOUNCE, "black key 4: MOTION, BOUNCE (%u)", mods[7].type);
@@ -4349,7 +4353,7 @@ static void qol_test(void)
         CHECK(!ui_pick() && mods[7].type == M_PENDULUM, "EDIT: PENDULUM kept");
         enc(HB_ENC_KNOB1, 3);
         mv = mods[7];
-        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, -2);
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, -2); run_ms(200, 0);
         CHECK(mods[7].type == M_SPRING, "tried: SPRING");
         btn(HB_BTN_HOME);
         CHECK(!ui_pick() && !memcmp(&mv, &mods[7], sizeof mv), "HOME: PENDULUM back, its knobs too");
@@ -4361,7 +4365,9 @@ static void qol_test(void)
         enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == 1u && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(0), "ENV: the list, on the sound");
         enc(HB_ENC_PRESETS, 1);
-        CHECK(ui_pick() == 2u && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(1), "ENV: PRESETS, the next sound tried");
+        CHECK(ui_pick() == 2u && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(0), "ENV: PRESETS, the next highlighted, not yet tried");
+        run_ms(200, 0);
+        CHECK(preset_idx(tracks[7].snd[S_PRESET]) == sound_order(1), "at rest: tried");
         tap(BK[1]);
         for (at = 0; sound_kind(sound_order(at)) == PK_BASS; at++) {}
         CHECK(sound_kind(preset_idx(tracks[7].snd[S_PRESET])) == PK_LEAD && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(at),
@@ -4380,7 +4386,7 @@ static void qol_test(void)
         btn(HB_BTN_HOME);
         CHECK(!ui_pick() && !memcmp(sw, tracks[7].snd, NS), "HOME: the sound back as it was, the tweak too");
         enc(HB_ENC_PRESETS, 1);
-        for (k = 0; k < 120u && kit_track() != 7u; k++) enc(HB_ENC_PRESETS, 1);
+        for (k = 0; k < 120u && kit_track() != 7u; k++) turn(HB_ENC_PRESETS, 1);
         CHECK(kit_track() == 7u, "past the sounds: a set of 8 tried, LANES on track 8");
         btn(HB_BTN_HOME);
         for (l = 0, k = 0; l < NLANE; l++) k |= (uint32_t)memcmp(lw[l], lanes[l].snd, NS);
@@ -5885,7 +5891,7 @@ static void dice_morph_test(void)
     other_how[7] = OH_NONE;
     sound_preset(q, sound_preset_of("BASS"));
     btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_PRESETS, 1);
-    for (i = 0; i < 80u && q[S_PRESET] != 64u + s0; i++) enc(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 80u && q[S_PRESET] != 64u + s0; i++) turn(HB_ENC_PRESETS, 1);
     btn(HB_BTN_EDIT);
     CHECK(q[S_PRESET] == 64u + s0 && other_how[7] == OH_ROLLED && !differ(other_snd[7], before, 0), "PRESETS to it: its OTHER comes too");
     mine_clear(s0);
@@ -6240,13 +6246,13 @@ int main(int argc, char **argv)
     CHECK(tracks[1].rh[0].type == 0 && tracks[1].rh[1].type == R_RANDOM, "PRESETS to EMPTY: rhythm 1 empty, RANDOM stays in 2");
     CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2, "its light: chosen; RANDOM's: dim");
     shot("edit-empty");
-    enc(HB_ENC_PRESETS, 2);
+    enc(HB_ENC_PRESETS, 2); run_ms(200, 0);
     CHECK(tracks[1].rh[0].type == R_EUCLID, "PRESETS back: EUCLID");
     CHECK(ui_pick() != 0u, "PRESETS: the list open");
     btn(HB_BTN_EDIT);                                   /* (EDIT: the list closed, EUCLID kept) */
     CHECK(ui_pick() == 0u && ui_where() >> 8 == 2u && tracks[1].rh[0].type == R_EUCLID, "EDIT: the list closed, EUCLID kept");
     tap(BK[7]);                                         /* pitch 3, with pitch 2 empty */
-    enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1);
+    enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); run_ms(200, 0);
     CHECK(tracks[1].pi[2].type == P_STEPS && tracks[1].pi[1].type == 0, "PRESETS on pitch 3: STEPS there, a gap before it");
     CHECK(slot_before(1, KIND_PI, 2) == 0, "its link joins pitch 1");
     enc(HB_ENC_PRESETS, -1);

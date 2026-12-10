@@ -3370,6 +3370,7 @@ void ui_draw(uint32_t full)
                                                          * lanes: LANES' track chosen, its lanes on the keys and knobs) */
 #endif
     if (sel < NTRACK && pic_track != sel) { pic_track = (uint8_t)sel; seq_preview(); }   /* (another track on show: its pictures) */
+    pick_tick(now);                                     /* (PICK: PRESETS at rest, the highlighted one tried) */
     if (now - scope_ms >= 55u) {                        /* the modulators, for their pictures */
         uint32_t m;
         scope_ms = now;

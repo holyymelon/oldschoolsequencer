@@ -1,15 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* PICK: a list to choose from, opened by PRESETS where it chooses a module (EDIT, FX, the CHAIN), a modulator's type (LFO),
  * a sound (ENV) or GENERATE's style. Its groups down the left (a black key each), the group's own on the right (a white key
- * each, as numbered), what's there drawn below with its words. PRESETS' first turn only opens it; then what you land on
- * plays at once, tried. EDIT or the same white key again keeps it; HOME puts the old one back as it was, knobs and all,
+ * each, as numbered), what's there drawn below with its words. PRESETS' first turn only opens it; then a click a step down
+ * the list, straight on from one group into the next, and where you stop (PK_SETTLE) is tried, playing; a key's is at once. EDIT or the same white key again keeps it; HOME puts the old one back as it was, knobs and all,
  * and so does a knob or another button, which then does its own (a knob turns the old one). The style is only chosen:
  * SEL builds. Included by oss_ui.c. */
 
 enum { PK_MODULE = 1, PK_LFO, PK_SOUND, PK_STYLE };
 enum { PS_TRACK, PS_SYNTH, PS_KITS, PS_MACH };          /* (the sounds: a track's; a synth lane's; the kits; RECESS's lanes) */
 static uint8_t pk_on, pk_kind, pk_idx, pk_src, pk_eat;  /* (pk_eat: 1 + the button that closed it, its release kept) */
-static uint8_t pk_tried, pk_t, pk_page;                 /* something tried; the track (or modulator) and page it opened on */
+static uint8_t pk_tried, pk_t, pk_page, pk_pend;        /* something tried; the track (or modulator) and page it opened on;
+                                                         * the highlight moved on, not yet tried */
+static uint32_t pk_ms;                                  /* (the last turn: tried once PRESETS rests this long) */
+#define PK_SETTLE 180u
 static uint16_t pk_was;                                 /* the item in place when it opened */
 static void pk_cpy(uint8_t *d, const uint8_t *f, uint32_t n) { while (n--) *d++ = *f++; }   /* (no libc here) */
 static union {                                          /* what was in place, to put back */
@@ -274,6 +277,7 @@ static int pk_open(uint32_t what)                       /* 1: open */
     dirty = 1u;
     return 1;
 }
+static void pk_go(uint32_t i);
 static void slot_put(slot_t *s, const slot_t *v)        /* (a slot written whole: nothing while it's written, as slot_type does) */
 {
     slot_t o = *v;
@@ -284,6 +288,7 @@ static void slot_put(slot_t *s, const slot_t *v)        /* (a slot written whole
 }
 static void pk_keep(void)                               /* kept: closed; a module's visit, one undo (SEL + OCT+: as before it) */
 {
+    if (pk_pend) pk_go(pk_at);                          /* (kept before it rested: the highlighted one) */
     if (pk_on == PK_MODULE && pk_tried) {
         slot_t *s = slot_of(pk_t, pk_kind, pk_idx), now = *s;
         uint8_t *x = TR(pk_t)->xtra[slot_index(pk_kind, pk_idx)], nx[4];
@@ -298,6 +303,7 @@ static void pk_back(void)                               /* not kept: what was in
 {
     char b[40];
     b[0] = 0;
+    pk_pend = 0;
     if (pk_tried) switch (pk_on) {
     case PK_MODULE: {
         slot_t *s = slot_of(pk_t, pk_kind, pk_idx);
@@ -347,29 +353,27 @@ static void pk_back(void)                               /* not kept: what was in
 static void pk_go(uint32_t i)
 {
     uint32_t n = pk_n();
+    pk_pend = 0;
     if (!n) return;
     pk_at = (uint16_t)(i < n ? i : n - 1u);
     pk_apply(pk_at);
     pk_seen = (uint16_t)pk_now();
     dirty = 1u;
 }
-static void pk_turn(int32_t arg)                        /* PRESETS: one on a click; the modules turned quickly, a group at a time */
+static void pk_turn(int32_t arg)                        /* PRESETS: a click a step, however quick, on into the next group;
+                                                         * tried once it rests (the style: chosen at once) */
 {
-    static uint32_t flick_ms;
-    static int32_t flick;
-    uint32_t now = H->ms(), n = pk_n(), at, g0, g1, was = pk_now();
-    if (was != pk_seen) pk_at = pk_seen = (uint16_t)was;   /* (changed elsewhere meanwhile) */
-    at = pk_at;
-    if (now - flick_ms > 150u || (flick > 0) != (arg > 0) || pk_on != PK_MODULE) flick = 0;
-    flick += arg; flick_ms = now;
-    pk_group(at, &g0, &g1);
-    if (flick >= 3 || flick <= -3) {                    /* a flick: the next group's first (back: this one's, or the last's) */
-        uint32_t b0, b1;
-        flick = 0;
-        if (arg > 0) at = g1 < n ? g1 : at;
-        else { pk_group(at > g0 ? at : g0 ? g0 - 1u : 0u, &b0, &b1); at = at > g0 ? g0 : b0; }
-    } else at = (uint32_t)clampi((int32_t)at + arg, 0, (int32_t)n - 1);
-    if (at != pk_at || pk_on == PK_STYLE) pk_go(at); else dirty = 1u;
+    uint32_t n = pk_n(), at, was = pk_now();
+    if (!pk_pend && was != pk_seen) pk_at = pk_seen = (uint16_t)was;   /* (changed elsewhere meanwhile) */
+    at = (uint32_t)clampi((int32_t)pk_at + arg, 0, (int32_t)n - 1);
+    if (at == pk_at) return;
+    if (pk_on == PK_STYLE) { pk_go(at); return; }
+    pk_at = (uint16_t)at; pk_pend = 1u; pk_ms = H->ms();
+    dirty = 1u;
+}
+static void pick_tick(uint32_t now)                     /* (ui_draw) PRESETS at rest: the highlighted one tried */
+{
+    if (pk_on && pk_pend && now - pk_ms >= PK_SETTLE) pk_go(pk_at);
 }
 static void pk_start(uint32_t what, int32_t arg)        /* PRESETS turned: the list opens where you are (a bump: nothing changes) */
 {
@@ -531,7 +535,7 @@ static void paint_pick(void)
         if (i == pk_at) {
             box(89, y - 2, 149, 11, C0);
             say_r(103, y, b, C2); say(109, y, nm, C3);
-            say_r(236, y, pk_on == PK_STYLE ? "CHOSEN" : i != pk_was && pk_tried ? "TRYING" : "ON", C2);
+            if (!pk_pend) say_r(236, y, pk_on == PK_STYLE ? "CHOSEN" : i != pk_was && pk_tried ? "TRYING" : "ON", C2);
         } else {
             say_r(103, y, b, C2); say(109, y, nm, C0);
             if (i == pk_was && pk_tried && pk_on != PK_STYLE && pk_on != PK_SOUND) say_r(236, y, "WAS", C2);   /* (what HOME puts back) */
