@@ -75,7 +75,9 @@ static int32_t octave;
 static uint8_t key_note[27], key_role[27], held_st[16];
 static uint32_t held_steps, held_on, held_turned;      /* SEQ: white keys held (bits), which were on, a knob turned */
 static uint32_t sel_held, sel_used, lfo_held, lfo_used, save_held, save_ms, save_done, arp_fill;
-static uint32_t picking, pick_slot;                     /* ENV, SAVE held: your own sounds' slots, one picked */
+static uint32_t picking, pick_slot;                     /* SAVE held: your own slots, one picked: a sound's (ENV), a module's
+                                                         * (its page), a chain's (CHAIN) */
+enum { PKS_SOUND = 1, PKS_MODULE, PKS_CHAIN };
 static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
 static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NSEQ];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
@@ -2477,6 +2479,47 @@ static void paint_slots_mine(void)                     /* ENV, SAVE held: your 4
     footer(F, 6);
 }
 
+#ifndef RECESS
+static char *chain_line(uint32_t c, char *b)            /* "EUCLID, STEPS, CHANCE": a chain of yours, its modules; the end */
+{
+    uint32_t k, n = 0;
+    char *e = b;
+    *e = 0;
+    for (k = 0; k < NSLOT; k++) {
+        uint32_t ty = own_chain_type(c, k), kind = k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX;
+        if (!ty) continue;
+        e = cat(cat(e, n++ ? ", " : ""), slot_info(kind, ty)->name);
+    }
+    return n ? e : cat(b, "NOTHING IN IT");             /* (the end, to go on from) */
+}
+static void paint_slots_own(void)                       /* EDIT, SAVE held: your 16 module slots, or on the CHAIN your 8 chains */
+{
+    static const char *const F[] = {"PRESETS", "A SLOT", "SAVE", "INTO IT", "SEL+SAVE", "EMPTY IT"};
+    uint32_t i, kind, idx, ch = picking == PKS_CHAIN, n = ch ? NOWNC : NOWNM;
+    char t[48], b[48];
+    chosen(&kind, &idx);
+    t[0] = 0;
+    if (ch) cat(t, "CHAIN > SAVE");
+    else cat(cat(t, "EDIT > SAVE "), slot_info(kind, slot_of(ed(), kind, idx)->type)->name);
+    header(t);
+    say_wrap(4, 16, ch ? "YOUR OWN CHAINS: SAVE PUTS THIS TRACK'S MODULES, KNOBS AND ALL, IN THE SLOT PICKED (ONE IN USE: REPLACED)."
+                       : "YOUR OWN MODULES: SAVE PUTS THIS ONE, KNOBS AND ALL, IN THE SLOT PICKED (ONE IN USE: REPLACED).", C1, 38);
+    for (i = 0; i < n; i++) {
+        int32_t x = ch ? 4 : 4 + (int32_t)(i / 8u) * 118, y = 56 + (int32_t)(ch ? i : i % 8u) * 19;
+        uint32_t w = ch ? 232u : 114u;
+        b[0] = 0;
+        if (ch) {
+            if (own_chain_used(i)) { char m[160]; chain_line(i, m); m[34] = 0; cat(cat(num(b, i + 1u, 0), " "), m); }
+            else num(cat(b, "EMPTY "), i + 1u, 0);
+        } else if (own_mod_kind(i)) num(cat(cat(b, slot_info(own_mod_kind(i) - 1u, own_mod_type(i))->name), " "), i + 1u, 0);
+        else num(cat(b, "EMPTY "), i + 1u, 0);
+        if (i == pick_slot) { box(x - 2, y - 3, (int32_t)w, 13, C0); say(x, y, b, C3); }
+        else say(x, y, b, (ch ? own_chain_used(i) : own_mod_kind(i)) ? C0 : C1);
+    }
+    footer(F, 6);
+}
+#endif
+
 static const uint8_t *heard(uint32_t t, const uint8_t *own, uint8_t *b)   /* the sound as MORPH makes it (the pictures) */
 {
     uint32_t i, e = own[S_ENGINE], m = own[S_MORPH];
@@ -2585,6 +2628,9 @@ static void paint_env(void)
     uint32_t r, n, e = env_engine();
     const spage_t *pg = env_page(&n);
     char t[48], vals[4][12], n1[5], *p;
+#ifndef RECESS
+    if (picking == PKS_MODULE || picking == PKS_CHAIN) { paint_slots_own(); return; }
+#endif
     if (picking) { paint_slots_mine(); return; }
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
@@ -3304,16 +3350,19 @@ static uint32_t pulse_now(void)
 /* the skin and PULSE: the FM-1's (the module's settings record), whatever set is loaded */
 typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } prefs_t;   /* (as it was before FAVOURITES) */
 #define PREFS_MAGIC 0x4E4B534Fu                         /* "OSKN" */
-typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; uint8_t fav[FAV_BYTES]; } prefs2_t;   /* and PICK's FAVOURITES */
+typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; uint8_t fav[FAV_OLD2]; } prefs2_t;   /* and PICK's first FAVOURITES */
 #define PREFS2_MAGIC 0x324B534Fu                        /* "OSK2" */
-_Static_assert(sizeof(prefs2_t) <= 240u, "the FM-1's settings record holds 240 bytes");
+#define FAV_ROOM 128u                                   /* (FAVOURITES' room from OSK3 on: 1024 stars) */
+typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; uint8_t fav[FAV_ROOM]; } prefs3_t;
+#define PREFS3_MAGIC 0x334B534Fu                        /* "OSK3" */
+_Static_assert(sizeof(prefs3_t) <= 240u && FAV_BYTES <= FAV_ROOM, "the FM-1's settings record holds 240 bytes");
 static void prefs_put(void)
 {
-    prefs2_t r;
+    prefs3_t r;
     uint32_t i;
-    r.magic = PREFS2_MAGIC; r.skin = skin; r.pulse = pulse;
+    r.magic = PREFS3_MAGIC; r.skin = skin; r.pulse = pulse;
     for (i = 0; i < sizeof r.spare; i++) r.spare[i] = 0;
-    for (i = 0; i < FAV_BYTES; i++) r.fav[i] = pk_favs[i];
+    for (i = 0; i < FAV_ROOM; i++) r.fav[i] = i < FAV_BYTES ? pk_favs[i] : 0u;
     H->save(&r, sizeof r);                              /* (fm1-dock writes it when nothing plays) */
 }
 void ui_skin_set(uint32_t s, uint32_t p)
@@ -3400,6 +3449,18 @@ void ui_draw(uint32_t full)
             picking = 1u; pick_slot = 0;
             for (k = 0; k < NMINE; k++) if (!mine_used(k)) { pick_slot = k; break; }
             toast("PRESETS: A SLOT. SAVE: INTO IT");
+#ifndef RECESS
+        } else if (!picking && (sec == S_CHAIN || ((sec == S_EDIT || sec == S_FX) && !keystage()))) {   /* a chain, or a module */
+            uint32_t k, kind, idx, n = sec == S_CHAIN ? NOWNC : NOWNM;
+            chosen(&kind, &idx);
+            if (sec != S_CHAIN && !slot_of(ed(), kind, idx)->type) toast("NOTHING HERE TO KEEP");
+            else {
+                picking = sec == S_CHAIN ? PKS_CHAIN : PKS_MODULE; pick_slot = 0;
+                for (k = 0; k < n; k++) if (picking == PKS_CHAIN ? !own_chain_used(k) : !own_mod_kind(k)) { pick_slot = k; break; }
+                toast(picking == PKS_CHAIN ? "PRESETS: A SLOT. SAVE: THE CHAIN INTO IT" : "PRESETS: A SLOT. SAVE: THE MODULE INTO IT");
+                dirty = 1u;
+            }
+#endif
 #ifdef RECESS
         } else if (!picking) rcs_save();
 #else
@@ -4577,6 +4638,13 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     }
     case S_CHAIN: case S_EDIT: case S_FX: {
         uint32_t kind, idx;
+#ifndef RECESS
+        if (picking == PKS_MODULE || picking == PKS_CHAIN) {   /* SAVE held: your slots, PRESETS picks one */
+            pick_slot = wrap((int32_t)pick_slot + arg, picking == PKS_CHAIN ? NOWNC : NOWNM);
+            dirty = 1u;
+            break;
+        }
+#endif
         if (sel_held && sec != S_CHAIN && (dice_marks || arg < 0 || !keystage())) {   /* SEL: DICE (EDIT, FX; on the KEY, the FX marked) */
             if (!dice_kept) { seq_keep(ed()); dice_kept = 1u; }   /* (as it was before the first roll: SEL + OCT+) */
             sel_used = 1u;
@@ -4819,6 +4887,29 @@ static void button(uint32_t id, int down)
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */
     case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; dice_kept = 0; break;   /* (let go untouched in step record: a rest) */
     case HB_BTN_SAVE:
+#ifndef RECESS
+        if (picking == PKS_MODULE || picking == PKS_CHAIN) {   /* your module or chain slots: SAVE keeps it there, SEL + SAVE empties */
+            char b[40];
+            uint32_t kind, idx, ch = picking == PKS_CHAIN;
+            sel_used = sel_held;
+            save_held = 1u; save_ms = H->ms(); save_done = 1u;   /* (let go: nothing more) */
+            b[0] = 0;
+            if (sel_held) {
+                if (ch ? !own_chain_used(pick_slot) : !own_mod_kind(pick_slot)) toast("THAT SLOT IS EMPTY");
+                else toast((ch ? own_chain_save(pick_slot, NSEQ) : own_mod_save(pick_slot, 0, 0, 0)) == 0 ? "SLOT EMPTIED" : "COULD NOT EMPTY IT");
+                break;
+            }
+            chosen(&kind, &idx);
+            if ((ch ? own_chain_save(pick_slot, ed()) : own_mod_save(pick_slot, kind, slot_of(ed(), kind, idx), TR(ed())->xtra[slot_index(kind, idx)])) == 0) {
+                if (ch) num(cat(b, "SAVED AS CHAIN "), pick_slot + 1u, 0);
+                else num(cat(cat(cat(b, "SAVED AS "), slot_info(kind, slot_of(ed(), kind, idx)->type)->name), " "), pick_slot + 1u, 0);
+                toast(b);
+                picking = 0;
+            } else toast("COULD NOT SAVE IT");
+            dirty = 1u;
+            break;
+        }
+#endif
         if (picking) {                                  /* the slots: SAVE stores the sound there, SEL + SAVE empties it */
             char b[40];
             sel_used = sel_held;
@@ -4892,11 +4983,15 @@ void ui_init(void)
     {
         prefs_t r;
         prefs2_t r2;
+        prefs3_t r3;
+        uint32_t i;
         skin = 0; pulse = PULSE_OFF;
-        if (H->load(&r2, sizeof r2) == 0 && r2.magic == PREFS2_MAGIC) {   /* (and the FAVOURITES) */
-            uint32_t i;
+        if (H->load(&r3, sizeof r3) == 0 && r3.magic == PREFS3_MAGIC) {   /* (and the FAVOURITES) */
+            skin = (uint8_t)(r3.skin % NSKIN); pulse = (uint8_t)(r3.pulse < PULSE_N ? r3.pulse : 0u);
+            for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = r3.fav[i];
+        } else if (H->load(&r2, sizeof r2) == 0 && r2.magic == PREFS2_MAGIC) {   /* (the first FAVOURITES: the same stars, fewer) */
             skin = (uint8_t)(r2.skin % NSKIN); pulse = (uint8_t)(r2.pulse < PULSE_N ? r2.pulse : 0u);
-            for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = r2.fav[i];
+            for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = i < FAV_OLD2 ? r2.fav[i] : 0u;
         } else if (H->load(&r, sizeof r) == 0 && r.magic == PREFS_MAGIC) { skin = (uint8_t)(r.skin % NSKIN); pulse = (uint8_t)(r.pulse < PULSE_N ? r.pulse : 0u); }
     }
     dirty = 1u;

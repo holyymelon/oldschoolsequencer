@@ -16,7 +16,7 @@ static uint32_t pk_ms;                                  /* (the last turn: tried
 static uint16_t pk_was;                                 /* the item in place when it opened (as listed, not as shown) */
 static void pk_cpy(uint8_t *d, const uint8_t *f, uint32_t n) { while (n--) *d++ = *f++; }   /* (no libc here) */
 static union {                                          /* what was in place, to put back */
-    struct { slot_t s; uint8_t x[4], lock; } m;
+    struct { slot_t s[NSLOT]; uint8_t x[NSLOT][4], lock; } m;   /* (the whole chain: a chain of yours tried changes it all) */
     int32_t v;                                          /* (a knob's value) */
     modl_t l;
     struct {
@@ -85,12 +85,47 @@ static uint32_t pk_synth_at(uint32_t i)                 /* (a synth lane) the it
     return 0;
 }
 static uint32_t pk_u(void);                             /* (the highlighted one, as listed) */
+static uint32_t ck_kind(uint32_t k) { return k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX; }   /* (a chain's kth slot) */
+static uint32_t ck_idx(uint32_t k) { return k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI; }
+static void slot_put(slot_t *s, const slot_t *v)        /* (a slot written whole: nothing while it's written, as slot_type does) */
+{
+    slot_t o = *v;
+    uint8_t ty = o.type;
+    o.type = 0; s->type = 0;
+    *s = o;
+    s->type = ty;
+}
+static void pk_restore_all(void)                        /* (PICK on a module) the track's chain as it was when it opened */
+{
+    uint32_t k;
+    for (k = 0; k < NSLOT; k++) {                       /* (those given back first: the lanes' pool) */
+        slot_t *sl = slot_of(pk_t, ck_kind(k), ck_idx(k));
+        if (sl->type != pk_old.m.s[k].type && !pk_old.m.s[k].type) slot_type(pk_t, ck_kind(k), ck_idx(k), 0);
+    }
+    for (k = 0; k < NSLOT; k++) {
+        slot_t *sl = slot_of(pk_t, ck_kind(k), ck_idx(k));
+        if (sl->type != pk_old.m.s[k].type) slot_type(pk_t, ck_kind(k), ck_idx(k), pk_old.m.s[k].type);
+        if (pk_old.m.s[k].type || sl->type) slot_put(sl, &pk_old.m.s[k]);
+        pk_cpy(TR(pk_t)->xtra[k], pk_old.m.x[k], 4);
+    }
+    if (pk_t < NTRACK) trk_lock[pk_t] = pk_old.m.lock;
+    seq_preview();
+}
+#ifdef RECESS
+#define pk_ny 0u
+#define pk_nc 0u
+#define pk_chain 0u
+#else
+static uint8_t pk_ny, pk_nc, pk_ym[NOWNM], pk_yc[NOWNC], pk_chain;   /* YOURS: your modules of the slot's kind; CHAINS (on the
+                                                         * CHAIN page): yours; a chain tried */
+static void pk_back_chain(void) { pk_restore_all(); pk_chain = 0; }
+#endif
 #include "oss_lists.inc"                                /* (a knob's long list: BREAKS, TUNES, MORSE's words, the moods) */
 static uint32_t u_n(void)                               /* (u_*: the list itself; pk_*: as shown, FAVOURITES and all) */
 {
     if (pk_on == PK_VALUE) return vl_n();
     switch (pk_on) {
-    case PK_MODULE: return npick(pk_kind);
+    case PK_MODULE: return npick(pk_kind) + pk_ny + pk_nc;   /* (then YOURS, then CHAINS) */
     case PK_LFO: return M_NTYPES;
     case PK_STYLE: return NSTYLE;
     default: {
@@ -111,7 +146,12 @@ static const char *u_group(uint32_t i, uint32_t *g0, uint32_t *g1)
     uint32_t n = u_n(), g;
     if (pk_on == PK_VALUE) return vl_group(i, g0, g1);
     switch (pk_on) {
-    case PK_MODULE: return mod_group(pk_kind, i, g0, g1);
+    case PK_MODULE: {
+        uint32_t np = npick(pk_kind);
+        if (i < np) return mod_group(pk_kind, i, g0, g1);
+        if (i < np + pk_ny) { *g0 = np; *g1 = np + pk_ny; return "YOURS"; }
+        *g0 = np + pk_ny; *g1 = n; return "CHAINS";
+    }
     case PK_LFO:
         if (!i) { *g0 = 0; *g1 = 1; return "OFF"; }
         for (g = 6u; g-- > 0u;) if (i >= LFO_GROUP[g].at) { *g0 = LFO_GROUP[g].at; *g1 = g + 1u < 6u ? LFO_GROUP[g + 1u].at : n; return LFO_GROUP[g].name; }
@@ -157,7 +197,15 @@ static void u_name(uint32_t i, char *b)
     b[0] = 0;
     if (pk_on == PK_VALUE) { cat(b, vl_name(i)); return; }
     switch (pk_on) {
-    case PK_MODULE: cat(b, i ? slot_info(pk_kind, mod_at(pk_kind, i))->name : "EMPTY"); break;
+    case PK_MODULE: {
+#ifndef RECESS
+        uint32_t np = npick(pk_kind);
+        if (i >= np + pk_ny) { num(cat(b, "CHAIN "), pk_yc[(i - np - pk_ny) % NOWNC] + 1u, 0); break; }
+        if (i >= np) { num(cat(cat(b, slot_info(pk_kind, own_mod_type(pk_ym[(i - np) % NOWNM]))->name), " "), pk_ym[(i - np) % NOWNM] + 1u, 0); break; }
+#endif
+        cat(b, i ? slot_info(pk_kind, mod_at(pk_kind, i))->name : "EMPTY");
+        break;
+    }
     case PK_LFO: cat(b, MOD_INFO[LFO_ORDER[i % M_NTYPES]].name); break;
 #ifdef RECESS
     case PK_STYLE: cat(b, GEN_STYLE[STYLE_ORDER[i % NSTYLE]]); break;
@@ -216,6 +264,23 @@ static void u_apply(uint32_t i)                         /* in place, now */
     case PK_MODULE: {
         uint32_t ty = mod_at(pk_kind, i);
         int r;
+#ifndef RECESS
+        uint32_t np = npick(pk_kind);
+        if (i >= np) {                                  /* one of yours: a module, or a whole chain */
+            if (pk_chain) pk_back_chain();              /* (a chain tried before: the track's own again first) */
+            pk_tried = 1u;
+            if (i >= np + pk_ny) { r = own_chain_apply(pk_yc[(i - np - pk_ny) % NOWNC], pk_t); pk_chain = 1u; }
+            else r = own_mod_apply(pk_ym[(i - np) % NOWNM], pk_t, pk_kind, pk_idx);
+            if (r == -2) toast("COULD NOT READ IT");
+            else if (r < 0) { cat(num(cat(b, "THE LANES' "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
+            else if (r > 0) toast("ALL TWELVE NOTES: THE TRACK'S KEY IS FREE");
+            seq_preview();
+            page = 0;
+            return;
+        }
+        if (pk_chain) pk_back_chain();
+#endif
+        if (i == pk_was) { pk_restore_all(); page = 0; return; }   /* (back on the one it opened on: as it was, knobs and all) */
         if (ty == slot_of(pk_t, pk_kind, pk_idx)->type) return;
         pk_tried = 1u;
         r = slot_type(pk_t, pk_kind, pk_idx, ty);
@@ -264,10 +329,12 @@ static void u_apply(uint32_t i)                         /* in place, now */
 #ifdef RECESS
 enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_MACH = FB_LFO + 24, FB_STYLE = FB_MACH + 128,
        FB_BRK = FB_STYLE + 8, FB_WORD = FB_BRK + 64, FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_N = FB_SKEY + 8 };
+#define FAV_OLD2 57u                                    /* (OSK2's: as it was before your modules) */
 #else
 enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_SND = FB_LFO + 24, FB_MINE = FB_SND + 80,
        FB_KIT = FB_MINE + 48, FB_STYLE = FB_KIT + 16, FB_BRK = FB_STYLE + 16, FB_TUNE = FB_BRK + 64, FB_WORD = FB_TUNE + 40,
-       FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_N = FB_SKEY + 8 };
+       FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_OWNM = FB_SKEY + 8, FB_OWNC = FB_OWNM + 16, FB_N = FB_OWNC + 8 };
+#define FAV_OLD2 65u                                    /* (OSK2's: as it was before your modules; new ones only after it) */
 _Static_assert(NPRESET_MAX <= 80u && NMINE <= 48u && GS_N <= 16u && NTUNE <= 40u, "FAVOURITES: a list outgrew its room");
 #endif
 _Static_assert(R_NTYPES <= 64 && P_NTYPES <= 48 && F_NTYPES <= 48 && M_NTYPES <= 24 && NBREAK <= 64u && NMORSE <= 40u && NSCALE <= 24u,
@@ -283,6 +350,10 @@ static int32_t u_fav_bit(uint32_t i)                    /* item i's star (-1: no
     switch (pk_on) {
     case PK_MODULE:
         if (!i) return -1;
+#ifndef RECESS
+        if (i >= npick(pk_kind) + pk_ny) { v = pk_yc[(i - npick(pk_kind) - pk_ny) % NOWNC]; return FB_OWNC + (int32_t)v; }
+        if (i >= npick(pk_kind)) { v = pk_ym[(i - npick(pk_kind)) % NOWNM]; return FB_OWNM + (int32_t)v; }
+#endif
         v = mod_at(pk_kind, i); b = (int32_t)(pk_kind == KIND_RH ? FB_RH : pk_kind == KIND_PI ? FB_PI : FB_FX) + (int32_t)v;
         lim = pk_kind == KIND_RH ? 64u : 48u;
         break;
@@ -373,8 +444,16 @@ static int pk_open(uint32_t what)                       /* 1: open */
         uint32_t kind, idx;
         chosen(&kind, &idx);
         pk_kind = (uint8_t)kind; pk_idx = (uint8_t)idx; pk_t = (uint8_t)ed();
-        pk_old.m.s = *slot_of(pk_t, kind, idx);
-        pk_cpy(pk_old.m.x, TR(pk_t)->xtra[slot_index(kind, idx)], 4);
+        {
+            uint32_t k;
+            for (k = 0; k < NSLOT; k++) { pk_old.m.s[k] = *slot_of(pk_t, ck_kind(k), ck_idx(k)); pk_cpy(pk_old.m.x[k], TR(pk_t)->xtra[k], 4); }
+#ifndef RECESS
+            pk_chain = 0;
+            for (k = pk_ny = 0; k < NOWNM; k++) if (own_mod_kind(k) == kind + 1u) pk_ym[pk_ny++] = (uint8_t)k;
+            pk_nc = 0;
+            if (sec == S_CHAIN) for (k = 0; k < NOWNC; k++) if (own_chain_used(k)) pk_yc[pk_nc++] = (uint8_t)k;
+#endif
+        }
         pk_old.m.lock = pk_t < NTRACK ? trk_lock[pk_t] : 0u;
     }
     if (what == PK_LFO) { pk_t = (uint8_t)(mod_sel % NMOD); pk_old.l = mods[pk_t]; }
@@ -399,24 +478,21 @@ static int pk_open(uint32_t what)                       /* 1: open */
     return 1;
 }
 static void pk_go(uint32_t i);
-static void slot_put(slot_t *s, const slot_t *v)        /* (a slot written whole: nothing while it's written, as slot_type does) */
-{
-    slot_t o = *v;
-    uint8_t ty = o.type;
-    o.type = 0; s->type = 0;
-    *s = o;
-    s->type = ty;
-}
 static void pk_keep(void)                               /* kept: closed; a module's visit, one undo (SEL + OCT+: as before it) */
 {
     if (pk_pend) pk_go(pk_at);                          /* (kept before it rested: the highlighted one) */
     if (pk_on == PK_MODULE && pk_tried) {
-        slot_t *s = slot_of(pk_t, pk_kind, pk_idx), now = *s;
-        uint8_t *x = TR(pk_t)->xtra[slot_index(pk_kind, pk_idx)], nx[4];
-        pk_cpy(nx, x, 4);
-        slot_put(s, &pk_old.m.s); pk_cpy(x, pk_old.m.x, 4);   /* (the track as it was, kept for the undo, then the new one again) */
-        seq_keep(pk_t);
-        slot_put(s, &now); pk_cpy(x, nx, 4);
+        uint32_t k, pass;
+        for (pass = 0; pass < 2u; pass++) {             /* (swapped: the track as it was, kept for the undo; swapped back) */
+            for (k = 0; k < NSLOT; k++) {
+                slot_t *sl = slot_of(pk_t, ck_kind(k), ck_idx(k)), now = *sl;
+                uint8_t *x = TR(pk_t)->xtra[k], nx[4];
+                pk_cpy(nx, x, 4);
+                slot_put(sl, &pk_old.m.s[k]); pk_cpy(x, pk_old.m.x[k], 4);
+                pk_old.m.s[k] = now; pk_cpy(pk_old.m.x[k], nx, 4);
+            }
+            if (!pass) seq_keep(pk_t);
+        }
     }
     pk_on = 0; dirty = 1u;
 }
@@ -428,13 +504,13 @@ static void pk_back(void)                               /* not kept: what was in
     if (pk_tried && pk_on == PK_VALUE) { vl_set(pk_old.v); cat(cat(b, vl_name(vl_pos((uint32_t)pk_old.v))), " AS IT WAS"); }
     else if (pk_tried) switch (pk_on) {
     case PK_MODULE: {
-        slot_t *s = slot_of(pk_t, pk_kind, pk_idx);
-        if (s->type != pk_old.m.s.type) slot_type(pk_t, pk_kind, pk_idx, pk_old.m.s.type);   /* (the lanes' pool given back, or taken) */
-        slot_put(s, &pk_old.m.s);
-        pk_cpy(TR(pk_t)->xtra[slot_index(pk_kind, pk_idx)], pk_old.m.x, 4);
-        if (pk_t < NTRACK) trk_lock[pk_t] = pk_old.m.lock;
-        seq_preview();
-        cat(cat(b, pk_old.m.s.type ? slot_info(pk_kind, pk_old.m.s.type)->name : "EMPTY"), " AS IT WAS");
+        const slot_t *o = &pk_old.m.s[slot_index(pk_kind, pk_idx)];
+        pk_restore_all();
+        if (pk_chain) cat(b, "THE CHAIN AS IT WAS");
+        else cat(cat(b, o->type ? slot_info(pk_kind, o->type)->name : "EMPTY"), " AS IT WAS");
+#ifndef RECESS
+        pk_chain = 0;
+#endif
         break;
     }
     case PK_LFO:
@@ -602,7 +678,14 @@ static const char *pk_words(char *b)                    /* what's in place, in w
 {
     if (pk_on == PK_VALUE) return vl_words(pk_u(), b);
     switch (pk_on) {
-    case PK_MODULE: return pk_u() ? slot_info(pk_kind, mod_at(pk_kind, pk_u()))->about : "NOTHING IN THIS SLOT: IT PASSES THE NOTES ON AS THEY ARE.";
+    case PK_MODULE: {
+#ifndef RECESS
+        uint32_t np = npick(pk_kind), u = pk_u();
+        if (u >= np + pk_ny) { cat(chain_line(pk_yc[(u - np - pk_ny) % NOWNC], cat(b, "YOUR CHAIN, THE WHOLE TRACK'S MODULES: ")), "."); return b; }
+        if (u >= np) { cat(cat(b, "YOURS, ITS KNOBS AS KEPT. "), slot_info(pk_kind, own_mod_type(pk_ym[(u - np) % NOWNM]))->about); return b; }
+#endif
+        return pk_u() ? slot_info(pk_kind, mod_at(pk_kind, pk_u()))->about : "NOTHING IN THIS SLOT: IT PASSES THE NOTES ON AS THEY ARE.";
+    }
     case PK_LFO: return MOD_INFO[LFO_ORDER[pk_u() % M_NTYPES]].about;
     case PK_STYLE:
 #ifdef RECESS

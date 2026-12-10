@@ -3244,7 +3244,7 @@ static void skin_test(void)
     {
         struct { uint32_t magic; uint8_t skin, pulse, spare[10]; } r;   /* (its start; PICK's FAVOURITES after) */
         memcpy(&r, rec_buf, sizeof r);
-        CHECK(rec_n > sizeof r && rec_n <= 240u && !memcmp(rec_buf, "OSK2", 4) && r.skin == 8 && r.pulse == PULSE_HARD,
+        CHECK(rec_n > sizeof r && rec_n <= 240u && !memcmp(rec_buf, "OSK3", 4) && r.skin == 8 && r.pulse == PULSE_HARD,
               "kept in the module's settings record (%u %u)", r.skin, r.pulse);
         r.skin = 5; r.pulse = PULSE_SOFT;
         memcpy(rec_buf, &r, sizeof r);
@@ -4506,7 +4506,7 @@ static void qol_test(void)
         enc(HB_ENC_PRESETS, 1);
         CHECK(ui_pick() == at + 1u, "the list, on EUCLID");
         btn(HB_BTN_SAVE);
-        CHECK(ui_pick() == at + 2u && rec_n > 16u && !memcmp(rec_buf, "OSK2", 4), "SAVE: EUCLID a favourite, FAVOURITES after EMPTY, still on it in its own group; kept on the FM-1");
+        CHECK(ui_pick() == at + 2u && rec_n > 16u && !memcmp(rec_buf, "OSK3", 4), "SAVE: EUCLID a favourite, FAVOURITES after EMPTY, still on it in its own group; kept on the FM-1");
         tap(BK[0]);
         CHECK(ui_pick() == 2u && tracks[7].rh[0].type == R_EUCLID, "black key 1: FAVOURITES, EUCLID");
         run_ms(300, 0); turn(HB_ENC_PRESETS, 1);
@@ -4539,6 +4539,64 @@ static void qol_test(void)
         CHECK(ui_pick() == 4u, "SAVE: no longer");
         btn(HB_BTN_EDIT);
         CHECK(!ui_pick(), "EDIT: closed");
+        home();
+    }
+
+    /* your own modules and chains: SAVE held on a module's page, a slot, SAVE; YOURS last in its kind's list; SAVE held on
+     * the CHAIN page: the whole chain, CHAINS last in that page's list; tried live, EDIT keeps, HOME puts the track's back;
+     * a set's save keeps them */
+    {
+        uint32_t w;
+        t8(R_EUCLID, P_STEPS, F_CHANCE);
+        tracks[7].rh[0].p[0] = 7;
+        choose(7); btn(HB_BTN_EDIT); tap(BK[0]); btn(HB_BTN_EDIT);
+        w = ui_where();
+        down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+        CHECK(w >> 8 == 2u && (ui_where() & 0x10000u), "SAVE held on EUCLID's page: your module slots (%05X)", ui_where());
+        shot("edit-save-module");
+        btn(HB_BTN_SAVE);
+        CHECK(!(ui_where() & 0x10000u) && own_mod_kind(0) == KIND_RH + 1u && own_mod_type(0) == R_EUCLID, "SAVE: EUCLID 1, yours");
+        tracks[7].rh[0].p[0] = 3;
+        enc(HB_ENC_PRESETS, 1);
+        tap(BK[7]);
+        CHECK(ui_pick() == npick(KIND_RH) + 1u && tracks[7].rh[0].type == R_EUCLID && tracks[7].rh[0].p[0] == 7,
+              "the list: black key 8, YOURS, EUCLID 1 tried, its 7 pulses (%u %u)", ui_pick(), tracks[7].rh[0].p[0]);
+        shot("pick-yours");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && tracks[7].rh[0].p[0] == 3, "HOME: the track's EUCLID back, 3 pulses");
+        enc(HB_ENC_PRESETS, 1); tap(BK[7]); btn(HB_BTN_EDIT);
+        CHECK(tracks[7].rh[0].p[0] == 7, "EDIT: yours kept");
+        enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); run_ms(200, 0); enc(HB_ENC_PRESETS, -1); run_ms(200, 0);
+        CHECK(tracks[7].rh[0].type == R_EUCLID && tracks[7].rh[0].p[0] == 7, "away and back to EUCLID in the list: as it was, knobs and all");
+        btn(HB_BTN_HOME);
+
+        home(); choose(7); btn(HB_BTN_EDIT);
+        down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+        CHECK(ui_where() == (7u << 8 | 0x10000u), "SAVE held on the CHAIN: your chain slots (%05X)", ui_where());
+        shot("chain-save");
+        btn(HB_BTN_SAVE);
+        CHECK(own_chain_used(0) && own_chain_type(0, 0) == R_EUCLID && own_chain_type(0, NRH) == P_STEPS && own_chain_type(0, NRH + NPI) == F_CHANCE,
+              "SAVE: the chain kept, EUCLID, STEPS, CHANCE");
+        seq_save(); mine_scan();
+        CHECK(own_mod_kind(0) == KIND_RH + 1u && own_chain_used(0), "a set's save keeps them; read back at the start");
+        slot_type(7, KIND_RH, 0, R_SNAKE); slot_type(7, KIND_FX, 0, 0);
+        enc(HB_ENC_PRESETS, 1);
+        tap(BK[8]);
+        CHECK(tracks[7].rh[0].type == R_EUCLID && tracks[7].rh[0].p[0] == 7 && tracks[7].fx[0].type == F_CHANCE,
+              "black key 9: CHAINS, chain 1 tried, the whole track's (%u %u)", tracks[7].rh[0].type, tracks[7].fx[0].type);
+        shot("pick-chains");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && tracks[7].rh[0].type == R_SNAKE && tracks[7].fx[0].type == 0, "HOME: the track's own chain back");
+        enc(HB_ENC_PRESETS, 1); tap(BK[8]); btn(HB_BTN_EDIT);
+        CHECK(tracks[7].rh[0].type == R_EUCLID && tracks[7].fx[0].type == F_CHANCE, "EDIT: the chain kept");
+        down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(tracks[7].rh[0].type == R_SNAKE && tracks[7].fx[0].type == 0, "SEL + OCT+: as before it");
+        down(HB_BTN_SAVE); run_ms(800, 0); up(HB_BTN_SAVE);
+        enc(HB_ENC_PRESETS, -1);                        /* (it opens on the first empty: back to chain 1) */
+        down(HB_BTN_SEL); btn(HB_BTN_SAVE); up(HB_BTN_SEL);
+        btn(HB_BTN_HOME);
+        CHECK(!own_chain_used(0) && !(ui_where() & 0x10000u), "chain 1: SEL + SAVE on it, emptied; HOME: out of the slots");
+        CHECK(own_mod_save(0, 0, 0, 0) == 0 && !own_mod_kind(0), "(your module emptied too)");
         home();
     }
 

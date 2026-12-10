@@ -294,6 +294,18 @@ typedef struct {
     uint8_t bits[16];                                   /* rhythm: random bits / FLIP mask (LIFE: its 8 x 16 grid) */
     uint8_t notes[MAXSTEP];                             /* pitch: random notes / FLIP overrides (REST: none) */
 } slot_t;
+#ifndef RECESS
+#define NOWNM 16u                                       /* your own modules (OLDSCHOOL): 2 kept in each track's bank */
+#define NOWNC 8u                                        /* your own chains: 1 in each */
+uint32_t own_mod_kind(uint32_t s);                      /* its kind + 1 (0: empty) */
+uint32_t own_mod_type(uint32_t s);
+int own_mod_apply(uint32_t s, uint32_t t, uint32_t kind, uint32_t idx);   /* into t's slot (-2 unreadable; else slot_type's) */
+int own_mod_save(uint32_t s, uint32_t kind, const slot_t *sl, const uint8_t *x);   /* sl 0: emptied */
+uint32_t own_chain_used(uint32_t c);
+uint32_t own_chain_type(uint32_t c, uint32_t k);        /* its kth slot's module (a track's order: rhythm, pitch, FX) */
+int own_chain_apply(uint32_t c, uint32_t t);            /* onto t (-2 unreadable, -1 lanes' modules ran out, 1 KEY freed) */
+int own_chain_save(uint32_t c, uint32_t t);             /* track or lane t's chain; t NSEQ: emptied */
+#endif
 
 /* a track, and a drum lane: what both have, in this order (a lane is a track without its slots: its modules are the
  * kit's, from a shared pool) */

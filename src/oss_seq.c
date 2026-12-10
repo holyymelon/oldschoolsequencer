@@ -1775,12 +1775,31 @@ typedef struct { track_t tr; kitpart_t kp; mine_t mine; } bank9_t;
 /* MORPH's OTHERs: each slot's (when it was saved), and the track's own */
 typedef struct { uint8_t ohow[MPER], osnd[MPER][NS], thow, tsnd[NS]; } morph_t;
 typedef struct { track_t tr; kitpart_t kp; mine_t mine; morph_t mo; } bank10_t;
+/* your own modules and chains (OLDSCHOOL): 2 modules and a chain kept after each track, like your sounds (a set's save
+ * keeps them) */
+#ifdef RECESS                                           /* (RECESS: its banks are its sets'; none here) */
+typedef bank10_t bank11_t;
+#define HAS_MINE(n) ((n) == (int)sizeof(bank9_t) || (n) == (int)sizeof(bank10_t))
+#define HAS_MORPH(n) ((n) == (int)sizeof(bank10_t))
+#define OWN_BLANK() ((void)0)
+#else
+#define OPER (NOWNM / 8u)
+#define OWN_USED 0x5Au
+typedef struct { uint8_t used, kind, x[4]; slot_t s; } ownm_t;   /* a module: its kind, its FEEL (xtra), the slot */
+typedef struct { uint8_t used, x[NSLOT][4]; slot_t s[NSLOT]; } ownc_t;   /* a chain: every slot, as a track's */
+typedef struct { ownm_t m[OPER]; ownc_t c; } own_t;
+typedef struct { track_t tr; kitpart_t kp; mine_t mine; morph_t mo; own_t own; } bank11_t;
+#define HAS_MINE(n) ((n) == (int)sizeof(bank9_t) || (n) == (int)sizeof(bank10_t) || (n) == (int)sizeof(bank11_t))
+#define HAS_MORPH(n) ((n) == (int)sizeof(bank10_t) || (n) == (int)sizeof(bank11_t))
+#define HAS_OWN(n) ((n) == (int)sizeof(bank11_t))
+#define OWN_BLANK() do { uint32_t q_; for (q_ = 0; q_ < OPER; q_++) tb.m11.own.m[q_].used = 0; tb.m11.own.c.used = 0; } while (0)
+#endif
 uint8_t other_snd[NTRACK][NS], other_how[NTRACK];
 typedef char other_sized[sizeof other_snd == NTRACK * NS ? 1 : -1];
 /* one scratch for what saving, loading and the undo need, as they never run at once (main loop): the head, a
  * track's bank and a track as read; or the undo's two */
 static union {
-    struct { head_t h; union { bank8_t n; bank9_t m9; bank10_t m10; track7_t n7; } tb; track_t tbuf; } io;
+    struct { head_t h; union { bank8_t n; bank9_t m9; bank10_t m10; bank11_t m11; track7_t n7; } tb; track_t tbuf; } io;
     struct { keep_t tmp; track_t put; } un;
 } scr;
 #define head (scr.io)
@@ -1794,7 +1813,7 @@ static modl_t lmods[NMOD];
 static route_t lroutes[NROUTE];
 static struct oss_set lset;
 #ifndef RECESS                                          /* (RECESS keeps its sets its own way: recess/rcs_pat.c) */
-typedef char track_sizes_differ[sizeof(track7_t) == sizeof(track_t) && sizeof(bank10_t) <= HB_BANK_MAX ? 1 : -1];
+typedef char track_sizes_differ[sizeof(track7_t) == sizeof(track_t) && sizeof(bank11_t) <= HB_BANK_MAX ? 1 : -1];
 #endif
 
 static void copy(void *d, const void *s, uint32_t n)
@@ -1840,8 +1859,11 @@ int seq_save(void)
     for (t = 0; t < NTRACK; t++) {
         kitpart_t *kp = &tb.n.kp;
         n = H->bank_load_n(t + 1u, &tb, sizeof tb);     /* (your own sounds there: kept) */
-        if (n != (int)sizeof(bank9_t) && n != (int)sizeof(bank10_t)) for (i = 0; i < MPER; i++) tb.m9.mine.used[i] = 0;
-        if (n != (int)sizeof(bank10_t)) for (i = 0; i < MPER; i++) tb.m10.mo.ohow[i] = 0;
+        if (!HAS_MINE(n)) for (i = 0; i < MPER; i++) tb.m9.mine.used[i] = 0;
+        if (!HAS_MORPH(n)) for (i = 0; i < MPER; i++) tb.m10.mo.ohow[i] = 0;
+#ifndef RECESS
+        if (!HAS_OWN(n)) OWN_BLANK();
+#endif
         tb.m10.mo.thow = other_how[t];
         copy(tb.m10.mo.tsnd, other_snd[t], NS);
         copy(&tb.n.tr, &tracks[t], sizeof(track_t));
@@ -1856,7 +1878,7 @@ int seq_save(void)
             copy(kp->ssnd[sc], kscenes[sc].snd[t], KSND);
             for (k = 0; k < KPER; k++) copy(kp->sp[sc][k], kscenes[sc].p[t * KPER + k], 8);
         }
-        if (H->bank_save_n(t + 1u, &tb.m10, sizeof tb.m10) < 0) return -1;
+        if (H->bank_save_n(t + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
     }
     return 0;
 }
@@ -1890,7 +1912,7 @@ static int load_track(uint32_t t, uint32_t ver)         /* into tbuf, whole (an 
     uint8_t *x = &tbuf.xtra[0][0];
     tb_n = n;
     if (ver >= 8) {
-        if ((n != (int)sizeof(bank8_t) && n != (int)sizeof(bank9_t) && n != (int)sizeof(bank10_t)) || !kit_ok(&tb.n.kp)) return 0;
+        if ((n != (int)sizeof(bank8_t) && !HAS_MINE(n)) || !kit_ok(&tb.n.kp)) return 0;
         copy(&tbuf, &tb.n.tr, sizeof tbuf);
         return track_ok(&tbuf);
     }
@@ -2022,7 +2044,7 @@ int seq_load(void)
         copy(&tracks[t], &tbuf, sizeof tbuf);
         if (conv) env_convert(tracks[t].snd);
         other_how[t] = OH_NONE;                         /* MORPH's OTHER, if it was saved with one */
-        if (ver >= 8 && tb_n == (int)sizeof(bank10_t) && tb.m10.mo.thow < 4u && sound_ok(tb.m10.mo.tsnd)) {
+        if (ver >= 8 && HAS_MORPH(tb_n) && tb.m10.mo.thow < 4u && sound_ok(tb.m10.mo.tsnd)) {
             copy(other_snd[t], tb.m10.mo.tsnd, NS);
             other_how[t] = tb.m10.mo.thow;
         }
@@ -2081,6 +2103,9 @@ static int sound_ok(const uint8_t *snd)
     for (i = 0; i < NS; i++) if (snd[i] > 127u) return 0;
     return snd[S_ENGINE] < E_N;
 }
+#ifndef RECESS
+static void own_read(uint32_t b, int n);
+#endif
 void mine_scan(void)
 {
     uint32_t b, k;
@@ -2088,7 +2113,10 @@ void mine_scan(void)
     if (!HB_HOST_HAS(H, bank_load_n)) return;
     for (b = 0; b < NTRACK; b++) {
         int n = H->bank_load_n(b + 1u, &tb, sizeof tb);
-        if (n != (int)sizeof(bank9_t) && n != (int)sizeof(bank10_t)) continue;
+        if (!HAS_MINE(n)) continue;
+#ifndef RECESS
+        own_read(b, n);
+#endif
         for (k = 0; k < MPER; k++) {
             mine_on[b * MPER + k] = tb.m9.mine.used[k] == MINE_USED && sound_ok(tb.m9.mine.snd[k]);
             mine_en[b * MPER + k] = tb.m9.mine.snd[k][S_ENGINE];
@@ -2105,7 +2133,7 @@ int mine_other(uint32_t s, uint8_t *snd, uint8_t *how)  /* (after mine_load, the
     int n;
     if (s >= NMINE || !mine_on[s]) return -1;
     n = H->bank_load_n(s / MPER + 1u, &tb, sizeof tb);
-    if (n != (int)sizeof(bank10_t) || !tb.m10.mo.ohow[s % MPER] || tb.m10.mo.ohow[s % MPER] > 3u || !sound_ok(tb.m10.mo.osnd[s % MPER])) return -1;
+    if (!HAS_MORPH(n) || !tb.m10.mo.ohow[s % MPER] || tb.m10.mo.ohow[s % MPER] > 3u || !sound_ok(tb.m10.mo.osnd[s % MPER])) return -1;
     for (i = 0; i < NS; i++) snd[i] = tb.m10.mo.osnd[s % MPER][i];
     *how = tb.m10.mo.ohow[s % MPER];
     return 0;
@@ -2116,7 +2144,7 @@ int mine_load(uint32_t s, uint8_t *snd)
     int n;
     if (s >= NMINE || !mine_on[s]) return -1;
     n = H->bank_load_n(s / MPER + 1u, &tb, sizeof tb);
-    if (n != (int)sizeof(bank9_t) && n != (int)sizeof(bank10_t)) return -1;
+    if (!HAS_MINE(n)) return -1;
     if (tb.m9.mine.used[s % MPER] != MINE_USED || !sound_ok(tb.m9.mine.snd[s % MPER])) return -1;
     for (i = 0; i < NS; i++) snd[i] = tb.m9.mine.snd[s % MPER][i];
 #ifndef RECESS
@@ -2125,17 +2153,20 @@ int mine_load(uint32_t s, uint8_t *snd)
     snd[S_PRESET] = (uint8_t)(64u + s);
     return 0;
 }
-static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from, const uint8_t *oth, uint32_t how)   /* snd 0: emptied */
-{                                                       /* (the sound stalls ~100 ms) */
-    uint32_t b = s / MPER, i, k;
+static int bank_ready(uint32_t b)                       /* track b's bank into tb, ready to change and keep whole (-1: none) */
+{
+    uint32_t i, k;
     int n;
-    if (s >= NMINE || !HB_HOST_HAS(H, bank_save_n)) return -1;
+    if (b >= NTRACK || !HB_HOST_HAS(H, bank_save_n)) return -1;
     n = H->bank_load_n(b + 1u, &tb, sizeof tb);
-    if (n != (int)sizeof(bank10_t)) {                   /* (from before: no OTHERs there) */
+#ifndef RECESS
+    if (!HAS_OWN(n)) OWN_BLANK();                       /* (from before: none) */
+#endif
+    if (!HAS_MORPH(n)) {                                /* (from before: no OTHERs there) */
         for (k = 0; k < MPER; k++) tb.m10.mo.ohow[k] = 0;
         tb.m10.mo.thow = 0;
     }
-    if (n != (int)sizeof(bank9_t) && n != (int)sizeof(bank10_t)) {   /* (none yet, or from before: the slots empty; no set
+    if (!HAS_MINE(n)) {                                 /* (none yet, or from before: the slots empty; no set
                                                          *  yet: this track's own goes with them, as a save would put it) */
         for (k = 0; k < MPER; k++) tb.m9.mine.used[k] = 0;
         if (n != (int)sizeof(bank8_t)) {
@@ -2150,13 +2181,19 @@ static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from, const uint8_t
             }
         }
     }
+    return 0;
+}
+static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from, const uint8_t *oth, uint32_t how)   /* snd 0: emptied */
+{                                                       /* (the sound stalls ~100 ms) */
+    uint32_t b = s / MPER, i, k;
+    if (s >= NMINE || bank_ready(b) < 0) return -1;
     k = s % MPER;
     if (snd) { for (i = 0; i < NS; i++) tb.m9.mine.snd[k][i] = snd[i] > 127u ? 127u : snd[i]; tb.m9.mine.used[k] = MINE_USED; }
     else tb.m9.mine.used[k] = 0;
     tb.m9.mine.from[k] = (uint8_t)from;
     tb.m10.mo.ohow[k] = (uint8_t)(snd && oth && how && how < 4u && oth[S_ENGINE] == snd[S_ENGINE] ? how : 0u);
     if (tb.m10.mo.ohow[k]) for (i = 0; i < NS; i++) tb.m10.mo.osnd[k][i] = oth[i] > 127u ? 127u : oth[i];
-    if (H->bank_save_n(b + 1u, &tb.m10, sizeof tb.m10) < 0) return -1;
+    if (H->bank_save_n(b + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
     mine_on[s] = snd != 0; mine_of[s] = (uint8_t)from; mine_en[s] = snd ? snd[S_ENGINE] : 0u;
     return 0;
 }
@@ -2166,6 +2203,108 @@ int mine_save(uint32_t s, const uint8_t *snd, const uint8_t *oth, uint32_t how)
     return sound_ok(snd) ? mine_put(s, snd, from, oth, how) : -1;
 }
 int mine_clear(uint32_t s) { return mine_put(s, 0, 0, 0, 0); }
+
+/* ---- your own modules (16) and chains (8): OLDSCHOOL's (RECESS's banks are its sets') ---- */
+#ifndef RECESS
+static uint8_t ownm_kind[NOWNM], ownm_type[NOWNM], ownc_on[NOWNC], ownc_type[NOWNC][NSLOT];   /* (kind + 1: 0 empty) */
+static int own_slot_ok(uint32_t kind, const slot_t *sl)
+{
+    return sl->type && sl->type < (kind == KIND_RH ? (uint32_t)R_NTYPES : kind == KIND_PI ? (uint32_t)P_NTYPES : (uint32_t)F_NTYPES);
+}
+static uint32_t own_kind_at(uint32_t k) { return k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX; }   /* (a chain's kth slot) */
+static uint32_t own_idx_at(uint32_t k) { return k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI; }
+static void own_read(uint32_t b, int n)                 /* (mine_scan) bank b's, from tb */
+{
+    uint32_t k, j;
+    for (k = 0; k < OPER; k++) { ownm_kind[b * OPER + k] = 0; ownm_type[b * OPER + k] = 0; }
+    ownc_on[b] = 0;
+    if (!HAS_OWN(n)) return;
+    for (k = 0; k < OPER; k++) {
+        const ownm_t *m = &tb.m11.own.m[k];
+        if (m->used == OWN_USED && m->kind < 3u && own_slot_ok(m->kind, &m->s)) { ownm_kind[b * OPER + k] = (uint8_t)(m->kind + 1u); ownm_type[b * OPER + k] = m->s.type; }
+    }
+    if (tb.m11.own.c.used == OWN_USED) {
+        ownc_on[b] = 1u;
+        for (j = 0; j < NSLOT; j++) {
+            const slot_t *sl = &tb.m11.own.c.s[j];
+            ownc_type[b][j] = own_slot_ok(own_kind_at(j), sl) ? sl->type : 0u;
+        }
+    }
+}
+uint32_t own_mod_kind(uint32_t s) { return s < NOWNM ? ownm_kind[s] : 0u; }
+uint32_t own_mod_type(uint32_t s) { return s < NOWNM ? ownm_type[s] : 0u; }
+uint32_t own_chain_used(uint32_t c) { return c < NOWNC ? ownc_on[c] : 0u; }
+uint32_t own_chain_type(uint32_t c, uint32_t k) { return c < NOWNC && k < NSLOT ? ownc_type[c][k] : 0u; }
+static void slot_write(slot_t *d, const slot_t *v)      /* (a slot written whole: nothing while it's written) */
+{
+    d->type = 0;
+    copy(&d->p[0], &v->p[0], sizeof(slot_t) - 1u);      /* (all bytes: type first, then the rest) */
+    d->type = v->type;
+}
+int own_mod_apply(uint32_t s, uint32_t t, uint32_t kind, uint32_t idx)   /* your module s into t's slot: -2 unreadable;
+                                                         * else as slot_type (-1: the lanes' modules all in use) */
+{
+    int n, r;
+    const ownm_t *m;
+    if (s >= NOWNM || ownm_kind[s] != kind + 1u) return -2;
+    n = H->bank_load_n(s / OPER + 1u, &tb, sizeof tb);
+    m = &tb.m11.own.m[s % OPER];
+    if (!HAS_OWN(n) || m->used != OWN_USED || m->kind != kind || !own_slot_ok(kind, &m->s)) return -2;
+    r = slot_type(t, kind, idx, m->s.type);
+    if (r < 0) return r;
+    slot_write(slot_of(t, kind, idx), &m->s);
+    copy(TR(t)->xtra[slot_index(kind, idx)], m->x, 4);
+    return r;
+}
+int own_mod_save(uint32_t s, uint32_t kind, const slot_t *sl, const uint8_t *x)   /* sl 0: emptied */
+{
+    ownm_t *m;
+    if (s >= NOWNM || (sl && !own_slot_ok(kind, sl)) || bank_ready(s / OPER) < 0) return -1;
+    m = &tb.m11.own.m[s % OPER];
+    if (sl) { m->used = OWN_USED; m->kind = (uint8_t)kind; copy(&m->s, sl, sizeof(slot_t)); copy(m->x, x, 4); }
+    else m->used = 0;
+    if (H->bank_save_n(s / OPER + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
+    ownm_kind[s] = (uint8_t)(sl ? kind + 1u : 0u); ownm_type[s] = sl ? sl->type : 0u;
+    return 0;
+}
+int own_chain_apply(uint32_t c, uint32_t t)             /* your chain c onto t: -2 unreadable; -1 the lanes' modules ran out
+                                                         * partway; 1 TWELVE freed the key; else 0 */
+{
+    int n, r = 0, q;
+    uint32_t k;
+    if (c >= NOWNC || !ownc_on[c]) return -2;
+    n = H->bank_load_n(c + 1u, &tb, sizeof tb);
+    if (!HAS_OWN(n) || tb.m11.own.c.used != OWN_USED) return -2;
+    for (k = 0; k < NSLOT; k++) slot_type(t, own_kind_at(k), own_idx_at(k), 0);   /* (all given back first) */
+    for (k = 0; k < NSLOT; k++) {
+        const slot_t *sl = &tb.m11.own.c.s[k];
+        copy(TR(t)->xtra[k], tb.m11.own.c.x[k], 4);
+        if (!sl->type || !own_slot_ok(own_kind_at(k), sl)) continue;
+        q = slot_type(t, own_kind_at(k), own_idx_at(k), sl->type);
+        if (q < 0) { r = -1; continue; }
+        if (q > 0 && r == 0) r = 1;
+        slot_write(slot_of(t, own_kind_at(k), own_idx_at(k)), sl);
+    }
+    return r;
+}
+int own_chain_save(uint32_t c, uint32_t t)              /* track (or lane) t's chain as your chain c; t NSEQ: emptied */
+{
+    uint32_t k;
+    if (c >= NOWNC || bank_ready(c) < 0) return -1;
+    if (t < NSEQ) {
+        tb.m11.own.c.used = OWN_USED;
+        for (k = 0; k < NSLOT; k++) {
+            const slot_t *sl = slot_of(t, own_kind_at(k), own_idx_at(k));
+            copy(&tb.m11.own.c.s[k], sl, sizeof(slot_t));
+            copy(tb.m11.own.c.x[k], TR(t)->xtra[k], 4);
+            ownc_type[c][k] = sl->type;
+        }
+    } else tb.m11.own.c.used = 0;
+    if (H->bank_save_n(c + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
+    ownc_on[c] = t < NSEQ;
+    return 0;
+}
+#endif
 
 /* ---- the first set: something playing from the start ---- */
 static void write_notes(uint32_t t, const uint8_t *notes, uint32_t n)
