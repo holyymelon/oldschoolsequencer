@@ -1456,6 +1456,59 @@ int main(int argc, char **argv)
         btn(HB_BTN_HOME);
     }
 
+    {   /* PICK: a lane's sounds, drum machine by drum machine; the LFO types; the modules; the 5 styles (chosen, SEL builds) */
+        static uint8_t nw[NLANE][MAXSTEP];
+        uint32_t g, w, l2, k, sum0, sum1;
+        enc(HB_ENC_ALGORITHM, -20);                     /* lane 1 */
+        btn(HB_BTN_ENV);
+        mach_preset(lanes[0].snd, mach_preset_at(0)); drum_ctx(lanes[0].snd[D_DRUM]);
+        enc(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 2u && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(1u), "ENV: PRESETS, the sounds by drum machine: the next in place");
+        for (g = 0; g < mach_npresets() && mach_preset_machine(mach_preset_at(g)) == mach_preset_machine(mach_preset_at(0)); g++) {}
+        tap(BK[1]);
+        CHECK(g < mach_npresets() && mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(g), "black key 2: the second machine's first (%s)", mach_preset_machine(mach_preset_at(g)));
+        tap(WK[1]);
+        CHECK(mach_preset_of(lanes[0].snd[S_PRESET]) == mach_preset_at(g + 1u), "white key 2: its second");
+        M.draw(1); shot("pick-sound");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick() && ui_where() >> 8 == 5u, "EDIT: done, still ENV");
+
+        btn(HB_BTN_HOME); btn(HB_BTN_LFO); btn(HB_BTN_LFO); tap(BK[7]);
+        mods[7].type = M_OFF;
+        enc(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 2u && mods[7].type == M_LFO, "LFO: OFF first, then LFO (%u)", mods[7].type);
+        tap(BK[4]);
+        CHECK(mods[7].type == M_BREATH, "black key 5: ALIVE, BREATH (%u)", mods[7].type);
+        M.draw(1); shot("pick-lfo");
+        btn(HB_BTN_EDIT);
+        mod_type(7, M_OFF);
+
+        btn(HB_BTN_HOME); btn(HB_BTN_EDIT);
+        w = ui_where();
+        for (k = 0, sum0 = 0; k < 3u; k++) sum0 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
+        enc(HB_ENC_PRESETS, 1);
+        for (k = 0, sum1 = 0; k < 3u; k++) sum1 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
+        CHECK(ui_pick() != 0u && sum1 != sum0, "EDIT: PRESETS, the modules' list, the next in place");
+        M.draw(1); shot("pick-module");
+        bdown(HB_BTN_SEL); btn(HB_BTN_OCT_UP); bup(HB_BTN_SEL);
+        for (k = 0, sum1 = 0; k < 3u; k++) sum1 += slot_of(LN(0), KIND_RH, k)->type + slot_of(LN(0), KIND_PI, k)->type * 64u + slot_of(LN(0), KIND_FX, k)->type * 4096u;
+        CHECK(!ui_pick() && sum1 == sum0 && ui_where() == w, "SEL + OCT+: closed, and as it was");
+
+        btn(HB_BTN_HOME); while (ui_where() != (0u << 8 | 5u)) btn(HB_BTN_HOME);
+        for (l2 = 0; l2 < NLANE; l2++) memcpy(nw[l2], lanes[l2].note, MAXSTEP);
+        GEN_ST = 0;
+        enc(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 2u && GEN_ST == 1u, "GENERATE: PRESETS chooses the next style (%u)", GEN_ST);
+        tap(WK[4]);
+        CHECK(GEN_ST == 4u, "white key 5: DUB TECHNO");
+        M.draw(1); shot("pick-style");
+        btn(HB_BTN_HOME);
+        for (l2 = 0, k = 0; l2 < NLANE; l2++) k |= (uint32_t)memcmp(nw[l2], lanes[l2].note, MAXSTEP);
+        CHECK(!ui_pick() && ui_where() == (0u << 8 | 5u) && !k, "HOME: closed, nothing built");
+        GEN_ST = 0;
+        btn(HB_BTN_HOME);
+    }
+
     if (fails) { printf("recess: %d failed\n", fails); return 1; }
     printf("recess: all passed\n");
     return 0;

@@ -3162,11 +3162,13 @@ static void paint_sel(void)
 
 /* ---- the frame ---- */
 #include "oss_help.inc"                                 /* (HELP: SEL + GLO) */
+#include "oss_pick.inc"                                 /* (PICK: PRESETS where it chooses a module, a type, a sound, a style) */
 
 static void paint(void)
 {
     nzone = 0;
     if (help_on) { paint_help(); return; }
+    if (pk_on) { paint_pick(); return; }
     box(0, 0, 240, 240, C3);
     switch (sec) {
     case S_SEQ: paint_seq(); break;
@@ -4429,6 +4431,9 @@ static void mod_dice(int32_t arg)
 static void browse(int32_t arg)                         /* PRESETS: what goes in the chosen place */
 {
     switch (sec) {
+    case S_HOME:
+        if (page == HP_GENERATE) pk_start(PK_STYLE, arg);     /* GENERATE: the list of styles (SEL builds) */
+        break;
     case S_SEQ:
         if (!sel_held) {                                /* PRESETS: the selected step, one at a time, its page following */
             track_t *tr = TR(ed());
@@ -4460,6 +4465,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     case S_ENV: {                                       /* a factory sound for the chosen track, or a kit (the drum machine, here) */
         uint32_t np = sound_npresets(), nk = kit_count(), n;
         char b[48];
+        if (!sel_held && !picking && !env_is_morph()) { pk_start(PK_SOUND, arg); break; }   /* the list of sounds, by kind */
 #ifdef RECESS
         if (on_kit() && !sel_held) {                    /* RECESS: the lane's sound, machine by machine */
             uint8_t *snd = lanes[lane % NLANE].snd;
@@ -4516,7 +4522,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             dirty = 1u;
             break;
         } else if (sel_held) {                          /* SEL: DICE, this page's knobs (SOUND: all; MORPH: the OTHER) */
-            if (!sel_used) seq_keep(sel);               /* (as it was before the first roll: SEL + OCT+) */
+            if (!dice_kept) { seq_keep(sel); dice_kept = 1u; }   /* (as it was before the first roll: SEL + OCT+; sel_used is already set by the turn) */
             dice(arg);
             sel_used = 1u;
             break;
@@ -4559,7 +4565,6 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
     }
     case S_CHAIN: case S_EDIT: case S_FX: {
         uint32_t kind, idx;
-        int32_t ty;
         if (sel_held && sec != S_CHAIN && (dice_marks || arg < 0 || !keystage())) {   /* SEL: DICE (EDIT, FX; on the KEY, the FX marked) */
             if (!dice_kept) { seq_keep(ed()); dice_kept = 1u; }   /* (as it was before the first roll: SEL + OCT+) */
             sel_used = 1u;
@@ -4587,41 +4592,12 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             toast(b);
             break;
         }
-        {                                               /* in groups; turned quickly, a group at a time */
-            static uint32_t flick_ms, kept_key, kept_ms;
-            static int32_t flick;
-            uint32_t now = H->ms(), at = mod_pos(kind, slot_of(ed(), kind, idx)->type), g0, g1, key = ed() << 8 | kind << 4 | idx;
-            const char *gn;
-            if (now - flick_ms > 150u || (flick > 0) != (arg > 0)) flick = 0;
-            flick += arg; flick_ms = now;
-            mod_group(kind, at, &g0, &g1);
-            if (flick >= 3 || flick <= -3) {            /* a flick: the next group's first (back: this one's, or the last's) */
-                uint32_t b0, b1;
-                flick = 0;
-                if (arg > 0) ty = (int32_t)(g1 < npick(kind) ? g1 : at);
-                else { mod_group(kind, at > g0 ? at : g0 ? g0 - 1u : 0u, &b0, &b1); ty = (int32_t)(at > g0 ? g0 : b0); }
-            } else ty = clampi((int32_t)at + arg, 0, (int32_t)npick(kind) - 1);   /* EMPTY at the left end */
-            gn = mod_group(kind, (uint32_t)ty, &g0, &g1);
-            ty = (int32_t)mod_at(kind, (uint32_t)ty);
-            if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
-                if (key != kept_key || now - kept_ms > 4000u) seq_keep(ed());   /* (one undo for a turn through the list) */
-                kept_key = key; kept_ms = now;
-                if (mod_pos(kind, (uint32_t)ty) == g0 && ty) toast(gn);   /* (a group's first: its name) */
-            }
-        }
-        if ((uint32_t)ty != slot_of(ed(), kind, idx)->type) {
-            int r = slot_type(ed(), kind, idx, (uint32_t)ty);
-            if (r < 0) { char b[48]; cat(num(cat(b, "THE LANES' "), NKIT, 0), " MODULES ARE ALL IN USE"); toast(b); }
-            else if (r > 0) toast("ALL TWELVE NOTES: THE TRACK'S KEY IS FREE");
-            page = 0;
-        }
+        pk_start(PK_MODULE, arg);                             /* the list: every module, by group (oss_pick.inc) */
         break;
     }
     case S_LFO: {
-        int32_t ty;
         if (page == 0u) { if (!where_on) ros_pick(arg); break; }   /* the ROSTER: PRESETS goes up and down it */
-        ty = clampi((int32_t)mods[mod_sel].type + arg, 0, M_NTYPES - 1);
-        if ((uint32_t)ty != mods[mod_sel].type) { mod_type(mod_sel, (uint32_t)ty); page = 1; }
+        pk_start(PK_LFO, arg);                               /* the list of types, by group */
         break;
     }
     default: break;
@@ -4866,6 +4842,7 @@ void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
     if (help_event(HB_EV_KIND(ev), id, arg)) return;    /* (HELP open: PRESETS scrolls, the rest closes it) */
+    if (pick_event(HB_EV_KIND(ev), id, arg)) return;    /* (PICK open: PRESETS and the keys choose) */
 #ifdef RECESS
     lane_ctx();
     if (rcs_event(ev, arg)) { lane_ctx(); return; }

@@ -25,7 +25,7 @@ static const char *const HELP_HOME[HP_N] = {
     "BRINGS ONE BACK. FADE CROSSFADES FROM SCENE A TO SCENE B. A LOCK STILL WINS OVER A FADED KNOB.",
     "SONG: THE PATTERNS IN ORDER, EACH FOR SO MANY BARS; SONG ON PLAYS THEM THROUGH, AND ROUND AGAIN.",
     "GENERATE: SEL WRITES THE PLAYING PATTERN'S 16 LANES ANEW IN A STYLE (HOUSE / TECHNO, BREAKS / JUNGLE / DNB, HIP HOP "
-    "/ LO-FI, IDM / GLITCH, DUB TECHNO); THE SOUNDS, MODULES AND OTHER PATTERNS STAY. DENSITY: HOW MANY OF THE "
+    "/ LO-FI, IDM / GLITCH, DUB TECHNO; PRESETS: THE LIST OF THEM); THE SOUNDS, MODULES AND OTHER PATTERNS STAY. DENSITY: HOW MANY OF THE "
     "OPTIONAL HITS; WILD: HOW FAR FROM THE STYLE'S HABITS. SEL + OCT+ UNDOES IT.",
     "DICE: A BLACK KEY ROLLS ITS LANE (SEL: 9-16), BY WHAT PLAYS ON IT: A KICK ON THE BEATS, A SNARE ON 2 AND 4... "
     "PRESETS RIGHT ROLLS THE CHOSEN LANE AGAIN, LEFT GOES BACK. THE KNOBS: STEPS, MODULES, FX (WHAT A ROLL CHANGES), "
@@ -58,7 +58,7 @@ static const char *const HELP_HOME[HP_N] = {
     "KNOB FROM SCENE A TO SCENE B (THE TRACKS' KEYS SWITCH HALFWAY).",
     "SONG: 16 ENTRIES, EACH A SCENE FOR SO MANY BARS; SONG ON PLAYS THEM IN TURN, AND ROUND AGAIN.",
     "GENERATE: SEL (ALONE) BUILDS THE TRACKS FROM THE MODULES IN A STYLE (RANDOM, AMBIENT, IDM, TECHNO, ACID, DUB TECHNO, "
-    "BREAKS, HOUSE, LO-FI): EACH TRACK A PART, A SOUND, RHYTHM AND PITCH MODULES, FX. COMPLEX: HOW MANY MODULES AND HOW "
+    "BREAKS, HOUSE, LO-FI; PRESETS: THE LIST OF THEM): EACH TRACK A PART, A SOUND, RHYTHM AND PITCH MODULES, FX. COMPLEX: HOW MANY MODULES AND HOW "
     "STRANGE; DENSITY: HOW MANY NOTES. THE BLACK KEYS KEEP A TRACK AS IT IS; NOTHING KEPT, THE KEY, EFFECTS, TEMPO AND "
     "SWING COME FROM THE STYLE TOO. ENDLESS: ONE TRACK BUILT AGAIN EVERY 4-32 BARS, IN TURN.",
     "DICE: A BLACK KEY ROLLS THAT LANE OF LANES: ITS SOUND AND MODULES, NEAR WHAT IT WAS. AUTO DICE ROLLS ONE EVERY SO "
@@ -94,7 +94,7 @@ static const char *const HELP_SEQ[SP_N] = {
 static const char HELP_CHAIN[] =
     "THE CHAIN: ALL TEN SLOTS OF THE " HELP_TRK " IN THE ORDER THEY PLAY: 3 RHYTHM (WHICH STEPS PLAY), 3 PITCH (WHICH NOTE), 4 FX "
     "(WHAT HAPPENS ON THE WAY OUT), AND THE LINKS BETWEEN THEM (OR, AND, XOR, NOT, FLIP; ADD, ALT, PICK, FLIP). SELECT OR A "
-    "BLACK KEY PICKS A SLOT, PRESETS SWAPS ITS MODULE (A QUICK FLICK: THE NEXT GROUP), THE KNOBS TURN ITS FIRST FOUR. EDIT "
+    "BLACK KEY PICKS A SLOT, PRESETS OPENS THE LIST OF MODULES (PICK), THE KNOBS TURN ITS FIRST FOUR. EDIT "
     "OPENS THE MODULE'S OWN PAGES. SEL + SELECT MOVES IT, SEL + PRESETS COPIES IT INTO AN EMPTY SLOT, SEL + ALGO COPIES IT "
     "TO THE NEXT " HELP_TRK ".";
 static const char HELP_MOD_RH[] =
@@ -121,12 +121,24 @@ static const char HELP_ROSTER[] =
     "KEY: ONLY THAT TRACK'S ROUTES. OR HOLD LFO AND TURN ANY KNOB: THE CHOSEN MODULATOR GOES THERE. LFO AGAIN: THE "
     "MODULATOR ITSELF.";
 static const char HELP_MODTOR[] =
-    "A MODULATOR: PRESETS CHOOSES ITS TYPE, THE BLACK KEYS WHICH OF THE 8, THE KNOBS ITS OWN. THE SCOPES SHOW WHAT EACH "
+    "A MODULATOR: PRESETS OPENS THE LIST OF TYPES (PICK), THE BLACK KEYS CHOOSE WHICH OF THE 8, THE KNOBS ITS OWN. THE SCOPES SHOW WHAT EACH "
     "PLAYED, THE LAST 7 SECONDS. LFO AGAIN: THE ROSTER.";
+#ifdef RECESS
 static const char HELP_ENV[] =
-    "ENV: THE TRACK'S SOUND, A SECTION A PAGE (ENV AGAIN: THE NEXT), WITH A PICTURE. PRESETS: THE FACTORY SOUNDS KIND BY "
-    "KIND, THEN YOURS, THEN THE SETS OF 8 FOR LANES. SEL + PRESETS: DICE THIS PAGE (LEFT: BACK). SAVE HELD: INTO ONE OF "
-    "YOUR 48 SLOTS. MORPH (THE LAST PAGE): PRESETS PICKS AN OTHER SOUND, ITS KNOB BLENDS TOWARD IT.";
+    "ENV: THE LANE'S SOUND, A SECTION A PAGE (ENV AGAIN: THE NEXT), WITH A PICTURE. PRESETS OPENS THE LIST OF SOUNDS "
+    "(PICK), DRUM MACHINE BY DRUM MACHINE. SEL + PRESETS: THE KITS. SAVE HELD: INTO ONE OF YOUR SLOTS.";
+#else
+static const char HELP_ENV[] =
+    "ENV: THE TRACK'S SOUND, A SECTION A PAGE (ENV AGAIN: THE NEXT), WITH A PICTURE. PRESETS OPENS THE LIST OF SOUNDS "
+    "(PICK): THE FACTORY SOUNDS KIND BY KIND, THEN YOURS, THEN THE SETS OF 8 FOR LANES. SEL + PRESETS: DICE THIS PAGE "
+    "(LEFT: BACK). SAVE HELD: INTO ONE OF YOUR 48 SLOTS. MORPH (THE LAST PAGE): PRESETS PICKS AN OTHER SOUND, ITS KNOB "
+    "BLENDS TOWARD IT.";
+#endif
+static const char HELP_PICK[] =
+    "PICK: PRESETS MOVES DOWN THE LIST, AND WHAT YOU LAND ON IS IN PLACE AT ONCE (GENERATE'S STYLE: ONLY CHOSEN, SEL "
+    "BUILDS). A BLACK KEY: A GROUP. A WHITE KEY: THAT NUMBER IN THE GROUP; THE SAME KEY AGAIN KEEPS IT AND CLOSES. EDIT "
+    "OR HOME: DONE. A KNOB OR ANOTHER BUTTON: DONE, AND IT DOES ITS OWN. PLAY, REC AND SEL STAY. SEL + GLO: THIS.";
+static uint32_t pick_help(const char **seg, char *kb, uint32_t cap, char *title);   /* (oss_pick.inc) 0: PICK is closed */
 #ifdef RECESS
 static const char *const HELP_GLO[GP_N] = {
     "SETTINGS: TEMPO (FOUR TAPS ON A WHITE KEY TAPS IT), CLOCK (INTERNAL OR USB), SWING. PRESETS: START FRESH; SEL LOADS "
@@ -202,6 +214,7 @@ static uint32_t help_text(const char **seg, char *kb, uint32_t cap, char *title)
 {
     uint32_t n = 0;
     kb[0] = 0;
+    if ((n = pick_help(seg, kb, cap, title)) != 0u) return n;   /* (PICK open: the highlighted one, in full) */
     switch (sec) {
     case S_HOME: help_name(cat(title, "HOME"), HELP_HOME[page % HP_N]); seg[n++] = HELP_HOME[page % HP_N]; break;
     case S_SEQ:
@@ -215,13 +228,12 @@ static uint32_t help_text(const char **seg, char *kb, uint32_t cap, char *title)
         if (keystage()) { cat(title, "FX > KEY"); seg[n++] = HELP_KEY; break; }
         chosen(&kind, &idx);
         s = slot_of(ed(), kind, idx);
-        if (!s->type) { cat(title, sec == S_FX ? "FX" : "EDIT"); seg[n++] = "AN EMPTY SLOT: PRESETS PUTS A MODULE IN IT."; }
+        if (!s->type) { cat(title, sec == S_FX ? "FX" : "EDIT"); seg[n++] = "AN EMPTY SLOT: PRESETS OPENS THE LIST OF MODULES."; }
         else {
             const mod_info_t *mi = slot_info(kind, s->type);
             cat(cat(title, sec == S_FX ? "FX > " : "EDIT > "), mi->name);
             seg[n++] = mi->about;
-            help_knobs(mi, kb, cap);
-            seg[n++] = kb;
+            if (mi->np) { help_knobs(mi, kb, cap); seg[n++] = kb; }
         }
         seg[n++] = kind == KIND_RH ? HELP_MOD_RH : kind == KIND_PI ? HELP_MOD_PI : HELP_MOD_FX;
         break;
@@ -231,7 +243,7 @@ static uint32_t help_text(const char **seg, char *kb, uint32_t cap, char *title)
         else {
             const mod_info_t *mi = &MOD_INFO[mods[mod_sel % NMOD].type < M_NTYPES ? mods[mod_sel % NMOD].type : 0];
             cat(cat(title, "LFO > "), mi->name);
-            if (mods[mod_sel % NMOD].type) { seg[n++] = mi->about; help_knobs(mi, kb, cap); seg[n++] = kb; }
+            if (mods[mod_sel % NMOD].type) { seg[n++] = mi->about; if (mi->np) { help_knobs(mi, kb, cap); seg[n++] = kb; } }
             seg[n++] = HELP_MODTOR;
         }
         break;

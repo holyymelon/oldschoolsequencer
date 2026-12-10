@@ -459,6 +459,19 @@ uint32_t mach_preset_of(uint32_t code)
 typedef char npre_fits[NPRE <= 192u ? 1 : -1];         /* (S_PRESET's room: 128 + 64) */
 const char *mach_preset_name(uint32_t i) { return PRE[i % NPRE].name; }
 uint32_t mach_preset_drum(uint32_t i) { return PRE[i % NPRE].drum; }
+uint32_t mach_preset_at(uint32_t pos)                    /* (PICK) machine by machine, each one's sounds in their order */
+{
+    uint32_t d, j, n = 0;
+    for (d = 0; d < NMACH; d++) for (j = 0; j < NPRE; j++) if (PRE[j].drum == DR_MHATS + d) { if (n == pos) return j; n++; }
+    return 0;
+}
+uint32_t mach_preset_pos(uint32_t i)
+{
+    uint32_t d, j, n = 0;
+    for (d = 0; d < NMACH; d++) for (j = 0; j < NPRE; j++) if (PRE[j].drum == DR_MHATS + d) { if (j == i % NPRE) return n; n++; }
+    return 0;
+}
+const char *mach_preset_machine(uint32_t i) { return MACH[(PRE[i % NPRE].drum - DR_MHATS) % NMACH].name; }
 uint32_t mach_preset_step(uint32_t i, int32_t arg)      /* PRESETS: machine by machine, each one's sounds in their order
                                                          * (those added later sit at the end of PRE, their numbers kept) */
 {

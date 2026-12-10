@@ -33,7 +33,7 @@ for later.
 | LFO | Modulators |
 | ENV | The drum: model, its knobs, filter, choke, mix, PUMP amount, MACROS ON or OFF |
 | GLO | Settings (PRESETS: START FRESH), effects, drum bus, PUMP, THROW, RESLICE's ORDER, KEY |
-| SEL + GLO | HELP: the screen you're on, in full (on EDIT and FX the module's whole text and its knobs). PRESETS scrolls; a button closes it |
+| SEL + GLO | HELP: the screen you're on, in full (on EDIT and FX the module's whole text and its knobs; over PICK, the highlighted one's). PRESETS scrolls; a button closes it |
 
 ## Patterns and song
 
@@ -124,7 +124,7 @@ VIBRATO comes in as it holds; GRIT every other period softer, a fry.
 noise, long or short), BUZZ (a pulse jumping pitch at RATE, JITTER how far), MODEM (two tones switching at RATE),
 STUTTER (a blip again and again, SWEEP moving each); CRUSH, CHOP (never quite all), COLOUR, DRIVE.
 
-On a lane's ENV, PRESETS steps through the 124 sounds, machine by machine (it says which: LANE 5: DUST HAT / HATS); SEL + PRESETS picks a
+On a lane's ENV, PRESETS opens PICK (README) on the 124 sounds, machine by machine (HATS, SHAKER, CYMBALS...: a black key each, a white key a sound); SEL + PRESETS picks a
 kit for all 16 lanes: MICRO, DUB, GLITCH, WOOD, MUTANT
 (none with a BASS: pick it on a lane's DRUM).
 
@@ -265,6 +265,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | NOISE FX, VOX, GLITCH | GLITCH's seed and in-hit noise both from LOCK's byte: LOCK 100% the very same glitch. NOISE FX's LENGTH reads the tempo each block (a change mid-hit moves its end). VOX: each formant x its frequency over 500 Hz (the saw's 1/n undone), each vowel's level evened out. GLO > MIDI's fourth knob is NOTES now: BASS and VOX lanes both on its channel. CPU, 16 lanes of one held long (strict mode): NOISE FX 66-73 %, VOX 69-74, GLITCH 73-78; their weights 4, 5 and 3 |
 | BASS | GLO > KEY uses the set's ROOT and MOOD (OLDSCHOOL's GLO > THE KEY fields, kept with the set): no WALK, no track KEYs. The white keys play its scale's notes, not the piano's; the black keys keep their jobs (EDIT, FX: slots) |
 | 7 | At most 12 lanes sound at once; while the load guard eases (a block nearly over, or short of time for a while) 10, then 8. CPU after step 7, in fm1-emu's strict mode: 16 busy lanes 87-89 %, with FX 88-91 %; with everything on at once (every lane filtered and sent, the bus, PUMP, all four MACROS, every lane thrown, RESLICE held) 91-100 %, at most one block over, as PLAY starts (tools/strict/README.md) |
+| PICK | As OLDSCHOOL's (README: PICK): PRESETS opens a list on the screen where it chooses, groups on the left (a black key each), their own numbered on the right (a white key each; the same again: kept, closed), what's in place drawn and in words below, live. A lane's modules (EMPTY first), the LFO's types (six groups), a lane's sound (the machines' 124, machine by machine; SEL + PRESETS still the kits), GENERATE's 5 styles (chosen; SEL builds) |
 
 ## Build order
 

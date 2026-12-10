@@ -507,6 +507,88 @@ const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *b)
     return b;
 }
 
+/* a sound in a line, from its knobs (the PICK list's words: the factory sounds and yours alike) */
+static char *sl_val(char *d, uint32_t engine, uint32_t i, const uint8_t *snd)
+{
+    char v[24];
+    return put(d, sound_value(engine, i, snd[i], v));
+}
+char *sound_line(const uint8_t *snd, char *b)           /* about 120 characters at most */
+{
+    uint32_t e = snd[S_ENGINE] % E_N, aa = 0, ad = 0, as = 0, ar = 0, env = 1;
+    char *d = put(b, ENGINE_NAME[e]);
+    d = put(d, ": ");
+    switch (e) {
+    case E_ANALOG: case E_SWARM: case E_WAVE:
+        if (e == E_WAVE) d = sl_val(put(d, "THE "), e, T_TABLE, snd), d = put(d, " TABLE");
+        else d = sl_val(d, e, A_WAVE1, snd);
+        if (e == E_SWARM) d = put(sl_val(put(d, ", "), e, W_VOICES, snd), " VOICES");
+        else if (snd[A_MIX] > 15u && e == E_ANALOG) d = sl_val(put(d, " + "), e, A_WAVE2, snd);
+        if (snd[A_SUB] > 20u) d = put(d, ", SUB");
+        if (snd[A_NOISE] > 20u) d = put(d, ", NOISE");
+        d = put(d, ". ");
+        d = put(d, snd[A_CUTOFF] < 45u ? "DARK" : snd[A_CUTOFF] < 85u ? "WARM" : "BRIGHT");
+        if (snd[A_RES] > 70u) d = put(d, ", RESONANT");
+        if (snd[A_FENV] > 85u || snd[A_FENV] < 43u) d = put(d, ", THE FILTER SWEEPING");
+        aa = snd[A_AA]; ad = snd[A_AD]; as = snd[A_AS]; ar = snd[A_AR];
+        break;
+    case E_FM:
+        {
+            const char *an = ALGO_NAME[snd[F_ALGO] % 8u];  /* ("4 TWO": ALGORITHM 4 (TWO)) */
+            char dg[2] = {an[0], 0};
+            d = put(put(put(put(put(d, "ALGORITHM "), dg), " ("), an + 2), "). ");
+        }
+        d = put(d, snd[F_BRIGHT] < 45u ? "SOFT" : snd[F_BRIGHT] < 90u ? "BELL-LIKE" : "BRIGHT");
+        if (snd[F_FEEDBACK] > 70u) d = put(d, ", GRITTY");
+        aa = snd[F_AA]; ad = snd[F_AD]; as = snd[F_AS]; ar = snd[F_AR];
+        break;
+    case E_DRUMS:
+        d = sl_val(d, e, D_DRUM, snd);
+        d = put(d, snd[D_DECAY] < 40u ? ", SHORT" : snd[D_DECAY] > 90u ? ", LONG" : "");
+        env = 0;
+        break;
+    case E_RESON:
+        d = sl_val(d, e, R_MODEL, snd); d = sl_val(put(d, ", "), e, R_EXCITER, snd);
+        d = put(d, snd[R_DECAY] > 90u ? ", RINGING ON" : snd[R_DECAY] < 40u ? ", DAMPED" : "");
+        aa = snd[A_AA]; ad = snd[A_AD]; as = snd[A_AS]; ar = snd[A_AR];
+        break;
+    case E_TEXTURE:
+        d = sl_val(d, e, TX_COLOR, snd); d = put(d, " NOISE");
+        if (snd[TX_CHORD]) d = sl_val(put(d, ", CHORD: "), e, TX_CHORD, snd);
+        aa = snd[A_AA]; ad = snd[A_AD]; as = snd[A_AS]; ar = snd[A_AR];
+        break;
+    default:                                            /* CHIP */
+        d = sl_val(d, e, CP_WAVE, snd);
+        if (snd[CP_ARP]) d = put(d, ", AN ARPEGGIO");
+        if (snd[CP_VIB] > 20u) d = put(d, ", VIBRATO");
+        if (snd[CP_SWEEP] != 64u && snd[CP_SWEEP]) d = put(d, ", SWEEPING");
+        env = 0;
+        break;
+    }
+    if (env) {
+        d = put(d, ". ");
+        d = put(d, aa > 70u ? "A SLOW ATTACK" : aa < 8u ? "A QUICK ATTACK" : "A SOFT ATTACK");
+        if (as < 20u && ad < 60u) d = put(d, ", PLUCKED");
+        else if (ar > 80u) d = put(d, ", A LONG RELEASE");
+    }
+    {
+        char *f = d;
+        d = put(d, ". ");
+        if (snd[S_DRIVE] > 40u) d = put(d, "DRIVEN, ");
+        if (snd[S_CRUSH] > 20u || snd[S_LOFI] > 20u) d = put(d, "CRUSHED, ");
+        if (snd[S_TAPE] > 20u) d = put(d, "TAPE, ");
+        if (snd[S_DRIFT] > 40u) d = put(d, "DRIFTING, ");
+        if (snd[S_CHORUS] > 40u) d = put(d, "CHORUS, ");
+        if (snd[S_DELAY] > 40u) d = put(d, "ECHOES, ");
+        if (snd[S_REVERB] > 60u) d = put(d, "A BIG REVERB, ");
+        if (snd[S_GLIDE] > 20u) d = put(d, "GLIDING, ");
+        if (d - f > 2) d -= 2;                          /* (the last comma off) */
+        else d = f;
+    }
+    put(d, ".");
+    return b;
+}
+
 /* ---- each engine's first sound ---- */
 static const uint8_t DEF_COMMON[16] = {0, 100, 64, 80, 64, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t DEF_ANALOG[48] = {

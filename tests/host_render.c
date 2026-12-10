@@ -4263,6 +4263,92 @@ static void qol_test(void)
     for (k = 1; k < P_NTYPES; k++) t |= mod_at(KIND_PI, mod_pos(KIND_PI, k)) != k;
     CHECK(!t && mod_at(KIND_PI, P_NTYPES - 1u) == P_TWELVE, "every module in its picker once; TWELVE last");
 
+    /* PICK: PRESETS opens the list where you are and moves in it; a black key a group, a white key its own, the same again
+     * keeps it and closes; EDIT and HOME just close; a knob closes and turns; EMPTY first; SEL + GLO: HELP over it */
+    {
+        uint32_t g0, g1, at, k2, w;
+        static track_t tw[NTRACK];
+        choose(7); btn(HB_BTN_EDIT); tap(BK[0]);
+        w = ui_where();
+        at = mod_pos(KIND_RH, R_EUCLID);
+        turn(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == at + 2u && tracks[7].rh[0].type == mod_at(KIND_RH, at + 1u), "PICK: PRESETS opens the list and moves one on, live (%u)", ui_pick());
+        shot("pick-module");
+        mod_group(KIND_RH, 1u, &g0, &g1); mod_group(KIND_RH, g1, &g0, &g1);
+        tap(BK[1]);
+        CHECK(tracks[7].rh[0].type == mod_at(KIND_RH, g0) && ui_pick() == g0 + 1u, "a black key: the second group's first (%u)", tracks[7].rh[0].type);
+        tap(WK[2]);
+        CHECK(tracks[7].rh[0].type == mod_at(KIND_RH, g0 + 2u), "a white key: the group's third");
+        tap(WK[2]);
+        CHECK(!ui_pick() && tracks[7].rh[0].type == mod_at(KIND_RH, g0 + 2u) && ui_where() == w, "the same white key again: kept, closed");
+        tap(WK[0]);
+        CHECK(tracks[7].rh[0].type == mod_at(KIND_RH, g0 + 2u), "closed: the white keys their own again");
+        turn(HB_ENC_PRESETS, 1);
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && ui_where() == w && tracks[7].rh[0].type == mod_at(KIND_RH, g0 + 3u), "HOME: just closed, the next one kept");
+        turn(HB_ENC_PRESETS, -1);
+        k2 = tracks[7].rh[0].p[0];
+        enc(HB_ENC_KNOB1, k2 ? -1 : 1);
+        CHECK(!ui_pick() && tracks[7].rh[0].type == mod_at(KIND_RH, g0 + 2u) && tracks[7].rh[0].p[0] != k2, "a knob: closed, and turned");
+        for (k = 0; k < 12u; k++) { enc(HB_ENC_PRESETS, -3); run_ms(200, 0); }
+        CHECK(ui_pick() == 1u && tracks[7].rh[0].type == 0u, "quick turns back, a group at a time: EMPTY, the first line");
+        tap(WK[0]);
+        mod_group(KIND_RH, 1u, &g0, &g1);
+        CHECK(tracks[7].rh[0].type == mod_at(KIND_RH, 1u), "on EMPTY, white key 1: the first group's first");
+        down(HB_BTN_SEL); btn(HB_BTN_GLO); up(HB_BTN_SEL);
+        CHECK(ui_help() && ui_pick(), "SEL + GLO: HELP over the list");
+        shot("pick-help");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_help() && ui_pick() == 2u, "a button closes HELP: back in the list");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick(), "EDIT: done");
+        tracks[7].rh[0].type = R_EUCLID;
+
+        /* LFO: the types in six groups */
+        home(); btn(HB_BTN_LFO); btn(HB_BTN_LFO); tap(BK[7]);
+        mods[7].type = M_OFF;
+        turn(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 2u && mods[7].type == M_LFO, "LFO: OFF first, then SHAPES: LFO (%u)", mods[7].type);
+        tap(BK[3]);
+        CHECK(mods[7].type == M_BOUNCE, "black key 4: MOTION, BOUNCE (%u)", mods[7].type);
+        tap(WK[3]);
+        CHECK(mods[7].type == M_PENDULUM, "white key 4: PENDULUM");
+        run_ms(1500, 0);
+        shot("pick-lfo");
+        btn(HB_BTN_EDIT);
+        mod_type(7, M_OFF);
+
+        /* ENV: the sounds by kind, then yours, then LANES */
+        choose(7); btn(HB_BTN_ENV);
+        sound_preset(tracks[7].snd, sound_order(0));
+        turn(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 2u && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(1), "ENV: PRESETS, the next sound, the list open");
+        tap(BK[1]);
+        for (at = 0; sound_kind(sound_order(at)) == PK_BASS; at++) {}
+        CHECK(sound_kind(preset_idx(tracks[7].snd[S_PRESET])) == PK_LEAD && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(at),
+              "black key 2: LEAD's first (%s)", sound_preset_name(preset_idx(tracks[7].snd[S_PRESET])));
+        tap(WK[1]);
+        CHECK(preset_idx(tracks[7].snd[S_PRESET]) == sound_order(at + 1u), "white key 2: LEAD's second");
+        shot("pick-sound");
+        tap(BK[10]);                                    /* (past the last group: LANES) */
+        CHECK(kit_track() == NTRACK && preset_idx(tracks[7].snd[S_PRESET]) == sound_order(at + 1u), "a black key past the last group: nothing");
+        btn(HB_BTN_EDIT);
+        CHECK(!ui_pick() && ui_where() >> 8 == 5u, "EDIT: done, still ENV");
+
+        /* GENERATE: the style chosen, nothing built till SEL */
+        home(); for (k = 0; k < 6u; k++) btn(HB_BTN_HOME);
+        memcpy(tw, tracks, sizeof tw);
+        gen.style = GS_RANDOM;
+        turn(HB_ENC_PRESETS, 1);
+        CHECK(ui_pick() == 2u && gen.style == GS_AMBIENT && !memcmp(tw, tracks, sizeof tw), "GENERATE: PRESETS chooses AMBIENT, nothing built");
+        tap(BK[2]);
+        CHECK(gen.style == GS_TECHNO, "black key 3: DANCE, TECHNO (%u)", gen.style);
+        shot("pick-style");
+        btn(HB_BTN_HOME);
+        CHECK(!ui_pick() && ui_where() == (0u << 8 | 6u) && !memcmp(tw, tracks, sizeof tw), "HOME: closed, on GENERATE, nothing built");
+        gen.style = GS_RANDOM;
+    }
+
     /* DICE, then SEL + OCT+: the sound as it was */
     btn(HB_BTN_ENV);
     memcpy(snd0, tracks[7].snd, NS);
@@ -6101,6 +6187,9 @@ int main(int argc, char **argv)
     shot("edit-empty");
     enc(HB_ENC_PRESETS, 2);
     CHECK(tracks[1].rh[0].type == R_EUCLID, "PRESETS back: EUCLID");
+    CHECK(ui_pick() != 0u, "PRESETS: the list open");
+    btn(HB_BTN_EDIT);                                   /* (EDIT: the list closed, EUCLID kept) */
+    CHECK(ui_pick() == 0u && ui_where() >> 8 == 2u && tracks[1].rh[0].type == R_EUCLID, "EDIT: the list closed, EUCLID kept");
     tap(BK[7]);                                         /* pitch 3, with pitch 2 empty */
     enc(HB_ENC_PRESETS, 1);
     CHECK(tracks[1].pi[2].type == P_STEPS && tracks[1].pi[1].type == 0, "PRESETS on pitch 3: STEPS there, a gap before it");

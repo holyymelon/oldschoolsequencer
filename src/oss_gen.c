@@ -50,6 +50,7 @@ static const uint8_t PARTS[GS_N][8] = {
     {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_PAD, PART_BELL},   /* LO-FI: keys first */
 };
 #endif
+uint32_t gen_style_part(uint32_t style, uint32_t t) { return PARTS[style % GS_N][t % 8u]; }
 
 void gen_defaults(void)
 {

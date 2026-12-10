@@ -109,6 +109,7 @@ const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *buf);
 void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first sound, its sends and level kept */
 uint32_t sound_npresets(void);
 uint32_t sound_valid(uint32_t pv);                      /* a sound's PRESET one of the factory sounds PRESETS goes through */
+char *sound_line(const uint8_t *snd, char *b);          /* a sound in a line, from its knobs (b: 160 characters) */
 const char *sound_preset_name(uint32_t i);
 void sound_preset(uint8_t *snd, uint32_t i);            /* a factory sound */
 void sound_init(void);                                  /* (which knobs are lists, per engine: MORPH switches them halfway) */
@@ -573,6 +574,9 @@ uint32_t mach_preset_of(uint32_t code);                 /* a sound's S_PRESET: w
 uint32_t mach_nkits(void);
 uint32_t mach_unclassic(uint8_t *snd);                  /* a classic drum as the machines' nearest sound (1: it was one) */
 const char *mach_kit_name(uint32_t k);
+uint32_t mach_preset_at(uint32_t pos);                  /* PICK: the machine sound at a place (machine by machine), */
+uint32_t mach_preset_pos(uint32_t i);                   /* a sound's place, */
+const char *mach_preset_machine(uint32_t i);            /* its machine's name */
 void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd);
 const char *lane_label(uint32_t l, char *b);            /* a lane's name on the grid: its sound's, short */
 const sp_t *drum_param(uint32_t drum, uint32_t i);      /* (oss_sound.c) a knob of that drum's, whatever is on screen */
@@ -812,6 +816,7 @@ typedef struct {
 } gen_t;
 extern gen_t gen;
 extern const char *const STYLE_NAME[GS_N], *const PART_NAME[PART_N], *const FREE_NAME[FREE_N];
+uint32_t gen_style_part(uint32_t style, uint32_t t);    /* (PICK) the part a style gives track t */
 extern const uint8_t ENDLESS_BARS[ENDLESS_N], EVERY_BARS[EVERY_N];
 extern char gen_said[40];                               /* what ENDLESS did, for the screen */
 extern volatile uint32_t gen_n;
