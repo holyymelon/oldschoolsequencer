@@ -2497,12 +2497,13 @@ static void paint_slots_own(void)                       /* EDIT, SAVE held: your
     static const char *const F[] = {"PRESETS", "A SLOT", "SAVE", "INTO IT", "SEL+SAVE", "EMPTY IT"};
     uint32_t i, kind, idx, ch = picking == PKS_CHAIN, n = ch ? NOWNC : NOWNM;
     char t[48], b[48];
+    box(0, 0, 240, 240, C3);
     chosen(&kind, &idx);
     t[0] = 0;
     if (ch) cat(t, "CHAIN > SAVE");
     else cat(cat(t, "EDIT > SAVE "), slot_info(kind, slot_of(ed(), kind, idx)->type)->name);
     header(t);
-    say_wrap(4, 16, ch ? "YOUR OWN CHAINS: SAVE PUTS THIS TRACK'S MODULES, KNOBS AND ALL, IN THE SLOT PICKED (ONE IN USE: REPLACED)."
+    say_wrap(4, 16, ch ? "YOUR OWN CHAINS: SAVE PUTS THIS TRACK'S MODULES, KNOBS AND ALL, IN THE SLOT PICKED."
                        : "YOUR OWN MODULES: SAVE PUTS THIS ONE, KNOBS AND ALL, IN THE SLOT PICKED (ONE IN USE: REPLACED).", C1, 38);
     for (i = 0; i < n; i++) {
         int32_t x = ch ? 4 : 4 + (int32_t)(i / 8u) * 118, y = 56 + (int32_t)(ch ? i : i % 8u) * 19;
@@ -2628,9 +2629,6 @@ static void paint_env(void)
     uint32_t r, n, e = env_engine();
     const spage_t *pg = env_page(&n);
     char t[48], vals[4][12], n1[5], *p;
-#ifndef RECESS
-    if (picking == PKS_MODULE || picking == PKS_CHAIN) { paint_slots_own(); return; }
-#endif
     if (picking) { paint_slots_mine(); return; }
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
@@ -3215,6 +3213,9 @@ static void paint(void)
     nzone = 0;
     if (help_on) { paint_help(); return; }
     if (pk_on) { paint_pick(); return; }
+#ifndef RECESS
+    if (picking == PKS_MODULE || picking == PKS_CHAIN) { paint_slots_own(); return; }   /* (SAVE held on EDIT or the CHAIN) */
+#endif
     box(0, 0, 240, 240, C3);
     switch (sec) {
     case S_SEQ: paint_seq(); break;
