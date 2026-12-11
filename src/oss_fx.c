@@ -417,13 +417,9 @@ RAMCODE void fx_block(float *l, float *r, const float *d, const float *rv, const
     if (!(ind | inr | inc | ing) && quiet >= QUIET && !(rfrozen && rl > 0.0f) && !(gfrz && glev > 0.0f)) return;   /* (GRAINS held: on) */
     /* each asleep on its own: nothing sent to it, its tail under FX_TINY for a second (the reverb: nor WASH from an
      * echo or grains; FOREVER: never). Asleep it costs nothing, and gives nothing: its tail was gone */
-#ifdef RECESS
     dsl = !ind && qd >= QUIET;
     rsl = !inr && qr >= QUIET && !rfrozen && (dsl || wash <= 0.0f) && !(grun && gwash > 0.0f);
     csl = !inc && qc >= QUIET;
-#else
-    dsl = rsl = csl = 0;                                /* (OLDSCHOOL: all three together, as before: no RAM for more) */
-#endif
     if (dsl) dcur = dtgt;
     if (rsl) rsz = rszt;
     for (i = 0; i < n; i++) {                           /* (each one's last output, below: its tail still there or not) */
