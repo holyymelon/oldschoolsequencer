@@ -59,6 +59,13 @@ static void life_step(ctx_t *c, slot_t *s)
         for (r = 0; r < 128u; r++) put_bit(s, r, chance((uint32_t)KN(c, s, KIND_RH, 2)));
 }
 
+static void cells_seed(ctx_t *c, slot_t *s)
+{
+    uint32_t i;
+    if (KN(c, s, KIND_RH, 1)) for (i = 0; i < c->len; i++) put_bit(s, i, chance(30));
+    else put_bit(s, c->len / 2u, 1);
+}
+
 static void cells_step(ctx_t *c, slot_t *s)
 {
     uint8_t nb[16];
@@ -69,10 +76,7 @@ static void cells_step(ctx_t *c, slot_t *s)
         if ((rule >> (l << 2 | m << 1 | r)) & 1u) { nb[i >> 3] |= (uint8_t)(1u << (i & 7u)); pop++; }
     }
     for (i = 0; i < 16u; i++) s->bits[i] = nb[i];
-    if (!pop) {                                         /* all gone: one cell again, or a random line */
-        if (KN(c, s, KIND_RH, 1)) for (i = 0; i < len; i++) put_bit(s, i, chance(30));
-        else put_bit(s, len / 2u, 1);
-    }
+    if (!pop) cells_seed(c, s);                         /* all gone: one cell again, or a random line */
 }
 
 /* ---- MAPS: kick, snare, hat at 9 places, main hits and ghosts (bit i: step i) ---- */
@@ -205,20 +209,31 @@ int rh_more(ctx_t *c, slot_t *s, rh_out_t *o)           /* 0: not one of these *
     uint32_t st = c->st;
     switch (s->type) {
     case R_LIFE: o->hit = (uint8_t)cell(s, (uint32_t)KN(c, s, KIND_RH, 1) - 1u, st); return 1;
-    case R_CELLS: o->hit = (uint8_t)bit(s, st % c->len); return 1;
-    case R_ANT: {
-        uint32_t x = s->notes[0] % 16u, y = s->notes[1] % 8u, d = s->notes[2] % 4u, k, on = 0;
-        if (c->preview) { o->hit = (uint8_t)cell(s, y, st); return 1; }
-        for (k = 0; k < (uint32_t)KN(c, s, KIND_RH, 0); k++) {
-            uint32_t i = y * 16u + x;
-            int black = bit(s, i);
-            d = black ? (d + 3u) % 4u : (d + 1u) % 4u;  /* white: right; black: left; the cell flips */
-            flip(s, i);
-            on |= !black;
-            x = d == 0u ? x : d == 1u ? (x + 1u) % 16u : d == 2u ? x : (x + 15u) % 16u;
-            y = d == 0u ? (y + 7u) % 8u : d == 2u ? (y + 1u) % 8u : y;
+    case R_CELLS:                                       /* INVERT: the dead ones; MIRROR: from the right */
+        o->hit = (uint8_t)(bit(s, KN(c, s, KIND_RH, 5) ? c->len - 1u - st % c->len : st % c->len) ^ (KN(c, s, KIND_RH, 4) != 0));
+        return 1;
+    case R_ANT: {                                       /* ANTS: 1-3 (notes[3a..3a+2]); PLAYS ON; ROW; RULE: a turmite */
+        static const char *const TURN[4] = {"RL", "LLR", "RLR", "LRRL"};   /* (each colour's turn: LANGTON's white right) */
+        const char *tn = TURN[(uint32_t)KN(c, s, KIND_RH, 5) % 4u];
+        uint32_t k, a, on = 0, nc = 0, ants = (uint32_t)KN(c, s, KIND_RH, 2), pl = (uint32_t)KN(c, s, KIND_RH, 3), row = (uint32_t)KN(c, s, KIND_RH, 4);
+        while (tn[nc]) nc++;
+        if (c->preview) { o->hit = (uint8_t)cell(s, row ? row - 1u : s->notes[1] % 8u, st); return 1; }
+        for (a = 0; a < ants && a < 3u; a++) {
+            uint32_t x, y, d;
+            if (a && s->notes[3u * a] == REST) { s->notes[3u * a] = (uint8_t)(8u * a - 4u); s->notes[3u * a + 1u] = (uint8_t)(4u * a - 2u); s->notes[3u * a + 2u] = (uint8_t)a; }
+            x = s->notes[3u * a] % 16u; y = s->notes[3u * a + 1u] % 8u; d = s->notes[3u * a + 2u] % 4u;
+            for (k = 0; k < (uint32_t)KN(c, s, KIND_RH, 0); k++) {
+                uint32_t i = y * 16u + x, col = (uint32_t)bit(s, i) | (nc > 2u ? ((~(uint32_t)s->notes[16u + (i >> 3)] >> (i & 7u)) & 1u) << 1 : 0u), nx = (col + 1u) % nc;
+                int hit = pl == 2u || (pl == 1u ? nx == 0u : col == 0u);
+                d = tn[col % nc] == 'L' ? (d + 3u) % 4u : (d + 1u) % 4u;   /* (then the cell its next colour) */
+                if ((nx ^ col) & 1u) flip(s, i);
+                if (nc > 2u) s->notes[16u + (i >> 3)] = (uint8_t)((s->notes[16u + (i >> 3)] | 1u << (i & 7u)) & ~(((nx >> 1) & 1u) << (i & 7u)));   /* (its colour's second bit, kept inverted: REST, all 1s, is none) */
+                if (hit && (!row || y == row - 1u)) on = 1;
+                x = d == 0u ? x : d == 1u ? (x + 1u) % 16u : d == 2u ? x : (x + 15u) % 16u;
+                y = d == 0u ? (y + 7u) % 8u : d == 2u ? (y + 1u) % 8u : y;
+            }
+            s->notes[3u * a] = (uint8_t)x; s->notes[3u * a + 1u] = (uint8_t)y; s->notes[3u * a + 2u] = (uint8_t)d;
         }
-        s->notes[0] = (uint8_t)x; s->notes[1] = (uint8_t)y; s->notes[2] = (uint8_t)d;
         o->hit = (uint8_t)on;
         return 1;
     }
@@ -258,7 +273,7 @@ int rh_more(ctx_t *c, slot_t *s, rh_out_t *o)           /* 0: not one of these *
         o->hit = (uint8_t)on;
         return 1;
     }
-    case R_EVOLVE: o->hit = (uint8_t)bit(s, st % c->len); return 1;
+    case R_EVOLVE: o->hit = (uint8_t)(bit(s, st % c->len) || (KN(c, s, KIND_RH, 5) && st % c->len == 0u)); return 1;   /* THE ONE */
     case R_SHADOW: {
         static const uint8_t CYC[3] = {16, 32, 64};
         o->hit = (uint8_t)(shadow_at(c, CYC[(uint32_t)KN(c, s, KIND_RH, 0) % 3u], (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u);
@@ -402,21 +417,36 @@ void pass_more(ctx_t *c, uint32_t kind, slot_t *s)      /* a pass begins */
 {
     uint32_t i;
     if (kind == KIND_RH && s->type == R_LIFE && c->pass) life_step(c, s);
-    if (kind == KIND_RH && s->type == R_CELLS && c->pass) cells_step(c, s);
+    if (kind == KIND_RH && s->type == R_CELLS && c->pass) {   /* EVERY N passes a new line; RESEED: the seed again */
+        uint32_t rs = (uint32_t)KN(c, s, KIND_RH, 3);
+        if (rs && c->pass % rs == 0u) { for (i = 0; i < 16u; i++) s->bits[i] = 0; cells_seed(c, s); }
+        else if (c->pass % (uint32_t)KN(c, s, KIND_RH, 2) == 0u) cells_step(c, s);
+    }
     if (kind == KIND_RH && s->type == R_ANT && KN(c, s, KIND_RH, 1) && c->pass % (uint32_t)KN(c, s, KIND_RH, 1) == 0u && c->pass)
-        for (i = 0; i < 16u; i++) s->bits[i] = 0;      /* RESET: a clean grid */
+        for (i = 0; i < 16u; i++) { s->bits[i] = 0; s->notes[16u + i] = REST; }   /* RESET: a clean grid */
     if (kind == KIND_RH && s->type == R_TOMBOLA)        /* SPIN: the speeds wander */
         for (i = 0; i < 4u; i++) {
             int32_t sp = s->notes[4u + i], w = KN(c, s, KIND_RH, 2) / 10;
             sp += (int32_t)(rnd() % (uint32_t)(2 * w + 1)) - w;
             s->notes[4u + i] = (uint8_t)(sp < 32 ? 32 : sp > 255 ? 255 : sp);
         }
-    if (kind == KIND_RH && s->type == R_EVOLVE && c->pass) {   /* a mutant; kept if it is no worse */
+    if (kind == KIND_RH && s->type == R_EVOLVE && c->pass) {   /* a mutant; kept if it is no worse. RATE; RESTART; FREEZE */
         uint8_t m[MAXSTEP / 8u];
-        uint32_t k, flips = 1u + (100u - (uint32_t)KN(c, s, KIND_RH, 1)) * c->len / 400u, target = (uint32_t)KN(c, s, KIND_RH, 0);
-        for (i = 0; i < MAXSTEP / 8u; i++) m[i] = s->bits[i];
-        for (k = 0; k < flips; k++) { uint32_t j = rnd() % c->len; m[j >> 3] ^= (uint8_t)(1u << (j & 7u)); }
-        if (fit_rhythm(c, m, target) >= fit_rhythm(c, s->bits, target)) for (i = 0; i < MAXSTEP / 8u; i++) s->bits[i] = m[i];
+        uint32_t k, flips = (1u + (100u - (uint32_t)KN(c, s, KIND_RH, 1)) * c->len / 400u) * (uint32_t)KN(c, s, KIND_RH, 2);
+        uint32_t target = (uint32_t)KN(c, s, KIND_RH, 0), rs = (uint32_t)KN(c, s, KIND_RH, 3);
+        int32_t fm, fs;
+        if (c->pass == 1u || s->notes[0] > 200u) s->notes[0] = 0;   /* (FREEZE: passes with nothing better, notes[0]) */
+        if (rs && c->pass % rs == 0u) {
+            for (i = 0; i < MAXSTEP / 8u; i++) s->bits[i] = 0;
+            for (i = 0; i < c->len; i++) if (rnd() % 100u < 30u) s->bits[i >> 3] |= (uint8_t)(1u << (i & 7u));
+            s->notes[0] = 0;
+        } else if (!(KN(c, s, KIND_RH, 4) && s->notes[0] >= 8u)) {
+            for (i = 0; i < MAXSTEP / 8u; i++) m[i] = s->bits[i];
+            for (k = 0; k < flips; k++) { uint32_t j = rnd() % c->len; m[j >> 3] ^= (uint8_t)(1u << (j & 7u)); }
+            fm = fit_rhythm(c, m, target); fs = fit_rhythm(c, s->bits, target);
+            if (fm >= fs) for (i = 0; i < MAXSTEP / 8u; i++) s->bits[i] = m[i];
+            s->notes[0] = (uint8_t)(fm > fs ? 0u : s->notes[0] + 1u);
+        }
     }
     if (kind == KIND_PI && s->type == P_EVOLVE && c->pass) {
         uint8_t m[MAXSTEP];

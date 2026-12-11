@@ -2191,6 +2191,103 @@ static void fx_lot3_test(void)
     fx8(0);
     set.key_root = (uint8_t)root; set.mood = (uint8_t)mood; key_now = (uint8_t)kn; mood_now = (uint8_t)mn;
 }
+
+/* lot 4: ERODE, WARP; the rhythms FOLLOW, CANON, REPLY, CELLS, ANT, EVOLVE */
+static uint32_t rh8(ctx_t *c, uint32_t st) { c->st = st; return rh_run(c, &tracks[7].rh[0]).hit; }
+static void lot4_test(void)
+{
+    uint32_t n, k, i, h0 = heard[0][eng_tick % NHEARD], v0 = heard_vel[0];
+    uint8_t lv[6];
+    slot_t *f;
+    ctx_t c;
+    notes_t q;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+
+    f = fx8(F_ERODE);                                   /* RATE 50, FLOOR 0: the levels pass by pass; HOLD 2 */
+    slot_set(f, KIND_FX, 0, 50); slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 6, 2);
+    for (i = 0; i < 6u; i++) { c.pass = i; slot_pass(&c, KIND_FX, f); lv[i] = f->bits[0]; }
+    CHECK(lv[1] == 50 && lv[2] == 100 && lv[3] == 100 && lv[4] == 100 && lv[5] == 50, "ERODE HOLD 2: at the floor two passes more (%u %u %u %u %u)", lv[1], lv[2], lv[3], lv[4], lv[5]);
+    c.pass = 0; f->bits[0] = 100; slot_set(f, KIND_FX, 3, 2);
+    q = one_note(60); c.st = 4; fx_note(&c, f, 0, &q); n = q.n;
+    q = one_note(60); c.st = 5; fx_note(&c, f, 0, &q);
+    CHECK(n == 1 && q.n == 0, "KEEP THE BEATS: all worn away but the beats");
+    slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 4, 2); slot_set(f, KIND_FX, 5, 1); f->bits[0] = 50;
+    q = one_note(60); c.st = 15; fx_note(&c, f, 0, &q); n = q.n;
+    q = one_note(60); c.st = 5; fx_note(&c, f, 0, &q); c.st = 0;
+    CHECK(n == 0 && q.n == 1 && q.nt[0].vel == 61, "ORDER FROM THE END: the last step gone first; SOFTEN: the next ones softer (%u)", q.nt[0].vel);
+
+    f = fx8(F_WARP);                                    /* nothing but STOPS 4 BARS: the 4th bar's last beat slows, fades, stops */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 2, 0); slot_set(f, KIND_FX, 6, 1);
+    c.pass = 3; c.pos = 13; q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].at; k = q.nt[0].vel;
+    c.pos = 15; q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(n == 8 && k == 67 && q.n == 0, "WARP STOPS: later, softer, then nothing (%u %u)", n, k);
+    c.pass = 2; c.pos = 15; q = one_note(60); fx_note(&c, f, 0, &q); c.pass = 0; c.pos = 0;
+    CHECK(q.n == 1 && q.nt[0].at == 0, "not in the 3rd bar");
+
+    heard[0][eng_tick % NHEARD] = 60; heard_vel[0] = 50;   /* (track 1: a soft note now) */
+    t8(R_FOLLOW, P_STEPS, 0); f = &tracks[7].rh[0];    /* VELOCITY; ONLY; SKIP; DROP */
+    slot_set(f, KIND_RH, 0, 0);
+    n = rh_run(&c, f).vel;
+    slot_set(f, KIND_RH, 4, 1); k = rh_run(&c, f).vel;
+    CHECK(rh8(&c, 0) && n == 50 && k == 100, "FOLLOW: as loud as it, or its OWN (%u %u)", n, k);
+    slot_set(f, KIND_RH, 3, 2);
+    n = rh8(&c, 0);
+    slot_set(f, KIND_RH, 3, 0); slot_set(f, KIND_RH, 5, 2);
+    for (i = 0, k = 0; i < 4u; i++) k += rh8(&c, 0);
+    slot_set(f, KIND_RH, 5, 1); slot_set(f, KIND_RH, 2, 100);
+    CHECK(!n && k == 2 && !rh8(&c, 0), "ONLY LOUD: not a soft one; SKIP 2: every other; DROP 100: none (%u)", k);
+
+    t8(R_CANON, P_STEPS, 0); f = &tracks[7].rh[0];     /* DELAY 8: what it played 8 16ths ago; MODE AGAINST; SOFTER */
+    slot_set(f, KIND_RH, 0, 0); slot_set(f, KIND_RH, 1, 8); slot_set(f, KIND_RH, 5, 50);
+    heard[0][(eng_tick + NHEARD - 8u) % NHEARD] = 62;
+    n = rh8(&c, 0); k = rh_run(&c, f).vel;
+    slot_set(f, KIND_RH, 2, 1);
+    CHECK(n && k == 50 && !rh8(&c, 0), "CANON: 8 later, softer; AGAINST: not then (%u)", k);
+
+    t8(R_REPLY, P_STEPS, 0); f = &tracks[7].rh[0];     /* BACK 1 BEAT, OFFSET 4: 8 ago; WHERE ALWAYS */
+    slot_set(f, KIND_RH, 0, 0); slot_set(f, KIND_RH, 1, 0); slot_set(f, KIND_RH, 4, 4);
+    n = rh8(&c, 0);
+    slot_set(f, KIND_RH, 3, 1);
+    CHECK(!n && rh8(&c, 0), "REPLY: not while it plays; ALWAYS: then too");
+    heard[0][eng_tick % NHEARD] = (uint8_t)h0; heard_vel[0] = (uint8_t)v0; heard[0][(eng_tick + NHEARD - 8u) % NHEARD] = REST;
+
+    t8(R_CELLS, P_STEPS, 0); f = &tracks[7].rh[0];     /* RULE 90 from one cell; EVERY 2; RESEED 4; INVERT; MIRROR */
+    slot_set(f, KIND_RH, 2, 2);
+    c.pass = 1; slot_pass(&c, KIND_RH, f); n = rh8(&c, 8);
+    c.pass = 2; slot_pass(&c, KIND_RH, f);
+    CHECK(n && !rh8(&c, 8) && rh8(&c, 7) && rh8(&c, 9), "CELLS EVERY 2: still one cell, then rule 90's two");
+    slot_set(f, KIND_RH, 4, 1); n = rh8(&c, 8);
+    slot_set(f, KIND_RH, 4, 0); slot_set(f, KIND_RH, 5, 1); k = rh8(&c, 6);
+    slot_set(f, KIND_RH, 5, 0); slot_set(f, KIND_RH, 3, 4);
+    c.pass = 4; slot_pass(&c, KIND_RH, f); c.pass = 0;
+    CHECK(n && k && rh8(&c, 8) && !rh8(&c, 7), "INVERT: the dead one plays; MIRROR: 7 read at 6; RESEED 4: the one cell again");
+
+    t8(R_ANT, P_STEPS, 0); f = &tracks[7].rh[0];       /* ANTS 2; PLAYS ON; ROW; RULE LLR */
+    for (i = 0; i < 3u; i++) rh8(&c, i);
+    for (i = 0, n = 0; i < 128u; i++) n += (uint32_t)bit(f, i);
+    t8(R_ANT, P_STEPS, 0); f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 2, 2);
+    for (i = 0; i < 3u; i++) rh8(&c, i);
+    for (i = 0, k = 0; i < 128u; i++) k += (uint32_t)bit(f, i);
+    CHECK(n == 3 && k == 6, "ANT: three cells lit; ANTS 2: six (%u %u)", n, k);
+    t8(R_ANT, P_STEPS, 0); f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 3, 1); n = rh8(&c, 0);
+    slot_set(f, KIND_RH, 3, 2); k = rh8(&c, 0);
+    slot_set(f, KIND_RH, 3, 0); slot_set(f, KIND_RH, 4, 1);
+    CHECK(!n && k && !rh8(&c, 0), "PLAYS ON DARKENS: not on a white grid; BOTH: every step; ROW 1: not where it is");
+    t8(R_ANT, P_STEPS, 0); f = &tracks[7].rh[0];
+    slot_set(f, KIND_RH, 5, 1); rh8(&c, 0);
+    CHECK(f->notes[0] == 7, "RULE LLR: its first turn left (%u)", f->notes[0]);
+
+    t8(R_EVOLVE, P_STEPS, 0); f = &tracks[7].rh[0];    /* THE ONE; RESTART */
+    for (i = 0; i < 16u; i++) f->bits[i] = 0;
+    n = rh8(&c, 0);
+    slot_set(f, KIND_RH, 5, 1); k = rh8(&c, 0);
+    slot_set(f, KIND_RH, 3, 4); c.pass = 4; c.len = 64; slot_pass(&c, KIND_RH, f); c.pass = 0; c.len = 16;
+    for (i = 0, q.n = 0; i < 8u; i++) q.n += f->bits[i] != 0;
+    CHECK(!n && k && q.n, "EVOLVE THE ONE: the first step always; RESTART: a fresh pattern");
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3225,6 +3322,7 @@ static void modules_test(void)
     fx_more_test();
     fx_lot2_test();
     fx_lot3_test();
+    lot4_test();
     m6_test();
     m7_test();
     m8_test();
@@ -6590,7 +6688,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

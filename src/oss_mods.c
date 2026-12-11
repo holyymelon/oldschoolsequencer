@@ -154,6 +154,13 @@ static const char *const MWHERE_NAME[3] = {"ALWAYS", "IN RESTS", "ON NOTES"};
 static const char *const GWHERE_NAME[3] = {"ALL", "OFFBEATS", "JUST BEFORE"};
 static const char *const GNOTE_NAME[4] = {"LAST", "NEXT", "NEIGHBOUR", "THE ROOT"};
 static const char *const HEARS_NAME[2] = {"THAT ONE", "ALL"};
+static const char *const EORDER_NAME[4] = {"SAME", "RANDOM", "FROM THE END", "SOFTEST"};
+static const char *const STOPS_NAME[4] = {"NEVER", "4 BARS", "8 BARS", "16 BARS"};
+static const char *const FONLY_NAME[3] = {"ALL", "ACCENTS", "LOUD"};
+static const char *const FVEL_NAME[2] = {"THEIRS", "OWN"};
+static const char *const RWHERE_NAME[2] = {"QUIET", "ALWAYS"};
+static const char *const APLAY_NAME[3] = {"LIGHTS", "DARKENS", "BOTH"};
+static const char *const ARULE_NAME[4] = {"LANGTON", "LLR", "RLR", "LRRL"};
 static const char *const GRACE_NAME[4] = {"FLAM", "DRAG", "ABOVE", "BELOW"};
 static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
 #ifdef RECESS
@@ -391,18 +398,29 @@ const mod_info_t RH_INFO[R_NTYPES] = {
     {"TURING", TX("A LOOP OF RANDOM BITS SHIFTING ROUND (MUSIC THING'S TURING MACHINE): LOCK 100% REPEATS IT, LESS LETS IT SLIP. "
                "ITS LENGTH IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK"), 3,
      KP(K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY))},
-    {"FOLLOW", TX("PLAYS WHEN ANOTHER TRACK PLAYS (WITH IT), OR ONLY WHEN IT DOESN'T (AGAINST)"), 2,
-     KP(KTRK, KL("MODE", 1, 0, WITH_NAME))},
-    {"CANON", TX("ANOTHER TRACK'S RHYTHM, DELAY 16THS LATER"), 2,
-     KP(KTRK, K("DELAY", 1, 64, 8, F_NUM))},
-    {"REPLY", TX("ANSWERS ANOTHER TRACK: WHAT IT PLAYED A WHILE BACK, ONLY WHERE IT IS QUIET NOW"), 2,
-     KP(KTRK, KL("BACK", 3, 2, BACK_NAME))},
+    {"FOLLOW", TX("PLAYS WHEN ANOTHER TRACK PLAYS (WITH IT), OR ONLY WHEN IT DOESN'T (AGAINST). DROP: SOME LEFT OUT; ONLY: "
+               "ALL ITS HITS, ITS ACCENTS OR ITS LOUD ONES; VELOCITY: AS LOUD AS IT, OR ITS OWN; SKIP: EVERY NTH ONE"), 6,
+     KP(KTRK, KL("MODE", 1, 0, WITH_NAME), K("DROP", 0, 100, 0, F_PCT), KL("ONLY", 2, 0, FONLY_NAME), KL("VELOCITY", 1, 0, FVEL_NAME),
+        K("SKIP", 1, 8, 1, F_NUM))},
+    {"CANON", TX("ANOTHER TRACK'S RHYTHM, DELAY 16THS LATER. MODE: WITH IT, OR AGAINST (ITS RESTS); DROP: SOME LEFT OUT; "
+              "EVERY: EACH NTH HIT; SOFTER"), 6,
+     KP(KTRK, K("DELAY", 1, 64, 8, F_NUM), KL("MODE", 1, 0, WITH_NAME), K("DROP", 0, 100, 0, F_PCT), K("EVERY", 1, 8, 1, F_NUM),
+        K("SOFTER", 0, 100, 0, F_PCT))},
+    {"REPLY", TX("ANSWERS ANOTHER TRACK: WHAT IT PLAYED A WHILE BACK, ONLY WHERE IT IS QUIET NOW (WHERE: OR ALWAYS). DROP: "
+              "SOME LEFT OUT; OFFSET: SO MANY STEPS LATER; SOFTER"), 6,
+     KP(KTRK, KL("BACK", 3, 2, BACK_NAME), K("DROP", 0, 100, 0, F_PCT), KL("WHERE", 1, 0, RWHERE_NAME), K("OFFSET", 0, 15, 0, F_NUM),
+        K("SOFTER", 0, 100, 0, F_PCT))},
     {"LIFE", TX("CONWAY'S GAME OF LIFE ON 8 ROWS OF 16, A GENERATION EACH PASS: ROW PLAYS. DIED OUT OR STUCK: SEEDED AGAIN"), 3,
      KP(KL("RULE", 3, 0, LIFE_NAME), K("ROW", 1, 8, 4, F_NUM), KR("SEED", 5, 95, 35, F_PCT, ROLE_DENSITY))},
-    {"CELLS", TX("A LINE OF CELLS, EACH PASS THE NEXT BY WOLFRAM'S RULE (90, 30, 110...): A CELL ALIVE PLAYS"), 2,
-     KP(K("RULE", 0, 255, 90, F_NUM), KL("SEED", 1, 0, SEED_NAME))},
-    {"ANT", TX("LANGTON'S ANT ON 8 ROWS OF 16: IT PLAYS WHEN IT LIGHTS A CELL. RESET: A CLEAN GRID EVERY SO MANY PASSES"), 2,
-     KP(K("SPEED", 1, 4, 1, F_NUM), K("RESET", 0, 16, 8, F_NUM))},
+    {"CELLS", TX("A LINE OF CELLS, EACH PASS THE NEXT BY WOLFRAM'S RULE (90, 30, 110...): A CELL ALIVE PLAYS. EVERY: A NEW "
+              "LINE EACH N PASSES; RESEED: BACK TO THE SEED EVERY N; INVERT: THE DEAD ONES PLAY; MIRROR: READ FROM THE RIGHT"), 6,
+     KP(K("RULE", 0, 255, 90, F_NUM), KL("SEED", 1, 0, SEED_NAME), K("EVERY", 1, 8, 1, F_NUM), K("RESEED", 0, 64, 0, F_NEVER0),
+        K("INVERT", 0, 1, 0, F_OFFON), K("MIRROR", 0, 1, 0, F_OFFON))},
+    {"ANT", TX("LANGTON'S ANT ON 8 ROWS OF 16: IT PLAYS WHEN IT LIGHTS A CELL. RESET: A CLEAN GRID EVERY SO MANY PASSES. "
+            "ANTS: 1-3; PLAYS ON: LIGHTING, DARKENING OR BOTH; ROW: ONE ROW HEARD, OR ALL; RULE: LANGTON'S, OR THE TURMITES "
+            "LLR, RLR, LRRL"), 6,
+     KP(K("SPEED", 1, 4, 1, F_NUM), K("RESET", 0, 16, 8, F_NUM), K("ANTS", 1, 3, 1, F_NUM), KL("PLAYS ON", 2, 0, APLAY_NAME),
+        K("ROW", 0, 8, 0, F_ALL0), KL("RULE", 3, 0, ARULE_NAME))},
     {"MAPS", TX("A DRUM MAP: 9 PATTERNS (SIMPLE TO BUSY, STRAIGHT TO BROKEN), X AND Y BETWEEN THEM. KICK, SNARE, HAT, OR ALL "
              "THREE: EACH ITS NOTE, FOR A KIT"), 4,
      KP(K("X", 0, 100, 0, F_PCT), K("Y", 0, 100, 0, F_PCT), KL("DRUM", 3, 0, INST_NAME), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY))},
@@ -410,8 +428,10 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      KP(KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), KR("DENSITY", 0, 100, 40, F_PCT, ROLE_DENSITY))},
     {"TOMBOLA", TX("BALLS BOUNCING BETWEEN TWO WALLS, EACH AT ITS OWN SPEED: A BOUNCE PLAYS. SPIN: THE SPEEDS WANDER"), 3,
      KP(K("BALLS", 1, 4, 2, F_NUM), K("SPEED", 1, 100, 30, F_PCT), KR("SPIN", 0, 100, 20, F_PCT, ROLE_WILD))},
-    {"EVOLVE", TX("A PATTERN THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET: A CHANGE STAYS IF IT IS NO WORSE"), 2,
-     KP(KL("TARGET", 4, 1, TARGET_R), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK))},
+    {"EVOLVE", TX("A PATTERN THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET: A CHANGE STAYS IF IT IS NO WORSE. RATE: MORE "
+               "CHANGES TRIED; RESTART: A FRESH PATTERN EVERY N PASSES; FREEZE: STILL ONCE NOTHING BETTER COMES; THE ONE: ALWAYS"), 6,
+     KP(KL("TARGET", 4, 1, TARGET_R), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK), K("RATE", 1, 8, 1, F_NUM), K("RESTART", 0, 64, 0, F_NEVER0),
+        K("FREEZE", 0, 1, 0, F_OFFON), K("THE ONE", 0, 1, 0, F_OFFON))},
     {"SHADOW", TX("WHAT YOU PLAYED ON THE KEYS, A BAR (OR TWO, OR FOUR) AGO, FOR HOLD TIMES ROUND"), 2,
      KP(KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM))},
     {"BOUNCE", TX("A BALL DROPPED: A HIT EACH BOUNCE, CLOSER AND SOFTER TILL IT SETTLES (OFF THE 16THS); THEN DROPPED AGAIN. "
@@ -664,10 +684,15 @@ const mod_info_t FX_INFO[F_NTYPES] = {
              "THE B MOVED; FILL: EACH SECTION'S LAST BAR ENDS IN A FILL"), 6,
      KP(KL("SHAPE", 8, 0, FORM_NAME), K("BARS", 1, 8, 2, F_NUM), KL("RENEW", 3, 0, RENEW_NAME), K("VARY", 0, 100, 0, F_PCT),
         K("B SHIFT", -12, 12, 0, F_SIGNED), K("FILL", 0, 1, 0, F_OFFON))},
-    {"ERODE", TX("NOTES FALL AWAY, PASS BY PASS, ALWAYS THE SAME ONES FIRST, DOWN TO FLOOR; BLOOM: THEN THEY GROW BACK"), 3,
-     KP(K("RATE", 1, 50, 10, F_PCT), K("FLOOR", 0, 100, 20, F_PCT), K("BLOOM", 0, 1, 1, F_OFFON))},
-    {"WARP", TX("TIMING LIKE A WORN TAPE: WOW SWAYS IT SLOWLY, FLUTTER SHAKES IT, DROPOUT LOSES NOTES AND LEVEL"), 3,
-     KP(KR("WOW", 0, 100, 40, F_PCT, ROLE_WILD), K("FLUTTER", 0, 100, 30, F_PCT), K("DROPOUT", 0, 100, 10, F_PCT))},
+    {"ERODE", TX("NOTES FALL AWAY, PASS BY PASS, ALWAYS THE SAME ONES FIRST, DOWN TO FLOOR; BLOOM: THEN THEY GROW BACK. KEEP: "
+              "THE ONE OR THE BEATS NEVER GO; ORDER: THE SAME, RANDOM EACH TIME, FROM THE END OR THE SOFTEST FIRST; SOFTEN: "
+              "FADING BEFORE THEY GO; HOLD: SO MANY PASSES AT THE FLOOR"), 7,
+     KP(K("RATE", 1, 50, 10, F_PCT), K("FLOOR", 0, 100, 20, F_PCT), K("BLOOM", 0, 1, 1, F_OFFON), KL("KEEP", 2, 0, SKEEP_NAME),
+        KL("ORDER", 3, 0, EORDER_NAME), K("SOFTEN", 0, 1, 0, F_OFFON), K("HOLD", 0, 16, 0, F_NUM))},
+    {"WARP", TX("TIMING LIKE A WORN TAPE: WOW SWAYS IT SLOWLY, FLUTTER SHAKES IT, DROPOUT LOSES NOTES AND LEVEL. RATE: THE "
+             "SWAY FASTER; AGE: WORN IN OVER SO MANY PASSES; SMEAR: THE LENGTHS UNEVEN; STOPS: A TAPE STOP EVERY 4, 8 OR 16 BARS"), 7,
+     KP(KR("WOW", 0, 100, 40, F_PCT, ROLE_WILD), K("FLUTTER", 0, 100, 30, F_PCT), K("DROPOUT", 0, 100, 10, F_PCT), K("RATE", 1, 8, 1, F_NUM),
+        K("AGE", 0, 16, 0, F_NUM), K("SMEAR", 0, 100, 0, F_PCT), KL("STOPS", 3, 0, STOPS_NAME))},
     {"XY", TX("THE STEPS AS A GRID, WIDTH WIDE: PLAYED DOWN ITS COLUMNS, AS A SNAKE, BY DIAGONALS, ROUND A SPIRAL, BY A KNIGHT'S "
            "JUMPS OR WANDERING. FLIP: ACROSS, UP-DOWN OR BOTH; CYCLE: THE NEXT PATH EVERY N PASSES; START: FROM THAT STEP"), 5,
      KP(K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 5, 0, XY_NAME), KL("FLIP", 3, 0, FLIP_NAME), K("CYCLE", 0, 16, 0, F_NEVER0),
@@ -1153,6 +1178,14 @@ static int euclid(uint32_t step, uint32_t len, uint32_t pulses, uint32_t rot)
     return ((step + len - rot % len) % len) * pulses % len < pulses;   /* (ROTATE: the pulses later, as the ROTATE FX) */
 }
 
+static uint32_t rh_thin(const ctx_t *c, slot_t *s, uint32_t hit, uint32_t every, uint32_t drop)   /* EVERY Nth hit (its count:
+                                                         * notes[0]), DROP: some left out */
+{
+    if (!hit || c->preview) return hit;
+    if (every > 1u && s->notes[0]++ % every) return 0;
+    return !(drop && chance(drop));
+}
+
 rh_out_t rh_run(ctx_t *c, slot_t *s)
 {
     rh_out_t o = {0, 100u, 6u, REST};
@@ -1193,16 +1226,24 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
         o.vel = (uint8_t)(70u + (v & 63u) / 2u);
         break;
     }
-    case R_FOLLOW: {
-        uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0);
-        o.hit = (uint8_t)((heard_at(c, x, 0) <= 127u) ^ (KN(c, s, KIND_RH, 1) != 0));
-        o.vel = c->preview ? 100u : heard_vel[HX(x)];
+    case R_FOLLOW: {                                    /* DROP; ONLY: its accents, its loud ones; VELOCITY: its own; SKIP */
+        uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0), v = c->preview ? 100u : heard_vel[HX(x)], on = heard_at(c, x, 0) <= 127u, only = (uint32_t)KN(c, s, KIND_RH, 3);
+        if (on && ((only == 1u && v < 110u) || (only == 2u && v < 80u))) on = 0;
+        o.hit = (uint8_t)(on ^ (KN(c, s, KIND_RH, 1) != 0));
+        o.vel = KN(c, s, KIND_RH, 4) ? 100u : v;
+        o.hit = (uint8_t)rh_thin(c, s, o.hit, (uint32_t)KN(c, s, KIND_RH, 5), (uint32_t)KN(c, s, KIND_RH, 2));
         break;
     }
-    case R_CANON: o.hit = (uint8_t)(heard_at(c, (uint32_t)KN(c, s, KIND_RH, 0), (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u); break;
-    case R_REPLY: {
-        uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0);
-        o.hit = (uint8_t)(heard_at(c, x, BACK_16[(uint32_t)KN(c, s, KIND_RH, 1) % 4u]) <= 127u && heard_at(c, x, 0) > 127u);
+    case R_CANON: {                                     /* MODE: against; DROP; EVERY; SOFTER */
+        uint32_t on = heard_at(c, (uint32_t)KN(c, s, KIND_RH, 0), (uint32_t)KN(c, s, KIND_RH, 1)) <= 127u;
+        o.hit = (uint8_t)rh_thin(c, s, on ^ (KN(c, s, KIND_RH, 2) != 0), (uint32_t)KN(c, s, KIND_RH, 4), (uint32_t)KN(c, s, KIND_RH, 3));
+        o.vel = (uint8_t)(1u + 99u * (100u - (uint32_t)KN(c, s, KIND_RH, 5)) / 100u);
+        break;
+    }
+    case R_REPLY: {                                     /* DROP; WHERE: or always; OFFSET: later; SOFTER */
+        uint32_t x = (uint32_t)KN(c, s, KIND_RH, 0), back = BACK_16[(uint32_t)KN(c, s, KIND_RH, 1) % 4u] + (uint32_t)KN(c, s, KIND_RH, 4);
+        o.hit = (uint8_t)rh_thin(c, s, heard_at(c, x, back) <= 127u && (KN(c, s, KIND_RH, 3) || heard_at(c, x, 0) > 127u), 1u, (uint32_t)KN(c, s, KIND_RH, 2));
+        o.vel = (uint8_t)(1u + 99u * (100u - (uint32_t)KN(c, s, KIND_RH, 5)) / 100u);
         break;
     }
 #ifdef RECESS
@@ -1465,9 +1506,11 @@ void slot_pass(ctx_t *c, uint32_t kind, slot_t *s)
     pass_more(c, kind, s);
     if (kind == KIND_FX && s->type == F_ERODE) {        /* how far it has worn: bits[0]; growing back: bits[1] */
         uint32_t lvl = s->bits[0], top = 100u - (uint32_t)KN(c, s, KIND_FX, 1), r = (uint32_t)KN(c, s, KIND_FX, 0);
-        if (c->pass == 0u) { lvl = 0; s->bits[1] = 0; }
-        else if (!s->bits[1]) { lvl += r; if (lvl >= top) { lvl = top; s->bits[1] = (uint8_t)KN(c, s, KIND_FX, 2); } }
-        else { lvl = lvl > r ? lvl - r : 0u; if (!lvl) s->bits[1] = 0; }
+        if (c->pass == 0u) { lvl = 0; s->bits[1] = 0; s->bits[2] = 0; s->bits[3] = 0; }
+        else if (!s->bits[1]) {                         /* (HOLD: so many passes at the floor first: bits[3]) */
+            lvl += r;
+            if (lvl >= top) { lvl = top; if (s->bits[3] < (uint32_t)KN(c, s, KIND_FX, 6)) s->bits[3]++; else { s->bits[1] = (uint8_t)KN(c, s, KIND_FX, 2); s->bits[3] = 0; } }
+        } else { lvl = lvl > r ? lvl - r : 0u; if (!lvl) { s->bits[1] = 0; s->bits[2]++; } }   /* (grown back: RANDOM's next order) */
         s->bits[0] = (uint8_t)lvl;
     }
     if (kind == KIND_FX && s->type == F_MUTATE) mutate_pass(c, s);
@@ -1937,20 +1980,35 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         }
         break;
     }
-    case F_WARP: {
-        uint32_t ph = eng_tick % 64u, wow = (uint32_t)KN(c, s, KIND_FX, 0) * 16u / 100u, fl = (uint32_t)KN(c, s, KIND_FX, 1) * 4u / 100u;
-        uint32_t tri = ph < 32u ? ph : 64u - ph, drop = (uint32_t)KN(c, s, KIND_FX, 2);
+    case F_WARP: {                                      /* RATE; AGE: worn in; SMEAR: the lengths; STOPS: a tape stop */
+        uint32_t ph = eng_tick * (uint32_t)KN(c, s, KIND_FX, 3) % 64u, wow = (uint32_t)KN(c, s, KIND_FX, 0) * 16u / 100u, fl = (uint32_t)KN(c, s, KIND_FX, 1) * 4u / 100u;
+        uint32_t tri = ph < 32u ? ph : 64u - ph, drop = (uint32_t)KN(c, s, KIND_FX, 2), age = (uint32_t)KN(c, s, KIND_FX, 4), sm = (uint32_t)KN(c, s, KIND_FX, 5);
+        uint32_t sb = (uint32_t)KN(c, s, KIND_FX, 6);
         if (c->preview) break;
+        if (age && c->pass < age) { wow = wow * c->pass / age; fl = fl * c->pass / age; drop = drop * c->pass / age; }
         for (i = 0; i < n->n; i++) {
             n->nt[i].at = (uint16_t)(n->nt[i].at + wow * tri / 32u + rnd() % (fl + 1u));
             if (drop) n->nt[i].vel = (uint8_t)(1u + n->nt[i].vel * (200u - rnd() % (drop + 1u)) / 200u);
+            if (sm) { int32_t g = n->nt[i].gate, r = g * (int32_t)sm / 200; g += (int32_t)(rnd() % (uint32_t)(2 * r + 1)) - r; n->nt[i].gate = (uint8_t)(g < 1 ? 1 : g > 255 ? 255 : g); }
         }
         if (n->n && chance(drop / 4u)) n->n = 0;
+        if (sb && n->n && c->pass % (2u << sb) == (2u << sb) - 1u && c->pos + 4u >= c->len) {   /* (STOPS: the bar's last beat slows, fades) */
+            uint32_t k = c->pos + 4u - c->len;
+            if (k >= 3u) n->n = 0;
+            for (i = 0; i < n->n; i++) { n->nt[i].at = (uint16_t)(n->nt[i].at + k * 8u); n->nt[i].vel = (uint8_t)(1u + n->nt[i].vel * (3u - k) / 3u); }
+        }
         break;
     }
-    case F_ERODE:
-        if (n->n && erode_rank(c->t, c->st) < (c->preview ? 0u : s->bits[0])) n->n = 0;
+    case F_ERODE: {                                     /* KEEP; ORDER: same, random each time, from the end, softest; SOFTEN */
+        uint32_t keep = (uint32_t)KN(c, s, KIND_FX, 3), ord = (uint32_t)KN(c, s, KIND_FX, 4), lvl = c->preview ? 0u : s->bits[0], rk;
+        if (!n->n || (keep == 1u && c->st == 0u) || (keep == 2u && c->st % 4u == 0u)) break;
+        rk = ord == 1u ? hash3(s->bits[2], c->st, (uint32_t)(uintptr_t)s) % 100u : ord == 2u ? (c->len - 1u - c->st % c->len) * 100u / c->len
+           : ord == 3u ? n->nt[0].vel * 100u / 128u : erode_rank(c->t, c->st);
+        if (rk < lvl) { n->n = 0; break; }
+        if (KN(c, s, KIND_FX, 5) && lvl && rk < lvl + 20u)   /* (SOFTEN: the next to go, quieter) */
+            for (i = 0; i < n->n; i++) n->nt[i].vel = (uint8_t)(1u + n->nt[i].vel * (rk - lvl) / 20u);
         break;
+    }
     case F_WEIGHTS: {                                   /* each note: a likelier one within REACH */
         int32_t reach = KN(c, s, KIND_FX, 0), d;
         for (i = 0; i < n->n; i++) {
