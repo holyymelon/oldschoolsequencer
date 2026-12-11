@@ -1426,6 +1426,7 @@ int main(int argc, char **argv)
             btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); plain = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
             slot_add(LN(0), KIND_FX); slot_type(LN(0), KIND_FX, 0, F_ORNAMENT);
             slot_set(slot_of(LN(0), KIND_FX, 0), KIND_FX, 3, 100);
+            slot_of(LN(0), KIND_FX, 0)->when = W_ON;    /* (its WHEN as the slot's last module left it: ON here) */
             btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); flam = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
             CHECK(plain >= 3u && flam >= plain * 2u - 1u && flam <= plain * 2u + 2u, "ORNAMENT FLAM on lane 1: a grace with each hit (%u, then %u)", plain, flam);
             slot_type(LN(0), KIND_FX, 0, 0);
