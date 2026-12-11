@@ -110,6 +110,7 @@ extern uint8_t key_now;                                 /* the key's root now (i
 extern uint16_t chord_mask;                             /* the chord now: bit pc */
 uint16_t key_mask(void);                                /* the key's notes now: bit (pc - key_now) */
 uint32_t degree_move(uint32_t p, int32_t k);            /* k notes of the key up (or down) from p */
+uint32_t chord_move(uint32_t p, int32_t k);             /* k of the chord's notes (oss_play.c) */
 void chords_tick(uint32_t tick);                        /* render: the chord at this 16th (oss_mods.c) */
 uint32_t quantize_mask(uint32_t p, uint32_t root, uint32_t mask);
 extern uint8_t fx_pass_on[NSEQ][NFX];

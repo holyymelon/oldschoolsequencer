@@ -599,7 +599,9 @@ uint32_t digits_index(const struct ctx_s *c, const slot_t *s, uint32_t h)   /* (
 }
 static uint32_t digits(ctx_t *c, slot_t *s)
 {
-    return degree_move((uint32_t)KN(c, s, KIND_PI, 1), (int32_t)digits_at((uint32_t)KN(c, s, KIND_PI, 0) % NDIGITS, digits_index(c, s, c->h)));
+    int32_t d = (int32_t)digits_at((uint32_t)KN(c, s, KIND_PI, 0) % NDIGITS, digits_index(c, s, c->h));
+    if (KN(c, s, KIND_PI, 5)) d = -d;                   /* MIRROR: down from FROM */
+    return KN(c, s, KIND_PI, 4) ? chord_move((uint32_t)KN(c, s, KIND_PI, 1), d) : degree_move((uint32_t)KN(c, s, KIND_PI, 1), d);   /* NOTES */
 }
 
 /* ---- TUNES: a melody's notes (in its own order, or backwards, upside down, both) on the hits, its degrees in the key

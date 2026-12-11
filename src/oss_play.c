@@ -351,7 +351,7 @@ static uint32_t twelve(ctx_t *c, slot_t *s)
     return clamp_note((int32_t)(base + (pc + 12u - base % 12u) % 12u + 12u * (s->notes[12u + i] % spread)));
 }
 
-static uint32_t chord_move(uint32_t p, int32_t k)      /* k of the chord's notes up (or down) from p's (the key's, if none) */
+uint32_t chord_move(uint32_t p, int32_t k)             /* k of the chord's notes up (or down) from p's (the key's, if none) */
 {
     uint32_t m = chord_mask & 0xFFFu;
     int32_t q = (int32_t)p;

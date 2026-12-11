@@ -179,6 +179,7 @@ static const char *const CROSS2_NAME[3] = {"A CUT", "HALF AND HALF", "STEP BY ST
 static const char *const WWAY_NAME[3] = {"EITHER", "LATER", "EARLIER"};
 #endif
 static const char *const EDGES_NAME[2] = {"BOUNCE", "WRAP"};
+static const char *const OTHER_NAME[3] = {"DROPPED", "SOFTER", "AN OCTAVE DOWN"};
 static const char *const GREAD_NAME[3] = {"FORWARD", "BACKWARD", "PINGPONG"};
 static const char *const LCHANGE_NAME[3] = {"AT ONCE", "ON THE BEAT", "ON THE BAR"};
 static const char *const LBASS_NAME[2] = {"THE ROOT", "LOWEST"};
@@ -683,8 +684,10 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                 "A COVER); CAMBRIDGE: 6 OR 8"), 4,
      KP(KL("METHOD", 5, 2, METHOD_NAME), K("BELLS", 4, 8, 6, F_NUM), KL("NOTES", 1, 0, BELLNOTES_NAME), K("TOP", 0, 127, 72, F_NOTE))},
     {"DIGITS", TX("A NUMBER'S DIGITS, EACH A NOTE OF THE KEY THAT MANY UP FROM FROM: PI, E, THE GOLDEN RATIO, ROOT 2, ROOT 3 "
-               "(1000 DIGITS, THEN ROUND), OR A FRACTION'S LOOP (1/7: 142857). START: 10 DIGITS IN EACH; LOOP: SO MANY, AGAIN"), 4,
-     KP(KL("NUMBER", NDIGITS - 1u, 0, NUMBER_NAME), K("FROM", 0, 127, 60, F_NOTE), K("START", 0, 99, 0, F_NUM), KL("LOOP", 7, 0, DLOOP_NAME))},
+               "(1000 DIGITS, THEN ROUND), OR A FRACTION'S LOOP (1/7: 142857). START: 10 DIGITS IN EACH; LOOP: SO MANY, AGAIN. "
+               "NOTES: THE KEY'S OR THE CHORD'S; MIRROR: DOWN FROM FROM"), 6,
+     KP(KL("NUMBER", NDIGITS - 1u, 0, NUMBER_NAME), K("FROM", 0, 127, 60, F_NOTE), K("START", 0, 99, 0, F_NUM), KL("LOOP", 7, 0, DLOOP_NAME),
+        KL("NOTES", 1, 0, MNOTES_NAME), K("MIRROR", 0, 1, 0, F_OFFON))},
     {"TUNES", TX("A TUNE'S NOTES ON THE HITS, IN THE KEY (OR ITS OWN NOTES) FROM FROM'S ROOT: 36 OLD ONES, FOLK, CHANT, CLASSICS. "
               "VARY BENDS ONE NOW AND THEN; FORM: BACKWARDS, UPSIDE DOWN. SEL + EDIT: WRITTEN AS STEPS, ITS RHYTHM TOO"), 5,
      KP(KL("TUNE", NTUNE - 1u, 0, TUNE_NAME), K("FROM", 0, 127, 60, F_NOTE), K("VARY", 0, 100, 0, F_PCT), KL("FORM", 3, 0, TFORM_NAME),
@@ -712,8 +715,11 @@ const mod_info_t FX_INFO[F_NTYPES] = {
       K("D#", 0, 100, 70, F_PCT), K("E", 0, 100, 0, F_PCT), K("F", 0, 100, 50, F_PCT), K("F#", 0, 100, 0, F_PCT),
       K("G", 0, 100, 90, F_PCT), K("G#", 0, 100, 40, F_PCT), K("A", 0, 100, 0, F_PCT), K("A#", 0, 100, 50, F_PCT), K("B", 0, 100, 0, F_PCT))},
     {"RULES", TX("A NOTE PLAYS ONLY WHEN ITS RULE SAYS SO: A:B ON THE A-TH OF EVERY B PASSES, FIRST ON THE FIRST PASS, FILL "
-              "WHILE SEL+ARP IS HELD, AFTER YES WHEN THE LAST RULE PLAYED. WHERE: WHICH STEPS IT JUDGES"), 4,
-     KP(KL("RULE", 7, 0, RULE_NAME), K("A", 1, 8, 1, F_NUM), K("B", 2, 8, 2, F_NUM), KL("WHERE", 6, 0, WHERE_NAME))},
+              "WHILE SEL+ARP IS HELD, AFTER YES WHEN THE LAST RULE PLAYED. WHERE: WHICH STEPS IT JUDGES. OTHERWISE: A NO "
+              "DROPPED, SOFTER OR AN OCTAVE DOWN; DROP: THE CHANCE A YES GOES ANYWAY; OFFSET: A:B'S PASSES MOVED ON; KEEP: "
+              "THE ONE OR THE BEATS ALWAYS"), 8,
+     KP(KL("RULE", 7, 0, RULE_NAME), K("A", 1, 8, 1, F_NUM), K("B", 2, 8, 2, F_NUM), KL("WHERE", 6, 0, WHERE_NAME),
+        KL("OTHERWISE", 2, 0, OTHER_NAME), K("DROP", 0, 100, 0, F_PCT), K("OFFSET", 0, 7, 0, F_NUM), KL("KEEP", 2, 0, SKEEP_NAME))},
     {"CLIMB", TX("EACH PASS THE LINE MOVES ON BY INTERVAL, UP TO LIMIT SEMITONES: THEN BACK TO THE START (WRAP), DOWN AGAIN "
               "(FOLD) OR STAYING THERE (HOLD)"), 4,
      KP(K("INTERVAL", -12, 12, 2, F_SIGNED), K("LIMIT", 1, 24, 12, F_NUM), KL("MODE", 2, 0, CLIMB_NAME), K("EVERY", 1, 16, 1, F_NUM))},
@@ -1723,6 +1729,7 @@ void slot_pass(ctx_t *c, uint32_t kind, slot_t *s)
 static int rule_says(ctx_t *c, slot_t *s)
 {
     uint32_t st = c->st, len = c->len, a = (uint32_t)KN(c, s, KIND_FX, 1), b = (uint32_t)KN(c, s, KIND_FX, 2), rule = (uint32_t)KN(c, s, KIND_FX, 0);
+    uint32_t ps = c->pass + (uint32_t)KN(c, s, KIND_FX, 6);   /* OFFSET */
     int in, yes;
     switch (KN(c, s, KIND_FX, 3)) {
     case 1: in = st % 2u == 0u; break;                  /* (steps counted from 1) */
@@ -1733,11 +1740,11 @@ static int rule_says(ctx_t *c, slot_t *s)
     case 6: in = st >= len / 2u; break;
     default: in = 1; break;
     }
-    if (!in) return 1;
+    if (!in) return 2;                                  /* (not judged: it plays) */
     if (a > b) a = b;
     switch (rule) {
-    case 0: yes = c->pass % b == a - 1u; break;
-    case 1: yes = c->pass % b != a - 1u; break;
+    case 0: yes = ps % b == a - 1u; break;
+    case 1: yes = ps % b != a - 1u; break;
     case 2: yes = c->pass == 0u; break;
     case 3: yes = c->pass != 0u; break;
     case 4: yes = !c->preview && FILLING; break;
@@ -1879,9 +1886,19 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         }
         break;
     }
-    case F_RULES:
-        if (n->n && !rule_says(c, s)) n->n = 0;
+    case F_RULES: {                                     /* OTHERWISE; DROP; KEEP */
+        uint32_t ow = (uint32_t)KN(c, s, KIND_FX, 4), dr = (uint32_t)KN(c, s, KIND_FX, 5), kp = (uint32_t)KN(c, s, KIND_FX, 7), i;
+        int y;
+        if (!n->n) break;
+        y = rule_says(c, s);
+        if (y == 1 && dr && !c->preview && chance(dr)) y = 0;
+        if ((kp == 1u && !c->st) || (kp == 2u && !(c->st % 4u))) y = 1;
+        if (y) break;
+        if (ow == 1u) for (i = 0; i < n->n; i++) n->nt[i].vel = (uint8_t)(1u + n->nt[i].vel * 2u / 5u);
+        else if (ow == 2u) transpose(n, -12);
+        else n->n = 0;
         break;
+    }
     case F_CLIMB: {
         int32_t iv = KN(c, s, KIND_FX, 0), lim = KN(c, s, KIND_FX, 1), steps, at, k2 = (int32_t)(c->pass / (uint32_t)KN(c, s, KIND_FX, 3));
         if (!iv) break;
