@@ -40,25 +40,25 @@ _Static_assert(sizeof LFO_ORDER == M_NTYPES, "the LFO list misses a type");
 #define NSTYLE 5u
 static const uint8_t STYLE_ORDER[NSTYLE] = {0, 1, 2, 3, 4};
 static const char *const STYLE_TEXT[NSTYLE] = {
-    "FOUR ON THE FLOOR: THE KICK ON EVERY BEAT, CLAPS AND SNARES ON 2 AND 4, OPEN HATS ON THE OFFBEATS, SHAKERS BETWEEN.",
-    "A BROKEN BEAT: KICKS AND SNARES SYNCOPATED, GHOST NOTES, RIDES AND RATTLES; AT 170 IT'S JUNGLE.",
-    "A LAZY BACKBEAT: KICKS LATE AND LOOSE, A FAT SNARE ON 2 AND 4, DUSTY HATS.",
-    "HITS STRAY FROM HABIT: BURSTS, GAPS, ODD PLACES; WILD MATTERS MOST HERE.",
-    "EACH DRUM'S FIRST LANE FROM A BREAKS PATTERN (TECHNO, FOUR ON THE FLOOR, MINIMAL, STEPPERS): SPARSE AND DEEP.",
+    TX("FOUR ON THE FLOOR: THE KICK ON EVERY BEAT, CLAPS AND SNARES ON 2 AND 4, OPEN HATS ON THE OFFBEATS, SHAKERS BETWEEN."),
+    TX("A BROKEN BEAT: KICKS AND SNARES SYNCOPATED, GHOST NOTES, RIDES AND RATTLES; AT 170 IT'S JUNGLE."),
+    TX("A LAZY BACKBEAT: KICKS LATE AND LOOSE, A FAT SNARE ON 2 AND 4, DUSTY HATS."),
+    TX("HITS STRAY FROM HABIT: BURSTS, GAPS, ODD PLACES; WILD MATTERS MOST HERE."),
+    TX("EACH DRUM'S FIRST LANE FROM A BREAKS PATTERN (TECHNO, FOUR ON THE FLOOR, MINIMAL, STEPPERS): SPARSE AND DEEP."),
 };
 #else
 #define NSTYLE GS_N
 static const uint8_t STYLE_ORDER[NSTYLE] = {GS_RANDOM, GS_AMBIENT, GS_DUBTECHNO, GS_LOFI, GS_TECHNO, GS_HOUSE, GS_ACID, GS_IDM, GS_BREAKS};
 static const char *const STYLE_TEXT[NSTYLE] = {   /* (in STYLE_NAME's order) */
-    "ANY OF THE STYLES' PARTS IN ANY ORDER, 90-130 BPM, A KEY OF MAJOR, MINOR, DORIAN OR LYDIAN: A SURPRISE EACH TIME.",
-    "60-85 BPM: PADS, BELLS AND A SOFT BASS, A LONG REVERB, ECHOES WASHING INTO IT; LYDIAN, PENTATONIC, DORIAN, MAJOR.",
-    "90-140 BPM, BUSY AND BROKEN: BELLS, A BASS, LEADS AND STABS, A LITTLE SWING, ECHOES AT ODD TIMES; DORIAN, LYDIAN.",
-    "126-134 BPM, STRAIGHT: A BASS, STABS, A PAD AND BELLS; MINOR, DORIAN, PHRYGIAN; A DRY ROOM.",
-    "124-132 BPM: TWO ACID LINES SLIDING, STABS AND A PAD; MINOR OR PHRYGIAN, A TOUCH OF SWING.",
-    "118-124 BPM: CHORDS DROWNED IN ECHO OVER A DEEP BASS, A BIG ROOM, THE PAD BREATHING; MINOR, DORIAN.",
-    "125-135 BPM, OR 165-175 AS JUNGLE: THE BASS ON THE BREAK'S KICK, PADS, STABS, A LEAD; MINOR, DORIAN, PHRYGIAN.",
-    "120-126 BPM, SWUNG: CHORD STABS, THE BASS ON TRACK 2, A PAD AND BELLS; DORIAN, MINOR, MAJOR, MIXOLYDIAN.",
-    "72-88 BPM, A LAZY SWING: KEYS FIRST, A WARM BASS, A PAD, BELLS; MAJOR, DORIAN, MINOR, LYDIAN.",
+    TX("ANY OF THE STYLES' PARTS IN ANY ORDER, 90-130 BPM, A KEY OF MAJOR, MINOR, DORIAN OR LYDIAN: A SURPRISE EACH TIME."),
+    TX("60-85 BPM: PADS, BELLS AND A SOFT BASS, A LONG REVERB, ECHOES WASHING INTO IT; LYDIAN, PENTATONIC, DORIAN, MAJOR."),
+    TX("90-140 BPM, BUSY AND BROKEN: BELLS, A BASS, LEADS AND STABS, A LITTLE SWING, ECHOES AT ODD TIMES; DORIAN, LYDIAN."),
+    TX("126-134 BPM, STRAIGHT: A BASS, STABS, A PAD AND BELLS; MINOR, DORIAN, PHRYGIAN; A DRY ROOM."),
+    TX("124-132 BPM: TWO ACID LINES SLIDING, STABS AND A PAD; MINOR OR PHRYGIAN, A TOUCH OF SWING."),
+    TX("118-124 BPM: CHORDS DROWNED IN ECHO OVER A DEEP BASS, A BIG ROOM, THE PAD BREATHING; MINOR, DORIAN."),
+    TX("125-135 BPM, OR 165-175 AS JUNGLE: THE BASS ON THE BREAK'S KICK, PADS, STABS, A LEAD; MINOR, DORIAN, PHRYGIAN."),
+    TX("120-126 BPM, SWUNG: CHORD STABS, THE BASS ON TRACK 2, A PAD AND BELLS; DORIAN, MINOR, MAJOR, MIXOLYDIAN."),
+    TX("72-88 BPM, A LAZY SWING: KEYS FIRST, A WARM BASS, A PAD, BELLS; MAJOR, DORIAN, MINOR, LYDIAN."),
 };
 #endif
 static const char *const STYLE_GROUP_NAME[4] = {"ANY", "CALM", "DANCE", "BROKEN"};
@@ -68,15 +68,15 @@ static const uint8_t SKIN_ORDER[NSKIN] = {0, 1, 2, 3, 18,  4, 5, 6, 7, 16, 17, 2
 static const struct { uint8_t at; const char *name; } SKIN_GROUP[6] = {{0, "HANDHELDS"}, {5, "SCREENS"}, {13, "SYNTHWAVE"},
     {17, "PASTEL"}, {22, "NATURE"}, {28, "MOODS"}};
 static const char *const SKIN_TEXT[NSKIN] = {   /* (in SKINS' order) */
-    "THE FIRST HANDHELD'S PEA-GREEN SCREEN.", "ITS SLIMMER, GREY SUCCESSOR.", "THE BACKLIT ONE, GLOWING TEAL.",
-    "RED ON BLACK, LIKE THE 3D GOGGLES.", "AN AMBER TERMINAL.", "A GREEN CRT, GLOWING, DARKER AT THE BOTTOM.", "BLUE, AND READY.",
-    "THE HANDHELD'S GREEN, AFTER DARK.", "CYAN AND PINK ON PURPLE.", "PURPLE FADING INTO RED.", "PINK FADING INTO SKY BLUE.",
-    "A GRID AT NIGHT.", "SOFT PURPLE.", "SOFT GREEN.", "SOFT ORANGE.", "DEEPER FURTHER DOWN.",
-    "CYAN AND MAGENTA ON BLACK: EARLY PC GRAPHICS.", "A HI-FI'S BLUE-GREEN FLUORESCENT DISPLAY.",
-    "A POCKET CALCULATOR'S GREY-GREEN LCD.", "E-INK: BLACK ON PAPER WHITE.", "AN ORANGE GAS-PLASMA PANEL.",
-    "A TAPE'S CREAM LABEL AND ITS ORANGE STRIPE.", "PALE LEAVES ON A DARK FOREST FLOOR, DARKER BELOW.",
-    "SAND IN THE SUN, WARMER BELOW.", "PALE BLUE ICE.", "DARK MOSS.", "RUST ON IRON, DARKER BELOW.", "BUBBLEGUM PINK.",
-    "CREAM IN COFFEE.", "CHERRY BLOSSOM: PALE PINK, DEEP ROSE.", "THE GOLDEN HOUR, ROSE BELOW.", "SLATE STORM CLOUDS, DARKER BELOW.",
+    TX("THE FIRST HANDHELD'S PEA-GREEN SCREEN."), TX("ITS SLIMMER, GREY SUCCESSOR."), TX("THE BACKLIT ONE, GLOWING TEAL."),
+    TX("RED ON BLACK, LIKE THE 3D GOGGLES."), TX("AN AMBER TERMINAL."), TX("A GREEN CRT, GLOWING, DARKER AT THE BOTTOM."), TX("BLUE, AND READY."),
+    TX("THE HANDHELD'S GREEN, AFTER DARK."), TX("CYAN AND PINK ON PURPLE."), TX("PURPLE FADING INTO RED."), TX("PINK FADING INTO SKY BLUE."),
+    TX("A GRID AT NIGHT."), TX("SOFT PURPLE."), TX("SOFT GREEN."), TX("SOFT ORANGE."), TX("DEEPER FURTHER DOWN."),
+    TX("CYAN AND MAGENTA ON BLACK: EARLY PC GRAPHICS."), TX("A HI-FI'S BLUE-GREEN FLUORESCENT DISPLAY."),
+    TX("A POCKET CALCULATOR'S GREY-GREEN LCD."), TX("E-INK: BLACK ON PAPER WHITE."), TX("AN ORANGE GAS-PLASMA PANEL."),
+    TX("A TAPE'S CREAM LABEL AND ITS ORANGE STRIPE."), TX("PALE LEAVES ON A DARK FOREST FLOOR, DARKER BELOW."),
+    TX("SAND IN THE SUN, WARMER BELOW."), TX("PALE BLUE ICE."), TX("DARK MOSS."), TX("RUST ON IRON, DARKER BELOW."), TX("BUBBLEGUM PINK."),
+    TX("CREAM IN COFFEE."), TX("CHERRY BLOSSOM: PALE PINK, DEEP ROSE."), TX("THE GOLDEN HOUR, ROSE BELOW."), TX("SLATE STORM CLOUDS, DARKER BELOW."),
 };
 _Static_assert(sizeof SKIN_ORDER == NSKIN && sizeof SKIN_TEXT / sizeof *SKIN_TEXT == NSKIN, "a skin missing from PICK");
 static uint32_t skin_pos(uint32_t s) { uint32_t i; for (i = 0; i < NSKIN; i++) if (SKIN_ORDER[i] == s) return i; return 0; }
@@ -808,20 +808,16 @@ static void paint_pick(void)
     pk_pic(4, 117, 232, 46);
     box(0, 166, 240, 1, C2);
     {
-        const char *w = pk_words(words);
-        uint32_t lines = 0;
+        txr_t r = tx_of(pk_words(words));
+        uint32_t lines = 0, cut;
         int32_t y = 170;
-        while (*w && lines < 6u) {                      /* (six lines; SEL + GLO: all of it) */
+        while (tx_peek(r) && lines < 6u) {              /* (six lines; SEL + GLO: all of it) */
             char line[44];
-            uint32_t k = 0, cut = 0;
-            while (w[k] && k < 38u) { if (w[k] == ' ') cut = k; k++; }
-            if (!w[k]) cut = k; else if (!cut) cut = k;
-            for (k = 0; k < cut; k++) line[k] = w[k];
-            line[cut] = 0;
-            if (lines == 5u && w[cut]) { while (cut > 34u) cut--; line[cut] = 0; cat(line + cut, "..."); }
+            r = tx_line(r, line, 38u);
+            for (cut = 0; line[cut]; cut++) {}
+            if (lines == 5u && tx_peek(r)) { while (cut > 34u) cut--; line[cut] = 0; cat(line + cut, "..."); }
             say(4, y, line, C0);
             y += 10; lines++;
-            w += cut; while (*w == ' ') w++;
         }
     }
     box(0, 229, 240, 11, C0);
@@ -870,3 +866,36 @@ static int pick_knob(uint32_t k)                        /* (knob) a knob with a 
     vl_lib = (uint8_t)lib; vl_enc = (uint8_t)(HB_ENC_KNOB1 + k);
     return pk_open(PK_VALUE);
 }
+
+#ifdef OSS_TEST
+/* (tests: every packed text as read back, and its lines at 38 letters; tests/run_host.sh compares them, packed and not) */
+static void tx_out(void (*out)(const char *), const char *s)
+{
+    static char b[4096];
+    char *e;
+    txr_t r;
+    if (!s) return;
+    e = cat(b, s); r = tx_of(s);
+    while (tx_peek(r) && e < b + sizeof b - 48u) { *e++ = '|'; r = tx_line(r, e, 38u); while (*e) e++; }
+    out(b);
+}
+void tx_dump(void (*out)(const char *));
+void tx_dump(void (*out)(const char *))
+{
+    uint32_t i, k, n;
+    for (i = 0; i < HP_N; i++) tx_out(out, HELP_HOME[i]);
+    for (i = 0; i < KP_N; i++) tx_out(out, HELP_KIT[i]);
+    for (i = 0; i < SP_N; i++) tx_out(out, HELP_SEQ[i]);
+    for (i = 0; i < GP_N; i++) tx_out(out, HELP_GLO[i]);
+    tx_out(out, HELP_CHAIN); tx_out(out, HELP_MOD_RH); tx_out(out, HELP_MOD_PI); tx_out(out, HELP_MOD_FX); tx_out(out, HELP_KEY);
+    tx_out(out, HELP_ROSTER); tx_out(out, HELP_MODTOR); tx_out(out, HELP_ENV); tx_out(out, HELP_PICK); tx_out(out, HELP_TAIL);
+    for (k = 0; k < 3u; k++) for (i = 0; i < ntypes(k); i++) tx_out(out, slot_info(k, i)->about);
+    for (i = 0; i < M_NTYPES; i++) tx_out(out, MOD_INFO[i].about);
+    for (k = 0; k <= E_N; k++) {
+        const spage_t *pg = k < E_N ? sound_pages(k, &n) : lane_pages(&n);
+        for (i = 0; i < n; i++) if (pg[i].about) tx_out(out, pg[i].about);
+    }
+    for (i = 0; i < NSTYLE; i++) tx_out(out, STYLE_TEXT[i]);
+    for (i = 0; i < NSKIN; i++) tx_out(out, SKIN_TEXT[i]);
+}
+#endif

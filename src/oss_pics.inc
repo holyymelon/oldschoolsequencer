@@ -1292,9 +1292,11 @@ static void pic_mini(uint32_t t, uint32_t kind, uint32_t idx, int32_t x, int32_t
 
 static void brief(const char *a, char *b)               /* the about's first clause, on one line */
 {
+    txr_t r = tx_of(a);
     uint32_t n = 0, cut = 0;
-    while (a[n] && a[n] != '.' && a[n] != ';' && a[n] != '(' && a[n] != ':' && n < 38u) { b[n] = a[n]; if (a[n] == ' ') cut = n; n++; }
-    if (n >= 38u && a[n] && cut) n = cut;               /* (too long: at a word) */
+    char c;
+    while ((c = tx_peek(r)) != 0 && c != '.' && c != ';' && c != '(' && c != ':' && n < 38u) { b[n] = tx_get(&r); if (c == ' ') cut = n; n++; }
+    if (n >= 38u && tx_peek(r) && cut) n = cut;         /* (too long: at a word) */
     while (n && (b[n - 1u] == ' ' || b[n - 1u] == ',')) n--;
     b[n] = 0;
 }

@@ -52,6 +52,8 @@ jobs:
         run: tools/get_toolchain.sh
       - name: JieLi AC79 SDK (three files of it are needed for the package)
         run: git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
+      - name: Pack the texts (tools/pack_text.py; the host test ran them packed too)
+        run: python3 oss/tools/pack_text.py oss/src oss/recess
       - name: The module into fm1-dock's tree
         run: |
           rm -rf fm1-dock/modules/oldschool

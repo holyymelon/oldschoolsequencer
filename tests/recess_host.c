@@ -123,12 +123,15 @@ static void until_step(uint32_t t, uint32_t st)         /* play on until sequenc
 }
 #define LN(l) (NTRACK + (l))
 
+void tx_dump(void (*out)(const char *));
+static void put_line(const char *s) { puts(s); }
 int main(int argc, char **argv)
 {
     static const uint8_t WANT[16] = {DR_MKICK, DR_MSNARE, DR_MCLAP, DR_MPERC, DR_MHATS, DR_MHATS, DR_MCYMBAL, DR_MPERC,
                                      DR_MTOM, DR_MTOM, DR_MTOM, DR_MKICK, DR_MSNARE, DR_MPERC, DR_MHATS, DR_MSHAKER};
     uint32_t l, s, h, ok, b0, i, most;
     if (argc > 1) outdir = argv[1];
+    if (getenv("OSS_TEXTS")) { tx_dump(put_line); return 0; }   /* (the texts as read back: run_host.sh, packed and not) */
     host.abi = HB_ABI; host.size = sizeof host;
     host.ms = h_ms; host.ticks = h_ticks; host.log = h_log; host.log_u32 = h_log_u32;
     host.fill = h_fill; host.text = h_text; host.led = h_led; host.rand = h_rand; host.load = h_load; host.save = h_save;

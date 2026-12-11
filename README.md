@@ -639,6 +639,10 @@ tests/run_host.sh ../fm1-dock      # the module on your computer: build/host/old
 python3 tools/gen_tables.py        # after changing a table's range: writes src/oss_tables.h
 ```
 
+The long texts (a module's, a sound page's, HELP) are written `TX("...")` and packed at build time: `tools/pack_text.py`
+turns the 128 commonest words into one byte each in a copy of the sources (the host test tests that copy, and checks
+every text reads back as written), and the screens put the words back as they draw. It saves about 15 KB of flash.
+
 The host test builds the module with flags that refuse `double` (the FM-1 has no double-precision FPU), then drives the module through its panel as a person would and checks the notes each module makes (every one of the 79 played with its knobs at both ends, and what each does: a blinker in LIFE, rule 90 in CELLS, Nørgård's series, a Markov chain, scenes fading, a song, a set from the first versions refused...), every link, FLIP evolving, WHEN, 128-step tracks, LANES (DRIFT: its time and pitch, every lane together at PLAY; a set of 8 from ENV, each lane's notes on the tracks' voices, its modules and the shared pool, polymeter, mutes, every lane of every set sounding, MIDI on its track's channel, REC, GENERATE, saving it; an old set's drums a plain synth, muted), an audit of every module (the notes the voice is given match what
 the screen shows, step by step, and what the module says it does: SHIFT +7 is a fifth up, SCALE lands every note in
 its scale, PATH BACKWARD plays from the end, ECHO's repeats come later and quieter, CHORDS plays the chord's notes,

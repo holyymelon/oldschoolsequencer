@@ -6455,12 +6455,15 @@ static void bench(void)
     else if (!strcmp(w, "idle")) { bench_kit(0, 0, 0, 0); bench_run("kit, nothing playing", secs); }
     else { uint8_t one[1]; char nm[64]; one[0] = (uint8_t)atoi(w); bench_kit(4, one, 1, 4); snprintf(nm, sizeof nm, "kit, 4 lanes x %s", FX_INFO[one[0]].name); bench_run(nm, secs); }
 }
+void tx_dump(void (*out)(const char *));
+static void put_line(const char *s) { puts(s); }
 int main(int argc, char **argv)
 {
     char wavpath[512];
     uint32_t s, k, l;
     FILE *f;
     if (argc > 1) outdir = argv[1];
+    if (getenv("OSS_TEXTS")) { tx_dump(put_line); return 0; }   /* (the texts as read back: run_host.sh, packed and not) */
 
     host.abi = HB_ABI; host.size = sizeof host;
     host.ms = h_ms; host.ticks = h_ticks; host.log = h_log; host.log_u32 = h_log_u32;

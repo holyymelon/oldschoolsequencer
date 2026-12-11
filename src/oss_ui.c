@@ -138,10 +138,41 @@ static void frame(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
     box(x, y, w, 1, c); box(x, y + h - 1, w, 1, c); box(x, y, 1, h, c); box(x + w - 1, y, 1, h, c);
 }
 
+/* the texts, read a letter at a time: a packed one's bytes 128 + n are the words TXW + TXO[n] (tools/pack_text.py) */
+#include "oss_txw.inc"
+typedef struct { const char *p, *w; } txr_t;           /* where in the text, where in a word of the table */
+static txr_t tx_of(const char *s) { txr_t r; r.p = s; r.w = ""; return r; }
+static char tx_get(txr_t *r)
+{
+    uint32_t c;
+    if (*r->w) return *r->w++;
+    c = (uint8_t)*r->p;
+    if (!c) return 0;
+    r->p++;
+    if (c < 128u || c >= 128u + TX_N) return (char)c;
+    r->w = TXW + TXO[(c - 128u) % (TX_N ? TX_N : 1u)];
+    return *r->w++;
+}
+static char tx_peek(txr_t r) { return tx_get(&r); }
+static txr_t tx_line(txr_t r, char *line, uint32_t w)  /* the next line of at most w letters, cut at a space */
+{
+    txr_t a = r;
+    uint32_t k = 0, cut = 0, j;
+    char c;
+    while (k < w && (c = tx_get(&a)) != 0) { line[k] = c; if (c == ' ') cut = k; k++; }
+    if (k < w || !tx_peek(a)) cut = k;
+    else if (!cut) cut = k;
+    line[cut] = 0;
+    for (j = 0; j < cut; j++) tx_get(&r);
+    while (tx_peek(r) == ' ') tx_get(&r);
+    return r;
+}
+
 static int32_t glyphs_at(int32_t x, int32_t y, const char *s, uint16_t fg, int32_t k, int32_t adv)   /* 5 x 7 at k x k */
 {
-    for (; *s; s++, x += adv) {
-        char ch = *s;
+    txr_t r = tx_of(s);
+    char ch;
+    for (; (ch = tx_get(&r)) != 0; x += adv) {
         const uint8_t *gl;
         int32_t i, j;
         if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
@@ -156,10 +187,10 @@ static int32_t glyphs_at(int32_t x, int32_t y, const char *s, uint16_t fg, int32
 }
 static int32_t glyphs(int32_t x, int32_t y, const char *s, uint16_t fg, int32_t k) { return glyphs_at(x, y, s, fg, k, 6 * k); }
 static int32_t say(int32_t x, int32_t y, const char *s, uint16_t fg) { return glyphs(x, y, s, fg, 1); }
-static int32_t width(const char *s) { int32_t n = 0; while (*s++) n++; return n ? n * 6 - 1 : 0; }
+static int32_t width(const char *s) { txr_t r = tx_of(s); int32_t n = 0; while (tx_get(&r)) n++; return n ? n * 6 - 1 : 0; }
 static void say_r(int32_t xr, int32_t y, const char *s, uint16_t fg) { say(xr - width(s), y, s, fg); }
 
-static char *cat(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
+static char *cat(char *d, const char *s) { txr_t r = tx_of(s); while ((*d = tx_get(&r)) != 0) d++; return d; }
 static char *num(char *d, uint32_t v, uint32_t digits)
 {
     char t[10];
@@ -289,18 +320,12 @@ static void now_line(uint32_t t, int32_t xr, int32_t y, uint16_t c)
 
 static int32_t say_wrap(int32_t x, int32_t y, const char *s, uint16_t fg, uint32_t w)
 {
-    while (*s) {
+    txr_t r = tx_of(s);
+    while (tx_peek(r)) {
         char line[44];
-        uint32_t n = 0, cut = 0;
-        while (s[n] && n < w && n < 43u) { if (s[n] == ' ') cut = n; n++; }
-        if (!s[n]) cut = n;
-        else if (!cut) cut = n;
-        for (n = 0; n < cut; n++) line[n] = s[n];
-        line[cut] = 0;
+        r = tx_line(r, line, w < 43u ? w : 43u);
         say(x, y, line, fg);
         y += 10;
-        s += cut;
-        while (*s == ' ') s++;
     }
     return y;
 }
@@ -721,8 +746,8 @@ static void paint_scenes(void)
     box(14, 86, 212, 1, C1);
     hx = 14 + (int32_t)(set.fade > 100u ? 100u : set.fade) * 208 / 100;
     box(hx, 80, 5, 13, C0);
-    say_wrap(4, 102, "SEL AND A BLACK KEY: THE SET AS IT IS NOW, KEPT IN THAT SCENE. A BLACK KEY: THE SCENE BACK. "
-                     "FADE: FROM SCENE A TO SCENE B, EVERY KNOB ON THE WAY.", C1, 38);
+    say_wrap(4, 102, TX("SEL AND A BLACK KEY: THE SET AS IT IS NOW, KEPT IN THAT SCENE. A BLACK KEY: THE SCENE BACK. "
+                     "FADE: FROM SCENE A TO SCENE B, EVERY KNOB ON THE WAY."), C1, 38);
     num(vals[0], set.scene_a + 1u, 0); num(vals[1], set.scene_b + 1u, 0);
     cat(num(vals[2], set.fade, 0), "%"); vals[3][0] = 0;
     knob_row(KNOB_Y, N, values);
@@ -775,8 +800,8 @@ static void paint_perform(void)
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     header("HOME > PERFORM");
     pagedots(14, HP_N, page);
-    say_wrap(4, 28, "ENERGY: MORE NOTES OR FEWER. STEER: WILDER OR CALMER. WEATHER: BOTH DRIFT ON THEIR OWN. "
-                    "HEARTBEAT: THE TEMPO BREATHES.", C1, 38);
+    say_wrap(4, 28, TX("ENERGY: MORE NOTES OR FEWER. STEER: WILDER OR CALMER. WEATHER: BOTH DRIFT ON THEIR OWN. "
+                    "HEARTBEAT: THE TEMPO BREATHES."), C1, 38);
     perform_keys(80);
     { char *p = vals[0]; if (set.energy > 0) *p++ = '+'; else if (set.energy < 0) *p++ = '-'; cat(num(p, (uint32_t)(set.energy < 0 ? -set.energy : set.energy), 0), "%"); }
     { char *p = vals[1]; if (set.steer > 0) *p++ = '+'; else if (set.steer < 0) *p++ = '-'; cat(num(p, (uint32_t)(set.steer < 0 ? -set.steer : set.steer), 0), "%"); }
@@ -803,8 +828,8 @@ static void paint_oracle(void)
     int32_t tp = (int32_t)set.transpose - 64;
     header("HOME > ORACLE");
     pagedots(14, HP_N, page);
-    say_wrap(4, 28, "ORACLE: EVERY FEW BARS IT DRAWS A CARD: A KNOB TURNED (GENTLE), A TRACK IN OR OUT (BOLD), A NEW FX (WILD). "
-                    "TRANSPOSE: EVERY TRACK. KEYS TRANSPOSE: A KEY SETS IT.", C1, 38);
+    say_wrap(4, 28, TX("ORACLE: EVERY FEW BARS IT DRAWS A CARD: A KNOB TURNED (GENTLE), A TRACK IN OR OUT (BOLD), A NEW FX (WILD). "
+                    "TRANSPOSE: EVERY TRACK. KEYS TRANSPOSE: A KEY SETS IT."), C1, 38);
     if (oracle_said[0]) { box(4, 92, 232, 1, C2); say_wrap(4, 98, oracle_said, C0, 38); }
     perform_keys(124);
     vals[0][0] = vals[1][0] = vals[3][0] = 0;
@@ -836,7 +861,7 @@ static void paint_song(void)
         say(x, y, b, c);
         if (running && set.song_on && i == song_at) say(x + 100, y, "<", c);
     }
-    say_wrap(4, 160, "EACH ENTRY: A SCENE FOR SO MANY BARS. SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN.", C1, 38);
+    say_wrap(4, 160, TX("EACH ENTRY: A SCENE FOR SO MANY BARS. SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN."), C1, 38);
     num(vals[0], song_cur + 1u, 0);
     vals[1][0] = 0;
     if (song[song_cur].scene >= NSCENE) cat(vals[1], "END"); else num(vals[1], song[song_cur].scene + 1u, 0);
@@ -856,8 +881,8 @@ static void paint_generate(void)
     uint32_t t, n = ntr();
     header("HOME > GENERATE");
     pagedots(14, HP_N, page);
-    say_wrap(4, 26, "TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
-                    "EVERY FEW BARS ONE TRACK AGAIN", C1, 38);
+    say_wrap(4, 26, TX("TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
+                    "EVERY FEW BARS ONE TRACK AGAIN"), C1, 38);
     for (t = 0; t < n; t++) {
         int32_t y = 68 + (int32_t)t * 15;
         char b[64], *p = b;
@@ -887,8 +912,8 @@ static void paint_free(void)
     uint32_t t, n = ntr();
     header("HOME > FREE");
     pagedots(14, HP_N, page);
-    say_wrap(4, 26, "A TRACK FREE OF ITS STEPS. SKIP: IT PLAYS WITHOUT THEM, ITS EMPTY STACKS FILLED IN THE STYLE. WRITE: "
-                    "NEW STEPS IN THE KEY, EVERY FEW BARS", C1, 38);
+    say_wrap(4, 26, TX("A TRACK FREE OF ITS STEPS. SKIP: IT PLAYS WITHOUT THEM, ITS EMPTY STACKS FILLED IN THE STYLE. WRITE: "
+                    "NEW STEPS IN THE KEY, EVERY FEW BARS"), C1, 38);
     for (t = 0; t < n; t++) {
         int32_t y = 68 + (int32_t)t * 15;
         char b[32], *p = b;
@@ -1000,11 +1025,11 @@ static void paint_lanes(void)
     header("HOME > LANES");
     pagedots(14, HP_N, page);
     if (k >= NTRACK || k >= ntr()) {
-        say_wrap(4, 30, "NO LANES YET. LANES: 8 LANES ON ONE TRACK, EACH ITS OWN SOUND, STEPS, LENGTH AND "
-                        "SPEED: LOOPS DRIFTING IN AND OUT OF PHASE.", C1, 38);
+        say_wrap(4, 30, TX("NO LANES YET. LANES: 8 LANES ON ONE TRACK, EACH ITS OWN SOUND, STEPS, LENGTH AND "
+                        "SPEED: LOOPS DRIFTING IN AND OUT OF PHASE."), C1, 38);
         num(cat(b, "PRESETS: LANES ON TRACK "), sel + 1u, 0);
         say(4, 100, b, C0);
-        say_wrap(4, 116, "(OR GENERATE: AMBIENT. ON A TRACK'S ENV, PRESETS PAST THE SOUNDS: A SET OF 8)", C1, 38);
+        say_wrap(4, 116, TX("(OR GENERATE: AMBIENT. ON A TRACK'S ENV, PRESETS PAST THE SOUNDS: A SET OF 8)"), C1, 38);
         footer(F, 2);
         return;
     }
@@ -1084,9 +1109,9 @@ static void paint_dice(void)
     uint32_t l, m = (DICE_WHAT & 2u ? 0u : 1u) | (DICE_WHAT & 4u ? 0u : 2u);
     header("HOME > DICE");
     pagedots(14, HP_N, page);
-    say_wrap(4, 26, "A BLACK KEY ROLLS ITS LANE BY WHAT PLAYS ON IT: A PAD A FEW LONG NOTES, A BELL OR A PLUCK SPARSE "
+    say_wrap(4, 26, TX("A BLACK KEY ROLLS ITS LANE BY WHAT PLAYS ON IT: A PAD A FEW LONG NOTES, A BELL OR A PLUCK SPARSE "
                     "ONES, A HOLD LANE A FEW GLIDES, IN THE KEY. THE SOUND STAYS. PRESETS RIGHT: AGAIN; LEFT: BACK. EVERY: "
-                    "A LANE ROLLS ITSELF.", C1, 38);
+                    "A LANE ROLLS ITSELF."), C1, 38);
     if (kit_track() < NTRACK) {
         l = lane % NLANE;
         cat(cat(num(cat(b, "LANE "), l + 1u, 0), " "), drum_of(l, nm));
@@ -1559,7 +1584,7 @@ static void paint_chain(void)
     chosen(&kind, &idx);
     s = slot_of(ed(), kind, idx);
     mi = slot_info(kind, s->type);
-    if (!s->type) say_wrap(4, 146, "EMPTY. PRESETS: PUT A MODULE HERE. SEL HELD: SELECT MOVES IT, PRESETS COPIES IT, ALGO COPIES IT TO ANOTHER TRACK", C1, 38);
+    if (!s->type) say_wrap(4, 146, TX("EMPTY. PRESETS: PUT A MODULE HERE. SEL HELD: SELECT MOVES IT, PRESETS COPIES IT, ALGO COPIES IT TO ANOTHER TRACK"), C1, 38);
     else {
         box(4, 141, 232, 1, C2);
         pic_slot(ed(), kind, idx, 4, 145, 232, 44);      /* the chosen one's picture */
@@ -1584,8 +1609,8 @@ static void paint_key(void)
     header(h);
     slot_row(KIND_FX, 14, -1);
     say(4, 30, KY_NAME[lock], C0);
-    say_wrap(4, 44, "AFTER THE FX, EVERY NOTE OF THE TRACK INTO ITS KEY, AS THE KEY WALKS. SPICE: OFF THE BEAT, A NOTE "
-                    "OUTSIDE MAY STAY.", C1, 38);
+    say_wrap(4, 44, TX("AFTER THE FX, EVERY NOTE OF THE TRACK INTO ITS KEY, AS THE KEY WALKS. SPICE: OFF THE BEAT, A NOTE "
+                    "OUTSIDE MAY STAY."), C1, 38);
     p = cat(b, "INTO ");
     if (lock == KY_FREE) cat(b, "FREE: AS THE MODULES GIVE THEM");
     else if (lock == KY_CHORD) {
@@ -1735,7 +1760,7 @@ static void paint_slots(void)
                 say(40, y, ABOUT[l], on ? C3 : C1);
                 y += 15;
             }
-            say_wrap(4, y + 6, "A: THE PITCH MODULE BEFORE IT. BOTH WAYS: A CHANGES B TOO", C1, 38);
+            say_wrap(4, y + 6, TX("A: THE PITCH MODULE BEFORE IT. BOTH WAYS: A CHANGES B TOO"), C1, 38);
         }
         break;
     }
@@ -1789,7 +1814,7 @@ static void paint_slots(void)
             say_r(236, y, b2, C0);
             y += 10; any = 1;
         }
-        if (!any) say_wrap(4, y, "NONE. HOLD LFO AND TURN ONE OF ITS KNOBS", C1, 38);
+        if (!any) say_wrap(4, y, TX("NONE. HOLD LFO AND TURN ONE OF ITS KNOBS"), C1, 38);
         footer(sec == S_FX ? FF : FE, 4);
         return;                                         /* (no knobs on this page) */
     }
@@ -2018,8 +2043,8 @@ static void paint_roster(void)
         where_of(d, &part, &mo, &k);
         say(4, 24, rt ? "THIS ROUTE GOES TO" : "A NEW ROUTE WOULD GO TO", C1);
         say_wrap(4, 36, dest_name(d, b), C0, 38);
-        say_wrap(4, 62, rt ? "PART, MODULE AND KNOB MOVE IT. EDIT: BACK TO THE ROSTER."
-                           : "PART, MODULE AND KNOB PICK WHERE. TURN AMOUNT TO MAKE IT.", C1, 38);
+        say_wrap(4, 62, rt ? TX("PART, MODULE AND KNOB MOVE IT. EDIT: BACK TO THE ROSTER.")
+                           : TX("PART, MODULE AND KNOB PICK WHERE. TURN AMOUNT TO MAKE IT."), C1, 38);
         names[0] = "PART"; names[1] = "MODULE"; names[2] = "KNOB"; names[3] = "AMOUNT";
         part_name(part, vals[0]);
         module_name(part, mo, vals[1]);
@@ -2083,9 +2108,9 @@ static void paint_roster(void)
 #else
 #define ROS_ONE "TRACK"
 #endif
-        say_wrap(4, y + 2, n ? "A NEW ROUTE: EDIT PICKS WHERE, AMOUNT MAKES IT. SEL + A BLACK KEY: ONE " ROS_ONE "'S"
-                             : ros_filter ? "NOTHING MOVES THIS " ROS_ONE ". SEL + ITS BLACK KEY: ALL OF THEM"
-                                          : "NO ROUTES YET: HOLD LFO AND TURN ANY KNOB, OR EDIT HERE FOR WHERE", C1, 38);
+        say_wrap(4, y + 2, n ? TX("A NEW ROUTE: EDIT PICKS WHERE, AMOUNT MAKES IT. SEL + A BLACK KEY: ONE ") ROS_ONE "'S"
+                             : ros_filter ? "NOTHING MOVES THIS " ROS_ONE TX(". SEL + ITS BLACK KEY: ALL OF THEM")
+                                          : TX("NO ROUTES YET: HOLD LFO AND TURN ANY KNOB, OR EDIT HERE FOR WHERE"), C1, 38);
         mod_name((ros_src - 1u) % NMOD, vals[0]);
         cat(vals[1], "0%"); cat(vals[2], "NONE"); cat(vals[3], "NEW");
     }
@@ -2121,7 +2146,7 @@ static void paint_lfo(void)
     y = 98;
     nr = mod_routes(list);
     if (!mods[mod_sel].type) {
-        say_wrap(4, y + 8, "OFF. TURN PRESETS TO MAKE IT AN LFO, S&H, ENV, STEP, CHAOS, VELOCITY, MIDI CC, PRESSURE, BOUNCE, LORENZ, DRUNK, SPRING, FOLLOW, LOUDNESS, PHRASE OR MATH.", C1, 38);
+        say_wrap(4, y + 8, TX("OFF. TURN PRESETS TO MAKE IT AN LFO, S&H, ENV, STEP, CHAOS, VELOCITY, MIDI CC, PRESSURE, BOUNCE, LORENZ, DRUNK, SPRING, FOLLOW, LOUDNESS, PHRASE OR MATH."), C1, 38);
     } else if (page == 1u) {
         const mod_info_t *mi = &MOD_INFO[mods[mod_sel].type];
         y = say_wrap(4, y + 8, mi->about, C1, 38) + 3;
@@ -2134,7 +2159,7 @@ static void paint_lfo(void)
             say_r(236, y, b, C0);
             y += 10;
         }
-        if (!nr) say_wrap(4, y, "NOWHERE YET: HOLD LFO AND TURN ANY KNOB", C1, 38);
+        if (!nr) say_wrap(4, y, TX("NOWHERE YET: HOLD LFO AND TURN ANY KNOB"), C1, 38);
         for (i = 0; i < mi->np && i < 4u; i++) { names[i] = mi->p[i].name; mod_fmt(mod_sel, i, vals[i]); }
     } else {                                            /* STEP's values, four at a time */
         static const char *const SN[16] = {"STEP 1", "STEP 2", "STEP 3", "STEP 4", "STEP 5", "STEP 6", "STEP 7", "STEP 8",
@@ -2467,7 +2492,7 @@ static void paint_slots_mine(void)                     /* ENV, SAVE held: your 4
     preset_label(tracks[sel].snd[S_PRESET], cat(t, "ENV > SAVE "));
     header(t);
     pagedots(14, NMINE / 12u, pick_slot / 12u);
-    say_wrap(4, 26, "YOUR OWN SOUNDS: SAVE PUTS THE TRACK'S SOUND IN THE SLOT PICKED (ONE IN USE: REPLACED).", C1, 38);
+    say_wrap(4, 26, TX("YOUR OWN SOUNDS: SAVE PUTS THE TRACK'S SOUND IN THE SLOT PICKED (ONE IN USE: REPLACED)."), C1, 38);
     for (i = 0; i < 12u; i++) {
         uint32_t k = top + i;
         int32_t x = 4 + (int32_t)(i / 6u) * 118, y = 64 + (int32_t)(i % 6u) * 21;
@@ -2503,8 +2528,8 @@ static void paint_slots_own(void)                       /* EDIT, SAVE held: your
     if (ch) cat(t, "CHAIN > SAVE");
     else cat(cat(t, "EDIT > SAVE "), slot_info(kind, slot_of(ed(), kind, idx)->type)->name);
     header(t);
-    say_wrap(4, 16, ch ? "YOUR OWN CHAINS: SAVE PUTS THIS TRACK'S MODULES, KNOBS AND ALL, IN THE SLOT PICKED."
-                       : "YOUR OWN MODULES: SAVE PUTS THIS ONE, KNOBS AND ALL, IN THE SLOT PICKED (ONE IN USE: REPLACED).", C1, 38);
+    say_wrap(4, 16, ch ? TX("YOUR OWN CHAINS: SAVE PUTS THIS TRACK'S MODULES, KNOBS AND ALL, IN THE SLOT PICKED.")
+                       : TX("YOUR OWN MODULES: SAVE PUTS THIS ONE, KNOBS AND ALL, IN THE SLOT PICKED (ONE IN USE: REPLACED)."), C1, 38);
     for (i = 0; i < n; i++) {
         int32_t x = ch ? 4 : 4 + (int32_t)(i / 8u) * 118, y = 56 + (int32_t)(ch ? i : i % 8u) * 19;
         uint32_t w = ch ? 232u : 114u;
@@ -2559,7 +2584,7 @@ static void pic_morph(uint32_t t, const uint8_t *own)
     say(PX, PY + 10, b, ok ? C0 : C1);
     box(PX + 4, PY + 30, PW - 8, 1, C2);
     box(x, PY + 25, 3, 11, ok ? C0 : C2);
-    if (!ok) { say_wrap(PX, PY + 44, "PRESETS: AN OTHER OF THE SAME ENGINE. SEL + PRESETS: ONE ROLLED. SEL + ENV: THIS ONE", C1, 38); return; }
+    if (!ok) { say_wrap(PX, PY + 44, TX("PRESETS: AN OTHER OF THE SAME ENGINE. SEL + PRESETS: ONE ROLLED. SEL + ENV: THIS ONE"), C1, 38); return; }
     for (k = 0; k < 4u; k++) {                          /* the knobs furthest apart */
         uint32_t best = NS, bd = 0;
         for (i = 3u; i < NS; i++) {
@@ -2869,7 +2894,7 @@ static void pic_stutter(void)                           /* a bar, its beats; the
         }
     }
     say(PX + 2, PY + 2, "ONE BAR: THE SLICE, AGAIN AND AGAIN", C1);
-    say_wrap(PX + 2, PY + 56, "HOME > PERFORM: HOLD STUTTER, REVERSE (BACKWARDS) OR HALF (AN OCTAVE DOWN)", C1, 37);
+    say_wrap(PX + 2, PY + 56, TX("HOME > PERFORM: HOLD STUTTER, REVERSE (BACKWARDS) OR HALF (AN OCTAVE DOWN)"), C1, 37);
 }
 static uint32_t fx_page_base(uint32_t pg)              /* a GLO effects page's first knob in fxs */
 {
@@ -2971,9 +2996,9 @@ static void paint_midi(void)
     header("GLO > MIDI");
     pagedots(14, GP_N, page);
 #ifdef RECESS
-    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS AND VOX ON NOTES' CHANNEL.", C1, 38);
+    say_wrap(4, 30, TX("OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS AND VOX ON NOTES' CHANNEL."), C1, 38);
 #else
-    say_wrap(4, 30, "OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. LANES: ON THEIR TRACK'S.", C1, 38);
+    say_wrap(4, 30, TX("OUTPUT: THE VOICE, MIDI OUT ON THE CHANNEL, OR BOTH. LANES: ON THEIR TRACK'S."), C1, 38);
 #endif
     for (t = 0; t < n; t++) {
         int32_t y = 64 + (int32_t)t * 11;
@@ -2988,8 +3013,8 @@ static void paint_midi(void)
         say(152, y, c, tracks[t].dest & DEST_MIDI ? ink : C2);
         say_r(236, y, DEST_NAME[tracks[t].dest & 3u], ink);
     }
-    say_wrap(4, 64 + (int32_t)n * 11 + 6, set.clock ? "CLOCK OUT: NONE WHILE IT FOLLOWS USB CLOCK."
-             : midi_cfg.clock_out ? "CLOCK OUT: 24 A QUARTER, START WITH PLAY, STOP WITH STOP." : "CLOCK OUT: OFF.", C1, 38);
+    say_wrap(4, 64 + (int32_t)n * 11 + 6, set.clock ? TX("CLOCK OUT: NONE WHILE IT FOLLOWS USB CLOCK.")
+             : midi_cfg.clock_out ? TX("CLOCK OUT: 24 A QUARTER, START WITH PLAY, STOP WITH STOP.") : "CLOCK OUT: OFF.", C1, 38);
     num(vals[0], midi_ch(sel) + 1u, 0);
     vals[1][0] = 0; cat(vals[1], DEST_NAME[tracks[sel % NTRACK].dest & 3u]);
     vals[2][0] = 0; cat(vals[2], midi_cfg.clock_out ? "ON" : "OFF");
@@ -3012,10 +3037,10 @@ static void paint_link(void)
     uint32_t s = link_state();
     header("GLO > LINK");
     pagedots(14, GP_N, page);
-    say_wrap(4, 30, "TWO FM-1S AS ONE: THE LEADER'S TEMPO, HEARTBEAT, PLAY AND STOP; THE FOLLOWER KEEPS TIME WITH IT, "
+    say_wrap(4, 30, TX("TWO FM-1S AS ONE: THE LEADER'S TEMPO, HEARTBEAT, PLAY AND STOP; THE FOLLOWER KEEPS TIME WITH IT, "
                     "ITS PLAY AND STOP ASK THE LEADER. BLUETOOTH ON IN BOTH (HOME HELD, OPTIONS, BLUETOOTH); ON ONE, "
-                    "THE OTHER PICKED BELOW IT.", C1, 38);
-    if (link_needs_dock()) say_wrap(4, 112, "THIS FM1-DOCK SENDS NO MIDI FROM THE SOUND: LINK NEEDS A NEWER ONE.", C0, 38);
+                    "THE OTHER PICKED BELOW IT."), C1, 38);
+    if (link_needs_dock()) say_wrap(4, 112, TX("THIS FM1-DOCK SENDS NO MIDI FROM THE SOUND: LINK NEEDS A NEWER ONE."), C0, 38);
     else if (s) {
         say(4, 112, s == 4u ? (midi_cfg.link == 1u ? "BOTH LEAD: ONE OF THEM TO FOLLOW" : "BOTH FOLLOW: ONE OF THEM TO LEAD") : ST[s], s == 3u ? C0 : C1);
         if (s >= 2u && s != 4u) {
@@ -3064,9 +3089,9 @@ static void paint_glo(void)
         vals[1][0] = 0; cat(vals[1], set.clock ? "USB" : "INTERNAL");
         num(vals[2], ntr(), 0);
         cat(num(vals[3], set.swing, 0), "%");
-        say_wrap(4, 30, "TEMPO AND SWING: THE INTERNAL CLOCK; THE WHITE KEYS TAPPED IN TIME SET THE TEMPO. CLOCK USB: FOLLOW "
-                        "MIDI CLOCK, START AND STOP FROM THE COMPUTER. TRACKS: HOW MANY PLAY AND SHOW (1-8).", C1, 38);
-        say_wrap(4, 100, "GLO AGAIN: MIDI, LINK, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE.", C1, 38);
+        say_wrap(4, 30, TX("TEMPO AND SWING: THE INTERNAL CLOCK; THE WHITE KEYS TAPPED IN TIME SET THE TEMPO. CLOCK USB: FOLLOW "
+                        "MIDI CLOCK, START AND STOP FROM THE COMPUTER. TRACKS: HOW MANY PLAY AND SHOW (1-8)."), C1, 38);
+        say_wrap(4, 100, TX("GLO AGAIN: MIDI, LINK, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE."), C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
 #ifdef RECESS
@@ -3117,9 +3142,9 @@ static void paint_glo(void)
         cat(vals[1], SCALE_NAME[set.mood % NSCALE]);
         cat(vals[2], WALK[set.walk % 5u]);
         cat(vals[3], WD_NAME[set.walk_dir % WD_N]);
-        say_wrap(4, 30, "THE KEY EVERYTHING PLAYS IN: EACH TRACK'S KEY (FX), SCALE, HARMONY, CHORDS, TONNETZ. WALK: EVERY "
+        say_wrap(4, 30, TX("THE KEY EVERYTHING PLAYS IN: EACH TRACK'S KEY (FX), SCALE, HARMONY, CHORDS, TONNETZ. WALK: EVERY "
                         "FEW BARS IT MOVES BY AN INTERVAL, TO THE RELATIVE OR PARALLEL AND BACK, A MODE BRIGHTER OR DARKER, "
-                        "A MEDIANT, A KEY NEAR HOME.", C1, 38);
+                        "A MEDIANT, A KEY NEAR HOME."), C1, 38);
         cat(cat(cat(b, ROOT_NAME[(running ? key_now : set.key_root) % 12u]), " "), SCALE_NAME[(running ? mood_now : set.mood) % NSCALE]);
         say(4, 118, running && set.walk ? "PLAYING IN, NOW" : "PLAYING IN", C1);
         { uint32_t n = 0; while (b[n]) n++; if (n <= 19u) glyphs(4, 130, b, C0, 2); else say(4, 134, b, C0); }

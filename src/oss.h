@@ -97,6 +97,7 @@ enum { KEEP_STEPS, KEEP_ONE, KEEP_N };
 
 enum { LK_NONE, LK_BODY, LK_NOISE, LK_CLICK, LK_METAL, LK_N };   /* the LAYER's kinds */
 #endif
+#define TX(s) s                                        /* a long text: tools/pack_text.py packs it at build time (oss_ui.c: tx_get) */
 enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_TIME };   /* TIME: an envelope's, 1 MS .. 30 S */
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
