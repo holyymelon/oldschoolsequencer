@@ -51,6 +51,12 @@ static void add_hit(const ctx_t *c, notes_t *n, uint32_t vel, uint32_t at)
     nt.at = (uint16_t)at;
     n->nt[n->n++] = nt;
 }
+static int fill_skipped(uint32_t pass, uint32_t skip)   /* FILL SKIP: this pass's fill left out (the same all its steps) */
+{
+    uint32_t h = pass * 2654435761u;
+    h ^= h >> 15;
+    return skip && (h >> 8) % 100u < skip;
+}
 static uint32_t count(const slot_t *s, uint32_t len) { uint32_t i, n = 0; for (i = 0; i < len; i++) n += (uint32_t)bit(s, i); return n; }
 
 /* ---- rhythm ---- */
@@ -211,10 +217,16 @@ int rcs_fx(ctx_t *c, slot_t *s, notes_t *n)
     switch (s->type) {
     case F_FILL: {
         uint32_t kind = (uint32_t)KN(c, s, KIND_FX, 0), ev = (uint32_t)KN(c, s, KIND_FX, 1), steps = (uint32_t)KN(c, s, KIND_FX, 2);
-        uint32_t amt = (uint32_t)KN(c, s, KIND_FX, 3), bars = ev ? 1u << ev : 0u, start, span, f, vel;
+        uint32_t amt = (uint32_t)KN(c, s, KIND_FX, 3), bars = ev ? 1u << ev : 0u, start, span, f, vel, sp = (uint32_t)KN(c, s, KIND_FX, 4);
+        uint32_t skip = (uint32_t)KN(c, s, KIND_FX, 6);
         if (c->preview) break;
+        if (!FILLING && bars && KN(c, s, KIND_FX, 5) && st == 0u && c->pass && c->pass % bars == 0u && !fill_skipped(c->pass - 1u, skip)) {
+            if (!n->n) add_hit(c, n, 120u, 0);          /* LANDING: the step after it */
+            else { n->nt[0].vel = (uint8_t)(n->nt[0].vel > 100u ? 127u : n->nt[0].vel + 27u); n->nt[0].flags |= N_ACCENT; }
+            return 1;
+        }
         if (FILLING) { start = 0; span = len; }
-        else if (bars && c->pass % bars == bars - 1u && st + steps >= len) { start = len > steps ? len - steps : 0u; span = len - start; }
+        else if (bars && c->pass % bars == bars - 1u && st + steps >= len && !fill_skipped(c->pass, skip)) { start = len > steps ? len - steps : 0u; span = len - start; }
         else break;
         f = (st - start) * 100u / (span ? span : 1u);
         vel = 50u + f * 70u / 100u;
@@ -223,6 +235,8 @@ int rcs_fx(ctx_t *c, slot_t *s, notes_t *n)
         if (!n->n) add_hit(c, n, vel * (kind == 0u ? amt + 30u : 100u) / 100u, 0);
         else if (n->nt[0].vel < vel) n->nt[0].vel = (uint8_t)vel;
         if (kind == 3u) add_hit(c, n, vel * 7u / 10u, 24u);   /* RAMP: a double, half a step on */
+        if (sp == 1u && kind != 3u) add_hit(c, n, vel * 9u / 10u, 24u);   /* SPEED 32NDS */
+        if (sp == 2u) { add_hit(c, n, vel * 9u / 10u, 16u); add_hit(c, n, vel * 9u / 10u, 32u); }   /* TRIPLETS */
         return 1;
     }
     case F_RECALL: {                                    /* notes[0..55] 7 passes; 56 where; 57 one back (0: none); 58 hold; 59 how many */

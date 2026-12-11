@@ -810,11 +810,11 @@ static void ornament(ctx_t *c, slot_t *s, notes_t *n)
         if (n->n + g > MAXN) return;
         for (j = 0; j < g; j++) {
             note_t gr = m;
-            gr.vel = (uint8_t)(m.vel * (35u + 10u * j) / 100u + 1u); gr.gate = 2u; gr.flags = 0;
-            gr.at = (uint16_t)(m.at + j * 2u);
+            gr.vel = (uint8_t)(m.vel * (35u + 10u * j) / 100u * (100u - (uint32_t)KN(c, s, KIND_FX, 4)) / 100u + 1u); gr.gate = 2u; gr.flags = 0;
+            gr.at = (uint16_t)(m.at + j * 2u * (uint32_t)KN(c, s, KIND_FX, 5));   /* QUIETER; WIDE */
             o.nt[o.n++] = gr;
         }
-        m.at = (uint16_t)(m.at + 2u * g + 1u);
+        m.at = (uint16_t)(m.at + 2u * g * (uint32_t)KN(c, s, KIND_FX, 5) + 1u);
         o.nt[o.n++] = m;
     } else {                                            /* ROLL: a buzz across the step, rising to the hit's own */
         uint32_t r = TICKS / sp;
@@ -837,8 +837,9 @@ static void ornament(ctx_t *c, slot_t *s, notes_t *n)
         if (cnt > MAXN - n->n + 1u) cnt = MAXN - n->n + 1u;
         for (j = 0; j < cnt; j++) {
             note_t nt = m;
-            int32_t d = kind == 0u ? (int32_t)(j % 2u) : SEQ[kind][j & 3u];
+            int32_t d = (kind == 0u ? (int32_t)(j % 2u) : SEQ[kind][j & 3u]) * KN(c, s, KIND_FX, 4);   /* INTERVAL */
             nt.pitch = (uint8_t)degree_move(m.pitch, d);
+            if (j && KN(c, s, KIND_FX, 5) && nt.vel) nt.vel = (uint8_t)(1u + (nt.vel - 1u) * (100u - (uint32_t)KN(c, s, KIND_FX, 5)) / 100u);   /* SOFTER */
             nt.at = (uint16_t)(m.at + j * sp);
             nt.gate = (uint8_t)(j + 1u == cnt && kind ? (end > nt.at ? end - nt.at : 2u) : sp * 3u / 4u);
             if (j) nt.flags &= (uint8_t)~(N_SLIDE | N_ACCENT);
@@ -855,7 +856,7 @@ static void ornament(ctx_t *c, slot_t *s, notes_t *n)
 uint32_t trade_now(const struct ctx_s *c, const slot_t *s, uint32_t q)   /* 1: its turn to take */
 {
     static const uint8_t EV[4] = {1, 2, 4, 8};
-    return q / (16u * EV[(uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1)) % 4u]) % 2u;
+    return (q / (16u * EV[(uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1)) % 4u]) % 2u) ^ (uint32_t)((c ? KN(c, s, KIND_FX, 4) : slot_live(s, KIND_FX, 4)) != 0);   /* FLIP */
 }
 static uint32_t near_oct(uint32_t p, uint32_t ref)      /* p moved by octaves nearest ref */
 {
@@ -867,15 +868,17 @@ static uint32_t near_oct(uint32_t p, uint32_t ref)      /* p moved by octaves ne
 static void trade(ctx_t *c, slot_t *s, notes_t *n)
 {
     uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), take = (uint32_t)KN(c, s, KIND_FX, 2) % 3u, keep = !KN(c, s, KIND_FX, 3), p, i;
-    uint32_t ref = n->n ? n->nt[0].pitch : c->last <= 127u ? c->last : 60u;
+    uint32_t ref = n->n ? n->nt[0].pitch : c->last <= 127u ? c->last : 60u, own = (uint32_t)KN(c, s, KIND_FX, 5);
+    int32_t oc = KN(c, s, KIND_FX, 6) == 1 ? 12 : KN(c, s, KIND_FX, 6) == 2 ? -12 : 0;   /* OCTAVE */
     if (HX(x) == c->t || !trade_now(c, s, where(c))) return;
+    if (own && !c->preview && chance(own)) return;      /* OWN: this step its own */
     p = mod_heard(c, x, 0);
     if (take == 0u) {                                   /* NOTES: theirs (the last they played), on its hits */
         int32_t by;
         if (!n->n) return;
         if (p > 127u) p = mod_heard_note(c, x);
         if (keep) p = near_oct(p, ref);
-        by = (int32_t)p - (int32_t)n->nt[0].pitch;
+        by = (int32_t)p - (int32_t)n->nt[0].pitch + oc;
         lift(n, by);
         return;
     }
@@ -883,7 +886,7 @@ static void trade(ctx_t *c, slot_t *s, notes_t *n)
     if (!n->n) { note_t nt = {0, 100u, 24u, 0, 0, 0, 0}; nt.pitch = (uint8_t)ref; n->nt[0] = nt; n->n = 1; }
     if (take == 2u) {
         n->n = 1;
-        n->nt[0].pitch = (uint8_t)(keep ? near_oct(p, ref) : p);
+        n->nt[0].pitch = (uint8_t)clamp_note((int32_t)(keep ? near_oct(p, ref) : p) + oc);
         n->nt[0].vel = c->preview ? 100u : heard_vel[HX(x) % NHR];
     }
     for (i = 0; i < n->n; i++) if (!n->nt[i].vel) n->nt[i].vel = 100u;

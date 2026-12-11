@@ -671,6 +671,29 @@ int main(int argc, char **argv)
         btn(HB_BTN_PLAY); run_ms(4 * 2000.0 + 50.0); btn(HB_BTN_PLAY);
         for (i = h0; i < heard_n; i++) if (heard_log[i % NHEARD_LOG].t == LN(1) && heard_log[i % NHEARD_LOG].st >= 12u) ends++;
         CHECK(ends == 8u, "FILL: a roll over the last 4 steps of every second bar (%u hits)", ends);
+        {                                               /* lot 12, step by step: FILL SPEED, LANDING, SKIP; ORNAMENT QUIETER, WIDE */
+            ctx_t c;
+            notes_t q;
+            slot_t *f = slot_of(LN(1), KIND_FX, 0);
+            uint32_t a, b, k, n;
+            memset(&c, 0, sizeof c); c.t = LN(1); c.len = 16; c.tr = TR(LN(1)); c.last = 48;
+            c.pass = 1; c.pos = c.st = 12;
+            slot_set(f, KIND_FX, 4, 1); q.n = 0; fx_note(&c, f, 0, &q); a = q.n;
+            slot_set(f, KIND_FX, 4, 2); q.n = 0; fx_note(&c, f, 0, &q); b = q.n; slot_set(f, KIND_FX, 4, 0);
+            slot_set(f, KIND_FX, 5, 1); c.pass = 2; c.pos = c.st = 0; q.n = 0; fx_note(&c, f, 0, &q); k = q.n == 1u && q.nt[0].vel == 120u;
+            slot_set(f, KIND_FX, 6, 100); q.n = 0; fx_note(&c, f, 0, &q); n = q.n;
+            c.pass = 1; c.pos = c.st = 12; q.n = 0; fx_note(&c, f, 0, &q); n += q.n;
+            CHECK(a == 2u && b == 3u && k && !n, "FILL SPEED 32NDS: two a step, TRIPLETS three (%u %u); LANDING: the step after; SKIP 100: none", a, b);
+            slot_type(LN(1), KIND_FX, 0, F_ORNAMENT); f = slot_of(LN(1), KIND_FX, 0);
+            slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 3, 100); c.pass = 0; c.pos = c.st = 0;
+            memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1;
+            fx_note(&c, f, 0, &q); a = q.nt[0].vel; b = q.nt[1].at;
+            slot_set(f, KIND_FX, 4, 50); slot_set(f, KIND_FX, 5, 2);
+            memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1;
+            fx_note(&c, f, 0, &q);
+            CHECK(a == 36u && b == 3u && q.nt[0].vel == 18u && q.nt[1].at == 5u, "ORNAMENT FLAM QUIETER 50: the grace half as loud (%u); WIDE 2: twice as far (%u)",
+                  q.nt[0].vel, q.nt[1].at);
+        }
         slot_type(LN(1), KIND_FX, 0, 0);
         /* TERRITORY on the hats' lane, keeping out of the kick's steps: none there; PREY after the kick */
         for (s = 0; s < 16u; s++) lanes[4].note[s] = 48u;

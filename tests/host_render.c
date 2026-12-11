@@ -2881,6 +2881,38 @@ static void lot11_test(void)
     CHECK(a == 4u && b == 101u && n && k == 51u && e == 24u, "BIRDS WITH NOTE: under its call; SOFTER 50: half (%u); SLOW: a call over two steps (%u)", k, e);
     fx8(0);
 }
+static void lot12_test(void)
+{
+    uint32_t a, b, n, k, kn = key_now, mn = mood_now;
+    struct oss_set set0 = set;
+    slot_t *f;
+    notes_t q;
+    ctx_t c;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+    set.key_root = 0; set.mood = 1; set.walk = 0;
+
+    f = fx8(F_ORNAMENT); key_now = 0; mood_now = 1;    /* a TRILL on a beat-long C, always: INTERVAL 2; SOFTER 50 */
+    slot_set(f, KIND_FX, 3, 100);
+    q = one_note(60); q.nt[0].gate = 48; fx_note(&c, f, 0, &q); a = q.nt[1].pitch;
+    slot_set(f, KIND_FX, 4, 2); slot_set(f, KIND_FX, 5, 50); q = one_note(60); q.nt[0].gate = 48; fx_note(&c, f, 0, &q);
+    CHECK(a == 62u && q.nt[1].pitch == 64u && q.nt[0].vel == 100u && q.nt[1].vel == 50u, "ORNAMENT TRILL with D; INTERVAL 2: with E (%u); SOFTER 50: all but the first (%u)",
+          q.nt[1].pitch, q.nt[1].vel);
+
+    f = fx8(F_TRADE);                                   /* track 7 heard: 64, every other 2 bars: FLIP; OCTAVE UP; OWN 100 */
+    {
+        uint32_t x = (uint32_t)slot_get(f, KIND_FX, 0) % NTRACK, at = eng_tick % NHEARD;
+        uint8_t h0 = heard[x][at];
+        heard[x][at] = 64; c.pass = 0; c.pos = c.st = 0;
+        q = one_note(60); fx_note(&c, f, 0, &q); a = q.nt[0].pitch;
+        slot_set(f, KIND_FX, 4, 1); q = one_note(60); fx_note(&c, f, 0, &q); b = q.nt[0].pitch;
+        slot_set(f, KIND_FX, 6, 1); q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].pitch;
+        slot_set(f, KIND_FX, 5, 100); q = one_note(60); fx_note(&c, f, 0, &q); k = q.nt[0].pitch;
+        heard[x][at] = h0;
+    }
+    CHECK(a == 60u && b == 64u && n == 76u && k == 60u, "TRADE: its own first; FLIP: theirs (%u); OCTAVE UP (%u); OWN 100: its own", b, n);
+    set = set0; key_now = kn; mood_now = mn;
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3928,6 +3960,7 @@ static void modules_test(void)
     lot9_test();
     lot10_test();
     lot11_test();
+    lot12_test();
     m6_test();
     m7_test();
     m8_test();
@@ -7293,7 +7326,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); lot12_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
