@@ -98,26 +98,46 @@ static const uint16_t CLAVE[12] = {
 int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
 {
     switch (s->type) {
-    case R_BOUNCE: {                                    /* the gaps: HEIGHT, then each BOUNCY % of the last */
+    case R_BOUNCE: {                                    /* the gaps: HEIGHT, then each BOUNCY % of the last. VARY: each drop's
+                                                         * height; REVERSE: from the settling back up; SNAP; ACCENT */
         static const uint8_t BARS[4] = {0, 1, 2, 4};
         float e = (float)KN(c, s, KIND_RH, 1) * 0.01f, gap = (float)KN(c, s, KIND_RH, 0), tk = 0.0f, fade = (float)KN(c, s, KIND_RH, 3) * 0.01f, lv = 1.0f;
-        uint32_t bars = BARS[(uint32_t)KN(c, s, KIND_RH, 2) % 4u], per, q, k;
+        uint32_t bars = BARS[(uint32_t)KN(c, s, KIND_RH, 2) % 4u], per, q, k, vary = (uint32_t)KN(c, s, KIND_RH, 4), rev = KN(c, s, KIND_RH, 5) != 0;
+        uint32_t snap = (uint32_t)KN(c, s, KIND_RH, 6), acc = KN(c, s, KIND_RH, 7) != 0;
         float end = 0.0f, g2 = gap;
         while (g2 >= 0.125f && end < 512.0f) { end += g2; g2 *= e; }   /* where it settles */
         per = bars ? 16u * bars : ((uint32_t)end + 4u) / 4u * 4u;      /* SETTLED: dropped again on the next beat */
-        q = where(c) % (per ? per : 16u);
-        for (k = 0; k < 64u && gap >= 0.125f && tk < (float)(q + 1u); k++) {
-            if (tk >= (float)q) hit_at(o, (uint32_t)((tk - (float)q) * 48.0f), (uint32_t)(127.0f * (1.0f - fade * (1.0f - lv))));
+        if (!per) per = 16u;
+        if (vary) {                                     /* (this drop's own height: the same each time it is heard) */
+            int32_t h = (int32_t)(mk_hash(where(c) / per, 5u, (uint32_t)(uintptr_t)s) % (vary + 1u)) - (int32_t)vary / 2;
+            gap = gap * (float)(100 + h) * 0.01f;
+            if (gap < 0.5f) gap = 0.5f;
+        }
+        q = where(c) % per;
+        for (k = 0; k < 64u && gap >= 0.125f && (rev || tk < (float)(q + 1u)); k++) {
+            float t = rev ? end - tk : tk;
+            if (t >= (float)q && t < (float)(q + 1u)) {
+                uint32_t at = (uint32_t)((t - (float)q) * 48.0f), v = (uint32_t)(127.0f * (1.0f - fade * (1.0f - lv)));
+                if (snap) at = snap == 1u ? 0u : at < 24u ? 0u : 24u;
+                if (acc && k) v = v * 3u / 4u;
+                hit_at(o, at, v);
+            }
             tk += gap; gap *= e; lv *= e;
             if (bars && tk >= (float)per) break;
         }
         return 1;
     }
-    case R_TUPLET: {                                    /* hit k at k OVER / HITS steps */
+    case R_TUPLET: {                                    /* hit k at k OVER / HITS steps. RESTART; DROP; ACCENT; LOOSE */
         uint32_t n = (uint32_t)KN(c, s, KIND_RH, 0), over = (uint32_t)KN(c, s, KIND_RH, 1), sh = (uint32_t)KN(c, s, KIND_RH, 2) % over;
-        uint32_t j = (where(c) + over - sh) % over, k = (j * n + over - 1u) / over, k1 = ((j + 1u) * n + over - 1u) / over;
-        uint32_t v = (uint32_t)KN(c, s, KIND_RH, 3);
-        for (; k < k1 && k < n; k++) hit_at(o, 48u * (k * over - j * n) / n, k ? v : v + 20u);
+        uint32_t rs = (uint32_t)KN(c, s, KIND_RH, 4), w = rs ? where(c) % (16u * rs) : where(c);
+        uint32_t j = (w + over - sh) % over, k = (j * n + over - 1u) / over, k1 = ((j + 1u) * n + over - 1u) / over;
+        uint32_t v = (uint32_t)KN(c, s, KIND_RH, 3), drop = (uint32_t)KN(c, s, KIND_RH, 5), ac = (uint32_t)KN(c, s, KIND_RH, 6), lo = (uint32_t)KN(c, s, KIND_RH, 7);
+        for (; k < k1 && k < n; k++) {
+            uint32_t at = 48u * (k * over - j * n) / n;
+            if (drop && !c->preview && chance(drop)) continue;
+            if (lo && !c->preview) at += rnd() % (lo * 12u / 100u + 1u);
+            hit_at(o, at, ac == 1u ? v : ac == 2u ? (k % 2u ? v : v + 20u) : k ? v : v + 20u);
+        }
         return 1;
     }
     case R_SIEVE: {
@@ -134,17 +154,22 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
     }
     case R_FRACTAL: {                                   /* the seed's cells, at every scale: CELLS ^ DEPTH steps */
         uint32_t cells = (uint32_t)KN(c, s, KIND_RH, 1), depth = (uint32_t)KN(c, s, KIND_RH, 2), seed = (uint32_t)KN(c, s, KIND_RH, 0) & ((1u << cells) - 1u);
-        uint32_t L = 1u, i, n, on = 0, first = 0;
+        uint32_t L = 1u, i, n, on = 0, first = 0, dyn = (uint32_t)KN(c, s, KIND_RH, 5);
+        seed ^= (s->notes[0] == REST ? 0u : s->notes[0]) & ((1u << cells) - 1u);   /* (MUTATE: its changed cells) */
         if (!seed) seed = 1u << (cells - 1u);
         for (i = 0; i < depth; i++) L *= cells;
-        n = where(c) % L;
+        n = (where(c) + L * 32u - (uint32_t)KN(c, s, KIND_RH, 4)) % L;   /* ROTATE */
         for (i = 0; i < depth; i++, n /= cells) {       /* (each level's cell: seed's bits, left to right) */
             uint32_t b = seed >> (cells - 1u - n % cells) & 1u;
             on += b;
             if (!i) first = b;
         }
-        if (KN(c, s, KIND_RH, 3)) { o->hit = (uint8_t)first; o->vel = (uint8_t)(45u + 82u * on / depth); }   /* ACCENTS */
-        else o->hit = (uint8_t)(on == depth);           /* SPARSE: every level plays here (Cantor's dust) */
+        if (KN(c, s, KIND_RH, 3)) {                     /* ACCENTS (DYNAMICS: wider) */
+            uint32_t v = 45u + 82u * on / depth;
+            o->hit = (uint8_t)first;
+            o->vel = (uint8_t)((int32_t)v + ((int32_t)(10u + 117u * on * on / (depth * depth)) - (int32_t)v) * (int32_t)dyn / 100);
+        } else o->hit = (uint8_t)(on == depth);         /* SPARSE: every level plays here (Cantor's dust) */
+        if (KN(c, s, KIND_RH, 6)) o->hit = (uint8_t)!o->hit;   /* INVERT */
         return 1;
     }
     case R_THRESHOLD: {                                 /* notes[0]: where it was (0 not yet, 1 below, 2 above); its bits:

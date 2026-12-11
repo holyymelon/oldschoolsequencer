@@ -132,7 +132,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | Module | What it does |
 | --- | --- |
 | STEPS | the steps you write |
-| EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE (the pulses later, as the ROTATE FX turns the steps), VELOCITY |
+| EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE (the pulses later, as the ROTATE FX turns the steps), VELOCITY; ACCENTS every Nth pulse, FILL the gaps, INVERT, DRIFT |
 | RANDOM | random hits: DENSITY, and LOCK keeps them; BEATS makes the beat likelier and the 16ths between rarer; THE ONE always, ACCENTS, a LENGTH of its own, RESEED |
 | TURING | a loop of random hits LENGTH long; LOCK how likely it stays (Music Thing's Turing Machine); VELOCITY from the bits, WRITE (a slip takes your step), MIRROR, ACCENTS |
 | FOLLOW | plays when another track plays, or only when it doesn't; ONLY its accents or loud ones, its VELOCITY or its own, SKIP, DROP |
@@ -141,15 +141,15 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | LIFE | Conway's game of life on 8 rows of 16, a generation a pass (or EVERY N): one row plays, or ROWS 1-4; WRAP or walled; VELOCITY by its neighbours |
 | CELLS | a line of cells, each pass (or EVERY N) the next by Wolfram's RULE (90, 30, 110...); RESEED, INVERT, MIRROR |
 | ANT | Langton's ant (or the turmites LLR, RLR, LRRL), 1-3 ANTS: it plays when it lights a cell, darkens one, or both; one ROW heard, or all |
-| MAPS | a drum map: 9 patterns, simple to busy and straight to broken, X and Y between them; KICK, SNARE, HAT, or ALL (each on its own note: C, D, F#) |
-| BYTES | bytebeat: a formula of time, its byte low enough plays |
+| MAPS | a drum map: 9 patterns, simple to busy and straight to broken, X and Y between them; KICK, SNARE, HAT, or ALL (each on its own note: C, D, F#); CHAOS, WALK (X and Y wander), SWING, ACCENTS |
+| BYTES | bytebeat: a formula of time, its byte low enough plays; SPEED, OFFSET, LOOP, VELOCITY |
 | TOMBOLA | balls bouncing between two walls at their own speeds; SPIN makes the speeds wander; WALLS both or one, SYNC, VELOCITY by speed, FRICTION |
 | EVOLVE | a pattern evolving toward a TARGET (the steps, offbeat, steady, sparse, busy); RATE, RESTART, FREEZE, THE ONE always |
 | SHADOW | what you played on the keys, a bar (or two, or four) ago; QUANTIZE to 8ths or beats, DROP, OFFSET, REVERSE |
-| BOUNCE | a ball dropped: a hit each bounce, closer and softer (FADE) till it settles, off the 16ths; dropped AGAIN when settled or every 1, 2, 4 bars. HEIGHT: the first gap, BOUNCY: each the % of the last |
-| TUPLET | HITS spread evenly OVER so many steps, off the 16th grid (3 over 2, 5 over 4, 7 over 16), the first louder; its count its own, so it drifts against the track |
+| BOUNCE | a ball dropped: a hit each bounce, closer and softer (FADE) till it settles, off the 16ths; dropped AGAIN when settled or every 1, 2, 4 bars. HEIGHT: the first gap, BOUNCY: each the % of the last; VARY each drop, REVERSE (thrown up), SNAP, ACCENT |
+| TUPLET | HITS spread evenly OVER so many steps, off the 16th grid (3 over 2, 5 over 4, 7 over 16), the first louder; its count its own, so it drifts against the track; RESTART, DROP, ACCENT (first, none, every other), LOOSE |
 | SIEVE | Xenakis' sieves: a hit where counting by A (from A FROM) lands, or by B; JOIN: OR, AND, ONE ONLY, A NOT B; both at once louder. ON AND ON: the count never starts again, so it comes round in A x B |
-| FRACTAL | a small rhythm (SEED, its CELLS) made of itself at every scale, DEPTH deep: ACCENTS (it plays, louder where the bigger ones agree) or SPARSE (only where every scale plays: Cantor's dust) |
+| FRACTAL | a small rhythm (SEED, its CELLS) made of itself at every scale, DEPTH deep: ACCENTS (it plays, louder where the bigger ones agree) or SPARSE (only where every scale plays: Cantor's dust); ROTATE, DYNAMICS, INVERT, MUTATE |
 | THRESHOLD | a hit where a MODULATOR crosses LEVEL: RISING, FALLING, BOTH, or ABOVE (every step while it is over); on the step after it crosses. LORENZ, BOUNCE or DRUNK as a rhythm. Stopped, the screen shows its last pass |
 | QUASI | hits spread by the golden ratio: as even as DENSITY allows, gaps of only two sizes, never quite the same bar twice (DENSITY is nudged a hair off true, so it never comes round). SHIFT moves it; ACCENTS: louder where a slower golden rhythm agrees; COUNT: ON AND ON, or EACH PASS (the same bar again) |
 | BREAKS | 60 drum patterns, after the breaks and styles they're named for: breaks and hip hop (AMEN, FUNKY DRUM, IMPEACH, LEVEE, APACHE, BOOM BAP, DILLA...), house and techno, garage and bass, drum and bass and jungle, trap and its kin, Latin, African and Caribbean (DEMBOW, SAMBA, AFROBEAT, AMAPIANO, ONE DROP...), rock, pop and soul. PART: KICK, SNARE, HAT, OPEN, PERC, or ALL (each its kit note); AUTO: a lane's own drum (a track: KICK). VARIATION: AS IS (two bars where it has them), FIRST or SECOND BAR, CHOPPED (each bar's beats but the first picked from the two bars' eight, the same for every lane). Accents and ghost notes by VELOCITY. **SEL + EDIT** writes it as the track's (or lane's) own steps, 16 or 32, and makes it STEPS (SEL + OCT+: back) |

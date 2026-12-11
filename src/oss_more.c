@@ -255,26 +255,36 @@ int rh_more(ctx_t *c, slot_t *s, rh_out_t *o)           /* 0: not one of these *
         o->hit = (uint8_t)on;
         return 1;
     }
-    case R_MAPS: {                                      /* ALL: kick, else snare, else hat; each its kit note */
+    case R_MAPS: {                                      /* ALL: kick, else snare, else hat; each its kit note. CHAOS; WALK
+                                                         * (notes[0], [1]: 64 + X's, Y's wander); SWING; ACCENTS */
         static const uint8_t KIT_NOTE[3] = {48, 50, 54};
-        uint32_t X = (uint32_t)KN(c, s, KIND_RH, 0) * 2u, Y = (uint32_t)KN(c, s, KIND_RH, 1) * 2u, sel = (uint32_t)KN(c, s, KIND_RH, 2) % 4u;
+        int32_t wx = s->notes[0] == REST ? 0 : (int32_t)s->notes[0] - 64, wy = s->notes[1] == REST ? 0 : (int32_t)s->notes[1] - 64;
+        int32_t xx = KN(c, s, KIND_RH, 0) + wx, yy = KN(c, s, KIND_RH, 1) + wy;
+        uint32_t X = (uint32_t)(xx < 0 ? 0 : xx > 100 ? 100 : xx) * 2u, Y = (uint32_t)(yy < 0 ? 0 : yy > 100 ? 100 : yy) * 2u, sel = (uint32_t)KN(c, s, KIND_RH, 2) % 4u;
         uint32_t x0 = X / 100u > 1u ? 1u : X / 100u, y0 = Y / 100u > 1u ? 1u : Y / 100u, fx = X - x0 * 100u, fy = Y - y0 * 100u, lv, inst;
+        uint32_t ch = c->preview ? 0u : (uint32_t)KN(c, s, KIND_RH, 4) * 128u / 100u, acc = (uint32_t)KN(c, s, KIND_RH, 7);
         for (inst = sel == 3u ? 0u : sel; inst < 3u; inst++) {
             lv = (map_level(y0 * 3u + x0, inst, st) * (100u - fx) + map_level(y0 * 3u + x0 + 1u, inst, st) * fx) * (100u - fy)
                + (map_level((y0 + 1u) * 3u + x0, inst, st) * (100u - fx) + map_level((y0 + 1u) * 3u + x0 + 1u, inst, st) * fx) * fy;
             lv /= 10000u;
+            if (ch) { int32_t q = (int32_t)lv + (int32_t)(rnd() % (2u * ch + 1u)) - (int32_t)ch; lv = q < 0 ? 0u : q > 255 ? 255u : (uint32_t)q; }
             o->hit = (uint8_t)(lv > 0u && lv * 100u >= (100u - (uint32_t)KN(c, s, KIND_RH, 3)) * 255u);
             o->vel = (uint8_t)(50u + lv * 77u / 255u);
+            if (acc && lv >= 192u) o->vel = (uint8_t)(o->vel + acc * 40u / 100u > 127u ? 127u : o->vel + acc * 40u / 100u);
             if (sel != 3u) break;
             if (o->hit) { o->note = KIT_NOTE[inst]; break; }
         }
+        if (st % 2u) o->late = (uint8_t)((uint32_t)KN(c, s, KIND_RH, 6) * 12u / 100u);   /* SWING: the off 16ths */
         return 1;
     }
-    case R_BYTES: {
-        uint32_t t = c->pass * c->len + c->pos;
-        uint32_t v = bytebeat((uint32_t)KN(c, s, KIND_RH, 0), t, (uint32_t)KN(c, s, KIND_RH, 1), (uint32_t)KN(c, s, KIND_RH, 2)) & 255u;
+    case R_BYTES: {                                     /* SPEED; OFFSET; LOOP: every N bars from the start; VELOCITY */
+        uint32_t t = c->pass * c->len + c->pos, sp = (uint32_t)KN(c, s, KIND_RH, 4), lp = (uint32_t)KN(c, s, KIND_RH, 6), vd = (uint32_t)KN(c, s, KIND_RH, 7), v;
+        if (lp) t %= 16u * lp;
+        t = (sp == 1u ? t / 2u : sp == 2u ? t * 2u : sp == 3u ? t * 4u : t) + (uint32_t)KN(c, s, KIND_RH, 5);
+        v = bytebeat((uint32_t)KN(c, s, KIND_RH, 0), t, (uint32_t)KN(c, s, KIND_RH, 1), (uint32_t)KN(c, s, KIND_RH, 2)) & 255u;
         o->hit = (uint8_t)(v * 100u < (uint32_t)KN(c, s, KIND_RH, 3) * 256u);
         o->vel = (uint8_t)(60u + v / 4u);
+        if (vd) o->vel = (uint8_t)((int32_t)o->vel + ((int32_t)(20u + v * 107u / 255u) - (int32_t)o->vel) * (int32_t)vd / 100);
         return 1;
     }
     case R_TOMBOLA: {                                   /* balls: positions notes[0..3], speeds notes[4..7], ways bits[0] */
@@ -460,6 +470,19 @@ void pass_more(ctx_t *c, uint32_t kind, slot_t *s)      /* a pass begins */
     }
     if (kind == KIND_RH && s->type == R_ANT && KN(c, s, KIND_RH, 1) && c->pass % (uint32_t)KN(c, s, KIND_RH, 1) == 0u && c->pass)
         for (i = 0; i < 16u; i++) { s->bits[i] = 0; s->notes[16u + i] = REST; }   /* RESET: a clean grid */
+    if (kind == KIND_RH && s->type == R_EUCLID && KN(c, s, KIND_RH, 7) && c->pass && c->pass % (uint32_t)KN(c, s, KIND_RH, 7) == 0u) {
+        int32_t d = (s->notes[0] == REST ? 0 : (int32_t)s->notes[0] - 64) + (rnd() % 2u ? 1 : -1), m = KN(c, s, KIND_RH, 1) / 2;   /* DRIFT */
+        s->notes[0] = (uint8_t)(64 + (d > m ? m : d < -m ? -m : d));
+    }
+    if (kind == KIND_RH && s->type == R_MAPS && KN(c, s, KIND_RH, 5)) {   /* WALK: X and Y a little further each pass */
+        uint32_t k, w = 1u + (uint32_t)KN(c, s, KIND_RH, 5) / 20u;
+        for (k = 0; k < 2u; k++) {
+            int32_t d = (s->notes[k] == REST ? 0 : (int32_t)s->notes[k] - 64) + (int32_t)(rnd() % (2u * w + 1u)) - (int32_t)w;
+            s->notes[k] = (uint8_t)(64 + (d > 50 ? 50 : d < -50 ? -50 : d));
+        }
+    }
+    if (kind == KIND_RH && s->type == R_FRACTAL && KN(c, s, KIND_RH, 7) && c->pass && c->pass % (uint32_t)KN(c, s, KIND_RH, 7) == 0u)
+        s->notes[0] = (uint8_t)((s->notes[0] == REST ? 0u : s->notes[0]) ^ 1u << rnd() % (uint32_t)KN(c, s, KIND_RH, 1));   /* MUTATE */
     if (kind == KIND_RH && s->type == R_TOMBOLA && KN(c, s, KIND_RH, 4) && c->pass % (uint32_t)KN(c, s, KIND_RH, 4) == 0u) {
         for (i = 0; i < 4u; i++) s->notes[i] = 0;       /* SYNC: the balls in line again, all going right */
         s->bits[0] = 0;

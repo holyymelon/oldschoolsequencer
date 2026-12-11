@@ -191,6 +191,14 @@ static int32_t width(const char *s) { txr_t r = tx_of(s); int32_t n = 0; while (
 static void say_r(int32_t xr, int32_t y, const char *s, uint16_t fg) { say(xr - width(s), y, s, fg); }
 
 static char *cat(char *d, const char *s) { txr_t r = tx_of(s); while ((*d = tx_get(&r)) != 0) d++; return d; }
+static char *catn(char *d, const char *s, const char *end)   /* cat, no further than end (its last byte: the 0) */
+{
+    txr_t r = tx_of(s);
+    while (d < end && (*d = tx_get(&r)) != 0) d++;
+    *d = 0;
+    return d;
+}
+#define PK_WORDS 240u                                   /* (PICK's words: six lines of 38, and its "...") */
 static char *num(char *d, uint32_t v, uint32_t digits)
 {
     char t[10];

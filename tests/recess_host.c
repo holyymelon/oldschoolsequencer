@@ -603,6 +603,11 @@ int main(int argc, char **argv)
         CHECK(far == 0u, "WANDER: its hits stay within 2 steps of home");
         for (s = 0, b1 = 0; s < 16u; s++) b1 += bit(slot_of(LN(11), KIND_RH, 0), s);
         CHECK(b1 >= 1u && b1 <= 10u, "STYLE: bars in the kick's style (%u hits)", b1);
+        slot_set(slot_of(LN(8), KIND_RH, 0), KIND_RH, 5, 2); slot_set(slot_of(LN(8), KIND_RH, 0), KIND_RH, 6, 1);   /* MOST 2, THE ONE */
+        for (pass = 0; pass < 2u; pass++) { b0 = seq_bar(); while (seq_bar() == b0) run_ms(5.0); }
+        run_ms(30.0);
+        for (s = 0, b1 = 0; s < 16u; s++) b1 += bit(slot_of(LN(8), KIND_RH, 0), s);
+        CHECK(b1 <= 2u && bit(slot_of(LN(8), KIND_RH, 0), 0), "BREED MOST 2, THE ONE: at most two hits, the first always (%u)", b1);
         btn(HB_BTN_PLAY);
     }
     {

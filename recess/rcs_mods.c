@@ -95,14 +95,19 @@ static void rh_pass(ctx_t *c, slot_t *s)
     every = (uint32_t)KN(c, s, KIND_RH, s->type == R_BREED || s->type == R_STYLE ? 2 : s->type == R_WANDER ? 3 : 0);
     if (!c->pass || c->pass % (every ? every : 1u)) return;
     switch (s->type) {
-    case R_BREED: {                                     /* a child of its parent and WITH's steps; LIKE: this one breeds */
+    case R_BREED: {                                     /* a child of its parent and WITH's steps; LIKE: this one breeds. MIX;
+                                                         * MOST; THE ONE; CROSSOVER: a cut, half and half, step by step */
         uint32_t with = NTRACK + (uint32_t)KN(c, s, KIND_RH, 0) % NLANE, cut = 1u + rnd() % (len > 1u ? len - 1u : 1u);
-        uint32_t mut = (uint32_t)KN(c, s, KIND_RH, 1);
+        uint32_t mut = (uint32_t)KN(c, s, KIND_RH, 1), xo = (uint32_t)KN(c, s, KIND_RH, 7), most = (uint32_t)KN(c, s, KIND_RH, 5);
+        int32_t cm = (int32_t)cut + KN(c, s, KIND_RH, 4) * (int32_t)len / 100;
+        cut = xo == 1u ? len / 2u : cm < 0 ? 0u : cm > (int32_t)len ? len : (uint32_t)cm;
         if (KN(c, s, KIND_RH, 3)) { for (i = 0; i < 64u; i++) put_bit(s, 64u + i, bit(s, i)); slot_set(s, KIND_RH, 3, 0); }
         for (i = 0; i < len; i++) {
             int a = bit(s, 64u + i), b = TR(with)->note[i % MAXSTEP] <= 127u;
-            put_bit(s, i, (i < cut ? a : b) ^ (int)chance(mut / 4u));
+            put_bit(s, i, (xo == 2u ? (rnd() % 100u < (uint32_t)(50 + KN(c, s, KIND_RH, 4)) ? a : b) : i < cut ? a : b) ^ (int)chance(mut / 4u));
         }
+        if (KN(c, s, KIND_RH, 6)) put_bit(s, 0, 1);    /* THE ONE */
+        while (most && count(s, len) > most) { uint32_t q = rnd() % len; if (bit(s, q) && !(q == 0u && KN(c, s, KIND_RH, 6))) put_bit(s, q, 0); }   /* MOST */
         break;
     }
     case R_SPROUT: {                                    /* a hit more, to MOST; then pruned back to the seed */

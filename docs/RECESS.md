@@ -219,7 +219,7 @@ Steps 3-7 were built without stopping for questions; these are the choices made 
 | 5 | PUMP ducks a lane's whole output (its sends too); each lane's PUMP starts at 100 %, DEPTH at 0 (off) |
 | 5 | The host test writes `recess-drums.wav` (every drum, two loud and two soft hits) to the builds branch |
 | 6 | The pickers: 23 rhythm modules (the 19 and BREED, SPROUT, WANDER, STYLE in a new group LIVING), 5 pitch, 34 FX (the 29 and FILL, RECALL, PREY, FLOCK, TERRITORY in a new group DRUMS). The dropped ones can't be picked; their code goes later if room is needed |
-| 6 | BREED: WITH (a lane), MUTATE, EVERY, LIKE. LIKE is a knob on its second page (turned on, the child breeds on at the next pass, then it goes back off), not SEL + PRESETS |
+| 6 | BREED: WITH (a lane), MUTATE, EVERY, LIKE; later MIX (more of one parent), MOST (at most so many hits), THE ONE, CROSSOVER (a cut, half and half, step by step). LIKE is a knob on its second page (turned on, the child breeds on at the next pass, then it goes back off), not SEL + PRESETS |
 | 6 | SPROUT: EVERY, MOST, WHERE (BEATS, OFFBEATS, ANYWHERE), SEED (ITS STEPS, ONE HIT). WANDER: MOVES, PULL, RANGE, EVERY. STYLE: MEMORY (1-4 steps), WILD, EVERY |
 | 6 | FILL is an FX: KIND (ROLL, BUILD, SCATTER, RAMP), EVERY (FILL ONLY, 2-16 BARS), STEPS (at the end), AMOUNT. RECALL: CHANCE, MEMORY (up to 7 passes), HOLD |
 | 6 | PREY, FLOCK, TERRITORY: WITH is a lane, ALL, or ITS HALF (lanes 1-8 or 9-16) |

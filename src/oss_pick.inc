@@ -717,8 +717,9 @@ static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in pl
     }
     }
 }
-static const char *pk_words(char *b)                    /* what's in place, in words */
+static const char *pk_words(char *b, uint32_t cap)      /* what's in place, in words (b: cap bytes) */
 {
+    (void)cap;                                          /* (RECESS: no YOURS) */
     if (pk_on == PK_VALUE) return vl_words(pk_u(), b);
     if (pk_on == PK_SKIN) return SKIN_TEXT[SKIN_ORDER[pk_u() % NSKIN]];
     switch (pk_on) {
@@ -726,7 +727,7 @@ static const char *pk_words(char *b)                    /* what's in place, in w
 #ifndef RECESS
         uint32_t np = npick(pk_kind), u = pk_u();
         if (u >= np + pk_ny) { cat(chain_line(pk_yc[(u - np - pk_ny) % NOWNC], cat(b, "YOUR CHAIN, THE WHOLE TRACK'S MODULES: ")), "."); return b; }
-        if (u >= np) { cat(cat(b, "YOURS, ITS KNOBS AS KEPT. "), slot_info(pk_kind, own_mod_type(pk_ym[(u - np) % NOWNM]))->about); return b; }
+        if (u >= np) { catn(cat(b, "YOURS, ITS KNOBS AS KEPT. "), slot_info(pk_kind, own_mod_type(pk_ym[(u - np) % NOWNM]))->about, b + cap - 1u); return b; }
 #endif
         return pk_u() ? slot_info(pk_kind, mod_at(pk_kind, pk_u()))->about : "NOTHING IN THIS SLOT: IT PASSES THE NOTES ON AS THEY ARE.";
     }
@@ -749,7 +750,7 @@ static const char *pk_words(char *b)                    /* what's in place, in w
 static void paint_pick(void)
 {
     static const char *const WHAT[7] = {"", "", "LFO ", "SOUND", "GENERATE: STYLE", "", "SKIN"};
-    char t[48], b[48], words[200];
+    char t[48], b[48], words[PK_WORDS];
     uint32_t n = pk_n(), i, g0, g1, ng = 0, gsel = 0, at, top, rows = 0;
     const char *gn[16];
     uint32_t gs[16];
@@ -808,7 +809,7 @@ static void paint_pick(void)
     pk_pic(4, 117, 232, 46);
     box(0, 166, 240, 1, C2);
     {
-        txr_t r = tx_of(pk_words(words));
+        txr_t r = tx_of(pk_words(words, sizeof words));
         uint32_t lines = 0, cut;
         int32_t y = 170;
         while (tx_peek(r) && lines < 6u) {              /* (six lines; SEL + GLO: all of it) */
@@ -831,7 +832,7 @@ static uint32_t pick_help(const char **seg, char *kb, uint32_t cap, char *title)
     if (!pk_on) return 0;
     pk_name(pk_at, nm);
     cat(cat(title, "PICK > "), nm);
-    seg[n++] = pk_words(kb);                            /* (a sound's line is written in kb: no knobs then) */
+    seg[n++] = pk_words(kb, cap);                       /* (a sound's line is written in kb: no knobs then) */
     {
         uint32_t u = pk_u();
         const mod_info_t *mi = pk_on == PK_MODULE && u ? slot_info(pk_kind, mod_at(pk_kind, u))

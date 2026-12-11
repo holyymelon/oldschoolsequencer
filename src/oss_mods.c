@@ -171,6 +171,10 @@ static const char *const SORDER_NAME[4] = {"FORWARD", "BACKWARD", "PINGPONG", "R
 static const char *const APPROACH_NAME[3] = {"BELOW", "ABOVE", "EITHER"};
 static const char *const DIST_NAME[3] = {"NEAR", "AN OCTAVE", "TWO OCTAVES"};
 static const char *const CHOLD_NAME[3] = {"EACH STEP", "2 STEPS", "4 STEPS"};
+static const char *const BSPEED_NAME[4] = {"AS IT IS", "HALF", "DOUBLE", "FOUR TIMES"};
+static const char *const BSNAP_NAME[3] = {"OFF", "16THS", "32NDS"};
+static const char *const TACC_NAME[3] = {"FIRST", "NONE", "EVERY OTHER"};
+static const char *const CROSS2_NAME[3] = {"A CUT", "HALF AND HALF", "STEP BY STEP"};
 static const char *const GRACE_NAME[4] = {"FLAM", "DRAG", "ABOVE", "BELOW"};
 static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
 #ifdef RECESS
@@ -401,8 +405,10 @@ static const char *const WITHL_NAME[18] = {"1", "2", "3", "4", "5", "6", "7", "8
 const mod_info_t RH_INFO[R_NTYPES] = {
     {"EMPTY", TX(""), 0, KP(K(0, 0, 0, 0, 0))},
     {"STEPS", TX("THE STEPS YOU WRITE (SEQ: THE WHITE KEYS)"), 0, KP(K(0, 0, 0, 0, 0))},
-    {"EUCLID", TX("PULSES SPREAD EVENLY OVER ITS STEPS"), 4,
-     KP(KR("PULSES", 0, 32, 5, F_NUM, ROLE_DENSITY), K("STEPS", 1, 32, 16, F_NUM), K("ROTATE", 0, 31, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM))},
+    {"EUCLID", TX("PULSES SPREAD EVENLY OVER ITS STEPS. ACCENTS: EVERY NTH PULSE LOUDER; FILL: SOFT ONES IN THE GAPS, BY "
+               "CHANCE; INVERT: THE GAPS PLAY; DRIFT: THE PULSES ONE MORE OR FEWER EVERY N PASSES"), 8,
+     KP(KR("PULSES", 0, 32, 5, F_NUM, ROLE_DENSITY), K("STEPS", 1, 32, 16, F_NUM), K("ROTATE", 0, 31, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM),
+        K("ACCENTS", 0, 8, 0, F_OFF0), K("FILL", 0, 100, 0, F_PCT), K("INVERT", 0, 1, 0, F_OFFON), K("DRIFT", 0, 16, 0, F_NEVER0))},
     {"RANDOM", TX("RANDOM HITS; LOCK KEEPS THEM. BEATS: MORE ON THE BEAT, FEWER IN BETWEEN. THE ONE: ALWAYS; ACCENTS: SOME, BY "
                "CHANCE; LENGTH: A LOOP OF SO MANY STEPS; RESEED: ALL NEW EVERY N PASSES"), 7,
      KP(KR("DENSITY", 0, 100, 25, F_PCT, ROLE_DENSITY), KR("LOCK", 0, 100, 75, F_PCT, ROLE_LOCK), K("BEATS", 0, 100, 0, F_PCT),
@@ -438,10 +444,14 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      KP(K("SPEED", 1, 4, 1, F_NUM), K("RESET", 0, 16, 8, F_NUM), K("ANTS", 1, 3, 1, F_NUM), KL("PLAYS ON", 2, 0, APLAY_NAME),
         K("ROW", 0, 8, 0, F_ALL0), KL("RULE", 3, 0, ARULE_NAME))},
     {"MAPS", TX("A DRUM MAP: 9 PATTERNS (SIMPLE TO BUSY, STRAIGHT TO BROKEN), X AND Y BETWEEN THEM. KICK, SNARE, HAT, OR ALL "
-             "THREE: EACH ITS NOTE, FOR A KIT"), 4,
-     KP(K("X", 0, 100, 0, F_PCT), K("Y", 0, 100, 0, F_PCT), KL("DRUM", 3, 0, INST_NAME), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY))},
-    {"BYTES", TX("BYTEBEAT: A FORMULA OF TIME, ITS BYTE LOW ENOUGH (DENSITY) PLAYS"), 4,
-     KP(KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), KR("DENSITY", 0, 100, 40, F_PCT, ROLE_DENSITY))},
+             "THREE: EACH ITS NOTE, FOR A KIT. CHAOS: HITS ADDED AND TAKEN; WALK: X AND Y WANDER BY THEMSELVES; SWING; ACCENTS: "
+             "THE STRONG ONES LOUDER"), 8,
+     KP(K("X", 0, 100, 0, F_PCT), K("Y", 0, 100, 0, F_PCT), KL("DRUM", 3, 0, INST_NAME), KR("DENSITY", 0, 100, 50, F_PCT, ROLE_DENSITY),
+        K("CHAOS", 0, 100, 0, F_PCT), K("WALK", 0, 100, 0, F_PCT), K("SWING", 0, 100, 0, F_PCT), K("ACCENTS", 0, 100, 0, F_PCT))},
+    {"BYTES", TX("BYTEBEAT: A FORMULA OF TIME, ITS BYTE LOW ENOUGH (DENSITY) PLAYS. SPEED: TIME AT HALF, DOUBLE OR FOUR TIMES; "
+              "OFFSET: LATER IN IT; LOOP: BACK TO ITS START EVERY N BARS; VELOCITY: HOW MUCH THE BYTE SETS THE LOUDNESS"), 8,
+     KP(KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), KR("DENSITY", 0, 100, 40, F_PCT, ROLE_DENSITY),
+        KL("SPEED", 3, 0, BSPEED_NAME), K("OFFSET", 0, 255, 0, F_NUM), K("LOOP", 0, 16, 0, F_NEVER0), K("VELOCITY", 0, 100, 0, F_PCT))},
     {"TOMBOLA", TX("BALLS BOUNCING BETWEEN TWO WALLS, EACH AT ITS OWN SPEED: A BOUNCE PLAYS. SPIN: THE SPEEDS WANDER. WALLS: "
                 "BOTH, OR ONE; SYNC: BACK IN LINE EVERY N BARS; VELOCITY: EVEN, OR LOUDER WHEN FASTER; FRICTION: SLOWER OVER THE PASS"), 7,
      KP(K("BALLS", 1, 4, 2, F_NUM), K("SPEED", 1, 100, 30, F_PCT), KR("SPIN", 0, 100, 20, F_PCT, ROLE_WILD), KL("WALLS", 2, 0, TWALLS_NAME),
@@ -455,21 +465,30 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      KP(KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM), KL("QUANTIZE", 2, 0, QSNAP_NAME), K("DROP", 0, 100, 0, F_PCT),
         K("OFFSET", 0, 15, 0, F_NUM), K("REVERSE", 0, 1, 0, F_OFFON))},
     {"BOUNCE", TX("A BALL DROPPED: A HIT EACH BOUNCE, CLOSER AND SOFTER TILL IT SETTLES (OFF THE 16THS); THEN DROPPED AGAIN. "
-               "HEIGHT: THE FIRST GAP, IN STEPS"), 4,
-     KP(K("HEIGHT", 1, 16, 8, F_NUM), KR("BOUNCY", 30, 95, 70, F_PCT, ROLE_DENSITY), KL("AGAIN", 3, 1, AGAIN_NAME), K("FADE", 0, 100, 60, F_PCT))},
+               "HEIGHT: THE FIRST GAP, IN STEPS. VARY: EACH DROP A LITTLE DIFFERENT; REVERSE: THROWN UP, THE GAPS GROWING; "
+               "SNAP: ON THE 16THS OR 32NDS; ACCENT: THE FIRST HIT ABOVE THE REST"), 8,
+     KP(K("HEIGHT", 1, 16, 8, F_NUM), KR("BOUNCY", 30, 95, 70, F_PCT, ROLE_DENSITY), KL("AGAIN", 3, 1, AGAIN_NAME), K("FADE", 0, 100, 60, F_PCT),
+        K("VARY", 0, 100, 0, F_PCT), K("REVERSE", 0, 1, 0, F_OFFON), KL("SNAP", 2, 0, BSNAP_NAME), K("ACCENT", 0, 1, 0, F_OFFON))},
     {"TUPLET", TX("HITS SPREAD EVENLY OVER STEPS, OFF THE 16TH GRID: 5 OVER 4, 7 OVER 16. THE FIRST A LITTLE LOUDER. ITS COUNT "
-               "IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK"), 4,
-     KP(KR("HITS", 1, 16, 5, F_NUM, ROLE_DENSITY), K("OVER", 1, 32, 4, F_NUM), K("SHIFT", 0, 31, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM))},
+               "IS ITS OWN, SO IT DRIFTS AGAINST THE TRACK. RESTART: IN LINE AGAIN EVERY N BARS; DROP: SOME LEFT OUT; ACCENT: THE "
+               "FIRST, NONE OR EVERY OTHER; LOOSE: A LITTLE UNEVEN"), 8,
+     KP(KR("HITS", 1, 16, 5, F_NUM, ROLE_DENSITY), K("OVER", 1, 32, 4, F_NUM), K("SHIFT", 0, 31, 0, F_NUM), K("VELOCITY", 1, 127, 100, F_NUM),
+        K("RESTART", 0, 16, 0, F_NEVER0), K("DROP", 0, 100, 0, F_PCT), KL("ACCENT", 2, 0, TACC_NAME), K("LOOSE", 0, 100, 0, F_PCT))},
     {"SIEVE", TX("XENAKIS' SIEVES: A HIT WHERE COUNTING BY A (FROM A FROM) LANDS, OR BY B; JOIN: EITHER, BOTH, ONE ONLY. "
               "ON AND ON: THE COUNT NEVER STARTS AGAIN, SO IT COMES ROUND IN A X B"), 6,
      KP(K("A", 1, 16, 3, F_NUM), K("A FROM", 0, 15, 0, F_NUM), K("B", 1, 16, 5, F_NUM), K("B FROM", 0, 15, 0, F_NUM),
       KL("JOIN", 3, 0, JOIN_NAME), KL("COUNT", 1, 1, COUNT_NAME))},
     {"FRACTAL", TX("A SMALL RHYTHM (SEED, ITS CELLS) MADE OF ITSELF AT EVERY SCALE. ACCENTS: IT PLAYS, LOUDER WHERE THE BIGGER "
-                "ONES AGREE. SPARSE: ONLY WHERE EVERY SCALE PLAYS (CANTOR'S DUST)"), 4,
-     KP(K("SEED", 1, 15, 5, F_NUM), K("CELLS", 2, 4, 3, F_NUM), K("DEPTH", 1, 4, 3, F_NUM), KL("MODE", 1, 1, FRAC_NAME))},
+                "ONES AGREE. SPARSE: ONLY WHERE EVERY SCALE PLAYS (CANTOR'S DUST). ROTATE; DYNAMICS: THE AGREEING LOUDER STILL; "
+                "INVERT: THE GAPS PLAY; MUTATE: A CELL OF THE SEED CHANGES EVERY N PASSES"), 8,
+     KP(K("SEED", 1, 15, 5, F_NUM), K("CELLS", 2, 4, 3, F_NUM), K("DEPTH", 1, 4, 3, F_NUM), KL("MODE", 1, 1, FRAC_NAME), K("ROTATE", 0, 31, 0, F_NUM),
+        K("DYNAMICS", 0, 100, 0, F_PCT), K("INVERT", 0, 1, 0, F_OFFON), K("MUTATE", 0, 16, 0, F_NEVER0))},
 #ifdef RECESS
-    {"BREED", TX("A CHILD OF ITS STEPS AND THE LANE WITH, EVERY N PASSES, A LITTLE MUTATED. LIKE (PAGE 2): THIS CHILD BREEDS ON"), 4,
-     KP(KTRK, KR("MUTATE", 0, 100, 10, F_PCT, ROLE_WILD), K("EVERY", 1, 16, 2, F_NUM), K("LIKE", 0, 1, 0, F_OFFON))},
+    {"BREED", TX("A CHILD OF ITS STEPS AND THE LANE WITH, EVERY N PASSES, A LITTLE MUTATED. LIKE (PAGE 2): THIS CHILD BREEDS ON. "
+              "MIX: MORE OF ONE PARENT; MOST: AT MOST SO MANY HITS; THE ONE: ALWAYS; CROSSOVER: A CUT, HALF AND HALF, OR STEP BY "
+              "STEP"), 8,
+     KP(KTRK, KR("MUTATE", 0, 100, 10, F_PCT, ROLE_WILD), K("EVERY", 1, 16, 2, F_NUM), K("LIKE", 0, 1, 0, F_OFFON), K("MIX", -50, 50, 0, F_SIGNED),
+        K("MOST", 0, 64, 0, F_ALL0), K("THE ONE", 0, 1, 0, F_OFFON), KL("CROSSOVER", 2, 0, CROSS2_NAME))},
     {"SPROUT", TX("FROM ITS STEPS (OR ONE HIT) A HIT MORE EVERY N PASSES, TO MOST; THEN PRUNED BACK, AND AGAIN"), 4,
      KP(K("EVERY", 1, 16, 1, F_NUM), KR("MOST", 10, 100, 50, F_PCT, ROLE_DENSITY), KL("WHERE", 2, 0, SPROUT_NAME), KL("SEED", 1, 0, SPSEED_NAME))},
     {"WANDER", TX("ITS STEPS' HITS WANDER A STEP AT A TIME, NEVER FAR FROM HOME; PULL BRINGS THEM BACK"), 4,
@@ -1260,10 +1279,18 @@ rh_out_t rh_run(ctx_t *c, slot_t *s)
         o.vel = tr->vel[st] ? tr->vel[st] : 100u;
         o.gate = tr->gate[st] < 1u ? 1u : tr->gate[st] > 80u ? 80u : tr->gate[st];   /* (up to 5 steps: a LANES synth lane's long notes) */
         break;
-    case R_EUCLID: {
-        uint32_t cyc = (uint32_t)KN(c, s, KIND_RH, 1);
-        o.hit = (uint8_t)(euclid(st % cyc, cyc, (uint32_t)KN(c, s, KIND_RH, 0), (uint32_t)KN(c, s, KIND_RH, 2)) ^ bit(s, st));
+    case R_EUCLID: {                                    /* ACCENTS: every Nth pulse; FILL; INVERT; DRIFT: notes[0], 64 + the pulses' move */
+        uint32_t cyc = (uint32_t)KN(c, s, KIND_RH, 1), rot = (uint32_t)KN(c, s, KIND_RH, 2), acc = (uint32_t)KN(c, s, KIND_RH, 4), fill = (uint32_t)KN(c, s, KIND_RH, 5);
+        int32_t pu = KN(c, s, KIND_RH, 0) + (s->notes[0] == REST ? 0 : (int32_t)s->notes[0] - 64);
+        uint32_t p = pu < 0 ? 0u : (uint32_t)pu, on = (uint32_t)euclid(st % cyc, cyc, p, rot), j, idx = 0;
         o.vel = (uint8_t)KN(c, s, KIND_RH, 3);
+        if (on && acc) {                                /* (which pulse of the cycle this is) */
+            for (j = 0; j < st % cyc; j++) idx += (uint32_t)euclid(j, cyc, p, rot);
+            if (idx % acc == 0u) o.vel = (uint8_t)(o.vel + 27u > 127u ? 127u : o.vel + 27u);
+        }
+        if (KN(c, s, KIND_RH, 6)) on = !on;
+        o.hit = (uint8_t)(on ^ (uint32_t)bit(s, st));
+        if (!o.hit && fill && !c->preview && chance(fill)) { o.hit = 1; o.vel = (uint8_t)(o.vel / 3u + 1u); }
         break;
     }
     case R_RANDOM: {                                    /* its bits are its dice: LOCK keeps them, pass after pass. THE ONE;
