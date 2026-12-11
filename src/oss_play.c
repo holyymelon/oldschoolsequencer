@@ -522,6 +522,8 @@ static void repeat(ctx_t *c, slot_t *s, notes_t *n)
 static void hocket(ctx_t *c, slot_t *s, notes_t *n)     /* TRACK's line, a turn each: PART of OF */
 {
     uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), part = (uint32_t)KN(c, s, KIND_FX, 1) - 1u, of = (uint32_t)KN(c, s, KIND_FX, 2), turn, idx, i;
+    uint32_t oct = (uint32_t)KN(c, s, KIND_FX, 4), sw = (uint32_t)KN(c, s, KIND_FX, 5), dbl = (uint32_t)KN(c, s, KIND_FX, 6);
+    int mine;
     uint32_t own = HX(x) == c->t, p = own ? REST : mod_heard(c, x, 0);
     x = HX(x);
     idx = own ? heard_cnt[x] : heard_cnt[x] ? heard_cnt[x] - 1u : 0u;   /* (the notes it played before this one) */
@@ -534,14 +536,20 @@ static void hocket(ctx_t *c, slot_t *s, notes_t *n)     /* TRACK's line, a turn 
     default: turn = idx; break;                         /* NOTE */
     }
     if (c->preview && KN(c, s, KIND_FX, 3)) turn = c->st;
+    if (sw) part += c->pass / sw;                       /* SWAP: the parts move round */
+    mine = turn % of == part % of;
+    if (!mine && dbl && !c->preview && chance(dbl)) mine = 1;   /* DOUBLE: another's turn too */
     if (own) {                                          /* its own line: the other turns heard, not played */
-        if (turn % of != part % of) for (i = 0; i < n->n; i++) n->nt[i].flags |= N_MUTE;
+        for (i = 0; i < n->n; i++) {
+            if (!mine) n->nt[i].flags |= N_MUTE;
+            else if (oct) n->nt[i].pitch = (uint8_t)clamp_note((int32_t)n->nt[i].pitch + (oct == 1u ? 12 : -12));
+        }
         return;
     }
-    if (p > 127u || turn % of != part % of) { n->n = 0; return; }
+    if (p > 127u || !mine) { n->n = 0; return; }
     if (!n->n) { note_t nt = {0, 100u, 24u, 0, 0, 0, 0}; n->nt[0] = nt; n->n = 1; }
     n->n = 1;
-    n->nt[0].pitch = (uint8_t)p; n->nt[0].vel = c->preview ? 100u : heard_vel[x];
+    n->nt[0].pitch = (uint8_t)clamp_note((int32_t)p + (oct == 1u ? 12 : oct == 2u ? -12 : 0)); n->nt[0].vel = c->preview ? 100u : heard_vel[x];   /* OCTAVE */
 }
 
 /* PEDAL: notes[0] the lowest note this pass, notes[1] the last pass's, notes[2] the pass (its low byte), notes[3] the
@@ -613,12 +621,14 @@ void fx_play(ctx_t *c, slot_t *s, notes_t *n)
     case F_HOCKET: hocket(c, s, n); break;
     case F_PEDAL: pedal(c, s, n); break;
     case F_CCOUT: cc_out(c, s, n); break;
-    case F_ACCENTS: {                                   /* PULSES spread over LENGTH, counted on and on */
+    case F_ACCENTS: {                                   /* PULSES spread over LENGTH, counted on and on. LONGER; ROTATE; DROP */
         uint32_t len = (uint32_t)KN(c, s, KIND_FX, 0), pu = (uint32_t)KN(c, s, KIND_FX, 1), d = (uint32_t)KN(c, s, KIND_FX, 2);
-        uint32_t j = (where(c) + (uint32_t)KN(c, s, KIND_FX, 3)) % len;
+        uint32_t rot = (uint32_t)KN(c, s, KIND_FX, 5), lg = (uint32_t)KN(c, s, KIND_FX, 4), dr = (uint32_t)KN(c, s, KIND_FX, 6);
+        uint32_t j = (where(c) + (uint32_t)KN(c, s, KIND_FX, 3) + (rot ? c->pass / rot : 0u)) % len;
         int acc = pu >= len || j * pu % len < pu;
+        if (!acc && dr && n->n && !c->preview && chance(dr)) { n->n = 0; break; }
         for (i = 0; i < n->n; i++) {
-            if (acc) n->nt[i].flags |= N_ACCENT;
+            if (acc) { uint32_t g = n->nt[i].gate * (100u + lg) / 100u; n->nt[i].flags |= N_ACCENT; n->nt[i].gate = (uint8_t)(g > 255u ? 255u : g); }
             else { uint32_t v = n->nt[i].vel * (100u - d) / 100u; n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v); n->nt[i].flags &= (uint8_t)~N_ACCENT; }
         }
         break;

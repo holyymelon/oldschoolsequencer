@@ -2831,6 +2831,56 @@ static void lot10_test(void)
     set = set0; key_now = kn; mood_now = mn;
     fx8(0);
 }
+static void lot11_test(void)
+{
+    uint32_t a, b, n, k, e;
+    slot_t *f;
+    notes_t q;
+    ctx_t c;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+
+    f = fx8(F_HOCKET);                                  /* track 7 heard: 64, turn by 16th: OCTAVE UP; SWAP 1; DOUBLE 100 */
+    {
+        uint32_t x = (uint32_t)slot_get(f, KIND_FX, 0) % NTRACK, at = eng_tick % NHEARD;
+        uint8_t h0 = heard[x][at];
+        e = eng_tick;
+        heard[x][at] = 64;
+        slot_set(f, KIND_FX, 3, 1); slot_set(f, KIND_FX, 1, (int32_t)(e % 2u) + 1);
+        q = one_note(60); fx_note(&c, f, 0, &q); a = q.n ? q.nt[0].pitch : 0u;
+        slot_set(f, KIND_FX, 4, 1); q = one_note(60); fx_note(&c, f, 0, &q); b = q.n ? q.nt[0].pitch : 0u; slot_set(f, KIND_FX, 4, 0);
+        slot_set(f, KIND_FX, 5, 1); c.pass = 1; q = one_note(60); fx_note(&c, f, 0, &q); n = q.n;
+        slot_set(f, KIND_FX, 6, 100); q = one_note(60); fx_note(&c, f, 0, &q); k = q.n; c.pass = 0;
+        heard[x][at] = h0;
+    }
+    CHECK(a == 64u && b == 76u && !n && k == 1u, "HOCKET: its turn, 64; OCTAVE UP, 76; SWAP 1: the next pass not its turn; DOUBLE 100: it plays");
+
+    f = fx8(F_ACCENTS);                                 /* 1 in 3: LONGER 100; DROP 100; ROTATE 1 */
+    slot_set(f, KIND_FX, 4, 100); c.pos = c.st = 0; q = one_note(60); fx_note(&c, f, 0, &q); a = q.nt[0].gate;
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 6, 100); c.pos = c.st = 1; q = one_note(60); fx_note(&c, f, 0, &q); b = q.n;
+    slot_set(f, KIND_FX, 6, 0); c.pass = 1; c.pos = c.st = 2; q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].flags & N_ACCENT;
+    slot_set(f, KIND_FX, 5, 1); q = one_note(60); fx_note(&c, f, 0, &q); k = q.nt[0].flags & N_ACCENT; c.pass = 0; c.pos = c.st = 0;
+    CHECK(a == 24u && !b && n && !k, "ACCENTS LONGER 100: held twice as long (%u); DROP 100: the rest gone; ROTATE 1: a step on", a);
+
+    f = fx8(F_BUILD);                                   /* 8 bars, the last 2 a riser: RATCHETS; DOWN; IMPACT */
+    c.pass = 110u / 16u; c.pos = c.st = 110u % 16u; q = one_note(60); fx_note(&c, f, 0, &q); a = q.n; b = q.nt[0].pitch;
+    slot_set(f, KIND_FX, 6, 1); q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].pitch; slot_set(f, KIND_FX, 6, 0);
+    c.pass = 120u / 16u; c.pos = c.st = 120u % 16u;
+    slot_set(f, KIND_FX, 4, 1); q = one_note(60); fx_note(&c, f, 0, &q); k = q.n;
+    slot_set(f, KIND_FX, 4, 2); q = one_note(60); fx_note(&c, f, 0, &q); e = q.n; slot_set(f, KIND_FX, 4, 0);
+    CHECK(a == 4u && b == 66u && n == 54u && k == 4u && e == 1u, "BUILD halfway: 4 a step, up 6; DOWN: down 6; RATCHETS TO 4, NONE (%u %u)", k, e);
+    slot_set(f, KIND_FX, 5, 1); c.pass = 8; c.pos = c.st = 0; q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(q.nt[0].vel == 127u && (q.nt[0].flags & N_ACCENT), "IMPACT: the drop's first step accented (%u)", q.nt[0].vel);
+    c.pass = 0;
+
+    f = fx8(F_BIRDS);                                   /* a CHIRP of 4, two octaves up, always: WITH NOTE; SOFTER 50; SLOW */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 3, 100);
+    q = one_note(60); fx_note(&c, f, 0, &q); a = q.n; b = q.nt[0].vel;
+    slot_set(f, KIND_FX, 5, 1); q = one_note(60); fx_note(&c, f, 0, &q); n = q.n == 5u && q.nt[0].pitch == 60u && q.nt[1].pitch == 84u;
+    slot_set(f, KIND_FX, 5, 0); slot_set(f, KIND_FX, 4, 50); q = one_note(60); fx_note(&c, f, 0, &q); k = q.nt[0].vel;
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 6, 1); q = one_note(60); fx_note(&c, f, 0, &q); e = q.nt[1].at;
+    CHECK(a == 4u && b == 101u && n && k == 51u && e == 24u, "BIRDS WITH NOTE: under its call; SOFTER 50: half (%u); SLOW: a call over two steps (%u)", k, e);
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3877,6 +3927,7 @@ static void modules_test(void)
     lot8_test();
     lot9_test();
     lot10_test();
+    lot11_test();
     m6_test();
     m7_test();
     m8_test();
@@ -7242,7 +7293,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

@@ -719,9 +719,9 @@ static void lift(notes_t *n, int32_t semis)
 /* ---- BUILD: every EVERY bars, its last LENGTH bars a riser: the notes ratchet (1, 2, 4, 8), climb RISE semitones,
  * louder, the filter opening; then GAP quiet, and the drop ---- */
 static const uint8_t GAP_ST[4] = {0, 4, 8, 16};
+static const uint8_t EV[4] = {4, 8, 16, 32};
 uint32_t build_phase(const struct ctx_s *c, const slot_t *s, uint32_t q, uint32_t *in, uint32_t *gap)   /* 0-99 in the build */
 {
-    static const uint8_t EV[4] = {4, 8, 16, 32};
     uint32_t cyc = 16u * EV[(uint32_t)(c ? KN(c, s, KIND_FX, 0) : slot_live(s, KIND_FX, 0)) % 4u];
     uint32_t len = 16u * (uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1)), g = GAP_ST[(uint32_t)(c ? KN(c, s, KIND_FX, 3) : slot_live(s, KIND_FX, 3)) % 4u];
     uint32_t p = q % cyc, bs = len >= cyc ? 0u : cyc - len, gs = cyc - g;
@@ -733,11 +733,16 @@ uint32_t build_phase(const struct ctx_s *c, const slot_t *s, uint32_t q, uint32_
 }
 static void build(ctx_t *c, slot_t *s, notes_t *n)
 {
-    uint32_t in, gap, ph = build_phase(c, s, where(c), &in, &gap), i;
+    uint32_t in, gap, ph = build_phase(c, s, where(c), &in, &gap), i, r, rs = (uint32_t)KN(c, s, KIND_FX, 4), cyc = 16u * EV[(uint32_t)KN(c, s, KIND_FX, 0) % 4u];
+    int32_t up;
     if (gap) { n->n = 0; return; }
+    if (KN(c, s, KIND_FX, 5) && !in && where(c) >= cyc && where(c) % cyc == 0u)   /* IMPACT: the drop's first step */
+        for (i = 0; i < n->n; i++) { n->nt[i].flags |= N_ACCENT; n->nt[i].vel = (uint8_t)(n->nt[i].vel > 100u ? 127u : n->nt[i].vel + 27u); }
     if (!in || !n->n) return;
-    ratchet(n, ph < 25u ? 1u : ph < 50u ? 2u : ph < 75u ? 4u : 8u);
-    lift(n, (int32_t)((uint32_t)KN(c, s, KIND_FX, 2) * ph / 100u));
+    r = ph < 25u ? 1u : ph < 50u ? 2u : ph < 75u ? 4u : 8u;
+    ratchet(n, rs == 2u ? 1u : rs == 1u && r > 4u ? 4u : r);   /* RATCHETS: to 8, to 4, none */
+    up = (int32_t)((uint32_t)KN(c, s, KIND_FX, 2) * ph / 100u);
+    lift(n, KN(c, s, KIND_FX, 6) ? -up : up);           /* DOWN */
     for (i = 0; i < n->n; i++) {
         uint32_t v = n->nt[i].vel * (55u + ph * 45u / 100u) / 100u + (ph >= 90u ? 15u : 0u);
         n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v > 127u ? 127u : v);
@@ -760,8 +765,9 @@ static void birds(ctx_t *c, slot_t *s, notes_t *n)
     m.flags &= (uint8_t)~(N_SLIDE | N_ACCENT);
     o = *n; o.n = 0;
     if (call == 4u) cnt = 2u;                           /* CUCKOO: two, a third apart */
-    if (cnt + n->n - 1u > MAXN) cnt = MAXN - n->n + 1u;
-    sp = call == 4u ? 24u : TICKS / cnt;
+    if (KN(c, s, KIND_FX, 5)) o.nt[o.n++] = n->nt[0];  /* WITH NOTE: it still plays */
+    if (cnt + n->n - 1u + o.n > MAXN) cnt = MAXN - n->n + 1u - o.n;
+    sp = (call == 4u ? 24u : TICKS / cnt) * (KN(c, s, KIND_FX, 6) ? 2u : 1u);   /* SLOW: over two steps */
     for (j = 0; j < cnt; j++) {
         note_t nt = m;
         int32_t d;
@@ -776,7 +782,7 @@ static void birds(ctx_t *c, slot_t *s, notes_t *n)
         nt.pitch = (uint8_t)degree_move(m.pitch, d);
         nt.at = (uint16_t)(m.at + j * sp);
         nt.gate = (uint8_t)(call == 4u ? 20u : sp * 2u / 3u < 2u ? 2u : sp * 2u / 3u);
-        nt.vel = (uint8_t)(1u + (uint32_t)m.vel * (100u - j * 30u / cnt) / 100u);
+        nt.vel = (uint8_t)(1u + (uint32_t)m.vel * (100u - j * 30u / cnt) / 100u * (100u - (uint32_t)KN(c, s, KIND_FX, 4)) / 100u);   /* SOFTER */
         o.nt[o.n++] = nt;
     }
     for (j = 1; j < n->n && o.n < MAXN; j++) o.nt[o.n++] = n->nt[j];
