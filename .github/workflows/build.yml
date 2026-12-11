@@ -7,6 +7,7 @@
 #      in the artifact "oldschool" and on the branch "builds"
 #   3. the screens: every screen in fm1-emu's emulator, its sound and render load (README.md on "builds")
 #   4. RECESS (docs/RECESS.md, recess/): the drum sequencer from the same files, as recess.fwsc and recess.dock
+#   5. fm1-dock's add-ons for it: bluetooth.dock (LINK) and bigscreen.dock (the screen on a computer)
 name: build
 
 on:
@@ -84,6 +85,12 @@ jobs:
         env:
           JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
         run: python3 tools/hbmod.py modules/ble | tee bluetooth-build.txt
+      - name: Build fm1-dock's BIG SCREEN add-on (the screen on a computer, over USB; the viewer is fm1-dock's bigscreen.html)
+        working-directory: fm1-dock
+        shell: bash
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+        run: python3 tools/hbmod.py modules/mirror | tee bigscreen-build.txt
       - name: Collect
         run: |
           mkdir -p out
@@ -91,6 +98,7 @@ jobs:
           cp fm1-dock/build/modules/oldschool.dock out/
           cp fm1-dock/build/recess.fwsc fm1-dock/build/recess.syms fm1-dock/build/modules/recess.dock out/
           cp fm1-dock/build/modules/ble.dock out/bluetooth.dock 2>/dev/null || cp fm1-dock/build/modules/bluetooth.dock out/ || ls fm1-dock/build/modules/
+          cp fm1-dock/build/modules/mirror.dock out/bigscreen.dock 2>/dev/null || cp fm1-dock/build/modules/big_screen.dock out/bigscreen.dock || ls fm1-dock/build/modules/
           # the room each takes (the app slot; the module's code, data, bss, RAM code): README.md on "builds"
           grep -hE "^app |^module " fm1-dock/oldschool-build.txt fm1-dock/recess-build.txt | sed -E 's/, crc [0-9a-f]+//; s|/[^ ]*/build/|build/|' | awk '!seen[$0]++' > out/room.txt || true
           cat out/room.txt
@@ -152,6 +160,13 @@ jobs:
           ./build.sh --modules osprof --name osprof --app-name "OSPROF" > osprof-build.txt 2>&1 || { tail -30 osprof-build.txt; exit 1; }
           grep -E "^app |^module " osprof-build.txt || true
           python3 "$GITHUB_WORKSPACE/oss/tools/screens.py" --prof build/osprof.fwsc . "$GITHUB_WORKSPACE/out"
+      - name: The BIG SCREEN add-on in the emulator (sent in over the DIN jack; does OLDSCHOOL's fm1-dock take it?)
+        if: steps.emu.outcome == 'success'
+        continue-on-error: true
+        working-directory: fm1-dock
+        run: |
+          python3 tools/dock.py emu --fwsc build/oldschool.fwsc --deploy build/modules/mirror.dock --ms 30000 --out "$GITHUB_WORKSPACE/out/emu-bigscreen"
+          grep -iE "big screen|mirror|add|deploy|commit|ready" "$GITHUB_WORKSPACE/out/emu-bigscreen/log.txt" | head -30 || true
       - name: The BLUETOOTH add-on in the emulator (sent in over the DIN jack; does RECESS's fm1-dock take it?)
         if: steps.emu.outcome == 'success'
         continue-on-error: true
@@ -179,7 +194,7 @@ jobs:
           git init -q -b builds
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
-          rm -rf emu emu-stress emu-prof
+          rm -rf emu emu-stress emu-prof emu-bigscreen
           echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}" > BUILD.txt
           {
             echo "# oldschool, built from ${GITHUB_SHA::7}"
@@ -227,6 +242,10 @@ jobs:
             echo
             echo "bluetooth.dock: fm1-dock's BLUETOOTH add-on from holyymelon/fm1-dock, which stamps each message as it comes"
             echo "in (LINK: docs/LINK.md on main). Add it to both FM-1s as you add a module."
+            echo
+            echo "bigscreen.dock: fm1-dock's BIG SCREEN add-on, the FM-1's screen on a computer over USB. Add it as you add"
+            echo "a module, plug the FM-1 into the computer, open https://joakimeriksson.github.io/fm1-dock/bigscreen.html in"
+            echo "Chrome or Edge, allow MIDI with SysEx, pick the FM-1 and press Connect."
             echo
             echo "## The room each takes"
             echo

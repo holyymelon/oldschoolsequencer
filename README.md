@@ -627,6 +627,9 @@ Every push to `main` builds on GitHub Actions (**Actions → build**):
   load with the set made heavy (chords, harmony, echoes, BURST, ENERGY full).
 
 - `bluetooth.dock`: fm1-dock's BLUETOOTH add-on from holyymelon/fm1-dock, for LINK ([docs/LINK.md](docs/LINK.md))
+- `bigscreen.dock`: fm1-dock's BIG SCREEN add-on, the screen on a computer. Add it as you add a module, plug the FM-1
+  into the computer by USB, open [the Big Screen page](https://joakimeriksson.github.io/fm1-dock/bigscreen.html) in
+  Chrome or Edge, allow MIDI with SysEx, pick the FM-1 and press Connect. Works for RECESS too.
 - `recess.fwsc`, `recess.dock`, `recess-start.png`: RECESS ([docs/RECESS.md](docs/RECESS.md)), the same way; `room.txt`
   the room each firmware takes (the app slot; the module's code, data, bss and RAM code).
 
