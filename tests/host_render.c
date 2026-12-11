@@ -2393,6 +2393,86 @@ static void lot5_test(void)
     CHECK(n == 60, "RESET 4: from the first note again (%u)", n);
     fx8(0);
 }
+
+/* lot 6: the pitches VOICE, STEPS, CANON, REPLY, SHADOW, BASSIST, COUNTER, TURING */
+static uint32_t pi8(ctx_t *c, uint32_t st) { c->st = st; c->h = st; return pi_run(c, &tracks[7].pi[0]); }
+static void lot6_test(void)
+{
+    uint32_t n, k, i, t0 = eng_tick, h0 = heard[0][eng_tick % NHEARD], kn = key_now, mn = mood_now;
+    uint8_t run0 = running;
+    slot_t *f;
+    ctx_t c;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+    key_now = 0; mood_now = 1;
+
+    t8(R_STEPS, P_STEPS, 0); f = &tracks[7].pi[0];     /* 60 62 ... 74 on the even steps */
+    slot_set(f, KIND_PI, 0, 1); slot_set(f, KIND_PI, 4, 1); n = pi8(&c, 0);
+    slot_set(f, KIND_PI, 4, 2); k = pi8(&c, 9);
+    CHECK(n == 74 && k == 70, "STEPS IN TURN, BACKWARD: from 74; PINGPONG: the 10th 70 (%u %u)", n, k);
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 3, 1); n = pi8(&c, 2);
+    slot_set(f, KIND_PI, 3, 0); slot_set(f, KIND_PI, 2, 1); k = pi8(&c, 6);
+    slot_set(f, KIND_PI, 2, 0); slot_set(f, KIND_PI, 5, 100);
+    i = pi8(&c, 2);
+    CHECK(n == 74 && k == 65 && (i == 50 || i == 74), "OCTAVE +1; IN KEY: F# to F; JUMPS 100: an octave away (%u %u %u)", n, k, i);
+
+    t8(R_STEPS, P_TURING, 0); f = &tracks[7].pi[0];    /* LOCK 0, WRITE: the written steps go round; MIRROR; SMOOTH */
+    slot_set(f, KIND_PI, 1, 0); slot_set(f, KIND_PI, 5, 1);
+    for (i = 0; i < 8u; i++) pi8(&c, i);
+    n = f->bits[0];
+    slot_set(f, KIND_PI, 6, 1); k = pi8(&c, 8);
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 7, 2); f->bits[2] = 51;
+    i = pi8(&c, 9);
+    CHECK(n == 0xAA && k == 64 && i == 52, "TURING WRITE: your steps (%02X); MIRROR: read back, 64; SMOOTH 2: 50 to 52 (%u %u)", n, k, i);
+
+    for (i = 0; i < MAXSTEP; i++) disp[0][i].kind = K_NONE;
+    t8(R_STEPS, P_CANON, 0); f = &tracks[7].pi[0];     /* track 1's E at step 5: CANON 1 later; INVERT; RANGE */
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 1, 1); slot_set(f, KIND_PI, 6, 1);
+    disp[0][4].kind = K_WRITTEN; disp[0][4].played = 64;
+    c.preview = 1; n = pi8(&c, 5);
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 2, 12); slot_set(f, KIND_PI, 4, 1); k = pi8(&c, 5);
+    CHECK(n == 56 && k == 64, "CANON INVERT: E to G# below; +12, RANGE 1: back to E (%u %u)", n, k);
+    t8(R_STEPS, P_REPLY, 0); f = &tracks[7].pi[0];     /* REPLY a beat back, +2, IN KEY */
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 1, 0); slot_set(f, KIND_PI, 2, 2); slot_set(f, KIND_PI, 3, 1);
+    for (i = 0; i < MAXSTEP; i++) disp[0][i].kind = K_NONE;
+    disp[0][4].kind = K_WRITTEN; disp[0][4].played = 64;
+    n = pi8(&c, 8); c.preview = 0;
+    CHECK(n == 65, "REPLY +2, IN KEY: F (%u)", n);
+
+    t8(R_STEPS, P_SHADOW, 0); f = &tracks[7].pi[0];    /* a key at 300000: SHADOW +2 IN KEY; REVERSE; RANGE */
+    running = 1; eng_tick = 300000u; shadow_add(60); running = 0;
+    slot_set(f, KIND_PI, 2, 2); slot_set(f, KIND_PI, 3, 1);
+    eng_tick = 300016u; n = pi8(&c, 0);
+    slot_set(f, KIND_PI, 4, 1); eng_tick = 300031u; k = pi8(&c, 15);
+    slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 3, 0); slot_set(f, KIND_PI, 2, 12); slot_set(f, KIND_PI, 6, 1); eng_tick = 300016u;
+    i = pi8(&c, 0);
+    eng_tick = t0; running = run0;
+    CHECK(n == 62 && k == 62 && i == 60, "SHADOW +2: D; REVERSE: the bar's first at its end; +12, RANGE 1: C again (%u %u %u)", n, k, i);
+
+    t8(R_STEPS, P_VOICE, 0); f = &tracks[7].pi[0];     /* OCTAVE; DOUBLE; CHANGE AT THE BAR */
+    n = pi8(&c, 0); slot_set(f, KIND_PI, 2, 1); slot_set(f, KIND_PI, 5, 1); c.nextra = 0; k = pi8(&c, 0);
+    CHECK(k == n + 12u && c.nextra == 1u && c.extra[0] == k + 12u, "VOICE OCTAVE +1, DOUBLE: an octave above with it (%u %u)", n, k);
+    c.nextra = 0; slot_set(f, KIND_PI, 2, 0); slot_set(f, KIND_PI, 5, 0); slot_set(f, KIND_PI, 4, 1);
+    f->bits[0] = 51; c.pos = 5; n = pi8(&c, 5); c.pos = 0;
+    CHECK(n == 50, "CHANGE AT THE BAR: held till the bar (%u)", n);
+
+    t8(R_STEPS, P_BASSIST, 0); f = &tracks[7].pi[0];   /* on the bar's first 16th: OCTAVES; RANGE */
+    eng_tick = 320000u; n = pi8(&c, 0);
+    slot_set(f, KIND_PI, 3, 100); k = pi8(&c, 0);
+    slot_set(f, KIND_PI, 6, 1); i = pi8(&c, 0);
+    eng_tick = t0;
+    CHECK(k == n + 12u && i >= 36u && i < 48u, "BASSIST OCTAVES 100: an octave up; RANGE 1: within its octave (%u %u %u)", n, k, i);
+
+    t8(R_STEPS, P_COUNTER, 0); f = &tracks[7].pi[0];   /* against track 1's C: HOLD; DISTANCE; RANGE */
+    heard[0][eng_tick % NHEARD] = 60;
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 4, 1);
+    f->bits[0] = 70; n = pi8(&c, 1);
+    slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 3, 1); f->bits[0] = 0; f->bits[1] = 0; k = pi8(&c, 0);
+    slot_set(f, KIND_PI, 6, 1); f->bits[0] = 0; f->bits[1] = 0; i = pi8(&c, 0);
+    heard[0][eng_tick % NHEARD] = (uint8_t)h0;
+    CHECK(n == 70 && k >= 75u && k <= 91u && i >= 54u && i < 66u, "COUNTER HOLD 2: kept; AN OCTAVE away; RANGE 1: round C4 (%u %u %u)", n, k, i);
+    key_now = (uint8_t)kn; mood_now = (uint8_t)mn;
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3429,6 +3509,7 @@ static void modules_test(void)
     fx_lot3_test();
     lot4_test();
     lot5_test();
+    lot6_test();
     m6_test();
     m7_test();
     m8_test();
@@ -6794,7 +6875,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

@@ -164,24 +164,24 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 
 | Module | What it does |
 | --- | --- |
-| STEPS | the notes you write: at their step, or in turn (LIST); BASE moves them |
+| STEPS | the notes you write: at their step, or in turn (LIST: FORWARD, BACKWARD, PINGPONG, RANDOM); BASE moves them; IN KEY, OCTAVE, JUMPS |
 | RANDOM | random notes between LOW and HIGH, BIAS and SPREAD shape where; LOCK keeps them |
-| TURING | a loop of random notes LENGTH long, LOCK how likely they stay |
+| TURING | a loop of random notes LENGTH long, LOCK how likely they stay; IN KEY, WRITE (a slip takes your step), MIRROR, SMOOTH |
 | DRUNK | each note a step or two from the last, between LOW and HIGH |
-| FOLLOW, CANON, REPLY | another track's notes: now, later, or a while back, moved by an interval (FOLLOW: IN KEY, a RANGE, its OWN note sometimes, INVERT) |
+| FOLLOW, CANON, REPLY | another track's notes: now, later, or a while back, moved by an interval; IN KEY, a RANGE, its OWN note sometimes, INVERT |
 | CHORDS | a progression in the key, a chord every few bars (BARS): 40 of them, by the key's degrees (in a minor key VI is its own): I V VI IV and the classics; pop and rock (ROYAL ROAD, CANON); turnarounds and jazz (I VI II V, CIRCLE down by fifths, BLUES 12); two-chord loops (I IV, I VI, II V, I VII, I II); minor and modal (I VI III VII, ANDALUSIA, DORIAN's major IV, LYDIAN's major II); borrowed (MIXO ROCK, MARIO, EPIC, BACKDOOR, IV III VI). Over 8 chords, the picture shows the 8 round the one now. Then: root, third, fifth, in turn, or the whole chord. **WRITTEN**: a chord lane, the track's own steps the progression, each note a chord's root (the key's own chord; outside the key: its major, borrowed), a rest holding the last, at the track's DIVIDER (16: a chord a bar). **THE CHORD**: the chord now, whatever makes it. **TYPE**: TRIADS, SEVENTHS, SUS 2, SUS 4, ADD 9 (ALL plays the chord as TYPE makes it) |
 | TONNETZ | chords moving one note at a time (Riemann's P, L, R) |
 | MARKOV | learns from the notes you wrote what comes after what; HEAT from the likeliest to any; LOCK, RESET, RANGE |
-| SHADOW | the notes you played on the keys, a bar or more ago |
+| SHADOW | the notes you played on the keys, a bar or more ago; IN KEY, REVERSE, OFFSET, RANGE |
 | ENDLESS | Per Nørgård's infinity series: a melody that never quite repeats |
 | GROW | a melody grown by an L-system, in the key |
 | CHAOS | the Lorenz attractor, one axis between LOW and HIGH |
 | BYTES | bytebeat, its byte as a note |
 | EVOLVE | a line evolving toward a TARGET (the notes, rising, falling, an arch, calm) |
 | LISTEN | the chord from what you play: the keys on its track, MIDI on its CHANNEL, ALL TRACKS or one; it stays till a new one, and beats CHORDS and TONNETZ; its hits play its tones as CHORDS does |
-| VOICE | one voice of the chord now (LOWEST, SECOND, THIRD, HIGHEST), each new chord reached by the nearest notes: on four tracks, a choir; PASSING: a neighbour off the beat |
-| BASSIST | a bassline from the chord now: ROOT, ROOT FIFTH, OCTAVES or WALKING, and a LEAD-IN to the next chord (a half step under its root, or a step of the key over) |
-| COUNTER | a second melody against another track, by counterpoint: a consonance on each beat, no parallel fifths or octaves; AGAINST: how much it moves the other way |
+| VOICE | one voice of the chord now (LOWEST, SECOND, THIRD, HIGHEST), each new chord reached by the nearest notes: on four tracks, a choir; PASSING: a neighbour off the beat; OCTAVE, RANGE, CHANGE at the bar, DOUBLE an octave up |
+| BASSIST | a bassline from the chord now: ROOT, ROOT FIFTH, OCTAVES or WALKING, and a LEAD-IN to the next chord (a half step under its root, or a step of the key over: APPROACH from below, above or either); OCTAVES, PASSING, RANGE |
+| COUNTER | a second melody against another track, by counterpoint: a consonance on each beat, no parallel fifths or octaves; AGAINST: how much it moves the other way; DISTANCE (near, an octave, two), HOLD (2 or 4 steps), LEAPS, RANGE |
 | MOTIF | the first notes you wrote (LENGTH), developed over a phrase: A, A' (MOVE notes along the key), B (CONTRAST: upside down, backwards or both), in a SHAPE (A A' B A, A A' A'' B...) |
 | SHEPARD | a rise (or fall, or both) that never ends: a step on each note (a SEMITONE, THE KEY's, a WHOLE TONE, a MINOR THIRD, a FIFTH), in 2-4 OCTAVES at once, the top fading out as the bottom fades in (Shepard's tones) |
 | TENSION | a PHRASE (1, 2, 4 bars) that wanders from HOME (the key or the chord now), further and further (REACH), and comes home by its last beat; QUESTION: the first ends on the fifth, the next at home; SURPRISE: every other on the sixth |

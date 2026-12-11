@@ -239,12 +239,15 @@ static const uint8_t MOTIF_SHAPE[5][4] = {{0, 1, 3, 0}, {0, 1, 2, 3}, {0, 3, 0, 
 uint32_t pi_chord(ctx_t *c, slot_t *s)
 {
     switch (s->type) {
-    case P_VOICE: {
+    case P_VOICE: {                                     /* OCTAVE; RANGE; CHANGE: at the bar (bits[0]: held, + 1); DOUBLE */
         uint32_t v, k = (uint32_t)KN(c, s, KIND_PI, 0) % 4u;
         if (!voicing[0]) voice_lead();
         v = voicing[k];
+        if (KN(c, s, KIND_PI, 4) && !c->preview) { if (c->pos % 16u && s->bits[0]) v = s->bits[0] - 1u; else s->bits[0] = (uint8_t)(v + 1u); }
         if (c->st % 4u && !c->preview && chance((uint32_t)KN(c, s, KIND_PI, 1)))   /* PASSING: a neighbour, off the beat */
             v = degree_move(v, c->h % 2u ? 1 : -1);
+        v = fold_range(clamp_note((int32_t)v + 12 * KN(c, s, KIND_PI, 2)), (uint32_t)KN(c, s, KIND_PI, 3));
+        if (KN(c, s, KIND_PI, 5) && c->nextra < 4u) { c->xvel[c->nextra] = 0; c->extra[c->nextra++] = (uint8_t)clamp_note((int32_t)v + 12); c->extra_of = v; }
         return v;
     }
     case P_BASSIST: {
@@ -263,32 +266,41 @@ uint32_t pi_chord(ctx_t *c, slot_t *s)
             break;
         default: p = r; break;
         }
-        if (nr != root && pos >= 14u && (c->preview ? lead >= 50u : chance(lead)))   /* LEAD-IN: into the next chord */
-            p = pos == 15u ? nrp - 1 : (int32_t)degree_move((uint32_t)nrp, 1);
+        {                                               /* OCTAVES: some up; PASSING: a semitone toward the next chord, off the beat */
+            uint32_t ov = (uint32_t)KN(c, s, KIND_PI, 3), ps = (uint32_t)KN(c, s, KIND_PI, 5), ap = (uint32_t)KN(c, s, KIND_PI, 4), rg = (uint32_t)KN(c, s, KIND_PI, 6);
+            int32_t sg = ap == 1u ? -1 : ap == 2u ? (mk_hash(tick / 16u, 7u, (uint32_t)(uintptr_t)s) % 2u ? 1 : -1) : 1;
+            if (ov && !c->preview && chance(ov)) p += 12;
+            if (ps && pos % 2u && !c->preview && chance(ps)) p += nrp > p ? 1 : nrp < p ? -1 : 0;
+            if (nr != root && pos >= 14u && (c->preview ? lead >= 50u : chance(lead)))   /* LEAD-IN: into the next chord (APPROACH) */
+                p = pos == 15u ? nrp - sg : (int32_t)degree_move((uint32_t)nrp, sg);
+            if (rg) { int32_t lo = 12 * (KN(c, s, KIND_PI, 2) + 1), hi = lo + 12 * (int32_t)rg; while (p < lo) p += 12; while (p >= hi) p -= 12; }   /* RANGE */
+        }
         return clamp_note(p);
     }
     case P_COUNTER: {                                   /* bits 0: its last note, 1: the other's, 2: the interval */
         uint32_t x = (uint32_t)KN(c, s, KIND_PI, 0) % NTRACK, below = KN(c, s, KIND_PI, 1) != 0, against = (uint32_t)KN(c, s, KIND_PI, 2);
-        uint32_t key = key_pcs(c->t), strong = c->st % 4u == 0u, d, iv = 0, best = 0xFFFFFFFFu, bq = REST;
+        uint32_t key = key_pcs(c->t), strong = c->st % 4u == 0u, d, iv = 0, best = 0xFFFFFFFFu, bq = REST, far = 12u * (uint32_t)KN(c, s, KIND_PI, 3);
+        uint32_t hold = (uint32_t)KN(c, s, KIND_PI, 4), lp = (uint32_t)KN(c, s, KIND_PI, 5);   /* DISTANCE; HOLD: 2 or 4 steps; LEAPS */
         int32_t o = (int32_t)mod_heard_note(c, x), po = s->bits[1] ? (int32_t)s->bits[1] : o;
         int32_t me = s->bits[0] ? (int32_t)s->bits[0] : o + (below ? -9 : 9), dir = o > po ? 1 : o < po ? -1 : 0;
-        for (d = 3; d <= 19u; d++) {
+        if (hold && !c->preview && s->bits[0] && c->st % (2u << (hold - 1u))) return fold_range(s->bits[0], (uint32_t)KN(c, s, KIND_PI, 6));
+        for (d = 3u + far; d <= 19u + far; d++) {
             int32_t q = below ? o - (int32_t)d : o + (int32_t)d, mv;
             uint32_t i2 = d % 12u, cons = i2 == 3u || i2 == 4u || i2 == 7u || i2 == 8u || i2 == 9u || i2 == 0u, cost;
             if (q < 0 || q > 127 || !(key >> ((uint32_t)q % 12u) & 1u)) continue;
             mv = q - me;
-            cost = (uint32_t)absi(mv) * 2u;
+            cost = (uint32_t)absi(mv) * 2u * (100u - lp) / 100u;
             if (!cons) cost += strong ? 40u : 4u;
             if ((i2 == 0u || i2 == 7u) && i2 == s->bits[2] && dir && mv && (mv > 0) == (dir > 0)) cost += 60u;   /* parallel 5ths, 8ves */
             if (dir && mv && (mv > 0) == (dir > 0)) cost += against * 12u / 100u;   /* the same way as the other */
             if (dir && !mv) cost += 3u;
-            if (absi(mv) > 7) cost += 6u;
+            if (absi(mv) > 7) cost += 6u * (100u - lp) / 100u;
             cost = cost * 4u + (c->preview ? 0u : rnd() % 3u);
             if (cost < best) { best = cost; bq = (uint32_t)q; iv = i2; }
         }
         if (bq > 127u) bq = clamp_note(o + (below ? -12 : 12));
         if (!c->preview) { s->bits[0] = (uint8_t)bq; s->bits[1] = (uint8_t)o; s->bits[2] = (uint8_t)iv; }
-        return bq;
+        return fold_range(bq, (uint32_t)KN(c, s, KIND_PI, 6));
     }
     case P_MOTIF: {
         uint8_t m[8];

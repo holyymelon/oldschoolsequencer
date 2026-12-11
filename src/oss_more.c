@@ -339,10 +339,14 @@ uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of thes
         s->bits[1] = (uint8_t)prev; s->bits[0] = (uint8_t)p;
         return fold_range(p, (uint32_t)KN(c, s, KIND_PI, 4));
     }
-    case P_SHADOW: {
+    case P_SHADOW: {                                    /* IN KEY; REVERSE; OFFSET: later; RANGE */
         static const uint8_t CYC[3] = {16, 32, 64};
-        uint32_t p = shadow_at(c, CYC[(uint32_t)KN(c, s, KIND_PI, 0) % 3u], (uint32_t)KN(c, s, KIND_PI, 1), 0);
-        return clamp_note((int32_t)(p <= 127u ? p : shadow_last) + KN(c, s, KIND_PI, 2));
+        uint32_t cyc = CYC[(uint32_t)KN(c, s, KIND_PI, 0) % 3u], p;
+        int32_t off = -(int32_t)KN(c, s, KIND_PI, 5);
+        if (KN(c, s, KIND_PI, 4)) off += (int32_t)cyc - 1 - 2 * (int32_t)(eng_tick % cyc);
+        p = shadow_at(c, cyc, (uint32_t)KN(c, s, KIND_PI, 1), off);
+        p = fold_range(clamp_note((int32_t)(p <= 127u ? p : shadow_last) + KN(c, s, KIND_PI, 2)), (uint32_t)KN(c, s, KIND_PI, 6));
+        return KN(c, s, KIND_PI, 3) ? quantize_mask(p, key_now, key_mask()) : p;
     }
     case P_ENDLESS: {                                   /* s(2n) = -s(n), s(2n + 1) = s(n) + 1 */
         uint32_t n = (uint32_t)KN(c, s, KIND_PI, 0) * 16u + c->h, k;

@@ -166,6 +166,11 @@ static const char *const WRAP_NAME[2] = {"JOINED", "WALLED"};
 static const char *const TWALLS_NAME[3] = {"BOTH", "LEFT", "RIGHT"};
 static const char *const TVEL_NAME[2] = {"EVEN", "BY SPEED"};
 static const char *const CSPEED_NAME[3] = {"ONE BAR", "TWO BARS", "HALF A BAR"};
+static const char *const VCHANGE_NAME[2] = {"EACH CHORD", "AT THE BAR"};
+static const char *const SORDER_NAME[4] = {"FORWARD", "BACKWARD", "PINGPONG", "RANDOM"};
+static const char *const APPROACH_NAME[3] = {"BELOW", "ABOVE", "EITHER"};
+static const char *const DIST_NAME[3] = {"NEAR", "AN OCTAVE", "TWO OCTAVES"};
+static const char *const CHOLD_NAME[3] = {"EACH STEP", "2 STEPS", "4 STEPS"};
 static const char *const GRACE_NAME[4] = {"FLAM", "DRAG", "ABOVE", "BELOW"};
 static const char *const STRUM_NAME[4] = {"UP", "DOWN", "BOTH WAYS", "RANDOM"};
 #ifdef RECESS
@@ -513,23 +518,31 @@ const mod_info_t RH_INFO[R_NTYPES] = {
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", TX(""), 0, KP(K(0, 0, 0, 0, 0))},
-    {"STEPS", TX("THE NOTES YOU WRITE: AT THE STEP, OR IN TURN"), 2,
-     KP(K("MODE", 0, 1, 0, F_PMODE), K("BASE", 0, 127, 48, F_NOTE))},
+    {"STEPS", TX("THE NOTES YOU WRITE: AT THE STEP, OR IN TURN (ORDER: FORWARD, BACKWARD, PINGPONG OR RANDOM). IN KEY; "
+              "OCTAVE: ALL MOVED; JUMPS: SOME AN OCTAVE UP OR DOWN"), 6,
+     KP(K("MODE", 0, 1, 0, F_PMODE), K("BASE", 0, 127, 48, F_NOTE), K("IN KEY", 0, 1, 0, F_OFFON), K("OCTAVE", -2, 2, 0, F_SIGNED),
+        KL("ORDER", 3, 0, SORDER_NAME), K("JUMPS", 0, 100, 0, F_PCT))},
     {"RANDOM", TX("RANDOM NOTES; LOCK KEEPS THEM. BIAS: WHERE THEY TEND TO LAND, SPREAD: HOW FAR FROM IT (MARBLES)"), 5,
      KP(K("LOW", 0, 127, 60, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE), KR("LOCK", 0, 100, 75, F_PCT, ROLE_LOCK),
       K("BIAS", 0, 100, 50, F_PCT), KR("SPREAD", 0, 100, 100, F_PCT, ROLE_WILD))},
-    {"TURING", TX("A LOOP OF RANDOM NOTES SHIFTING ROUND: EACH NOTE THE LAST ONE'S BITS, MOVED ON. LOCK 100% REPEATS IT"), 4,
-     KP(K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE))},
+    {"TURING", TX("A LOOP OF RANDOM NOTES SHIFTING ROUND: EACH NOTE THE LAST ONE'S BITS, MOVED ON. LOCK 100% REPEATS IT. IN KEY; "
+               "WRITE: A SLIP TAKES THE STEP YOU WROTE; MIRROR: READ THE OTHER WAY; SMOOTH: EACH AT MOST SO FAR FROM THE LAST"), 8,
+     KP(K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("WRITE", 0, 1, 0, F_OFFON), K("MIRROR", 0, 1, 0, F_OFFON), K("SMOOTH", 0, 12, 0, F_OFF0))},
     {"DRUNK", TX("EACH NOTE WANDERS A LITTLE UP OR DOWN FROM THE LAST, BETWEEN LOW AND HIGH"), 4,
      KP(K("STEP", 1, 12, 2, F_NUM), KR("CHANCE", 0, 100, 80, F_PCT, ROLE_WILD), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE))},
     {"FOLLOW", TX("THE NOTE ANOTHER TRACK PLAYS NOW (OR LAST PLAYED), MOVED BY INTERVAL. IN KEY; RANGE: FOLDED INTO SO MANY "
                "OCTAVES ROUND C4; OWN: SOME STEPS KEEP THIS TRACK'S NOTE; INVERT: ITS MOVES UPSIDE DOWN, ROUND C4"), 6,
      KP(KTRK, K("INTERVAL", -24, 24, -12, F_SIGNED), K("IN KEY", 0, 1, 0, F_OFFON), K("RANGE", 0, 3, 0, F_ALL0), K("OWN", 0, 100, 0, F_PCT),
         K("INVERT", 0, 1, 0, F_OFFON))},
-    {"CANON", TX("ANOTHER TRACK'S NOTES, DELAY 16THS LATER, MOVED BY SEMITONES"), 3,
-     KP(KTRK, K("DELAY", 1, 64, 8, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED))},
-    {"REPLY", TX("THE NOTES ANOTHER TRACK PLAYED A WHILE BACK, MOVED BY SEMITONES"), 3,
-     KP(KTRK, KL("BACK", 3, 2, BACK_NAME), K("SEMITONES", -24, 24, 0, F_SIGNED))},
+    {"CANON", TX("ANOTHER TRACK'S NOTES, DELAY 16THS LATER, MOVED BY SEMITONES. IN KEY; RANGE: FOLDED INTO SO MANY OCTAVES "
+              "ROUND C4; OWN: SOME STEPS KEEP THIS TRACK'S NOTE; INVERT: ITS MOVES UPSIDE DOWN, ROUND C4"), 7,
+     KP(KTRK, K("DELAY", 1, 64, 8, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED), K("IN KEY", 0, 1, 0, F_OFFON), K("RANGE", 0, 3, 0, F_ALL0),
+        K("OWN", 0, 100, 0, F_PCT), K("INVERT", 0, 1, 0, F_OFFON))},
+    {"REPLY", TX("THE NOTES ANOTHER TRACK PLAYED A WHILE BACK, MOVED BY SEMITONES. IN KEY; RANGE: FOLDED INTO SO MANY "
+              "OCTAVES ROUND C4; OWN: SOME STEPS KEEP THIS TRACK'S NOTE; INVERT: ITS MOVES UPSIDE DOWN, ROUND C4"), 7,
+     KP(KTRK, KL("BACK", 3, 2, BACK_NAME), K("SEMITONES", -24, 24, 0, F_SIGNED), K("IN KEY", 0, 1, 0, F_OFFON), K("RANGE", 0, 3, 0, F_ALL0),
+        K("OWN", 0, 100, 0, F_PCT), K("INVERT", 0, 1, 0, F_OFFON))},
     {"CHORDS", TX("A CHORD PROGRESSION IN THE KEY (GLO), A CHORD EVERY BARS: ITS ROOT, THIRD, FIFTH, ONE AFTER ANOTHER, OR ALL. "
                "WRITTEN: THE TRACK'S OWN STEPS, EACH NOTE A CHORD'S ROOT (OUTSIDE THE KEY: ITS MAJOR), A REST HOLDS IT. "
                "THE CHORD: THE CHORD NOW"), 6,
@@ -541,8 +554,10 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                "CHOICES FOR 1-16 PASSES; RESET: FROM THE FIRST NOTE AGAIN EVERY N PASSES; RANGE: FOLDED INTO SO MANY OCTAVES ROUND C4"), 5,
      KP(K("ORDER", 1, 2, 1, F_NUM), KR("HEAT", 0, 100, 40, F_PCT, ROLE_WILD), K("LOCK", 0, 16, 0, F_OFF0), K("RESET", 0, 64, 0, F_NEVER0),
         K("RANGE", 0, 3, 0, F_ALL0))},
-    {"SHADOW", TX("THE NOTES YOU PLAYED ON THE KEYS, A BAR (OR TWO, OR FOUR) AGO"), 3,
-     KP(KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED))},
+    {"SHADOW", TX("THE NOTES YOU PLAYED ON THE KEYS, A BAR (OR TWO, OR FOUR) AGO. IN KEY; REVERSE: BACKWARDS; OFFSET: SO "
+               "MANY STEPS LATER; RANGE: FOLDED INTO SO MANY OCTAVES ROUND C4"), 7,
+     KP(KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED), K("IN KEY", 0, 1, 0, F_OFFON),
+        K("REVERSE", 0, 1, 0, F_OFFON), K("OFFSET", 0, 15, 0, F_NUM), K("RANGE", 0, 3, 0, F_ALL0))},
     {"ENDLESS", TX("PER NORGARD'S INFINITY SERIES: A MELODY THAT NEVER QUITE REPEATS, FOLDED INSIDE RANGE"), 4,
      KP(K("SEED", 0, 127, 0, F_NUM), K("INTERVAL", 1, 7, 1, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("RANGE", 3, 24, 12, F_NUM))},
     {"GROW", TX("A MELODY GROWN BY RULES (AN L-SYSTEM), GENERATION BY GENERATION, IN THE KEY (GLO)"), 4,
@@ -559,13 +574,20 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                "A NEW ONE, AND EVERY TRACK THAT FOLLOWS THE CHORD FOLLOWS IT; ITS HITS PLAY ITS TONES"), 4,
      KP(KL("SOURCE", 10, 0, LISSRC_NAME), K("CHANNEL", 1, 16, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM))},
     {"VOICE", TX("ONE VOICE OF THE CHORD NOW, MOVING TO THE NEAREST NOTE OF EACH NEW ONE: ON THREE TRACKS (LOWEST, SECOND, "
-              "THIRD), A CHOIR. PASSING: A NOTE EITHER SIDE, OFF THE BEAT"), 2,
-     KP(KL("VOICE", 3, 0, VOICE_NAME), KR("PASSING", 0, 100, 0, F_PCT, ROLE_WILD))},
-    {"BASSIST", TX("A BASSLINE FROM THE CHORD NOW: THE ROOT, FIFTHS, OCTAVES OR A WALK, AND A NOTE LEADING INTO THE NEXT CHORD"), 3,
-     KP(KL("STYLE", 3, 1, BASS_NAME), KR("LEAD-IN", 0, 100, 50, F_PCT, ROLE_WILD), K("OCTAVE", 1, 4, 2, F_NUM))},
+              "THIRD), A CHOIR. PASSING: A NOTE EITHER SIDE, OFF THE BEAT. OCTAVE; RANGE: WITHIN SO MANY OCTAVES ROUND C4; "
+              "CHANGE: WITH EACH CHORD, OR AT THE BAR; DOUBLE: AN OCTAVE ABOVE WITH IT"), 6,
+     KP(KL("VOICE", 3, 0, VOICE_NAME), KR("PASSING", 0, 100, 0, F_PCT, ROLE_WILD), K("OCTAVE", -2, 2, 0, F_SIGNED), K("RANGE", 0, 3, 0, F_ALL0),
+        KL("CHANGE", 1, 0, VCHANGE_NAME), K("DOUBLE", 0, 1, 0, F_OFFON))},
+    {"BASSIST", TX("A BASSLINE FROM THE CHORD NOW: THE ROOT, FIFTHS, OCTAVES OR A WALK, AND A NOTE LEADING INTO THE NEXT CHORD. "
+                "OCTAVES: SOME AN OCTAVE UP; APPROACH: THE LEAD-IN FROM BELOW, ABOVE OR EITHER; PASSING: A SEMITONE TOWARD THE "
+                "NEXT CHORD, OFF THE BEAT; RANGE: WITHIN SO MANY OCTAVES FROM ITS OWN"), 7,
+     KP(KL("STYLE", 3, 1, BASS_NAME), KR("LEAD-IN", 0, 100, 50, F_PCT, ROLE_WILD), K("OCTAVE", 1, 4, 2, F_NUM), K("OCTAVES", 0, 100, 0, F_PCT),
+        KL("APPROACH", 2, 0, APPROACH_NAME), K("PASSING", 0, 100, 0, F_PCT), K("RANGE", 0, 3, 0, F_ALL0))},
     {"COUNTER", TX("A SECOND MELODY AGAINST ANOTHER TRACK, BY COUNTERPOINT: SWEET ON THE BEAT, NO PARALLEL FIFTHS. AGAINST: "
-                "HOW MUCH IT MOVES THE OTHER WAY"), 3,
-     KP(KTRK, KL("WHERE", 1, 0, BELOW_NAME), K("AGAINST", 0, 100, 70, F_PCT))},
+                "HOW MUCH IT MOVES THE OTHER WAY. DISTANCE: NEAR IT, AN OCTAVE OR TWO AWAY; HOLD: A NEW NOTE EACH STEP, 2 OR 4; "
+                "LEAPS: HOW FREELY IT LEAPS; RANGE: WITHIN SO MANY OCTAVES ROUND C4"), 7,
+     KP(KTRK, KL("WHERE", 1, 0, BELOW_NAME), K("AGAINST", 0, 100, 70, F_PCT), KL("DISTANCE", 2, 0, DIST_NAME), KL("HOLD", 2, 0, CHOLD_NAME),
+        K("LEAPS", 0, 100, 0, F_PCT), K("RANGE", 0, 3, 0, F_ALL0))},
     {"MOTIF", TX("THE FIRST NOTES YOU WROTE, DEVELOPED OVER A PHRASE: A AS WRITTEN, A' MOVED ALONG THE KEY, B UPSIDE DOWN OR "
               "BACKWARDS. BARS: PASSES A LETTER"), 5,
      KP(K("LENGTH", 2, 8, 4, F_NUM), KL("SHAPE", 4, 0, MOTIF_NAME), K("MOVE", -4, 4, 2, F_SIGNED), K("BARS", 1, 4, 1, F_NUM),
@@ -929,6 +951,16 @@ static uint32_t heard_at(const ctx_t *c, uint32_t x, uint32_t back)   /* what tr
 }
 
 uint32_t mk_hash(uint32_t a, uint32_t b, uint32_t c) { return hash3(a, b, c); }   /* (LOCK's dice, for the other files) */
+static uint32_t heard_note(const ctx_t *c, uint32_t x, uint32_t back, int32_t by);
+static uint32_t heard_more(ctx_t *c, slot_t *s, uint32_t back, int32_t by, uint32_t k)   /* FOLLOW, CANON, REPLY: the note heard,
+                                                         * then from knob k on: IN KEY, RANGE (round C4), OWN (its own note), INVERT */
+{
+    uint32_t own = (uint32_t)KN(c, s, KIND_PI, k + 2u), w = c->tr->note[c->st % c->len], p = heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), back, 0);
+    if (own && !c->preview && w <= 127u && chance(own)) return w;
+    if (KN(c, s, KIND_PI, k + 3u)) p = (uint32_t)clamp_note(120 - (int32_t)p);
+    p = fold_range(clamp_note((int32_t)p + by), (uint32_t)KN(c, s, KIND_PI, k + 1u));
+    return KN(c, s, KIND_PI, k) ? quantize_mask(p, key_now, key_mask()) : p;
+}
 uint32_t fold_range(uint32_t p, uint32_t oct)          /* RANGE: into so many octaves round C4 (0: as it is) */
 {
     uint32_t lo = 60u - 6u * oct, hi = 60u + 6u * oct;
@@ -1319,19 +1351,26 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
     const track_t *tr = c->tr;
     uint32_t st = c->st, len = c->len;
     switch (s->type) {
-    case P_STEPS: {
-        uint32_t i;
+    case P_STEPS: {                                     /* IN KEY; OCTAVE; ORDER (in turn); JUMPS */
+        uint32_t i, p = pi_base(s), jm = (uint32_t)KN(c, s, KIND_PI, 5);
         if (s->notes[st] <= 127u) return s->notes[st];  /* a FLIP rewrote it */
         if (KN(c, s, KIND_PI, 0) == 1) {                /* LIST: the written notes in turn */
             uint8_t list[MAXSTEP];
-            uint32_t n = note_list(tr, list);
-            return n ? list[c->h % n] : pi_base(s);
-        }
-        for (i = 0; i < len; i++) {                     /* STEP: the note at the step, or the last one before it */
-            uint32_t j = (st + len - i) % len;
-            if (tr->note[j] <= 127u) return tr->note[j];
-        }
-        return pi_base(s);
+            uint32_t n = note_list(tr, list), k = c->h, o = (uint32_t)KN(c, s, KIND_PI, 4);
+            if (n) {
+                if (o == 1u) k = n - 1u - k % n;
+                else if (o == 2u && n > 1u) { k %= 2u * n - 2u; if (k >= n) k = 2u * n - 2u - k; }
+                else if (o == 3u && !c->preview) k = rnd();
+                p = list[k % n];
+            }
+        } else
+            for (i = 0; i < len; i++) {                 /* STEP: the note at the step, or the last one before it */
+                uint32_t j = (st + len - i) % len;
+                if (tr->note[j] <= 127u) { p = tr->note[j]; break; }
+            }
+        p = clamp_note((int32_t)p + 12 * KN(c, s, KIND_PI, 3));
+        if (jm && !c->preview && chance(jm)) p = clamp_note((int32_t)p + (rnd() % 2u ? 12 : -12));
+        return KN(c, s, KIND_PI, 2) ? quantize_mask(p, key_now, key_mask()) : p;
     }
     case P_RANDOM: {
         uint32_t lo = span_lo(KN(c, s, KIND_PI, 0), KN(c, s, KIND_PI, 1)), hi = span_hi(KN(c, s, KIND_PI, 0), KN(c, s, KIND_PI, 1));
@@ -1348,13 +1387,24 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
     case P_TURING: {                                    /* its register: bits[0..1] */
         uint32_t len2 = turing_len(c, s, KIND_PI), reg = (uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8, v;
         uint32_t lo = span_lo(KN(c, s, KIND_PI, 2), KN(c, s, KIND_PI, 3)), hi = span_hi(KN(c, s, KIND_PI, 2), KN(c, s, KIND_PI, 3));
+        uint32_t p, sm = (uint32_t)KN(c, s, KIND_PI, 7), k;
         if (c->preview) v = turing_val(turing_rot(reg, len2, c->h), len2);
-        else {
-            reg = turing_step(reg, len2, (uint32_t)KN(c, s, KIND_PI, 1));
+        else {                                          /* (WRITE: a slip takes the step you wrote) */
+            uint32_t b = reg >> (len2 - 1u) & 1u;
+            if (!chance((uint32_t)KN(c, s, KIND_PI, 1))) b = KN(c, s, KIND_PI, 5) ? tr->note[st % len] <= 127u : b ^ 1u;
+            reg = (reg << 1 | b) & ((1u << len2) - 1u);
             s->bits[0] = (uint8_t)reg; s->bits[1] = (uint8_t)(reg >> 8);
             v = turing_val(reg, len2);
         }
-        return lo + v * (hi - lo + 1u) / 256u;
+        if (KN(c, s, KIND_PI, 6)) { uint32_t m = 0; for (k = 0; k < 8u; k++) m |= (v >> k & 1u) << (7u - k); v = m; }   /* MIRROR */
+        p = lo + v * (hi - lo + 1u) / 256u;
+        if (sm && s->bits[2]) {                         /* SMOOTH: at most so far from its last (bits[2]: it, + 1) */
+            int32_t last = (int32_t)s->bits[2] - 1, d = (int32_t)p - last;
+            if (d > (int32_t)sm) p = (uint32_t)(last + (int32_t)sm); else if (d < -(int32_t)sm) p = (uint32_t)(last - (int32_t)sm);
+        }
+        if (KN(c, s, KIND_PI, 4)) p = quantize_mask(p, key_now, key_mask());
+        if (!c->preview) s->bits[2] = (uint8_t)(p + 1u);
+        return p;
     }
     case P_DRUNK: {                                     /* where it stands: bits[0] */
         uint32_t lo = span_lo(KN(c, s, KIND_PI, 2), KN(c, s, KIND_PI, 3)), hi = span_hi(KN(c, s, KIND_PI, 2), KN(c, s, KIND_PI, 3));
@@ -1379,15 +1429,9 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
         ch.r = q[0]; ch.t = q[1]; ch.f = q[2]; ch.s = q[3];
         return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2));
     }
-    case P_FOLLOW: {                                    /* IN KEY; RANGE: folded round C4; OWN: its own note; INVERT */
-        uint32_t own = (uint32_t)KN(c, s, KIND_PI, 4), w = c->tr->note[c->st % c->len], p = heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), 0, 0);
-        if (own && !c->preview && w <= 127u && chance(own)) return w;
-        if (KN(c, s, KIND_PI, 5)) p = (uint32_t)clamp_note(120 - (int32_t)p);
-        p = fold_range(clamp_note((int32_t)p + KN(c, s, KIND_PI, 1)), (uint32_t)KN(c, s, KIND_PI, 3));
-        return KN(c, s, KIND_PI, 2) ? quantize_mask(p, key_now, key_mask()) : p;
-    }
-    case P_CANON: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), (uint32_t)KN(c, s, KIND_PI, 1), KN(c, s, KIND_PI, 2));
-    case P_REPLY: return heard_note(c, (uint32_t)KN(c, s, KIND_PI, 0), BACK_16[(uint32_t)KN(c, s, KIND_PI, 1) % 4u], KN(c, s, KIND_PI, 2));
+    case P_FOLLOW: return heard_more(c, s, 0, KN(c, s, KIND_PI, 1), 2u);
+    case P_CANON: return heard_more(c, s, (uint32_t)KN(c, s, KIND_PI, 1), KN(c, s, KIND_PI, 2), 3u);
+    case P_REPLY: return heard_more(c, s, BACK_16[(uint32_t)KN(c, s, KIND_PI, 1) % 4u], KN(c, s, KIND_PI, 2), 3u);
     default: return pi_more(c, s);
     }
 }
@@ -1646,7 +1690,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         if (!n->n || c->preview) break;
         for (i = 0; i < n->n; i++) { acc |= n->nt[i].flags & N_ACCENT; if (n->nt[i].vel > v) v = n->nt[i].vel; }
         if ((keep == 1u && acc) || (keep == 2u && c->st % 16u == 0u) || (keep == 3u && c->st % 4u == 0u)) break;
-        if (quiet) amt = amt * (100u - quiet * (127u - (v > 127u ? 127u : v)) / 127u) / 100u;
+        if (quiet) amt = amt * (100u - quiet * (128u - (v > 127u ? 127u : v < 1u ? 1u : v)) / 127u) / 100u;   /* (the softest, 1: gone at 100%) */
         r = (lock ? hash3(c->pass / lock, c->st, (uint32_t)(uintptr_t)s) : rnd()) % 100u;
         if (r >= amt) n->n = 0;
         break;
