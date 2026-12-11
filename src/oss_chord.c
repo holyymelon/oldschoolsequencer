@@ -464,16 +464,12 @@ uint32_t groove_late(uint32_t style, uint32_t st)       /* GROOVE: how late a 16
 {
     static const uint8_t SW[6] = {4, 8, 12, 15, 20, 16}, LAID[4] = {2, 8, 5, 9};
     uint32_t q = st % 4u;
-#ifdef RECESS                                           /* RECESS's feels: swung 8ths, lazy, dragging, broken */
-    static const uint8_t BRK[8] = {0, 6, 2, 10, 0, 4, 3, 12};
+    static const uint8_t BRK[8] = {0, 6, 2, 10, 0, 4, 3, 12};   /* the feels: swung 8ths, lazy, dragging, broken */
     if (style == 8u) return st % 4u == 2u ? 12u : 0u;
     if (style == 9u) return (q % 2u ? 10u : 0u) + (st % 8u == 4u ? 6u : 0u);
     if (style == 10u) return q * 4u;
     if (style == 11u) return BRK[st % 8u];
     style %= 8u;
-#else
-    style %= 8u;
-#endif
     if (style < 6u) return q % 2u ? SW[style] : 0u;     /* each second 16th: 54% .. 71%, TRIPLETS */
     if (style == 6u) return LAID[q] + (st % 8u == 4u ? 4u : 0u);   /* LAID BACK: the backbeat later still */
     return (st * 2654435761u >> 16) % 9u + (q % 2u ? 6u : 0u);      /* LOOSE: each 16th its own, every pass */
@@ -495,9 +491,16 @@ void fx_chord(ctx_t *c, slot_t *s, notes_t *n)
         }
         break;
     }
-    case F_GROOVE: {
+    case F_GROOVE: {                                    /* SOFTER, SHORTER: the late ones; RAMP: straight to full over the pass */
         uint32_t off = groove_late((uint32_t)KN(c, s, KIND_FX, 0), c->pos) * (uint32_t)KN(c, s, KIND_FX, 1) / 100u;
-        for (i = 0; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[i].at + off);
+        uint32_t so = off ? (uint32_t)KN(c, s, KIND_FX, 2) : 0u, sh = off ? (uint32_t)KN(c, s, KIND_FX, 3) : 0u;
+        if (KN(c, s, KIND_FX, 4)) off = c->len > 1u ? off * c->pos / (c->len - 1u) : off;
+        for (i = 0; i < n->n; i++) {
+            uint32_t g = n->nt[i].gate * (100u - sh) / 100u, v = n->nt[i].vel * (100u - so) / 100u;
+            n->nt[i].at = (uint16_t)(n->nt[i].at + off);
+            if (so) n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v);
+            if (sh) n->nt[i].gate = (uint8_t)(g < 1u ? 1u : g);
+        }
         break;
     }
     default: fx_play(c, s, n); break;

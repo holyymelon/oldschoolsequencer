@@ -2088,6 +2088,109 @@ static void fx_lot2_test(void)
     fx8(0);
     set.key_root = (uint8_t)root; set.mood = (uint8_t)mood;
 }
+
+/* the FX's new knobs, lot 3: GROOVE, JACKPOT, RATCHET, MERGE, TIDES, GHOSTS, HARMONY, FORM */
+static notes_t one_note(uint32_t p)
+{
+    notes_t n;
+    memset(&n, 0, sizeof n);
+    n.nt[0].pitch = (uint8_t)p; n.nt[0].vel = 100; n.nt[0].gate = 12; n.n = 1;
+    return n;
+}
+static void fx_lot3_test(void)
+{
+    uint32_t n, k, i, root = set.key_root, mood = set.mood, kn = key_now, mn = mood_now;
+    uint8_t na[MAXSTEP], nb[MAXSTEP];
+    slot_t *f;
+    ctx_t c;
+    notes_t q;
+    set.key_root = 0; set.mood = 1; key_now = 0; mood_now = 1;   /* C major */
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7]; c.last = 64;
+
+    f = fx8(F_GROOVE);                                  /* 54%: the second 16th later; SOFTER, SHORTER; RAMP; 8TH SWING */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 2, 50); slot_set(f, KIND_FX, 3, 50);
+    q = one_note(60); c.pos = 1; fx_note(&c, f, 0, &q);
+    n = q.nt[0].at; k = q.nt[0].vel;
+    CHECK(n == 4 && k == 50 && q.nt[0].gate == 6, "GROOVE 54%%, SOFTER, SHORTER: the late one (%u %u %u)", n, k, q.nt[0].gate);
+    q = one_note(60); c.pos = 0; fx_note(&c, f, 0, &q);
+    CHECK(q.nt[0].at == 0 && q.nt[0].vel == 100, "on the beat: as it was");
+    slot_set(f, KIND_FX, 4, 1); q = one_note(60); c.pos = 1; fx_note(&c, f, 0, &q); n = q.nt[0].at;
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 0, 8); q = one_note(60); c.pos = 2; fx_note(&c, f, 0, &q); c.pos = 0;
+    CHECK(n == 0 && q.nt[0].at == 12, "RAMP: straight at the start; 8TH SWING (%u %u)", n, q.nt[0].at);
+
+    f = fx8(F_JACKPOT);                                 /* ODDS 100, LUCK 100: three alike; PRIZE AN OCTAVE; REELS NO PITCH */
+    slot_set(f, KIND_FX, 1, 100); slot_set(f, KIND_FX, 3, 100); slot_set(f, KIND_FX, 5, 2);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(q.n == 2 && q.nt[1].pitch == 72, "JACKPOT, LUCK 100: the jackpot, an octave (%u notes)", q.n);
+    slot_set(f, KIND_FX, 2, 1);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    for (i = 0, k = 0; i < q.n; i++) k += q.nt[i].pitch != 60;
+    CHECK(!k, "REELS NO PITCH: no jackpot, the pitch as it was");
+
+    f = fx8(F_RATCHET);                                 /* PITCH +2; SPAN 2; IN KEY; ON THE BEATS */
+    slot_set(f, KIND_FX, 1, 100); slot_set(f, KIND_FX, 3, 2);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(q.n == 2 && q.nt[1].pitch == 62 && q.nt[1].at == 24, "RATCHET PITCH +2: 60 then 62 (%u)", q.nt[1].pitch);
+    slot_set(f, KIND_FX, 5, 2); slot_set(f, KIND_FX, 3, 1); slot_set(f, KIND_FX, 6, 1);
+    q = one_note(64); fx_note(&c, f, 0, &q);
+    CHECK(q.nt[1].at == 48 && q.nt[1].pitch == 65, "SPAN 2: a step apart; IN KEY: E then F (%u %u)", q.nt[1].at, q.nt[1].pitch);
+    slot_set(f, KIND_FX, 4, 2); c.st = 2;
+    q = one_note(60); fx_note(&c, f, 0, &q); c.st = 0;
+    CHECK(q.n == 1, "ON THE BEATS: not on step 3");
+
+    f = fx8(F_MERGE);                                   /* LATER 1: step 5's; WHERE IN RESTS; IN KEY; SOFTER */
+    slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 3, 1); slot_set(f, KIND_FX, 6, 50);
+    for (i = 0; i < MAXSTEP; i++) disp[0][i].kind = K_NONE;   /* (track 1's last pass, as the previews hear it) */
+    disp[0][4].kind = K_WRITTEN; disp[0][4].played = 64; disp[0][5].kind = K_WRITTEN; disp[0][5].played = 65;
+    c.preview = 1; c.st = 5;
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    n = q.n == 2 ? q.nt[1].pitch : 0; k = q.n == 2 ? q.nt[1].vel : 0;
+    slot_set(f, KIND_FX, 4, 1);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(n == 64 && k == 50 && q.n == 1, "MERGE LATER 1: the step before's E, softer; IN RESTS: not on a note (%u %u)", n, k);
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 1, 1); slot_set(f, KIND_FX, 5, 1);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(q.n == 2 && q.nt[1].pitch == 65, "+1, IN KEY: F stays F (%u)", q.n == 2 ? q.nt[1].pitch : 0);
+
+    f = fx8(F_TIDES);                                   /* track 1 quiet: softer; AGAINST: louder; LENGTH */
+    slot_set(f, KIND_FX, 0, 0);
+    for (i = 0; i < MAXSTEP; i++) disp[0][i].kind = K_NONE;
+    q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].vel;
+    slot_set(f, KIND_FX, 4, 1);
+    q = one_note(60); fx_note(&c, f, 0, &q); k = q.nt[0].gate;
+    slot_set(f, KIND_FX, 3, 1);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(n == 40 && k == 4 && q.nt[0].vel == 100, "TIDES, the other quiet: 40; LENGTH shorter; AGAINST: full (%u %u %u)", n, k, q.nt[0].vel);
+    c.preview = 0; c.st = 0;
+
+    f = fx8(F_GHOSTS);                                  /* WHERE OFFBEATS; NOTE THE ROOT; LENGTH; DOUBLE */
+    slot_set(f, KIND_FX, 0, 100); slot_set(f, KIND_FX, 3, 1); slot_set(f, KIND_FX, 4, 3); slot_set(f, KIND_FX, 5, 24); slot_set(f, KIND_FX, 6, 100);
+    memset(&q, 0, sizeof q); c.st = 4; fx_note(&c, f, 0, &q); n = q.n;
+    memset(&q, 0, sizeof q); c.st = 5; fx_note(&c, f, 0, &q); c.st = 0;
+    CHECK(n == 0 && q.n == 2 && q.nt[0].pitch == 60 && q.nt[1].at == 24 && q.nt[0].gate == 18, "GHOSTS OFFBEATS: not on the beat; THE ROOT, twice (%u %u)", q.n, q.nt[0].pitch);
+
+    f = fx8(F_HARMONY);                                 /* a third above, OCTAVE +1, LATER 3; ON THE BEATS; EVERY 2 */
+    slot_set(f, KIND_FX, 4, 1); slot_set(f, KIND_FX, 6, 3);
+    q = one_note(60); fx_note(&c, f, 0, &q);
+    CHECK(q.n == 2 && q.nt[1].pitch == 76 && q.nt[1].at == 3, "HARMONY OCTAVE +1, LATER 3: E an octave up, later (%u %u)", q.nt[1].pitch, q.nt[1].at);
+    slot_set(f, KIND_FX, 3, 2); c.st = 2;
+    q = one_note(60); fx_note(&c, f, 0, &q); n = q.n; c.st = 0;
+    slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 5, 2);
+    for (i = 0, k = 0; i < 4u; i++) { q = one_note(60); fx_note(&c, f, 0, &q); k += q.n == 2u; }
+    CHECK(n == 1 && k == 2, "ON THE BEATS: not on step 3; EVERY 2: two of four (%u)", k);
+
+    f = fx8(F_FORM);                                    /* BARS 1, ABAB: B SHIFT +12; FILL */
+    slot_set(f, KIND_FX, 0, 1); slot_set(f, KIND_FX, 1, 1); slot_set(f, KIND_FX, 4, 12);
+    btn(HB_BTN_PLAY);
+    pass_kinds(7, 0, na); pass_kinds(7, 0, nb);
+    btn(HB_BTN_PLAY);
+    CHECK((na[0] == 72 && nb[0] == 60) || (na[0] == 60 && nb[0] == 72), "FORM ABAB, B SHIFT +12: B an octave up (%u %u)", na[0], nb[0]);
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 5, 1);
+    n = notes_in(1940);
+    CHECK(n == 10, "FILL: the last beat's notes twice (%u)", n);
+    fx8(0);
+    set.key_root = (uint8_t)root; set.mood = (uint8_t)mood; key_now = (uint8_t)kn; mood_now = (uint8_t)mn;
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3121,6 +3224,7 @@ static void modules_test(void)
     m5_test();
     fx_more_test();
     fx_lot2_test();
+    fx_lot3_test();
     m6_test();
     m7_test();
     m8_test();
@@ -6486,7 +6590,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

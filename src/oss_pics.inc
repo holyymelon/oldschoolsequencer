@@ -1215,8 +1215,8 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
         break;
     }
     case F_FORM: {                                      /* its sections, the one now lit */
-        static const char *const FM[6] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA"};
-        const char *f = FM[slot_get(s, KIND_FX, 0) % 6];
+        static const char *const FM[9] = {"AABA", "ABAB", "AAAB", "ABAC", "AABB", "ABCA", "ABCB", "AABC", "ABBA"};
+        const char *f = FM[slot_get(s, KIND_FX, 0) % 9];
         int32_t bars = slot_get(s, KIND_FX, 1), now = (int32_t)((seq_bar() / (uint32_t)(bars > 0 ? bars : 1)) % 4u), sw = (w - 6) / 4;
         char l[2] = {0, 0};
         for (i = 0; i < 4; i++) {

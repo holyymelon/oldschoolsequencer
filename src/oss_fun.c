@@ -841,15 +841,21 @@ static void jackpot(ctx_t *c, slot_t *s, notes_t *n)
     uint32_t q = where(c), blk = jackpot_block(c, s, q), r0, r1, r2, i;
     if (!c->preview && (s->notes[4] != 0xA5u || s->notes[3] != (uint8_t)blk)) {   /* a new spin */
         uint32_t odds = (uint32_t)KN(c, s, KIND_FX, 1);
+        uint32_t luck = (uint32_t)KN(c, s, KIND_FX, 3);
         for (i = 0; i < 3u; i++) s->notes[i] = (uint8_t)(chance(odds) ? 1u + rnd() % 4u : 0u);
+        for (i = 1; luck && i < 3u; i++) if (chance(luck)) s->notes[i] = s->notes[i - 1u];   /* (LUCK: as the one before) */
         s->notes[3] = (uint8_t)blk; s->notes[4] = 0xA5u;
     }
     if (s->notes[4] != 0xA5u) return;
     r0 = s->notes[0] % 5u; r1 = s->notes[1] % 5u; r2 = s->notes[2] % 5u;
-    if (r0 && r0 == r1 && r1 == r2) {                   /* the jackpot: ratchets, rising, loud */
+    switch (KN(c, s, KIND_FX, 2)) { case 1: r0 = 0; break; case 2: r1 = 0; break; case 3: r2 = 0; break; default: break; }   /* REELS */
+    if (r2 == 3u && KN(c, s, KIND_FX, 4)) r2 = 0;      /* (NO BREAK) */
+    if (r0 && r0 == r1 && r1 == r2) {                   /* the jackpot: ratchets, rising, loud (PRIZE: a roll, an octave) */
+        uint32_t pz = (uint32_t)KN(c, s, KIND_FX, 5), m = n->n;
         if (!n->n) return;
-        ratchet(n, 4u);
-        lift(n, (int32_t)(q % 16u) / 2);
+        if (pz == 2u) for (i = 0; i < m && n->n < MAXN; i++) { note_t nt = n->nt[i]; nt.pitch = (uint8_t)clamp_note((int32_t)nt.pitch + 12); nt.flags |= N_POLY; n->nt[n->n++] = nt; }
+        else ratchet(n, pz == 1u ? 8u : 4u);
+        if (!pz) lift(n, (int32_t)(q % 16u) / 2);
         for (i = 0; i < n->n; i++) { n->nt[i].flags |= N_ACCENT; n->nt[i].vel = (uint8_t)(n->nt[i].vel > 107u ? 127u : n->nt[i].vel + 20u); }
         return;
     }
