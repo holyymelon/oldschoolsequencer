@@ -5,6 +5,7 @@ without an FM-1 and without downloading anything.
 
   FM1_LIVE=path/to/fm1-live tools/screens.py FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR
   FM1_LIVE=path/to/fm1-live tools/screens.py --boot FIRMWARE.fwsc OUT.png    (one screen after power-on: RECESS)
+  FM1_LIVE=path/to/fm1-live tools/screens.py --prof FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR   (the profiling build: emu-prof.txt)
 
 writes into OUT-DIR:
   screen-start.png    the tracks screen, playing, at 2 x
@@ -155,9 +156,31 @@ def boot(fw, png):
     print(f"screens.py: {png}")
 
 
+def prof(fw, dock, out):
+    """the profiling build (-DOSS_PROF -DOSS_STRESS): where the worst blocks' time goes, the default set, the heavy one,
+    and the stress set (REC: every slot of all eight tracks a module, the heaviest); its log lines into emu-prof.txt"""
+    runs = [("the default set", RUN, 9900), ("the heavy set", STRESS, STRESS_MS),
+            ("the stress set: every slot a module (BLOCKS, LIFE, VOICE, CHORDS ALL, HARMONY, RATCHET, ECHO 6, WEIGHTS)",
+             DEMO + press(1200, REC), 16000)]
+    lines = []
+    for name, keys, ms in runs:
+        r = subprocess.run([sys.executable, str(dock / "tools" / "dock.py"), "emu", "--fwsc", str(fw), "--ms", str(ms),
+                            "--keys", ",".join(keys), "--out", str(out / "emu-prof")], capture_output=True, text=True,
+                           env=dict(os.environ))
+        log = (out / "emu-prof" / "log.txt")
+        got = log.read_text(errors="replace").splitlines() if log.exists() else []
+        lines += [f"== {name}"] + [l for l in got if "prof " in l or "render:" in l or "stress:" in l or "strikes" in l]
+        if r.returncode:
+            lines.append("(the emulator failed: " + (r.stderr.strip().splitlines() or ["?"])[-1] + ")")
+    (out / "emu-prof.txt").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
 def main():
     if sys.argv[1] == "--boot":                         # screens.py --boot FIRMWARE.fwsc OUT.png
         return boot(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
+    if sys.argv[1] == "--prof":                         # screens.py --prof FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR
+        return prof(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), Path(sys.argv[4]).resolve())
     fw, dock, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
     out.mkdir(parents=True, exist_ok=True)
 

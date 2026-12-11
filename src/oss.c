@@ -20,6 +20,10 @@ const hb_host_t *H;
 static uint32_t r_start, r_end, r_grid, r_on;
 static float r_per;                                     /* a block's time in ticks, as measured (the audio's own clock) */
 
+#ifdef OSS_PROF
+volatile uint32_t prof_c[P_N];                          /* (this block's: render, the voices, the job fill them in) */
+static uint32_t pw[P_N + 1u], pa[P_N + 1u], pa_n, p_last;   /* (the worst block since the last log, and the sums; [P_N] its total) */
+#endif
 static void render(int32_t *out, uint32_t n)
 {
     uint32_t b, t0 = H->ticks(), t1, lost = 0, bt = (uint32_t)((float)n * (24000000.0f / 44100.0f));
@@ -42,19 +46,36 @@ static void render(int32_t *out, uint32_t n)
             voice_at(0);
             seq_advance(SLICE); mod_block(SLICE);
         }
+#ifdef OSS_PROF
+        for (b = 0; b < P_N; b++) prof_c[b] = 0;
+#endif
         for (b = 0; b < n; b += BLK) {
             uint32_t m = n - b < BLK ? n - b : BLK, s;
+#ifdef OSS_PROF
+            uint32_t ps = H->ticks();
+#endif
             for (s = 0; s < m; s += SLICE) {            /* (the sequencer: every 16 samples; RECESS: four to a voices' block, */
                 link_at(t0 + (uint32_t)((float)(b + s) * tps));   /*  its notes each where it falls in it) */
                 seq_time(t0 + (uint32_t)((float)(b + s) * tps));
                 voice_at(s);
                 seq_advance(m - s < SLICE ? m - s : SLICE);
             }
+#ifdef OSS_PROF
+            prof_c[P_SEQ] += H->ticks() - ps;
+#endif
             FAR(voice_block)(out + 2u * b, m);         /* (the modulators: on the second core, beside the voices) */
         }
     }
     t1 = H->ticks();
     voice_load((t1 - t0) * 100u / (bt ? bt : 1u));
+#ifdef OSS_PROF
+    {
+        uint32_t i, tot = (t1 - t0) * 1000u / (bt ? bt : 1u);   /* (tenths of a percent of the block) */
+        if (tot > pw[P_N]) { for (i = 0; i < P_N; i++) pw[i] = i == P_FXC || i == P_ON1 ? prof_c[i] : prof_c[i] * 1000u / (bt ? bt : 1u); pw[P_N] = tot; }
+        for (i = 0; i < P_N; i++) if (i != P_FXC && i != P_ON1) pa[i] += prof_c[i] * 1000u / (bt ? bt : 1u);
+        pa[P_N] += tot; pa[P_ON1] += prof_c[P_ON1]; pa_n++;
+    }
+#endif
     r_start = t0; r_end = t1; r_on = 1u;
 }
 
@@ -97,11 +118,81 @@ static void midi(uint32_t st, uint32_t d1, uint32_t d2)    /* every message from
     }
 }
 
-static void ui(uint32_t ev, int32_t arg) { ui_event(ev, arg); }
-#ifdef RECESS
-static void draw(uint32_t full) { midi_flush(); pat_poll(); scene_poll(); gen_poll(); ui_draw(full); }
+#ifdef OSS_STRESS
+static void stress_set(void);
+static void ui(uint32_t ev, int32_t arg) { if (ev == (HB_EV_BTN_DOWN | HB_BTN_REC)) { stress_set(); return; } if (ev != (HB_EV_BTN_UP | HB_BTN_REC)) ui_event(ev, arg); }
 #else
-static void draw(uint32_t full) { midi_flush(); scene_poll(); gen_poll(); ui_draw(full); }
+static void ui(uint32_t ev, int32_t arg) { ui_event(ev, arg); }
+#endif
+#ifdef OSS_PROF
+static char *pcat(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
+static char *pnum(char *d, uint32_t v)                  /* (tenths: 123 as 12.3) */
+{
+    char t[12];
+    uint32_t k = 0;
+    if (v >= 10000u) v = 9999u;
+    t[k++] = (char)('0' + v % 10u); v /= 10u; t[k++] = '.';
+    do { t[k++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    while (k) *d++ = t[--k];
+    *d = 0;
+    return d;
+}
+static void prof_line(const char *what, const uint32_t *p, uint32_t div)
+{
+    static const char *const NM[P_N] = {" seq ", " voices ", " fx ", "", " job ", " mods ", " wait ", " mix ", ""};
+    char b[160], *d = pcat(b, what);
+    uint32_t i;
+    d = pnum(d, p[P_N] / div);
+    for (i = 0; i < P_N; i++) if (*NM[i]) { d = pcat(d, NM[i]); d = pnum(d, p[i] / div); }
+    if (div == 1u) { d = pcat(d, p[P_FXC] == 1u ? " (fx on core 1)" : " (fx here)"); d = pcat(d, p[P_ON1] ? ", core 1 on" : ", core 1 off"); }
+    H->log(b);
+}
+static void prof_poll(void)                             /* (main loop) every 4 s: the worst block since, and the average */
+{
+    uint32_t i, n = pa_n;
+    if (H->ms() - p_last < 4000u || !n) return;
+    p_last = H->ms();
+    prof_line("prof worst % ", pw, 1u);
+    prof_line("prof avg %   ", pa, n);
+    for (i = 0; i <= P_N; i++) pw[i] = pa[i] = 0;
+    pa_n = 0;
+}
+#else
+static void prof_poll(void) {}
+#endif
+#ifdef OSS_STRESS
+static void stress_set(void)                            /* (the stress build: REC makes every track's every slot a module,
+                                                         *  the heaviest, all eight playing) */
+{
+    static const uint8_t RH[2] = {R_BLOCKS, R_LIFE}, PI[2] = {P_VOICE, P_CHORDS}, FX[4] = {F_HARMONY, F_RATCHET, F_ECHO, F_WEIGHTS};
+    uint32_t t, k, i;
+    seq_demo();
+    set.ntracks = 8u;
+    for (t = 0; t < NTRACK; t++) {
+        track_t *tr = &tracks[t];
+        tr->mute = 0;
+        if (tr->dest == DEST_OFF) tr->dest = DEST_VOICE;
+        if (t >= 4u) for (k = 0; k < 16u; k++) { tr->note[k] = (uint8_t)(48u + 12u * (t % 2u) + (k * 5u) % 12u); tr->vel[k] = 100u; tr->gate[k] = 4u; }
+        while (slot_add(t, KIND_RH) >= 0) {}
+        while (slot_add(t, KIND_PI) >= 0) {}
+        while (slot_add(t, KIND_FX) >= 0) {}
+        for (i = 1; i < NRH; i++) slot_type(t, KIND_RH, i, RH[(i - 1u) % 2u]);
+        for (i = 1; i < NPI; i++) slot_type(t, KIND_PI, i, PI[(i - 1u) % 2u]);
+        for (i = 0; i < NFX; i++) slot_type(t, KIND_FX, i, FX[i % 4u]);
+        slot_set(&tr->rh[1], KIND_RH, 1, 100);          /* (BLOCKS: SKILL 100, every piece placed the best way) */
+        slot_set(&tr->rh[1], KIND_RH, 0, 3);            /* (8 rows a bar) */
+        slot_set(&tr->pi[2], KIND_PI, 2, 4);            /* (CHORDS: TONES ALL) */
+        slot_set(&tr->fx[2], KIND_FX, 1, 6);            /* (ECHO: 6 repeats) */
+    }
+    seq_preview();
+    if (!running) seq_play_now();
+    H->log("stress: every slot a module, eight tracks");
+}
+#endif
+#ifdef RECESS
+static void draw(uint32_t full) { midi_flush(); pat_poll(); scene_poll(); gen_poll(); ui_draw(full); prof_poll(); }
+#else
+static void draw(uint32_t full) { midi_flush(); scene_poll(); gen_poll(); ui_draw(full); prof_poll(); }
 #endif
 
 static int init(const hb_host_t *h)

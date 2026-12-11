@@ -18,6 +18,11 @@ static inline __attribute__((always_inline)) void *oss_far(void *p) { void *vola
 #endif
 
 extern const hb_host_t *H;
+#ifdef OSS_PROF
+/* (the profiling build, -DOSS_PROF: where a block's time went, in ticks; oss.c logs the worst block's every 4 s) */
+enum { P_SEQ, P_V0, P_FX, P_FXC, P_JOB, P_MOD, P_WAIT, P_MIX, P_ON1, P_N };
+extern volatile uint32_t prof_c[P_N];
+#endif
 
 /* RECESS (docs/RECESS.md): the drum sequencer built from these files with -DRECESS (recess/module.cfg) */
 #ifdef RECESS

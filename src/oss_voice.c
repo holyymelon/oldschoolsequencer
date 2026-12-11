@@ -1335,7 +1335,13 @@ RAMCODE static void run_one(uint32_t i, uint32_t core, float (*bus)[BLK], float 
         static uint32_t fxs_n;
         if ((fxs_n++ & (64u / BLK - 1u)) == 0u) FAR(fx_setup)();   /* (the tempo, the knobs: every 64 samples) */
         for (i = 0; i < BLK; i++) fxo_l[i] = fxo_r[i] = 0.0f;
+#ifdef OSS_PROF
+        { uint32_t pf = H->ticks();
+#endif
         if (fx_n) fx_block(fxo_l, fxo_r, fxi_d, fxi_r, fxi_c, fxi_g, fx_n);   /* (a block behind: 0.36 ms) */
+#ifdef OSS_PROF
+          prof_c[P_FX] += H->ticks() - pf; prof_c[P_FXC] = core; }
+#endif
         i = NVO;
     } else {
         voice_t *v = &VO[i];
@@ -1398,8 +1404,14 @@ RAMCODE static void job(uint32_t arg)                   /* (the second core) its
     for (i = 0; i <= NVO; i++) run_one(i, 1u, bus1, side1);
     t0 = oss_split ? H->ticks() : 0u;
     mix_sums(1u, bus1, side1, mix1[0], mix1[1], mix1[2], mix1[3], mix1[4], mix1[5]);
+#ifdef OSS_PROF
+    { uint32_t pm = H->ticks();
+#endif
     FAR(mod_block)(job_n);                              /* the modulators: what the next block's steps and sounds hear */
     FAR(stutter_rec)();                                 /* (STUTTER, not held: the last block's mix, kept) */
+#ifdef OSS_PROF
+      prof_c[P_MOD] += H->ticks() - pm; }
+#endif
     if (oss_split) xcost = (xcost * 3u + (H->ticks() - t0)) / 4u;
 }
 static float tlp[NTRACK][2];                            /* (TAPE's dulling, each track's) */
@@ -1607,8 +1619,16 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     }
     for (i = 0; i < n; i++) mixl[i] = mixr[i] = snd_d[i] = snd_r[i] = snd_c[i] = snd_g[i] = 0.0f;
 #endif
+#ifdef OSS_PROF
+    uint32_t pj = H->ticks(), pv;
+#endif
     if (HB_HOST_HAS(H, c1_wait) && H->c1_run && H->c1_wait && H->c1_run(job, 0)) on1 = 1u;
     else job(0);
+#ifdef OSS_PROF
+    if (!on1) prof_c[P_JOB] += H->ticks() - pj;
+    prof_c[P_ON1] = on1;
+    pv = H->ticks();
+#endif
 #ifdef RECESS
     for (t = 0; t < NSEQ; t++) wrote[2][t] = 0;
 #else
@@ -1616,13 +1636,23 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     for (t = 0; t < NTRACK; t++) if (side_on[t]) for (i = 0; i < BLK; i++) side0[t][i] = 0.0f;
 #endif
     for (i = 0; i <= NVO; i++) run_one(i, 2u, bus0, side0);
+#ifdef OSS_PROF
+    prof_c[P_V0] += H->ticks() - pv; pv = H->ticks();
+#endif
     mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (this core's sums, while the other finishes) */
+#ifdef OSS_PROF
+    prof_c[P_MIX] += H->ticks() - pv; pv = H->ticks();
+    if (on1) prof_c[P_JOB] += pv - pj;                  /* (core 1's job: from its start till this core is ready for it) */
+#endif
     if (on1 && H->c1_wait() != 0) {                     /* (core 1 did not finish: done here, from the start) */
         job(0);
 #ifndef RECESS
         mix_sums(2u, bus0, side0, mixl, mixr, snd_d, snd_r, snd_c, snd_g);   /* (RECESS: this core's sums stand, not zeroed) */
 #endif
     }
+#ifdef OSS_PROF
+    prof_c[P_WAIT] += H->ticks() - pv; pv = H->ticks();
+#endif
     for (i = 0; i < n; i++) {                           /* the second core's sums */
         mixl[i] += mix1[0][i]; mixr[i] += mix1[1][i];
         snd_d[i] += mix1[2][i]; snd_r[i] += mix1[3][i]; snd_c[i] += mix1[4][i]; snd_g[i] += mix1[5][i];
@@ -1655,6 +1685,9 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */
         out[2u * i + 1u] += (int32_t)(b + (b < 0.0f ? -0.5f : 0.5f));
     }
+#ifdef OSS_PROF
+    prof_c[P_MIX] += H->ticks() - pv;
+#endif
     for (t = 0; t < NSEQ; t++) now_gate[t] = 0;
     for (i = 0; i < NVO; i++) {                         /* what plays now, for the screen */
         const voice_t *v = &VO[i];

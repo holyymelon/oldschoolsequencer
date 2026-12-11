@@ -7283,6 +7283,13 @@ static void bench(void)
     double secs = getenv("OSS_SECS") ? atof(getenv("OSS_SECS")) : 6.0;
     set.tempo = 120;
     if (!strcmp(w, "demo")) { seq_demo(); seq_preview(); bench_run("the demo set", secs); }
+    else if (!strcmp(w, "stress")) {                    /* (built with -DOSS_STRESS: REC makes the stress set) */
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_REC, 0); M.ui(HB_EV_BTN_UP | HB_BTN_REC, 0);
+        printf("stress set: tracks %u, track 1: %u %u %u / %u %u %u / %u %u %u %u\n", set.ntracks, tracks[0].rh[0].type, tracks[0].rh[1].type,
+               tracks[0].rh[2].type, tracks[0].pi[0].type, tracks[0].pi[1].type, tracks[0].pi[2].type, tracks[0].fx[0].type, tracks[0].fx[1].type,
+               tracks[0].fx[2].type, tracks[0].fx[3].type);
+        bench_run("the stress set", secs);
+    }
     else if (!strcmp(w, "kit8")) { bench_kit(8, 0, 0, 0); bench_run("kit, 8 lanes every 16th", secs); }
     else if (!strcmp(w, "kit4")) { bench_kit(4, 0, 0, 0); bench_run("kit, 4 lanes every 16th", secs); }
     else if (!strcmp(w, "kit4h")) { bench_kit(4, HEAVY, 4, 4); bench_run("kit, 4 lanes x RATCHET ECHO GRACE GHOSTS", secs); }

@@ -138,6 +138,20 @@ jobs:
           grep -E "render:|last crash|strikes" out/emu-log.txt || true
           grep -E "render:|last crash|strikes" out/emu-stress-log.txt || true
           python3 oss/tools/screens.py --boot fm1-dock/build/recess.fwsc out/recess-start.png
+      - name: The profiling build in the emulator (-DOSS_PROF -DOSS_STRESS; where the worst blocks' time goes)
+        if: steps.emu.outcome == 'success'
+        continue-on-error: true
+        working-directory: fm1-dock
+        shell: bash
+        env:
+          JIELI_TOOLCHAIN: /home/runner/.jieli/toolchain
+        run: |
+          rm -rf modules/osprof && cp -r modules/oldschool modules/osprof
+          sed -i 's/^cflags = \(.*\)$/cflags = \1 -DOSS_PROF -DOSS_STRESS/' modules/osprof/module.cfg
+          grep "^cflags = " modules/osprof/module.cfg
+          ./build.sh --modules osprof --name osprof --app-name "OSPROF" > osprof-build.txt 2>&1 || { tail -30 osprof-build.txt; exit 1; }
+          grep -E "^app |^module " osprof-build.txt || true
+          python3 "$GITHUB_WORKSPACE/oss/tools/screens.py" --prof build/osprof.fwsc . "$GITHUB_WORKSPACE/out"
       - name: The BLUETOOTH add-on in the emulator (sent in over the DIN jack; does RECESS's fm1-dock take it?)
         if: steps.emu.outcome == 'success'
         continue-on-error: true
@@ -165,7 +179,7 @@ jobs:
           git init -q -b builds
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
-          rm -rf emu emu-stress
+          rm -rf emu emu-stress emu-prof
           echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}" > BUILD.txt
           {
             echo "# oldschool, built from ${GITHUB_SHA::7}"
@@ -185,6 +199,13 @@ jobs:
               echo
               echo '```'
               grep -E "render:|last crash|strikes" emu-stress-log.txt || echo "(no log)"
+              echo '```'
+              echo
+              echo "Where the time goes (the profiling build: each 4 s, the worst block's parts and the average, in %;"
+              echo "voices: this core's, job: the second core's, mods: the modulators, wait: for the second core):"
+              echo
+              echo '```'
+              cat emu-prof.txt 2>/dev/null || echo "(no profile)"
               echo '```'
               echo
               echo "Sound: emu-audio.wav (the emulator), host-test.wav (the host test)."
