@@ -534,11 +534,12 @@ void fx_chord(ctx_t *c, slot_t *s, notes_t *n)
         uint32_t len = (uint32_t)KN(c, s, KIND_FX, 3), b, str = 0;
         if (HX(x) == c->t || !n->n) break;
         for (b = 0; b < len; b++) if (mod_heard(c, x, b) <= 127u) { str = (len - b) * 100u / len; break; }
-        if (!str) break;
+        if (!str || (KN(c, s, KIND_FX, 4) && !c->preview && !heard_acc[HX(x)])) break;   /* ACCENTS: its last hit, accented */
         if (c->preview ? drop * str / 100u >= 50u : chance(drop * str / 100u)) { n->n = 0; break; }
         for (i = 0; i < n->n; i++) {
-            uint32_t v = n->nt[i].vel * (100u - depth * str / 100u) / 100u;
-            n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v);
+            uint32_t v = KN(c, s, KIND_FX, 5) ? n->nt[i].vel + (127u - n->nt[i].vel) * depth * str / 10000u   /* INVERT: louder */
+                                              : n->nt[i].vel * (100u - depth * str / 100u) / 100u;
+            n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v > 127u ? 127u : v);
         }
         break;
     }

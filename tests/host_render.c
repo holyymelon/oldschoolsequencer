@@ -2790,6 +2790,44 @@ static void lot10_test(void)
     slot_set(f, KIND_FX, 7, 2); c.st = 4; q = one_note(60); fx_note(&c, f, 0, &q); k = q.n;
     c.st = 5; q = one_note(60); fx_note(&c, f, 0, &q); n = q.n;
     CHECK(a && !b && k && !n, "OFFSET 1: the second pass plays; DROP 100: a yes gone; KEEP THE BEATS: they stay");
+
+    t8(R_STEPS, P_CHANGES, 0); f = &tracks[7].pi[0];   /* rounds: BACKWARDS, the last bell first */
+    key_now = 0; mood_now = 1; c.preview = 1; c.pass = 0;
+    a = pi8(&c, 5); slot_set(f, KIND_PI, 4, 1); b = pi8(&c, 0); c.preview = 0;
+    CHECK(a == b && a < 72u, "CHANGES BACKWARDS: rounds from the last bell (%u %u)", a, b);
+
+    f = fx8(F_CLIMB); c.pass = 1; c.st = 1;             /* +2 a pass: IN KEY; WHERE ON BEAT; DRUNK */
+    q = one_note(60); fx_note(&c, f, 0, &q); a = q.nt[0].pitch;
+    slot_set(f, KIND_FX, 4, 1); q = one_note(60); fx_note(&c, f, 0, &q); b = q.nt[0].pitch; slot_set(f, KIND_FX, 4, 0);
+    slot_set(f, KIND_FX, 6, 1); q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].pitch;
+    c.st = 4; q = one_note(60); fx_note(&c, f, 0, &q); k = q.nt[0].pitch; slot_set(f, KIND_FX, 6, 0);
+    CHECK(a == 62u && b == 64u && n == 60u && k == 62u, "CLIMB +2; IN KEY: two notes up, E (%u); WHERE ON BEAT: the beat alone (%u %u)", b, n, k);
+    slot_set(f, KIND_FX, 5, 1); c.pass = 0; slot_pass(&c, KIND_FX, f); c.pass = 1; slot_pass(&c, KIND_FX, f);
+    c.pass = 5; q = one_note(60); fx_note(&c, f, 0, &q); a = q.nt[0].pitch;
+    CHECK(f->bits[0] == 1u && a == 62u, "DRUNK: from the bottom, one move up whatever the pass (%u)", a);
+
+    f = fx8(F_ECHO); c.pass = 0; c.st = 0;              /* PITCH 2: IN KEY; SHORTER 50; WHICH ACCENTS; DRIFT 100 */
+    slot_set(f, KIND_FX, 3, 2); slot_set(f, KIND_FX, 4, 1); q = one_note(60); fx_note(&c, f, 0, &q); a = q.nt[1].pitch;
+    slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 5, 50); q = one_note(60); fx_note(&c, f, 0, &q); b = q.nt[1].gate; n = q.nt[2].gate;
+    slot_set(f, KIND_FX, 5, 0);
+    CHECK(q.n == 4u && a == 64u && b == 6u && n == 3u, "ECHO IN KEY: two notes up, E (%u); SHORTER 50: half, a quarter (%u %u)", a, b, n);
+    slot_set(f, KIND_FX, 6, 1); q = one_note(60); fx_note(&c, f, 0, &q); a = q.n;
+    q = one_note(60); q.nt[0].flags = N_ACCENT; fx_note(&c, f, 0, &q); b = q.n; slot_set(f, KIND_FX, 6, 0);
+    slot_set(f, KIND_FX, 7, 100); q = one_note(60); fx_note(&c, f, 0, &q); k = (uint32_t)(q.nt[2].at - q.nt[1].at) * 4u - (uint32_t)(q.nt[1].at - q.nt[0].at) * 5u;
+    CHECK(a == 1u && b == 4u && !k, "WHICH ACCENTS: an accent echoed, the rest not (%u %u); DRIFT 100: each gap a quarter longer", a, b);
+
+    f = fx8(F_DUCK); c.pass = 0;                        /* the other's hit now: ACCENTS; INVERT */
+    {
+        uint32_t x = (uint32_t)slot_get(f, KIND_FX, 0) % NTRACK, at = eng_tick % NHEARD;
+        uint8_t h0 = heard[x][at], a0 = heard_acc[x];
+        heard[x][at] = 60; heard_acc[x] = 0;
+        q = one_note(60); fx_note(&c, f, 0, &q); a = q.nt[0].vel;
+        slot_set(f, KIND_FX, 4, 1); q = one_note(60); fx_note(&c, f, 0, &q); b = q.nt[0].vel;
+        heard_acc[x] = N_ACCENT; q = one_note(60); fx_note(&c, f, 0, &q); n = q.nt[0].vel; slot_set(f, KIND_FX, 4, 0);
+        slot_set(f, KIND_FX, 5, 1); q = one_note(60); fx_note(&c, f, 0, &q); k = q.nt[0].vel;
+        heard[x][at] = h0; heard_acc[x] = a0;
+    }
+    CHECK(a == 30u && b == 100u && n == 30u && k == 118u, "DUCK ACCENTS: only an accented hit ducks it (%u, %u); INVERT: louder (%u)", b, n, k);
     set = set0; key_now = kn; mood_now = mn;
     fx8(0);
 }

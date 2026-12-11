@@ -573,6 +573,7 @@ static uint32_t changes(ctx_t *c, slot_t *s)
         }
     }
     b = c->h % m;
+    if (KN(c, s, KIND_PI, 4)) b = m - 1u - b;           /* BACKWARDS: from its last bell */
     b = b < n ? row[b] : b;                             /* (the covers: last, in order) */
     return KN(c, s, KIND_PI, 2) ? chord_down(top, b) : degree_move(top, -(int32_t)b);
 }

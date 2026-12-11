@@ -82,7 +82,7 @@ extern uint8_t last_pitch[NSEQ];                        /* each track's (and lan
 #define NHR NTRACK
 #define HX(x) ((uint32_t)(x) % NTRACK)
 #endif
-extern uint8_t heard[NHR][NHEARD], heard_vel[NHR];      /* what each played at each 16th (REST: nothing), the last 256 */
+extern uint8_t heard[NHR][NHEARD], heard_vel[NHR], heard_acc[NHR];      /* what each played at each 16th (REST: nothing), the last 256 */
 extern uint32_t heard_cnt[NHR];                         /* how many notes each has played (HOCKET's turns) */
 int mod_hears(uint32_t kind, uint32_t type);
 /* oss_fx.c: the shared delay, reverb and chorus (render); l, r: the mix, in and out; d, rv, ch: the sends */

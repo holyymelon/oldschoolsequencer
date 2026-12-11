@@ -107,7 +107,7 @@ static void key_now_set(void)                           /* the key now: GLO's, w
         last_root = key_now; last_mood = mood_now;
     }
 }
-uint8_t heard[NHR][NHEARD], heard_vel[NHR];
+uint8_t heard[NHR][NHEARD], heard_vel[NHR], heard_acc[NHR];
 uint32_t heard_cnt[NHR];
 
 /* ---- slots ---- */
@@ -1287,7 +1287,7 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
     last_pitch[t] = o->n.nt[0].pitch;
     if (t < NHR && !*said) {
         heard[t][tick_n % NHEARD] = o->n.nt[0].pitch;  /* (muted or not: others may follow it) */
-        heard_vel[t] = o->n.nt[0].vel;
+        heard_vel[t] = o->n.nt[0].vel; heard_acc[t] = (uint8_t)(o->n.nt[0].flags & N_ACCENT);
         heard_cnt[t]++; *said = 1u;
     }
 #ifdef RECESS

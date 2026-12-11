@@ -180,6 +180,8 @@ static const char *const WWAY_NAME[3] = {"EITHER", "LATER", "EARLIER"};
 #endif
 static const char *const EDGES_NAME[2] = {"BOUNCE", "WRAP"};
 static const char *const OTHER_NAME[3] = {"DROPPED", "SOFTER", "AN OCTAVE DOWN"};
+static const char *const BEATS_NAME[3] = {"ALL", "ON BEAT", "OFF BEAT"};
+static const char *const EWHICH_NAME[2] = {"ALL", "ACCENTS"};
 static const char *const GREAD_NAME[3] = {"FORWARD", "BACKWARD", "PINGPONG"};
 static const char *const LCHANGE_NAME[3] = {"AT ONCE", "ON THE BEAT", "ON THE BAR"};
 static const char *const LBASS_NAME[2] = {"THE ROOT", "LOWEST"};
@@ -681,8 +683,9 @@ const mod_info_t PI_INFO[P_NTYPES] = {
       K("OCTAVE", 0, 4, 1, F_NUM))},
     {"CHANGES", TX("CHANGE RINGING, AS CHURCH BELLS: THE BELLS (THE KEY'S NOTES DOWN FROM TOP, OR THE CHORD'S) EACH ROW IN A NEW "
                 "ORDER, NEIGHBOURS SWAPPING BY THE METHOD, TILL ROUNDS COME BACK. GRANDSIRE, STEDMAN: ODD BELLS (AN EVEN'S LAST, "
-                "A COVER); CAMBRIDGE: 6 OR 8"), 4,
-     KP(KL("METHOD", 5, 2, METHOD_NAME), K("BELLS", 4, 8, 6, F_NUM), KL("NOTES", 1, 0, BELLNOTES_NAME), K("TOP", 0, 127, 72, F_NOTE))},
+                "A COVER); CAMBRIDGE: 6 OR 8. BACKWARDS: EACH ROW FROM ITS LAST BELL"), 5,
+     KP(KL("METHOD", 5, 2, METHOD_NAME), K("BELLS", 4, 8, 6, F_NUM), KL("NOTES", 1, 0, BELLNOTES_NAME), K("TOP", 0, 127, 72, F_NOTE),
+        K("BACKWARDS", 0, 1, 0, F_OFFON))},
     {"DIGITS", TX("A NUMBER'S DIGITS, EACH A NOTE OF THE KEY THAT MANY UP FROM FROM: PI, E, THE GOLDEN RATIO, ROOT 2, ROOT 3 "
                "(1000 DIGITS, THEN ROUND), OR A FRACTION'S LOOP (1/7: 142857). START: 10 DIGITS IN EACH; LOOP: SO MANY, AGAIN. "
                "NOTES: THE KEY'S OR THE CHORD'S; MIRROR: DOWN FROM FROM"), 6,
@@ -721,8 +724,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      KP(KL("RULE", 7, 0, RULE_NAME), K("A", 1, 8, 1, F_NUM), K("B", 2, 8, 2, F_NUM), KL("WHERE", 6, 0, WHERE_NAME),
         KL("OTHERWISE", 2, 0, OTHER_NAME), K("DROP", 0, 100, 0, F_PCT), K("OFFSET", 0, 7, 0, F_NUM), KL("KEEP", 2, 0, SKEEP_NAME))},
     {"CLIMB", TX("EACH PASS THE LINE MOVES ON BY INTERVAL, UP TO LIMIT SEMITONES: THEN BACK TO THE START (WRAP), DOWN AGAIN "
-              "(FOLD) OR STAYING THERE (HOLD)"), 4,
-     KP(K("INTERVAL", -12, 12, 2, F_SIGNED), K("LIMIT", 1, 24, 12, F_NUM), KL("MODE", 2, 0, CLIMB_NAME), K("EVERY", 1, 16, 1, F_NUM))},
+              "(FOLD) OR STAYING THERE (HOLD). IN KEY: IN THE KEY'S NOTES; DRUNK: EACH MOVE UP OR DOWN AT RANDOM, INSIDE LIMIT; "
+              "WHERE: ALL ITS NOTES, OR THOSE ON OR OFF THE BEAT"), 7,
+     KP(K("INTERVAL", -12, 12, 2, F_SIGNED), K("LIMIT", 1, 24, 12, F_NUM), KL("MODE", 2, 0, CLIMB_NAME), K("EVERY", 1, 16, 1, F_NUM),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("DRUNK", 0, 1, 0, F_OFFON), KL("WHERE", 2, 0, BEATS_NAME))},
     {"PATH", TX("THE ORDER THE STEPS PLAY IN: BACKWARD, THERE AND BACK (PINGPONG), ANY STEP (RANDOM), OR MOSTLY ON (WANDER); "
              "START: WHERE IT BEGINS; LENGTH: ONLY THE FIRST N STEPS; LOCK: RANDOM AND WANDER THE SAME FOR N PASSES"), 4,
      KP(KL("MODE", 4, 1, PATH_NAME), K("START", 1, 64, 1, F_NUM), K("LENGTH", 0, 64, 0, F_ALL0), K("LOCK", 0, 16, 0, F_OFF0))},
@@ -738,8 +743,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
                 "KEY'S NOTES); ON: ALL, THE ACCENTS, THE BEATS OR THE OFFBEATS; SPAN: OVER 1-4 STEPS"), 7,
      KP(K("COUNT", 2, 8, 2, F_NUM), KR("CHANCE", 0, 100, 50, F_PCT, ROLE_WILD), KL("CURVE", 3, 0, CURVE_NAME), K("PITCH", -12, 12, 0, F_SIGNED),
         KL("ON", 3, 0, GON_NAME), K("SPAN", 1, 4, 1, F_NUM), K("IN KEY", 0, 1, 0, F_OFFON))},
-    {"ECHO", TX("A NOTE COMES BACK, QUIETER EACH TIME; PITCH MOVES EACH ONE. ITS ECHOES RING ON THEIR OWN VOICES"), 4,
-     KP(KL("TIME", 5, 2, TIME_NAME), K("REPEATS", 1, 6, 3, F_NUM), K("FADE", 0, 100, 40, F_PCT), K("PITCH", -12, 12, 0, F_SIGNED))},
+    {"ECHO", TX("A NOTE COMES BACK, QUIETER EACH TIME; PITCH MOVES EACH ONE. ITS ECHOES RING ON THEIR OWN VOICES. IN KEY: PITCH "
+             "IN THE KEY'S NOTES; SHORTER: EACH ECHO; WHICH: ALL, OR THE ACCENTS; DRIFT: EACH A LITTLE LATER, AS TAPE"), 8,
+     KP(KL("TIME", 5, 2, TIME_NAME), K("REPEATS", 1, 6, 3, F_NUM), K("FADE", 0, 100, 40, F_PCT), K("PITCH", -12, 12, 0, F_SIGNED),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("SHORTER", 0, 100, 0, F_PCT), KL("WHICH", 1, 0, EWHICH_NAME), K("DRIFT", 0, 100, 0, F_PCT))},
     {"ARP", TX("THE STEP'S NOTES (OR THE CHORD, THE KEYS, A TRACK'S) OVER OCTAVES, ONE AFTER ANOTHER: RATE A HIT, OR AT ITS "
             "OWN SPEED. HOLD KEYS ON ITS TRACK: IT PLAYS THEM; LATCH KEEPS THEM"), 5,
      KP(KL("MODE", 7, 0, ARP_NAME), KL("RATE", 10, 0, RATE_NAME), K("OCTAVES", 1, 4, 2, F_NUM), KL("SOURCE", 10, 0, ARPSRC_NAME),
@@ -810,8 +817,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
            "JUMPS OR WANDERING. FLIP: ACROSS, UP-DOWN OR BOTH; CYCLE: THE NEXT PATH EVERY N PASSES; START: FROM THAT STEP"), 5,
      KP(K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 5, 0, XY_NAME), KL("FLIP", 3, 0, FLIP_NAME), K("CYCLE", 0, 16, 0, F_NEVER0),
         K("START", 1, 16, 1, F_NUM))},
-    {"DUCK", TX("SOFTER (OR GONE) WHEN ANOTHER TRACK HITS, BACK OVER LENGTH 16THS: A SIDECHAIN, ON THE NOTES"), 4,
-     KP(KTRK, K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM))},
+    {"DUCK", TX("SOFTER (OR GONE) WHEN ANOTHER TRACK HITS, BACK OVER LENGTH 16THS: A SIDECHAIN, ON THE NOTES. ACCENTS: ONLY ITS "
+             "ACCENTED HITS; INVERT: LOUDER, NOT SOFTER"), 6,
+     KP(KTRK, K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM),
+        K("ACCENTS", 0, 1, 0, F_OFFON), K("INVERT", 0, 1, 0, F_OFFON))},
     {"GROOVE", TX("SWING AND FEEL FOR THIS TRACK: EACH SECOND 16TH LATER (54% TO 71%, TRIPLETS), LAID BACK, LOOSE, SWUNG 8THS, "
                 "LAZY, DRAGGING OR BROKEN. SOFTER, SHORTER: THE LATE ONES; RAMP: FROM STRAIGHT TO FULL OVER THE PASS"), 5,
      KP(KL("STYLE", GROOVE_HI, 0, GROOVE_NAME), K("AMOUNT", 0, 100, 100, F_PCT), K("SOFTER", 0, 100, 0, F_PCT), K("SHORTER", 0, 100, 0, F_PCT),
@@ -1715,6 +1724,13 @@ void slot_pass(ctx_t *c, uint32_t kind, slot_t *s)
         s->bits[0] = (uint8_t)lvl;
     }
     if (kind == KIND_FX && s->type == F_MUTATE) mutate_pass(c, s);
+    if (kind == KIND_FX && s->type == F_CLIMB && KN(c, s, KIND_FX, 5)) {   /* DRUNK: a move up or down each EVERY passes */
+        int32_t iv = KN(c, s, KIND_FX, 0), st = iv ? KN(c, s, KIND_FX, 1) / (iv < 0 ? -iv : iv) : 1, at = s->bits[0];
+        if (st < 1) st = 1;
+        if (!c->pass) at = 0;
+        else if (c->pass % (uint32_t)KN(c, s, KIND_FX, 3) == 0u) { at += rnd() & 1u ? 1 : -1; if (at < 0) at = 1; if (at > st) at = st - 1; if (at < 0) at = 0; }
+        s->bits[0] = (uint8_t)at;
+    }
     if (kind == KIND_FX && s->type == F_SHUFFLE && c->pass % (uint32_t)KN(c, s, KIND_FX, 1) == 0u) {
         uint32_t i, len = c->len;                       /* RANDOM: a new order */
         for (i = 0; i < len; i++) s->notes[i] = (uint8_t)i;
@@ -1899,9 +1915,10 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         else n->n = 0;
         break;
     }
-    case F_CLIMB: {
+    case F_CLIMB: {                                     /* IN KEY; DRUNK (where it walked: bits[0]); WHERE */
         int32_t iv = KN(c, s, KIND_FX, 0), lim = KN(c, s, KIND_FX, 1), steps, at, k2 = (int32_t)(c->pass / (uint32_t)KN(c, s, KIND_FX, 3));
-        if (!iv) break;
+        uint32_t wh = (uint32_t)KN(c, s, KIND_FX, 6);
+        if (!iv || (wh == 1u && c->st % 4u) || (wh == 2u && !(c->st % 4u))) break;
         steps = lim / (iv < 0 ? -iv : iv);
         if (steps < 1) steps = 1;
         switch (KN(c, s, KIND_FX, 2)) {
@@ -1909,7 +1926,9 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         case 2: at = k2 < steps ? k2 : steps; break;
         default: at = k2 % (steps + 1); break;
         }
-        transpose(n, at * iv);
+        if (KN(c, s, KIND_FX, 5)) at = s->bits[0] > (uint32_t)steps ? steps : (int32_t)s->bits[0];
+        if (KN(c, s, KIND_FX, 4)) { for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)degree_move(n->nt[i].pitch, at * iv); }
+        else transpose(n, at * iv);
         break;
     }
     case F_MIRROR: {                                    /* INVERT, BOTH: upside down around AXIS (AXIS FROM; IN KEY; WHICH) */
@@ -1956,21 +1975,26 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         *n = r;
         break;
     }
-    case F_ECHO: {
+    case F_ECHO: {                                      /* IN KEY; SHORTER; WHICH; DRIFT */
         uint32_t m = n->n, rep = (uint32_t)KN(c, s, KIND_FX, 1), dt = TIME_TICKS[(uint32_t)KN(c, s, KIND_FX, 0) % 6u], j;
+        uint32_t ik = (uint32_t)KN(c, s, KIND_FX, 4), sh = (uint32_t)KN(c, s, KIND_FX, 5), dr = (uint32_t)KN(c, s, KIND_FX, 7);
         int32_t fade = KN(c, s, KIND_FX, 2), pitch = KN(c, s, KIND_FX, 3);
-        for (i = 0; i < m; i++)
+        for (i = 0; i < m; i++) {
+            if (KN(c, s, KIND_FX, 6) && !(n->nt[i].flags & N_ACCENT)) continue;
             for (j = 1; j <= rep && n->n < MAXN; j++) {
                 note_t nt = n->nt[i];
                 int32_t v = (int32_t)nt.vel, f;
-                for (f = 0; f < (int32_t)j; f++) v = v * (100 - fade) / 100;
+                uint32_t g = nt.gate;
+                for (f = 0; f < (int32_t)j; f++) { v = v * (100 - fade) / 100; g = g * (100u - sh) / 100u; }
                 if (v < 1) break;
-                nt.at = (uint16_t)(nt.at + j * dt);
+                nt.at = (uint16_t)(nt.at + j * dt + dt * dr * j * (j - 1u) / 800u);
                 nt.vel = (uint8_t)v;
-                nt.pitch = (uint8_t)clamp_note((int32_t)nt.pitch + pitch * (int32_t)j);
+                if (sh) nt.gate = (uint8_t)(g < 1u ? 1u : g);
+                nt.pitch = (uint8_t)(ik ? degree_move(nt.pitch, pitch * (int32_t)j) : clamp_note((int32_t)nt.pitch + pitch * (int32_t)j));
                 nt.flags = (uint8_t)((nt.flags & ~(N_SLIDE | N_ACCENT)) | N_POLY);
                 n->nt[n->n++] = nt;
             }
+        }
         break;
     }
     case F_ARP: fx_arp(c, s, n); break;
