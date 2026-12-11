@@ -54,12 +54,20 @@ static void add_hit(const ctx_t *c, notes_t *n, uint32_t vel, uint32_t at)
 static uint32_t count(const slot_t *s, uint32_t len) { uint32_t i, n = 0; for (i = 0; i < len; i++) n += (uint32_t)bit(s, i); return n; }
 
 /* ---- rhythm ---- */
+static uint32_t sp_age(const slot_t *s, uint32_t st) { return (uint32_t)s->notes[2u + (st % 64u) / 4u] >> (st % 4u * 2u) & 3u; }   /* SPROUT: a
+                                                         * new hit's age, 2 bits each in notes[2..17] (0: grown) */
+static void sp_set_age(slot_t *s, uint32_t st, uint32_t a)
+{
+    uint32_t k = 2u + (st % 64u) / 4u, sh = st % 4u * 2u;
+    s->notes[k] = (uint8_t)((s->notes[k] & ~(3u << sh)) | (a & 3u) << sh);
+}
 static void seed(const ctx_t *c, slot_t *s)             /* its hits from its steps (BREED: its parent too) */
 {
     uint32_t i;
     for (i = 0; i < 64u; i++) { put_bit(s, i, written(c, i)); if (s->type == R_BREED) put_bit(s, 64u + i, written(c, i)); }
     if (s->type == R_SPROUT && KN(c, s, KIND_RH, 3)) { for (i = 0; i < 64u; i++) put_bit(s, i, 0); put_bit(s, 0, 1); }
-    s->notes[0] = 0;
+    if (s->type == R_SPROUT) for (i = 2; i < 18u; i++) s->notes[i] = 0;   /* (NEW SOFT: none new yet) */
+    s->notes[0] = 0; s->notes[1] = 0;
     s->notes[63] = 0;
 }
 
@@ -70,6 +78,12 @@ int rcs_rh(ctx_t *c, slot_t *s, rh_out_t *o)
     o->hit = (uint8_t)bit(s, c->st % 64u);
     o->vel = c->tr->note[c->st % MAXSTEP] <= 127u ? c->tr->vel[c->st % MAXSTEP] : 100u;
     o->gate = 4u;
+    if (o->hit && s->type == R_SPROUT && KN(c, s, KIND_RH, 6)) {   /* NEW SOFT: a new one a quarter, a half, three quarters */
+        uint32_t age = sp_age(s, c->st);
+        if (age) o->vel = (uint8_t)(1u + o->vel * age / 4u);
+    }
+    if (o->hit && s->type == R_WANDER && KN(c, s, KIND_RH, 7) && !written(c, c->st))   /* SOFTER: the strays */
+        o->vel = (uint8_t)(1u + o->vel * (100u - (uint32_t)KN(c, s, KIND_RH, 7)) / 100u);
     return 1;
 }
 
@@ -92,6 +106,9 @@ static void rh_pass(ctx_t *c, slot_t *s)
 {
     uint32_t len = c->len ? c->len : 1u, i, every;
     if (!BEGUN(s)) seed(c, s);
+    if (s->type == R_SPROUT && c->pass)                 /* (NEW SOFT: the new ones a pass older) */
+        for (i = 0; i < 64u; i++) { uint32_t a = sp_age(s, i); if (a) sp_set_age(s, i, (a + 1u) & 3u); }
+    if (s->type == R_WANDER && c->pass && KN(c, s, KIND_RH, 6) && c->pass % (uint32_t)KN(c, s, KIND_RH, 6) == 0u) { seed(c, s); return; }   /* RESET */
     every = (uint32_t)KN(c, s, KIND_RH, s->type == R_BREED || s->type == R_STYLE ? 2 : s->type == R_WANDER ? 3 : 0);
     if (!c->pass || c->pass % (every ? every : 1u)) return;
     switch (s->type) {
@@ -110,24 +127,29 @@ static void rh_pass(ctx_t *c, slot_t *s)
         while (most && count(s, len) > most) { uint32_t q = rnd() % len; if (bit(s, q) && !(q == 0u && KN(c, s, KIND_RH, 6))) put_bit(s, q, 0); }   /* MOST */
         break;
     }
-    case R_SPROUT: {                                    /* a hit more, to MOST; then pruned back to the seed */
-        uint32_t n = count(s, len), most = len * (uint32_t)KN(c, s, KIND_RH, 1) / 100u;
+    case R_SPROUT: {                                    /* a hit more, to MOST; then pruned back to the seed. PRUNE: so many a
+                                                         * pass; HOLD: passes at MOST first; THE ONE: always */
+        uint32_t n = count(s, len), most = len * (uint32_t)KN(c, s, KIND_RH, 1) / 100u, the1 = KN(c, s, KIND_RH, 7) != 0;
         if (most < 1u) most = 1u;
+        if (the1) put_bit(s, 0, 1);
         if (s->notes[0] == 0u) {
-            if (n < most) { uint32_t st = free_at(c, s, (uint32_t)KN(c, s, KIND_RH, 2)); if (st < len) put_bit(s, st, 1); }
-            else s->notes[0] = 1u;
+            if (n < most) { uint32_t st = free_at(c, s, (uint32_t)KN(c, s, KIND_RH, 2)); if (st < len) { put_bit(s, st, 1); sp_set_age(s, st, 1u); } }
+            else if (s->notes[1] < (uint32_t)KN(c, s, KIND_RH, 5)) s->notes[1]++;
+            else { s->notes[0] = 1u; s->notes[1] = 0; }
         } else {
-            uint32_t tries, done = 0, one = KN(c, s, KIND_RH, 3) != 0;
-            for (tries = 0; tries < 48u && !done; tries++) {
-                uint32_t st = rnd() % len;
-                if (bit(s, st) && !(one ? st == 0u : written(c, st))) { put_bit(s, st, 0); done = 1u; }
-            }
+            uint32_t tries, done = 1u, one = KN(c, s, KIND_RH, 3) != 0, k, prune = (uint32_t)KN(c, s, KIND_RH, 4);
+            for (k = 0; k < (prune ? prune : 1u) && done; k++)
+                for (tries = 0, done = 0; tries < 48u && !done; tries++) {
+                    uint32_t st = rnd() % len;
+                    if (bit(s, st) && !(one ? st == 0u : written(c, st)) && !(the1 && st == 0u)) { put_bit(s, st, 0); done = 1u; }
+                }
             if (!done) s->notes[0] = 0;                 /* (back to the seed: growing again) */
         }
         break;
     }
     case R_WANDER: {                                    /* a hit a step, never far from home; PULL: one home again */
         uint32_t m, moves = (uint32_t)KN(c, s, KIND_RH, 0), range = (uint32_t)KN(c, s, KIND_RH, 2);
+        uint32_t way = (uint32_t)KN(c, s, KIND_RH, 4), keep = (uint32_t)KN(c, s, KIND_RH, 5);   /* WAY; KEEP */
         for (m = 0; m < moves; m++) {
             uint32_t tries;
             if (chance((uint32_t)KN(c, s, KIND_RH, 1))) {
@@ -144,8 +166,10 @@ static void rh_pass(ctx_t *c, slot_t *s)
                 continue;
             }
             for (tries = 0; tries < 32u; tries++) {
-                uint32_t h = rnd() % len, to = (rnd() & 1u) ? (h + 1u) % len : (h + len - 1u) % len, d, near = 0;
-                if (!bit(s, h) || bit(s, to)) continue;
+                uint32_t h = rnd() % len, r = rnd() & 1u, to, d, near = 0;
+                if (way) r = way == 1u;
+                to = r ? (h + 1u) % len : (h + len - 1u) % len;
+                if (!bit(s, h) || bit(s, to) || (keep == 1u && !h) || (keep == 2u && !(h % 4u))) continue;
                 for (d = 0; d <= range && !near; d++) near = written(c, (to + d) % len) || written(c, (to + len - d) % len);
                 if (!near) continue;
                 put_bit(s, h, 0); put_bit(s, to, 1);

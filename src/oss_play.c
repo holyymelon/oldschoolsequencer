@@ -175,16 +175,32 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
     case R_THRESHOLD: {                                 /* notes[0]: where it was (0 not yet, 1 below, 2 above); its bits:
                                                          * the hits it played (the screens, stopped) */
         uint32_t was = where(c) && s->notes[0] <= 2u ? s->notes[0] : 0u, now, cross = (uint32_t)KN(c, s, KIND_RH, 2) % 4u, hit;
-        float x, lv = (float)KN(c, s, KIND_RH, 1) * 0.01f;
+        uint32_t hold = (uint32_t)KN(c, s, KIND_RH, 4), dyn = (uint32_t)KN(c, s, KIND_RH, 5), dl = (uint32_t)KN(c, s, KIND_RH, 7);
+        float x, lv = (float)KN(c, s, KIND_RH, 1) * 0.01f, mg = 0.02f + (float)KN(c, s, KIND_RH, 6) * 0.01f;   /* MARGIN */
         o->vel = (uint8_t)KN(c, s, KIND_RH, 3);
         if (c->preview) { o->hit = (uint8_t)bit(s, c->st); return 1; }
         x = mod_unit((uint32_t)KN(c, s, KIND_RH, 0));
-        if (was == 2u) now = x < lv - 0.02f ? 1u : 2u;  /* (a little either side: a wobble at the level is one crossing) */
-        else if (was == 1u) now = x > lv + 0.02f ? 2u : 1u;
+        if (!was) s->notes[1] = s->notes[2] = s->notes[3] = 0;   /* (DELAY's hits to come, HOLD's count: none yet) */
+        if (was == 2u) now = x < lv - mg ? 1u : 2u;     /* (a little either side: a wobble at the level is one crossing) */
+        else if (was == 1u) now = x > lv + mg ? 2u : 1u;
         else now = x > lv ? 2u : 1u;
         s->notes[0] = (uint8_t)now;
         if (cross == 3u) hit = now == 2u;               /* ABOVE */
         else hit = was && was != now && (cross == 2u || (cross == 0u) == (now == 2u));
+        if (dl) {                                       /* DELAY: so many steps on (notes[1], [2]: the 16 to come) */
+            uint32_t pend = (uint32_t)s->notes[1] | (uint32_t)s->notes[2] << 8 | hit << dl;
+            hit = pend & 1u; pend >>= 1;
+            s->notes[1] = (uint8_t)pend; s->notes[2] = (uint8_t)(pend >> 8);
+        }
+        if (hold) {                                     /* HOLD: none for so many steps after one (notes[3]) */
+            uint32_t n = s->notes[3];
+            if (hit && n) hit = 0;
+            s->notes[3] = (uint8_t)(hit ? hold : n ? n - 1u : 0u);
+        }
+        if (hit && dyn) {                               /* DYNAMIC: louder the further past */
+            float d = (x > lv ? x - lv : lv - x) * 4.0f;
+            o->vel = (uint8_t)((float)o->vel + (127.0f - (float)o->vel) * (d > 1.0f ? 1.0f : d) * (float)dyn * 0.01f);
+        }
         put_bit(s, c->st, (int)hit);
         o->hit = (uint8_t)hit;
         return 1;
@@ -192,22 +208,39 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
     case R_QUASI: {                                     /* a hit where n x DENSITY (+ SHIFT) passes a whole number: the
                                                          * golden ratio's spacing. DENSITY + 0.382%: never a fraction that
                                                          * comes round */
-        uint32_t n = KN(c, s, KIND_RH, 3) ? where(c) : c->pos;
-        uint32_t A = (uint32_t)(((float)KN(c, s, KIND_RH, 0) + 0.381966f) * 42949672.96f), R = (uint32_t)KN(c, s, KIND_RH, 1) * 42949673u;
+        static const float OFF[4] = {0.381966f, 0.414214f, 0.302776f, 0.707107f}, BF[4] = {0.618034f, 0.414214f, 0.302776f, 0.707107f};
+        uint32_t n = KN(c, s, KIND_RH, 3) ? where(c) : c->pos, ra = (uint32_t)KN(c, s, KIND_RH, 4) % 4u, rs = (uint32_t)KN(c, s, KIND_RH, 5);
+        uint32_t A, R = (uint32_t)KN(c, s, KIND_RH, 1) * 42949673u, drop = (uint32_t)KN(c, s, KIND_RH, 6);   /* RATIO; RESTART; DROP */
+        if (rs) n %= 16u * rs;
+        A = (uint32_t)(((float)KN(c, s, KIND_RH, 0) + OFF[ra]) * 42949672.96f);
         o->hit = (uint8_t)(n * A + R < A);
         if (o->hit) {
-            uint32_t B = (uint32_t)((float)A * 0.618034f), d = (uint32_t)KN(c, s, KIND_RH, 2);
+            uint32_t B = (uint32_t)((float)A * BF[ra]), d = (uint32_t)KN(c, s, KIND_RH, 2);
             o->vel = (uint8_t)(n * B + R < B ? 120u : 1u + 119u * (100u - d) / 100u);   /* (a slower one agrees: louder) */
+            if (drop && !c->preview && chance(drop)) o->hit = 0;
         }
+        if (c->pos % 2u) o->late = (uint8_t)((uint32_t)KN(c, s, KIND_RH, 7) * 12u / 100u);   /* SWING */
         return 1;
     }
-    case R_BREAKS: {                                    /* (CHOPPED, stopped: as it is) */
+    case R_BREAKS: {                                    /* (CHOPPED, stopped: as it is). SWING; GHOSTS; SPEED; FILL */
         uint32_t pat = (uint32_t)KN(c, s, KIND_RH, 0) % NBREAK, part = (uint32_t)KN(c, s, KIND_RH, 1) % 7u, note = REST, lv;
-        uint32_t st32 = breaks_step(pat, (uint32_t)KN(c, s, KIND_RH, 2) % 4u, where(c), !c->preview);
-        lv = breaks_at(pat, part ? part : breaks_part(c->t), st32, &note);
+        uint32_t q = where(c), sp = (uint32_t)KN(c, s, KIND_RH, 6), gh = (uint32_t)KN(c, s, KIND_RH, 5), fl = (uint32_t)KN(c, s, KIND_RH, 7);
+        uint32_t pt = part ? part : breaks_part(c->t), st32;
+        if (q % 2u) o->late = (uint8_t)((uint32_t)KN(c, s, KIND_RH, 4) * 12u / 100u);
+        if (sp == 1u) { if (q % 2u) { o->hit = 0; return 1; } q /= 2u; }   /* HALF TIME: a step of it every other one */
+        if (sp == 2u) q *= 2u;                          /* DOUBLE TIME: two of it a step */
+        st32 = breaks_step(pat, (uint32_t)KN(c, s, KIND_RH, 2) % 4u, q, !c->preview);
+        lv = breaks_at(pat, pt, st32, &note);
+        if (sp == 2u) {                                 /* (the louder of the two) */
+            uint32_t n2 = REST, l2 = breaks_at(pat, pt, breaks_step(pat, (uint32_t)KN(c, s, KIND_RH, 2) % 4u, q + 1u, !c->preview), &n2);
+            if (l2 > lv) { lv = l2; note = n2; }
+        }
+        if (lv == 1u && (gh == 2u || (gh == 1u && mix32(q * 977u + pat) % 2u))) lv = 0;   /* GHOSTS: fewer, none */
+        if (!lv && gh == 3u && q % 2u && mix32(q * 2654435761u + pat) % 100u < 30u) lv = 1u;   /* (more) */
+        if (fl && (where(c) / 16u) % fl == fl - 1u && where(c) % 16u >= 12u && lv < 2u) lv = 2u;   /* FILL: a roll to the bar's end */
         o->hit = (uint8_t)(lv != 0u);
         o->vel = (uint8_t)breaks_vel(lv, (uint32_t)KN(c, s, KIND_RH, 3));
-        if (lv && part == 6u) o->note = (uint8_t)note;
+        if (lv && part == 6u) o->note = (uint8_t)(note == REST ? BREAK_NOTE[1] : note);   /* (added ones: the snare) */
         return 1;
     }
     case R_CLAVE: {                                     /* a bar of 16 (the twelve-pulse ones: as triplets, off the grid). ACCENTS:

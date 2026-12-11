@@ -2540,6 +2540,121 @@ static void lot7_test(void)
     CHECK(n > 0 && f->notes[0] != REST, "DYNAMICS: the lone ones softer still (%u); MUTATE: a cell changed", n);
     fx8(0);
 }
+static void lot8_test(void)
+{
+    static modl_t mw;
+    uint32_t n, k, i, a, b, w;
+    int16_t m0 = mod_out[0];
+    uint8_t keep[16], after[16];
+    slot_t *f;
+    ctx_t c;
+    rh_out_t o, o2;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+    memcpy(&mw, &mods[0], sizeof mw);
+    mod_type(0, M_STEP);
+
+    t8(R_THRESHOLD, P_STEPS, 0); f = &tracks[7].rh[0]; /* ABOVE, the modulator at the top: HOLD 2; DYNAMIC; DELAY 3 */
+    slot_set(f, KIND_RH, 2, 3); mod_out[0] = 32767;
+    rh8w(&c, 0); slot_set(f, KIND_RH, 4, 2);
+    for (w = 1, n = 0; w < 7u; w++) n |= rh8w(&c, w).hit << w;
+    CHECK(n == 0x12u, "THRESHOLD HOLD 2: none for 2 steps after each (%02x)", n);
+    slot_set(f, KIND_RH, 4, 0); slot_set(f, KIND_RH, 5, 100);
+    CHECK(rh8w(&c, 7).vel == 127, "DYNAMIC 100: far past, as loud as it goes");
+    slot_set(f, KIND_RH, 5, 0); slot_set(f, KIND_RH, 7, 3);
+    for (w = 0, n = 0; w < 6u; w++) n |= rh8w(&c, w).hit << w;
+    CHECK(n == 0x38u, "DELAY 3: 3 steps later (%02x)", n);
+    slot_set(f, KIND_RH, 7, 0); slot_set(f, KIND_RH, 2, 0);   /* RISING, from the bottom to 60%: MARGIN 20 */
+    mod_out[0] = -32767; rh8w(&c, 0); mod_out[0] = 6553; a = rh8w(&c, 1).hit;
+    slot_set(f, KIND_RH, 6, 20); mod_out[0] = -32767; rh8w(&c, 0); mod_out[0] = 6553; b = rh8w(&c, 1).hit;
+    CHECK(a && !b, "MARGIN 20: just past the level, no crossing (%u %u)", a, b);
+    mod_out[0] = m0;
+
+    t8(R_QUASI, P_STEPS, 0); f = &tracks[7].rh[0];     /* RATIO; RESTART 1; DROP 100; SWING */
+    for (w = 0, n = 0; w < 128u; w++) { a = rh8w(&c, w).hit; slot_set(f, KIND_RH, 4, 3); n += rh8w(&c, w).hit != a; slot_set(f, KIND_RH, 4, 0); }
+    CHECK(n > 0u, "QUASI RATIO ROOT 2: another spread (%u steps differ)", n);
+    slot_set(f, KIND_RH, 5, 1);
+    for (w = 0, n = 0; w < 16u; w++) n += rh8w(&c, w).hit == rh8w(&c, w + 32u).hit;
+    slot_set(f, KIND_RH, 5, 0); slot_set(f, KIND_RH, 6, 100);
+    for (w = 0, k = 0; w < 32u; w++) k += rh8w(&c, w).hit;
+    slot_set(f, KIND_RH, 6, 0); slot_set(f, KIND_RH, 7, 100);
+    CHECK(n == 16u && !k && rh8w(&c, 3).late == 12 && !rh8w(&c, 4).late, "RESTART 1: each bar the same (%u); DROP 100: none (%u); SWING", n, k);
+
+    t8(R_BREAKS, P_STEPS, 0); f = &tracks[7].rh[0];    /* the snare: GHOSTS; SPEED HALF; FILL 1; SWING */
+    slot_set(f, KIND_RH, 1, 2);
+    for (w = 0, a = 0, b = 0, k = 0, n = 0; w < 32u; w++) {
+        o = rh8w(&c, w); a += o.hit; k += o.hit && o.vel < 60u;
+        slot_set(f, KIND_RH, 5, 2); o = rh8w(&c, w); n += o.hit && o.vel < 60u;
+        slot_set(f, KIND_RH, 5, 3); b += rh8w(&c, w).hit; slot_set(f, KIND_RH, 5, 0);
+    }
+    CHECK(!n && b > a, "BREAKS GHOSTS NONE: none of %u; MORE: more hits (%u, was %u)", k, b, a);
+    for (w = 0, n = 0; w < 16u; w++) {
+        o = rh8w(&c, w); slot_set(f, KIND_RH, 6, 1); o2 = rh8w(&c, 2u * w); n += o.hit == o2.hit && (!o.hit || o.vel == o2.vel) && !rh8w(&c, 2u * w + 1u).hit;
+        slot_set(f, KIND_RH, 6, 0);
+    }
+    slot_set(f, KIND_RH, 7, 1);
+    for (w = 12, k = 0; w < 16u; w++) k += rh8w(&c, w).hit && rh8w(&c, w).vel >= 100u;
+    slot_set(f, KIND_RH, 7, 0); slot_set(f, KIND_RH, 4, 100);
+    CHECK(n == 16u && k == 4u && rh8w(&c, 1).late == 12, "SPEED HALF TIME: every step twice as long (%u); FILL 1: a bar's last beat all hits (%u)", n, k);
+
+    t8(R_SNAKE, P_STEPS, 0); f = &tracks[7].rh[0];     /* FOOD 3; PLAYS; RESET 4; TURNS */
+    slot_set(f, KIND_RH, 4, 3); rh8w(&c, 0);
+    for (i = 0, n = 0; i < 16u; i++) n += snake_at(f, i) == 3u;
+    c.preview = 1;
+    for (i = 0, a = 0; i < 16u; i++) a += rh8w(&c, i).hit;
+    slot_set(f, KIND_RH, 6, 1); for (i = 0, b = 0; i < 16u; i++) b += rh8w(&c, i).hit;
+    slot_set(f, KIND_RH, 6, 2); for (i = 0, k = 0; i < 16u; i++) k += rh8w(&c, i).hit;
+    c.preview = 0;
+    CHECK(n == 3u && a == 6u && b == 1u && k == 3u, "SNAKE FOOD 3 (%u); PLAYS ALL %u, ITS HEAD %u, NO FOOD %u", n, a, b, k);
+    for (k = 0; k < 3u; k++) {                          /* the food just ahead: as before; RESET 4; TURNS 100 */
+        t8(R_SNAKE, P_STEPS, 0); f = &tracks[7].rh[0];
+        slot_set(f, KIND_RH, 1, 100); if (k) slot_set(f, KIND_RH, k == 1u ? 5 : 7, k == 1u ? 4 : 100); rh8w(&c, 0);
+        f->notes[3] = (uint8_t)(f->notes[0] + 1u); rh8w(&c, 4);
+        keep[k] = f->notes[1]; after[k] = f->notes[2];
+    }
+    CHECK(keep[0] == 4u && keep[1] == 3u && keep[2] == 3u && after[2] % 2u == 0u, "SNAKE: fed, 4 long; RESET 4: 3 long again (%u); TURNS 100: "
+          "off the way to the food (%u long)", keep[1], keep[2]);
+
+    t8(R_BLOCKS, P_STEPS, 0); f = &tracks[7].rh[0];    /* ROW 2; CLEARS; RESET 1; GRAVITY */
+    rh8w(&c, 0);
+    for (i = 0; i < 16u; i++) f->bits[i] = 0;
+    f->bits[2] = 0x0F; c.preview = 1;
+    for (i = 0, a = 0; i < 16u; i++) a += rh8w(&c, i).hit;
+    slot_set(f, KIND_RH, 4, 2); for (i = 0, b = 0; i < 16u; i++) b += rh8w(&c, i).hit;
+    slot_set(f, KIND_RH, 4, 1); c.preview = 0;
+    CHECK(!a && b == 4u, "BLOCKS ROW 2: the second row plays (%u, the bottom %u)", b, a);
+    f->notes[4] = 16; f->notes[5] = 1; slot_set(f, KIND_RH, 7, 1); o = rh8w(&c, 1);
+    a = o.hit && o.vel == 125 && !f->notes[4];
+    f->notes[4] = 16; slot_set(f, KIND_RH, 7, 2); o = rh8w(&c, 1);
+    CHECK(a && !o.hit && f->notes[4] == 15u, "CLEARS AN ACCENT: one, louder; A REST: none");
+    f->notes[4] = 0; slot_set(f, KIND_RH, 7, 0);
+    f->bits[0] = 0xFF; slot_set(f, KIND_RH, 5, 1); rh8w(&c, 16);
+    for (i = 0, n = 0; i < 16u; i++) n |= f->bits[i];
+    slot_set(f, KIND_RH, 5, 0); slot_set(f, KIND_RH, 0, 0);
+    for (i = 0; i < 12u; i += 2u) { f->bits[i] = 0xFF; f->bits[i + 1u] = 0x7F; }
+    f->notes[3] = 8; rh8w(&c, 4); a = f->notes[3];
+    slot_set(f, KIND_RH, 6, 1); f->notes[3] = 8; rh8w(&c, 4);
+    CHECK(!n && a == 8u && f->notes[3] == 7u, "BLOCKS RESET 1: the well empty at the bar; GRAVITY: six rows high, faster (%u %u)", a, f->notes[3]);
+
+    t8(R_RALLY, P_STEPS, 0); f = &tracks[7].rh[0];     /* SIDES; ACCENT; SERVE 1; WILD */
+    slot_set(f, KIND_RH, 2, 100);
+    for (k = 1; k < 3u; k++) {
+        t8(R_RALLY, P_STEPS, 0); f = &tracks[7].rh[0]; slot_set(f, KIND_RH, 2, 100); slot_set(f, KIND_RH, 4, k);
+        for (w = 0, a = 0, b = 0; w < 64u; w++) { o = rh8w(&c, w); if (o.hit) { a++; b += (o.vel == 80u) != (k == 2u); } }
+        CHECK(a >= 2u && !b, "RALLY SIDES %s: that side's returns alone (%u, %u the other's)", k == 1u ? "LEFT" : "RIGHT", a, b);
+    }
+    t8(R_RALLY, P_STEPS, 0); f = &tracks[7].rh[0]; slot_set(f, KIND_RH, 2, 100); slot_set(f, KIND_RH, 6, 100);
+    for (w = 0, b = 0; w < 64u; w++) { o = rh8w(&c, w); for (i = 0; i <= o.nmore && o.hit; i++) { a = i ? o.more_vel[i - 1u] : o.vel; b += a != 115u && a != 127u && a != 30u; } }
+    t8(R_RALLY, P_STEPS, 0); f = &tracks[7].rh[0]; slot_set(f, KIND_RH, 2, 100); slot_set(f, KIND_RH, 5, 1);
+    for (w = 0; w < 16u; w++) rh8w(&c, w);
+    o = rh8w(&c, 16);
+    CHECK(!b && o.hit && o.vel == 115 && !o.late, "ACCENT 100: 127 and 30 (%u others); SERVE 1: a fresh serve at the bar", b);
+    t8(R_RALLY, P_STEPS, 0); f = &tracks[7].rh[0]; slot_set(f, KIND_RH, 2, 100);
+    memcpy(keep, f->notes, 16); rh8w(&c, 0); memcpy(after, f->notes, 16);
+    memcpy(f->notes, keep, 16); slot_set(f, KIND_RH, 7, 100); rh8w(&c, 0);
+    CHECK(f->notes[10] == 0xA5u && memcmp(after, f->notes, 16) != 0, "RALLY WILD: the next return elsewhere");
+    memcpy(&mods[0], &mw, sizeof mw);
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3583,6 +3698,7 @@ static void modules_test(void)
     lot5_test();
     lot6_test();
     lot7_test();
+    lot8_test();
     m6_test();
     m7_test();
     m8_test();
@@ -6948,7 +7064,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

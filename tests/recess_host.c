@@ -6,6 +6,7 @@
 #include <string.h>
 #include <math.h>
 #include "../src/oss.h"
+#include "../src/oss_eng.h"
 
 extern const hb_module_t hb_module;
 #define M hb_module
@@ -122,6 +123,7 @@ static void until_step(uint32_t t, uint32_t st)         /* play on until sequenc
     for (i = 0; i < 2000u && pos[t] != st; i++) run_ms(1.0);
 }
 #define LN(l) (NTRACK + (l))
+static uint32_t count_bits(const slot_t *f) { uint32_t i, n = 0; for (i = 0; i < 16u; i++) n += (uint32_t)bit(f, i); return n; }
 
 void tx_dump(void (*out)(const char *));
 static void put_line(const char *s) { puts(s); }
@@ -609,6 +611,54 @@ int main(int argc, char **argv)
         for (s = 0, b1 = 0; s < 16u; s++) b1 += bit(slot_of(LN(8), KIND_RH, 0), s);
         CHECK(b1 <= 2u && bit(slot_of(LN(8), KIND_RH, 0), 0), "BREED MOST 2, THE ONE: at most two hits, the first always (%u)", b1);
         btn(HB_BTN_PLAY);
+    }
+    {
+        /* lot 8, pass by pass on lanes 10 and 11: SPROUT HOLD, PRUNE, NEW SOFT, THE ONE; WANDER WAY, KEEP, RESET, SOFTER */
+        ctx_t c;
+        rh_out_t o;
+        slot_t *f;
+        uint32_t p, n, ok, st, young = 0, soft = 0, lr, bad;
+        memset(&c, 0, sizeof c); c.t = LN(9); c.len = 16; c.tr = TR(LN(9));
+        for (s = 0; s < 16u; s++) lanes[9].note[s] = REST;
+        CHECK(slot_type(LN(9), KIND_RH, 0, R_SPROUT) >= 0, "SPROUT again"); f = slot_of(LN(9), KIND_RH, 0);
+        slot_set(f, KIND_RH, 3, 1); slot_set(f, KIND_RH, 5, 2); slot_set(f, KIND_RH, 4, 3); slot_set(f, KIND_RH, 6, 1);
+        f->notes[63] = REST;                            /* (seeded again, from one hit) */
+        for (p = 0, ok = 0; p <= 9u; p++) {             /* one hit to 8 (MOST 50%) by pass 7, held 2 passes */
+            c.pass = p; rcs_pass(&c, KIND_RH, f);
+            if (p == 1u) for (st = 1; st < 16u; st++) if (bit(f, st)) { c.st = st; rcs_rh(&c, f, &o); young = st; soft = o.vel; }
+        }
+        n = count_bits(f); ok = f->notes[0] == 0u;
+        c.pass = 10; rcs_pass(&c, KIND_RH, f); ok = ok && f->notes[0] == 1u;
+        c.pass = 11; rcs_pass(&c, KIND_RH, f);
+        CHECK(n == 8u && ok && count_bits(f) == 5u && soft == 26u, "SPROUT HOLD 2: 8 hits, held; PRUNE 3: 5 (%u); NEW SOFT: the new one at "
+              "step %u a quarter (%u)", count_bits(f), young + 1u, soft);
+        slot_set(f, KIND_RH, 3, 0); slot_set(f, KIND_RH, 7, 1); slot_set(f, KIND_RH, 4, 8); f->notes[63] = REST;
+        lanes[9].note[6] = 48u;
+        for (p = 0, bad = 0; p < 8u; p++) { c.pass = p; rcs_pass(&c, KIND_RH, f); bad += p && !bit(f, 0); }
+        CHECK(!bad && bit(f, 6), "SPROUT THE ONE: always there (%u passes without), its steps kept", bad);
+        lanes[9].note[6] = REST;
+
+        c.t = LN(10); c.tr = TR(LN(10));                /* WANDER from one hit, step 1: 4 moves a pass, up to 2 away */
+        for (s = 0; s < 16u; s++) lanes[10].note[s] = (uint8_t)(s ? REST : 48u);
+        for (lr = 1; lr <= 2u; lr++) {
+            slot_type(LN(10), KIND_RH, 0, R_WANDER); f = slot_of(LN(10), KIND_RH, 0);
+            slot_set(f, KIND_RH, 0, 4); slot_set(f, KIND_RH, 1, 0); slot_set(f, KIND_RH, 4, lr);
+            for (p = 0, bad = 0, n = 0; p < 6u; p++) {
+                c.pass = p; rcs_pass(&c, KIND_RH, f);
+                bad += lr == 1u ? bit(f, 15) || bit(f, 14) : bit(f, 1) || bit(f, 2);
+                n += !bit(f, 0);
+            }
+            CHECK(!bad && n, "WANDER WAY %s: only that way (%u passes away)", lr == 1u ? "LATER" : "EARLIER", n);
+        }
+        slot_set(f, KIND_RH, 4, 0); slot_set(f, KIND_RH, 7, 100);
+        for (st = 0; st < 16u; st++) put_bit(f, st, st == 5u);
+        c.st = 5; rcs_rh(&c, f, &o); soft = o.hit ? o.vel : 0u;
+        slot_set(f, KIND_RH, 6, 2); c.pass = 6; rcs_pass(&c, KIND_RH, f);
+        CHECK(soft == 1u && count_bits(f) == 1u && bit(f, 0), "WANDER SOFTER 100: the stray as soft as it goes (%u); RESET 2: home again", soft);
+        slot_set(f, KIND_RH, 6, 0); slot_set(f, KIND_RH, 5, 1);
+        for (p = 7, bad = 0; p < 13u; p++) { c.pass = p; rcs_pass(&c, KIND_RH, f); bad += !bit(f, 0); }
+        CHECK(!bad, "WANDER KEEP THE ONE: it stays (%u passes away)", bad);
+        lanes[10].note[0] = REST; lanes[10].note[2] = lanes[10].note[10] = 48u;
     }
     {
         /* FILL on the snare lane: ROLL over the last 4 steps every 2 bars */
@@ -1427,13 +1477,16 @@ int main(int argc, char **argv)
             slot_type(LN(0), KIND_RH, 0, R_STEPS); slot_type(LN(1), KIND_RH, 0, R_STEPS); slot_type(LN(2), KIND_RH, 0, R_STEPS);
         }
         {                                               /* ORNAMENT FLAM on lane 1: each hit two (a grace before); BIRDS: none here */
-            uint32_t h0, plain, flam, bd = 0, q;
+            uint32_t h0, plain, flam, bd = 0, q, gr = 0, mn = 0;
             btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); plain = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
             slot_add(LN(0), KIND_FX); slot_type(LN(0), KIND_FX, 0, F_ORNAMENT);
             slot_set(slot_of(LN(0), KIND_FX, 0), KIND_FX, 3, 100);
             slot_of(LN(0), KIND_FX, 0)->when = W_ON;    /* (its WHEN as the slot's last module left it: ON here) */
             btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); flam = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
-            CHECK(plain >= 3u && flam >= plain * 2u - 1u && flam <= plain * 2u + 2u, "ORNAMENT FLAM on lane 1: a grace with each hit (%u, then %u)", plain, flam);
+            for (q = h0; q < heard_n; q++) if (heard_log[q % NHEARD_LOG].t == LN(0)) { if (heard_log[q % NHEARD_LOG].vel < 60u) gr++; else mn++; }
+            CHECK(plain >= 2u && mn >= 2u && gr == mn, "ORNAMENT FLAM on lane 1: a grace with each hit (%u hits, %u graces; %u without it)", mn, gr, plain);   /* (the
+                                                         * kit's own chance drops some: each counted as heard) */
+            (void)flam;
             slot_type(LN(0), KIND_FX, 0, 0);
             for (q = 0; q < npick(KIND_FX); q++) bd += mod_at(KIND_FX, q) == F_BIRDS;
             CHECK(!bd && mod_at(KIND_FX, mod_pos(KIND_FX, F_BUILD)) == F_BUILD && mod_at(KIND_FX, mod_pos(KIND_FX, F_JACKPOT)) == F_JACKPOT &&

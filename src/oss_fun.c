@@ -51,7 +51,16 @@ uint32_t snake_at(const slot_t *s, uint32_t cell)       /* 0: empty; 1 body, 2 h
         if (q == cell) return i ? 1u : 2u;
         q = sn_step(q, sn_seg(s, i), cells, 1);
     }
-    return cell == s->notes[3] ? 3u : 0u;
+    if (cell == s->notes[3]) return 3u;
+    for (i = 0; i < s->notes[7] && i < 2u; i++) if (cell == s->notes[8u + i]) return 3u;   /* (FOOD: the others) */
+    return 0u;
+}
+static int sn_food_at(const slot_t *s, uint32_t cell)   /* -1 none; 0 the food, 1-2 the others */
+{
+    uint32_t i;
+    if (cell == s->notes[3]) return 0;
+    for (i = 0; i < s->notes[7] && i < 2u; i++) if (cell == s->notes[8u + i]) return (int)i + 1;
+    return -1;
 }
 static uint32_t sn_tail(const slot_t *s)
 {
@@ -64,7 +73,8 @@ static void sn_food(slot_t *s, uint32_t (*dice)(void))
     uint32_t cells = s->notes[5], r = dice() % cells, k;
     for (k = 0; k < cells; k++) {
         uint32_t q = (r + k) % cells;
-        if (!snake_at(s, q) || snake_at(s, q) == 3u) { s->notes[3] = (uint8_t)q; return; }
+        uint32_t at = snake_at(s, q);
+        if (!at || (at == 3u && sn_food_at(s, q) == 0)) { s->notes[3] = (uint8_t)q; return; }
     }
     s->notes[3] = SN_NONE;                              /* (the board full: it has won) */
 }
@@ -74,7 +84,7 @@ static void sn_new(slot_t *s, uint32_t cells, uint32_t (*dice)(void))   /* 3 lon
     for (i = 0; i < 16u; i++) s->bits[i] = 0xFFu;       /* (heading right: each segment's way to the next, left) */
     s->notes[5] = (uint8_t)cells; s->notes[6] = 0xA5u;
     s->notes[0] = (uint8_t)((dice() % (cells / w)) * w + 2u);
-    s->notes[1] = 3u; s->notes[2] = 1u; s->notes[4] = 0;
+    s->notes[1] = 3u; s->notes[2] = 1u; s->notes[4] = 0; s->notes[7] = 0;
     sn_food(s, dice);
 }
 static uint32_t sn_dist(uint32_t a, uint32_t b, uint32_t cells, int wrap)
@@ -85,6 +95,24 @@ static uint32_t sn_dist(uint32_t a, uint32_t b, uint32_t cells, int wrap)
     if (dy < 0) dy = -dy;
     if (wrap) { if (dx > (int32_t)w / 2) dx = (int32_t)w - dx; if (dy > (int32_t)h / 2) dy = (int32_t)h - dy; }
     return (uint32_t)(dx + dy);
+}
+static uint32_t sn_near(const slot_t *s, uint32_t q, uint32_t cells, int wrap)   /* to the nearest food */
+{
+    uint32_t i, d = sn_dist(q, s->notes[3], cells, wrap);
+    for (i = 0; i < s->notes[7] && i < 2u; i++) { uint32_t e = sn_dist(q, s->notes[8u + i], cells, wrap); if (e < d) d = e; }
+    return d;
+}
+static void sn_feed(const ctx_t *c, slot_t *s)          /* FOOD: the others, so many on the board */
+{
+    uint32_t want = (uint32_t)KN(c, s, KIND_RH, 4), cells = s->notes[5];
+    want = want > 1u ? want - 1u : 0u;
+    if (s->notes[7] > want) s->notes[7] = (uint8_t)want;
+    while (s->notes[7] < want && s->notes[3] != SN_NONE) {
+        uint32_t r = rnd() % cells, k;
+        for (k = 0; k < cells; k++) if (!snake_at(s, (r + k) % cells)) break;
+        if (k == cells) return;
+        s->notes[8u + s->notes[7]] = (uint8_t)((r + k) % cells); s->notes[7]++;
+    }
 }
 static void sn_move(const ctx_t *c, slot_t *s)
 {
@@ -98,34 +126,41 @@ static void sn_move(const ctx_t *c, slot_t *s)
         uint32_t at, q = sn_step(head, d, cells, wrap);
         if (d == (hd + 2u) % 4u || q == SN_NONE) continue;
         at = snake_at(s, q);
-        if ((at == 1u || at == 2u) && !(q == tail && q != s->notes[3])) continue;
-        if (sn_dist(q, s->notes[3], cells, wrap) < bestd) { bestd = sn_dist(q, s->notes[3], cells, wrap); best = d; }
+        if ((at == 1u || at == 2u) && !(q == tail && sn_food_at(s, q) < 0)) continue;
+        if (sn_near(s, q, cells, wrap) < bestd) { bestd = sn_near(s, q, cells, wrap); best = d; }
     }
     if (best > 3u) best = hd;                           /* (nowhere safe: on it goes) */
+    if (KN(c, s, KIND_RH, 7) && chance((uint32_t)KN(c, s, KIND_RH, 7))) best = (best + (rnd() & 1u ? 1u : 3u)) % 4u;   /* TURNS */
     nx = sn_step(head, best, cells, wrap);
-    if (nx != SN_NONE && nx != s->notes[3]) {           /* not eating: the tail moves away first */
+    if (nx != SN_NONE && sn_food_at(s, nx) < 0) {       /* not eating: the tail moves away first */
         uint32_t at = snake_at(s, nx);
         if ((at == 1u || at == 2u) && nx != tail) nx = SN_NONE;
     }
     if (nx == SN_NONE) { s->notes[4] = 1u; return; }    /* bitten, or the wall: it lies there a move, then again */
     sn_push(s, (best + 2u) % 4u);
     s->notes[0] = (uint8_t)nx; s->notes[2] = (uint8_t)best;
-    if (nx == s->notes[3]) {
+    if (sn_food_at(s, nx) >= 0) {
+        int f = sn_food_at(s, nx);
+        uint32_t rs = (uint32_t)KN(c, s, KIND_RH, 5);
         if (s->notes[1] < cells) s->notes[1]++;
-        sn_food(s, rnd);
+        if (f) { if (f == 1 && s->notes[7] > 1u) s->notes[8] = s->notes[9]; s->notes[7]--; }   /* (another: a new one later) */
+        else sn_food(s, rnd);
         if (s->notes[3] == SN_NONE) s->notes[4] = 1u;   /* (the whole board: won, and again) */
+        if (rs && s->notes[1] >= (rs > 4u ? rs : 4u)) s->notes[1] = 3u;   /* RESET: 3 long again */
     }
 }
 static int snake(ctx_t *c, slot_t *s, rh_out_t *o)
 {
     static const uint8_t PER[4] = {16, 8, 4, 2};
-    uint32_t cells = snake_cells(c->len), v = (uint32_t)KN(c, s, KIND_RH, 3), at;
+    uint32_t cells = snake_cells(c->len), v = (uint32_t)KN(c, s, KIND_RH, 3), at, pl;
     if (!c->preview) {
         if (s->notes[6] != 0xA5u || s->notes[5] != cells) sn_new(s, cells, rnd);
         else if (where(c) % PER[(uint32_t)KN(c, s, KIND_RH, 0) % 4u] == 0u && where(c)) sn_move(c, s);
+        sn_feed(c, s);
     }
     at = snake_at(s, c->st % cells);
-    if (!at) return 1;
+    pl = (uint32_t)KN(c, s, KIND_RH, 6);                /* PLAYS: all, its head only, no food */
+    if (!at || (pl == 1u && at != 2u) || (pl == 2u && at == 3u)) return 1;
     if (s->notes[4]) { if (at != 3u) hit_at(o, 0, v * 2u / 5u); return 1; }   /* dead: its body, softly */
     hit_at(o, 0, at == 2u ? v + 25u : at == 3u ? v * 3u / 10u : v);   /* the head: an accent; the food: a ghost */
     return 1;
@@ -218,19 +253,31 @@ static void bl_fall(const ctx_t *c, slot_t *s)          /* a row down, or it lan
 static int blocks(ctx_t *c, slot_t *s, rh_out_t *o)
 {
     static const uint8_t PER[4] = {16, 8, 4, 2};
-    uint32_t v = (uint32_t)KN(c, s, KIND_RH, 3), col = c->st % 16u, r, h = 0;
+    uint32_t v = (uint32_t)KN(c, s, KIND_RH, 3), col = c->st % 16u, r, h = 0, row = ((uint32_t)KN(c, s, KIND_RH, 4) + 7u) % 8u;
+    uint32_t rs = (uint32_t)KN(c, s, KIND_RH, 5), cl = (uint32_t)KN(c, s, KIND_RH, 7), w = where(c);
     if (!c->preview) {
+        uint32_t per = PER[(uint32_t)KN(c, s, KIND_RH, 0) % 4u];
+        if (KN(c, s, KIND_RH, 6)) {                     /* GRAVITY: faster as it fills */
+            uint32_t top = 0;
+            for (r = 0; r < 8u; r++) if (blocks_row(s, r)) top = r + 1u;
+            per >>= top / 3u;
+            if (!per) per = 1u;
+        }
         if (s->notes[6] != 0xA5u) { for (r = 0; r < 16u; r++) s->bits[r] = 0; s->notes[4] = 0; s->notes[6] = 0xA5u; bl_spawn(c, s); }
-        else if (where(c) % PER[(uint32_t)KN(c, s, KIND_RH, 0) % 4u] == 0u && where(c)) bl_fall(c, s);
+        else if (w % per == 0u && w) bl_fall(c, s);
+        if (rs && w && w % (16u * rs) == 0u) for (r = 0; r < 16u; r++) s->bits[r] = 0;   /* RESET: the well empty */
     }
     if (s->notes[4]) {                                  /* a line cleared: a bar of 16ths, rising (four lines: 32nds) */
         uint32_t k = 16u - s->notes[4], vv = v * (60u + k * 40u / 16u) / 100u;
-        hit_at(o, 0, vv);
-        if (s->notes[5] >= 4u) hit_at(o, 24, vv * 4u / 5u);
+        if (cl == 1u) { hit_at(o, 0, v + 25u); if (!c->preview) s->notes[4] = 0; return 1; }   /* CLEARS: an accent */
+        if (!cl) {                                      /* (a rest: none) */
+            hit_at(o, 0, vv);
+            if (s->notes[5] >= 4u) hit_at(o, 24, vv * 4u / 5u);
+        }
         if (!c->preview) s->notes[4]--;
         return 1;
     }
-    if (!(blocks_row(s, 0) >> col & 1u)) return 1;
+    if (!(blocks_row(s, row) >> col & 1u)) return 1;    /* ROW: the one that plays */
     for (r = 8u; r-- > 0u;) if (blocks_row(s, r) >> col & 1u) { h = r + 1u; break; }
     hit_at(o, 0, v * (45u + h * 55u / 8u) / 100u);      /* taller columns louder */
     return 1;
@@ -265,17 +312,23 @@ static int rally(ctx_t *c, slot_t *s, rh_out_t *o)
     static rally_t pv;
     rally_t r, *p = c->preview ? &pv : &r;
     float serve = (float)KN(c, s, KIND_RH, 0), faster = (float)KN(c, s, KIND_RH, 1) * 0.01f, skill = (float)KN(c, s, KIND_RH, 2) * 0.01f;
-    uint32_t w = where(c), snap = (uint32_t)KN(c, s, KIND_RH, 3) % 3u, k;
+    uint32_t w = where(c), snap = (uint32_t)KN(c, s, KIND_RH, 3) % 3u, k, sides = (uint32_t)KN(c, s, KIND_RH, 4);
+    uint32_t sv = (uint32_t)KN(c, s, KIND_RH, 5), acc = (uint32_t)KN(c, s, KIND_RH, 6), wild = (uint32_t)KN(c, s, KIND_RH, 7);
     float t;
     if (!c->preview || c->st == 0u) ra_get(s, p);
     if (p->ok != 0xA5u || p->next > 64.0f || p->next < -1.0f) {
         p->ok = 0xA5u; p->next = 0.0f; p->gap = serve; p->side = 0; p->count = 0; p->seed = mix(urnd() | 1u);
     }
+    if (sv && w && w % (16u * sv) == 0u) {              /* SERVE: a fresh one every N bars */
+        p->next = 0.0f; p->gap = serve; p->side = 0; p->count = 0; p->seed = mix(p->seed + 0x9E3779B9u);
+    }
     t = p->next;
     for (k = 0; k < 8u && t < 1.0f; k++) {
         uint32_t h = mix(p->seed + (uint32_t)p->count * 2654435761u), vel = !p->count ? 115u : p->side ? 80u : 100u;
         float pmiss = (1.0f - skill) * (0.15f + 0.05f * (float)p->count), jit = 0.8f + 0.4f * (float)(h >> 12 & 1023u) * (1.0f / 1023.0f);
-        if (t >= 0.0f) hit_at(o, (uint32_t)(t * 48.0f), vel);
+        if (wild) jit = 1.0f + (jit - 1.0f) * (1.0f + (float)wild * 0.025f);   /* WILD: the angles wider */
+        if (acc && p->count) vel = p->side ? vel - vel * acc / 160u : vel + 27u * acc / 100u;   /* ACCENT: the first side louder */
+        if (t >= 0.0f && (!sides || p->side == sides - 1u)) hit_at(o, (uint32_t)(t * 48.0f), vel);   /* SIDES */
         if (p->count < 255u) p->count++;
         p->side ^= 1u;
         p->gap *= 1.0f - faster;
