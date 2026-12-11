@@ -120,6 +120,7 @@ uint32_t chord_root_at(uint32_t tick);
 /* oss_chord.c: LISTEN, VOICE, BASSIST, COUNTER, MOTIF; the ARP; DUCK, GROOVE */
 int chord_listen(uint32_t *mask, uint32_t *root);       /* the first LISTEN with a chord: 1 */
 void listen_tracks(uint32_t tick);                      /* render, each beat: LISTEN on the tracks */
+void listen_tick(uint32_t tick);                        /* render, each 16th: LISTEN's CHANGE and FORGET */
 void listen_rtfs(const slot_t *s, int32_t base, int32_t *q);
 void voice_lead(void);                                  /* the voices, to the chord now */
 uint32_t pi_chord(ctx_t *c, slot_t *s);

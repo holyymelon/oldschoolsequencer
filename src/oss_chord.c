@@ -110,11 +110,18 @@ void voice_lead(void)
     for (i = 0; i < 4u; i++) voicing[i] = (uint8_t)clamp_note(best[i]);
 }
 
-/* ---- LISTEN: its chord, kept in its slot (bits 0-1 the notes, 2 the root, 3 = 1: it has one) ---- */
-static void listen_put(slot_t *s, uint32_t root, uint32_t mask)
+/* ---- LISTEN: its chord, kept in its slot (bits 0-1 the notes, 2 the root, 3 = 1: it has one, 10 the lowest note + 1);
+ * CHANGE: one waiting in bits 4-6, 11 (7 = 1: it waits); FORGET: bits 8, the bars since anything was played ---- */
+static void listen_put(slot_t *s, uint32_t root, uint32_t mask, uint32_t bass)
 {
+    s->bits[8] = 0;
+    if (running && slot_get(s, KIND_PI, 6)) {           /* CHANGE: on the beat or the bar */
+        s->bits[4] = (uint8_t)mask; s->bits[5] = (uint8_t)(mask >> 8); s->bits[6] = (uint8_t)(root % 12u); s->bits[11] = (uint8_t)(bass % 12u + 1u);
+        s->bits[7] = 1u;
+        return;
+    }
     s->bits[3] = 0;
-    s->bits[0] = (uint8_t)mask; s->bits[1] = (uint8_t)(mask >> 8); s->bits[2] = (uint8_t)(root % 12u);
+    s->bits[0] = (uint8_t)mask; s->bits[1] = (uint8_t)(mask >> 8); s->bits[2] = (uint8_t)(root % 12u); s->bits[10] = (uint8_t)(bass % 12u + 1u);
     s->bits[3] = 1u;
 }
 int listen_of(const slot_t *s, uint32_t *root, uint32_t *mask)
@@ -162,8 +169,9 @@ static int listen_apply(uint32_t t, uint32_t src, uint32_t ch)   /* the held not
 {
     uint32_t i, held = 0, bass = 127u, root, mask, any = 0;
     for (i = 0; i < lis_n[t]; i++) { held |= 1u << (lis_key[t][i] % 12u); if (lis_key[t][i] < bass) bass = lis_key[t][i]; }
+    for (i = 0; i < NPI; i++) if (listens_to(&tracks[t].pi[i], src, ch)) tracks[t].pi[i].bits[8] = 0;   /* (FORGET: played) */
     if (!detect(held, bass % 12u, 0, &root, &mask)) return 0;
-    for (i = 0; i < NPI; i++) if (listens_to(&tracks[t].pi[i], src, ch)) { listen_put(&tracks[t].pi[i], root, mask); any = 1; }
+    for (i = 0; i < NPI; i++) if (listens_to(&tracks[t].pi[i], src, ch)) { listen_put(&tracks[t].pi[i], root, mask, bass); any = 1; }
     if (any && !running) { chord_mask = (uint16_t)mask; chord_root = (uint8_t)root; voice_lead(); }   /* (stopped: at once) */
     return (int)any;
 }
@@ -208,20 +216,51 @@ void listen_tracks(uint32_t tick)
                     if (p <= 127u) { held |= 1u << (p % 12u); if (p < bass) bass = p; }
                 }
             }
+            if (held) s->bits[8] = 0;                   /* (FORGET: played) */
             if (popc(held) < 3u || !detect(held, bass % 12u, 1, &root, &mask)) continue;
-            if (!listen_of(s, &r0, &m0) || r0 != root || m0 != mask) listen_put(s, root, mask);
+            if (!listen_of(s, &r0, &m0) || r0 != root || m0 != mask || s->bits[10] != bass % 12u + 1u) listen_put(s, root, mask, bass);
+        }
+    }
+}
+void listen_tick(uint32_t tick)                         /* (render, each 16th) CHANGE: the one waiting, taken; FORGET */
+{
+    uint32_t t, i, n = playing(), kit = kit_track();
+    for (t = 0; t < n; t++) {
+        if (t == kit) continue;
+        for (i = 0; i < NPI; i++) {
+            slot_t *s = &tracks[t].pi[i];
+            uint32_t ch, fg;
+            if (s->type != P_LISTEN) continue;
+            ch = (uint32_t)slot_get(s, KIND_PI, 6);
+            if (s->bits[7] == 1u && (!ch || tick % (ch == 1u ? 4u : 16u) == 0u)) {
+                s->bits[3] = 0;
+                s->bits[0] = s->bits[4]; s->bits[1] = s->bits[5]; s->bits[2] = s->bits[6]; s->bits[10] = s->bits[11];
+                s->bits[3] = 1u; s->bits[7] = 0;
+            }
+            if (slot_get(s, KIND_PI, 0) < 2 && lis_n[t]) s->bits[8] = 0;   /* (keys held: played) */
+            fg = (uint32_t)slot_get(s, KIND_PI, 5);
+            if (tick && tick % 16u == 0u) {
+                if (s->bits[8] < 255u) s->bits[8]++;
+                if (fg && s->bits[8] > fg) s->bits[3] = 0;   /* FORGET: the chord now again */
+            }
         }
     }
 }
 void listen_rtfs(const slot_t *s, int32_t base, int32_t *q)   /* LISTEN's chord (or the chord now): root, 3rd, 5th, 7th */
 {
     uint32_t root = chord_root % 12u, mask = chord_mask & 0xFFFu, iv[4], n = 0, i;
-    if (!listen_of(s, &root, &mask) && !mask) mask = 1u << root;
+    int mine = listen_of(s, &root, &mask);
+    if (!mine && !mask) mask = 1u << root;
     for (i = 0; i < 12u && n < 4u; i++) if (mask >> ((root + i) % 12u) & 1u) iv[n++] = i;
     q[0] = base + (int32_t)root;
     q[1] = q[0] + (int32_t)(n > 1u ? iv[1] : 4u);
     q[2] = q[0] + (int32_t)(n > 2u ? iv[2] : 7u);
     q[3] = q[0] + (int32_t)(n > 3u ? iv[3] : 12u);
+    if (mine && slot_get(s, KIND_PI, 7) && s->bits[10]) {   /* BASS LOWEST: the lowest note played, under it */
+        int32_t b = base + (int32_t)(s->bits[10] - 1u);
+        if (b > q[0]) b -= 12;
+        q[0] = b;
+    }
 }
 
 /* ---- the other chord modules (pi_more passes them on) ---- */

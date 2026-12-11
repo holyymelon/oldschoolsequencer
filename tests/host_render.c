@@ -18,6 +18,7 @@
 #include "../src/oss.h"
 #include "../src/oss_eng.h"
 void rnd_seed(uint32_t v);                              /* (oss_seq.c, tests only) */
+void urnd_seed(uint32_t v);
 uint32_t stutter_len(void);
 uint32_t degree_move(uint32_t p, int32_t k);
 void fx_setup(void);
@@ -1497,7 +1498,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     uint32_t k, t, st, n, total, said, quiet = 0;
     track_t keep;
     if (running) btn(HB_BTN_PLAY);
-    rnd_seed(0x9E3779B9u);                              /* (the same dice, whatever tests ran before) */
+    rnd_seed(0x9E3779B9u); urnd_seed(0x2545F491u);      /* (the same dice, the UI's too, whatever tests ran before) */
     memcpy(was, tracks, sizeof was); memcpy(fx0, fxs, sizeof fx0);
     /* MAPS ALL: a kit from one module */
     t8(R_MAPS, 0, 0);
@@ -2655,6 +2656,112 @@ static void lot8_test(void)
     memcpy(&mods[0], &mw, sizeof mw);
     fx8(0);
 }
+static uint32_t popc32(uint32_t v) { uint32_t n = 0; while (v) { n += v & 1u; v >>= 1; } return n; }
+static uint32_t pi8w(ctx_t *c, uint32_t w) { c->pass = w / 16u; c->pos = c->st = w % 16u; c->h = w; return pi_run(c, &tracks[7].pi[0]); }
+static void lot9_test(void)
+{
+    static modl_t mw;
+    uint32_t n, k, i, a, b, w, kn = key_now, mn = mood_now, ok;
+    struct oss_set set0 = set;
+    uint16_t cm = chord_mask;
+    int16_t m0 = mod_out[0];
+    uint8_t keep[16], cr = chord_root, vc[4];
+    slot_t *f;
+    ctx_t c;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+    set.key_root = 0; set.mood = 1; set.walk = 0; key_now = 0; mood_now = 1; set.ntracks = NTRACK;   /* C major */
+    memcpy(&mw, &mods[0], sizeof mw); memcpy(vc, voicing, 4);
+
+    t8(R_STEPS, P_DRUNK, 0); f = &tracks[7].pi[0];     /* CHANCE 100: IN KEY; HOME; LEAPS; EDGES WRAP */
+    slot_set(f, KIND_PI, 1, 100); slot_set(f, KIND_PI, 4, 1);
+    for (i = 0, ok = 1; i < 40u; i++) { n = pi8(&c, i % 16u); ok &= n >= 48u && n <= 72u && (0xAB5u >> (n % 12u) & 1u); }
+    slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 5, 100);
+    f->bits[0] = 50; a = pi8(&c, 0); f->bits[0] = 70; b = pi8(&c, 0);
+    CHECK(ok && a > 50u && b < 70u, "DRUNK IN KEY: C major's notes alone; HOME 100: toward the middle (%u %u)", a, b);
+    slot_set(f, KIND_PI, 5, 0); slot_set(f, KIND_PI, 6, 100); f->bits[0] = 60; n = pi8(&c, 0);
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 7, 1); slot_set(f, KIND_PI, 0, 1);
+    for (i = 0, a = 0, b = 0; i < 20u; i++) { f->bits[0] = 72; k = pi8(&c, 0); a += k == 48u; b += k != 48u && k != 71u; }
+    CHECK((n == 48u || n == 72u) && a && !b, "LEAPS 100: an octave (%u); EDGES WRAP: past the top, the bottom (%u of 20)", n, a);
+
+    t8(R_STEPS, P_TONNETZ, 0); f = &tracks[7].pi[0];   /* from C major, P L R: HOME 1; STAY 100; IN KEY; VOICING */
+    chords_tick(0); chords_tick(16); a = f->bits[0] | (uint32_t)f->bits[1] << 8;
+    slot_set(f, KIND_PI, 4, 1); chords_tick(0); chords_tick(16); b = f->bits[0] | (uint32_t)f->bits[1] << 8;
+    slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 7, 100); chords_tick(0); chords_tick(16); chords_tick(32); n = f->bits[0] | (uint32_t)f->bits[1] << 8;
+    slot_set(f, KIND_PI, 7, 0); slot_set(f, KIND_PI, 6, 1); chords_tick(0); chords_tick(16); k = f->bits[0] | (uint32_t)f->bits[1] << 8;
+    CHECK(a == 0x100u && b == 0u && n == 0u && k == 0x104u, "TONNETZ: P, C minor (%03x); HOME 1: C major; STAY 100: C major; IN KEY: L, E minor (%03x)", a, k);
+    slot_set(f, KIND_PI, 6, 0); c.preview = 1; a = pi8(&c, 0); k = c.extra[0];
+    slot_set(f, KIND_PI, 5, 1); pi8(&c, 0); n = c.extra[0];
+    slot_set(f, KIND_PI, 5, 2); b = pi8(&c, 0); c.preview = 0;
+    CHECK(a == 48u && k == 52u && n == 64u && b == 36u, "VOICING OPEN: the third an octave up (%u); SPREAD: the root down (%u)", n, b);
+
+    t8(R_STEPS, P_ENDLESS, 0); f = &tracks[7].pi[0];   /* 60 61 59 62 61 60 58 63: MIRROR; STRIDE 2; LOOP 4; IN KEY */
+    slot_set(f, KIND_PI, 7, 1); a = pi8(&c, 1);
+    slot_set(f, KIND_PI, 7, 0); slot_set(f, KIND_PI, 5, 2); b = pi8(&c, 3);
+    slot_set(f, KIND_PI, 5, 1); slot_set(f, KIND_PI, 6, 4); n = pi8(&c, 5);
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 4, 1); k = pi8(&c, 3);
+    CHECK(a == 59u && b == 58u && n == 61u && k == 64u, "ENDLESS MIRROR 59; STRIDE 2: the 7th, 58; LOOP 4: the 6th as the 2nd, 61; IN KEY: two notes up, E (%u %u %u %u)", a, b, n, k);
+
+    t8(R_STEPS, P_GROW, 0); f = &tracks[7].pi[0];      /* FIBONACCI, 4 (8 notes): READ BACKWARD; START 1; MIRROR; REGROW 1 */
+    for (i = 0; i < 8u; i++) keep[i] = (uint8_t)pi8(&c, i);
+    slot_set(f, KIND_PI, 6, 1); a = pi8(&c, 0);
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 5, 1); b = pi8(&c, 0);
+    slot_set(f, KIND_PI, 5, 0); slot_set(f, KIND_PI, 7, 1); n = pi8(&c, 0);
+    slot_set(f, KIND_PI, 7, 0);
+    CHECK(f->bits[0] == 8u && a == keep[7] && b == keep[1] && n < 60u && keep[0] > 60u, "GROW BACKWARD: the last first; START 1; MIRROR: down, not up (%u %u)", keep[0], n);
+    slot_set(f, KIND_PI, 4, 1); c.pass = 0; pi8(&c, 0); a = f->bits[0]; c.pass = 3; pi8(&c, 0); b = f->bits[0]; c.pass = 0;
+    CHECK(a == 2u && b == 8u, "REGROW 1: a generation a pass, 2 notes, then 8 (%u %u)", a, b);
+
+    t8(R_STEPS, P_EVOLVE, 0); f = &tracks[7].pi[0];    /* IN KEY; RESTART 1; FREEZE; RATE */
+    f->notes[0] = 61; a = pi8(&c, 0); slot_set(f, KIND_PI, 5, 1); b = pi8(&c, 0); slot_set(f, KIND_PI, 5, 0);
+    for (i = 0; i < 16u; i++) { f->notes[i] = 60; keep[i] = 60; }
+    slot_set(f, KIND_PI, 6, 1); c.pass = 2; slot_pass(&c, KIND_PI, f);
+    for (i = 0, n = 0, ok = 1; i < 16u; i++) { n += f->notes[i] != 60u; ok &= f->notes[i] >= 48u && f->notes[i] <= 72u; }
+    CHECK(a == 61u && b == 60u && n > 0u && ok, "EVOLVE IN KEY: C sharp to C; RESTART 1: a fresh line, in LOW to HIGH (%u changed)", n);
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 7, 1); slot_set(f, KIND_PI, 1, 0);
+    for (i = 0; i < 16u; i++) keep[i] = f->notes[i];
+    f->bits[0] = 8; c.pass = 3; slot_pass(&c, KIND_PI, f);
+    for (i = 0, n = 0; i < 16u; i++) n += f->notes[i] != keep[i];
+    slot_set(f, KIND_PI, 7, 0);
+    rnd_seed(77); slot_pass(&c, KIND_PI, f); a = rnd();
+    for (i = 0; i < 16u; i++) f->notes[i] = keep[i];
+    slot_set(f, KIND_PI, 4, 8); rnd_seed(77); slot_pass(&c, KIND_PI, f); b = rnd(); c.pass = 0;
+    CHECK(!n && a != b, "FREEZE: still after 8 passes with nothing better (%u changed); RATE 8: more tried", n);
+
+    t8(R_STEPS, P_LISTEN, 0); f = &tracks[7].pi[0];    /* C major, E the lowest played: BASS; VOICING; CHANGE ON THE BAR; FORGET 1 */
+    f->bits[0] = 0x91; f->bits[1] = 0; f->bits[2] = 0; f->bits[10] = 5; f->bits[3] = 1; f->bits[8] = 0;
+    a = pi8(&c, 0); slot_set(f, KIND_PI, 7, 1); b = pi8(&c, 0);
+    slot_set(f, KIND_PI, 7, 0); slot_set(f, KIND_PI, 4, 1); pi8(&c, 0); n = c.extra[0]; slot_set(f, KIND_PI, 4, 0);
+    CHECK(a == 48u && b == 40u && n == 64u, "LISTEN BASS LOWEST: E under C (%u); VOICING OPEN: the third an octave up (%u)", b, n);
+    slot_set(f, KIND_PI, 6, 2); f->bits[4] = 0x24; f->bits[5] = 0x02; f->bits[6] = 2; f->bits[11] = 3; f->bits[7] = 1;
+    listen_tick(4); a = f->bits[2]; listen_tick(16); b = f->bits[2];
+    slot_set(f, KIND_PI, 6, 0); slot_set(f, KIND_PI, 5, 1); f->bits[8] = 0;
+    listen_tick(32); n = f->bits[3]; listen_tick(48); k = f->bits[3];
+    CHECK(a == 0u && b == 2u && n == 1u && k == 0u, "CHANGE ON THE BAR: D minor waits for it; FORGET 1: a bar of nothing, the chord let go");
+
+    mod_type(0, M_STEP);                                /* GRAVITY: INVERT; REST; VARY; NOTES THE CHORD */
+    t8(R_STEPS, P_GRAVITY, 0); f = &tracks[7].pi[0];
+    a = pi8w(&c, 4); slot_set(f, KIND_PI, 5, 1); b = pi8w(&c, 4); slot_set(f, KIND_PI, 5, 0);
+    n = pi8w(&c, 25); slot_set(f, KIND_PI, 6, 16); k = pi8w(&c, 25); slot_set(f, KIND_PI, 6, 0);
+    CHECK(a == 60u && b == 36u && n == 60u && k == 48u, "GRAVITY: an octave up mid-arc; INVERT: down (%u); REST 16: still settled (%u)", b, k);
+    slot_set(f, KIND_PI, 4, 100);
+    for (i = 0, n = 0; i < 8u; i++) n |= 1u << (pi8w(&c, 4u + 21u * i) % 32u);
+    slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 7, 1); chord_mask = 0x91; a = pi8w(&c, 4); chord_mask = cm;
+    CHECK(popc32(n) >= 2u && a == 76u, "VARY 100: throws higher and lower; THE CHORD: 7 of its notes up, E5 (%u)", a);
+
+    t8(R_STEPS, P_MODULATOR, 0); f = &tracks[7].pi[0]; /* HOLD 2; SMOOTH 2; INVERT; JITTER */
+    mod_out[0] = 32767; a = pi8(&c, 0); slot_set(f, KIND_PI, 6, 1); b = pi8(&c, 0); slot_set(f, KIND_PI, 6, 0);
+    slot_set(f, KIND_PI, 4, 2); pi8(&c, 0); mod_out[0] = -32767; n = pi8(&c, 1); k = pi8(&c, 2);
+    CHECK(a == 72u && b == 48u && n == 72u && k == 48u, "MODULATOR at the top, 72; INVERT: 48; HOLD 2: every other hit the last again (%u %u)", n, k);
+    slot_set(f, KIND_PI, 4, 1); mod_out[0] = 32767; pi8(&c, 0); slot_set(f, KIND_PI, 5, 2); mod_out[0] = -32767; a = pi8(&c, 1);
+    slot_set(f, KIND_PI, 5, 0); slot_set(f, KIND_PI, 7, 100); mod_out[0] = 0;
+    for (i = 0, n = 0; i < 20u; i++) n |= 1u << (pi8(&c, i % 16u) % 32u);
+    CHECK(a == 69u && popc32(n) >= 2u, "SMOOTH 2: from the top two notes down, 69 (%u); JITTER 100: here and there", a);
+
+    memcpy(&mods[0], &mw, sizeof mw); mod_out[0] = m0;
+    set = set0; key_now = kn; mood_now = mn; chord_mask = cm; chord_root = cr; memcpy(voicing, vc, 4);
+    fx8(0);
+    (void)w;
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3699,6 +3806,7 @@ static void modules_test(void)
     lot6_test();
     lot7_test();
     lot8_test();
+    lot9_test();
     m6_test();
     m7_test();
     m8_test();
@@ -7064,7 +7172,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 

@@ -178,6 +178,10 @@ static const char *const TACC_NAME[3] = {"FIRST", "NONE", "EVERY OTHER"};
 static const char *const CROSS2_NAME[3] = {"A CUT", "HALF AND HALF", "STEP BY STEP"};
 static const char *const WWAY_NAME[3] = {"EITHER", "LATER", "EARLIER"};
 #endif
+static const char *const EDGES_NAME[2] = {"BOUNCE", "WRAP"};
+static const char *const GREAD_NAME[3] = {"FORWARD", "BACKWARD", "PINGPONG"};
+static const char *const LCHANGE_NAME[3] = {"AT ONCE", "ON THE BEAT", "ON THE BAR"};
+static const char *const LBASS_NAME[2] = {"THE ROOT", "LOWEST"};
 static const char *const RATIO_NAME[4] = {"GOLDEN", "SILVER", "BRONZE", "ROOT 2"};
 static const char *const BGHOST_NAME[4] = {"AS WRITTEN", "FEWER", "NONE", "MORE"};
 static const char *const BKSPEED_NAME[3] = {"AS IT IS", "HALF TIME", "DOUBLE TIME"};
@@ -573,8 +577,10 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                "WRITE: A SLIP TAKES THE STEP YOU WROTE; MIRROR: READ THE OTHER WAY; SMOOTH: EACH AT MOST SO FAR FROM THE LAST"), 8,
      KP(K("LENGTH", 2, 16, 8, F_NUM), KR("LOCK", 0, 100, 90, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE),
         K("IN KEY", 0, 1, 0, F_OFFON), K("WRITE", 0, 1, 0, F_OFFON), K("MIRROR", 0, 1, 0, F_OFFON), K("SMOOTH", 0, 12, 0, F_OFF0))},
-    {"DRUNK", TX("EACH NOTE WANDERS A LITTLE UP OR DOWN FROM THE LAST, BETWEEN LOW AND HIGH"), 4,
-     KP(K("STEP", 1, 12, 2, F_NUM), KR("CHANCE", 0, 100, 80, F_PCT, ROLE_WILD), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE))},
+    {"DRUNK", TX("EACH NOTE WANDERS A LITTLE UP OR DOWN FROM THE LAST, BETWEEN LOW AND HIGH. IN KEY: ITS NOTES, STEPS IN THEM; "
+              "HOME: THE CHANCE A STEP HEADS FOR THE MIDDLE; LEAPS: AN OCTAVE NOW AND THEN; EDGES: BOUNCE BACK, OR WRAP ROUND"), 8,
+     KP(K("STEP", 1, 12, 2, F_NUM), KR("CHANCE", 0, 100, 80, F_PCT, ROLE_WILD), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("HOME", 0, 100, 0, F_PCT), K("LEAPS", 0, 100, 0, F_PCT), KL("EDGES", 1, 0, EDGES_NAME))},
     {"FOLLOW", TX("THE NOTE ANOTHER TRACK PLAYS NOW (OR LAST PLAYED), MOVED BY INTERVAL. IN KEY; RANGE: FOLDED INTO SO MANY "
                "OCTAVES ROUND C4; OWN: SOME STEPS KEEP THIS TRACK'S NOTE; INVERT: ITS MOVES UPSIDE DOWN, ROUND C4"), 6,
      KP(KTRK, K("INTERVAL", -24, 24, -12, F_SIGNED), K("IN KEY", 0, 1, 0, F_OFFON), K("RANGE", 0, 3, 0, F_ALL0), K("OWN", 0, 100, 0, F_PCT),
@@ -592,8 +598,10 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                "THE CHORD: THE CHORD NOW"), 6,
      KP(KL("PROGRESS", NPROG + 1u, 0, PROG_NAME), K("BARS", 1, 4, 1, F_NUM), KL("TONES", 5, 0, TONES_NAME), KL("VOICING", 2, 0, VOICING_NAME),
       K("OCTAVE", 1, 6, 3, F_NUM), KL("TYPE", CT_N - 1, 0, CTYPE_NAME))},
-    {"TONNETZ", TX("CHORDS THAT MOVE BY ONE NOTE AT A TIME (P, L, R: RIEMANN'S MOVES), EVERY BARS, FROM THE KEY'S OWN"), 4,
-     KP(KL("MOVES", 4, 0, MOVES_NAME), K("EVERY", 1, 8, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM))},
+    {"TONNETZ", TX("CHORDS THAT MOVE BY ONE NOTE AT A TIME (P, L, R: RIEMANN'S MOVES), EVERY BARS, FROM THE KEY'S OWN. HOME: "
+                "BACK TO IT EVERY N MOVES; VOICING; IN KEY: ONLY MOVES TO THE KEY'S CHORDS; STAY: THE CHANCE A MOVE WAITS"), 8,
+     KP(KL("MOVES", 4, 0, MOVES_NAME), K("EVERY", 1, 8, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM),
+        K("HOME", 0, 16, 0, F_NEVER0), KL("VOICING", 2, 0, VOICING_NAME), K("IN KEY", 0, 1, 0, F_OFFON), K("STAY", 0, 100, 0, F_PCT))},
     {"MARKOV", TX("LEARNS FROM THE NOTES YOU WROTE WHAT COMES AFTER WHAT. COLD: THE LIKELIEST, HOT: ANY OF THEM. LOCK: THE SAME "
                "CHOICES FOR 1-16 PASSES; RESET: FROM THE FIRST NOTE AGAIN EVERY N PASSES; RANGE: FOLDED INTO SO MANY OCTAVES ROUND C4"), 5,
      KP(K("ORDER", 1, 2, 1, F_NUM), KR("HEAT", 0, 100, 40, F_PCT, ROLE_WILD), K("LOCK", 0, 16, 0, F_OFF0), K("RESET", 0, 64, 0, F_NEVER0),
@@ -602,21 +610,29 @@ const mod_info_t PI_INFO[P_NTYPES] = {
                "MANY STEPS LATER; RANGE: FOLDED INTO SO MANY OCTAVES ROUND C4"), 7,
      KP(KL("LENGTH", 2, 0, LENGTH_NAME), K("HOLD", 1, 8, 2, F_NUM), K("SEMITONES", -24, 24, 0, F_SIGNED), K("IN KEY", 0, 1, 0, F_OFFON),
         K("REVERSE", 0, 1, 0, F_OFFON), K("OFFSET", 0, 15, 0, F_NUM), K("RANGE", 0, 3, 0, F_ALL0))},
-    {"ENDLESS", TX("PER NORGARD'S INFINITY SERIES: A MELODY THAT NEVER QUITE REPEATS, FOLDED INSIDE RANGE"), 4,
-     KP(K("SEED", 0, 127, 0, F_NUM), K("INTERVAL", 1, 7, 1, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("RANGE", 3, 24, 12, F_NUM))},
-    {"GROW", TX("A MELODY GROWN BY RULES (AN L-SYSTEM), GENERATION BY GENERATION, IN THE KEY (GLO)"), 4,
-     KP(KL("RULES", 3, 0, GROW_NAME), K("GROWTH", 1, 7, 4, F_NUM), K("INTERVAL", 1, 4, 2, F_NUM), K("BASE", 0, 127, 60, F_NOTE))},
+    {"ENDLESS", TX("PER NORGARD'S INFINITY SERIES: A MELODY THAT NEVER QUITE REPEATS, FOLDED INSIDE RANGE. IN KEY: IN ITS "
+                "NOTES; STRIDE: EVERY NTH NOTE OF IT (4: IT AGAIN); LOOP: FROM THE START EVERY N STEPS; MIRROR: UPSIDE DOWN"), 8,
+     KP(K("SEED", 0, 127, 0, F_NUM), K("INTERVAL", 1, 7, 1, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("RANGE", 3, 24, 12, F_NUM),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("STRIDE", 1, 8, 1, F_NUM), K("LOOP", 0, 64, 0, F_NEVER0), K("MIRROR", 0, 1, 0, F_OFFON))},
+    {"GROW", TX("A MELODY GROWN BY RULES (AN L-SYSTEM), GENERATION BY GENERATION, IN THE KEY (GLO). REGROW: A GENERATION "
+             "MORE EVERY N PASSES, TO GROWTH, THEN AGAIN; START: SO MANY NOTES IN; READ; MIRROR: UPSIDE DOWN"), 8,
+     KP(KL("RULES", 3, 0, GROW_NAME), K("GROWTH", 1, 7, 4, F_NUM), K("INTERVAL", 1, 4, 2, F_NUM), K("BASE", 0, 127, 60, F_NOTE),
+        K("REGROW", 0, 16, 0, F_NEVER0), K("START", 0, 63, 0, F_NUM), KL("READ", 2, 0, GREAD_NAME), K("MIRROR", 0, 1, 0, F_OFFON))},
     {"CHAOS", TX("THE LORENZ ATTRACTOR, SPEED A STEP: ONE OF ITS AXES, BETWEEN LOW AND HIGH. SHAPE: ITS RHO"), 5,
      KP(K("SPEED", 1, 100, 20, F_PCT), KL("AXIS", 2, 0, AXIS_NAME), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE),
       K("SHAPE", 20, 40, 28, F_NUM))},
     {"BYTES", TX("BYTEBEAT: A FORMULA OF TIME, ITS BYTE AS A NOTE BETWEEN LOW AND HIGH"), 5,
      KP(KL("FORMULA", 7, 0, BYTES_NAME), K("A", 1, 16, 3, F_NUM), K("B", 1, 16, 5, F_NUM), K("LOW", 0, 127, 48, F_NOTE),
       K("HIGH", 0, 127, 72, F_NOTE))},
-    {"EVOLVE", TX("A LINE THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET, BETWEEN LOW AND HIGH"), 4,
-     KP(KL("TARGET", 4, 4, TARGET_P), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE))},
+    {"EVOLVE", TX("A LINE THAT EVOLVES, PASS BY PASS, TOWARD ITS TARGET, BETWEEN LOW AND HIGH. RATE: MORE CHANGES TRIED; IN "
+               "KEY: ITS NOTES; RESTART: A FRESH LINE EVERY N PASSES; FREEZE: STILL ONCE NOTHING BETTER COMES"), 8,
+     KP(KL("TARGET", 4, 4, TARGET_P), KR("KEEP", 0, 100, 70, F_PCT, ROLE_LOCK), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE),
+        K("RATE", 1, 8, 1, F_NUM), K("IN KEY", 0, 1, 0, F_OFFON), K("RESTART", 0, 64, 0, F_NEVER0), K("FREEZE", 0, 1, 0, F_OFFON))},
     {"LISTEN", TX("THE CHORD FROM WHAT YOU PLAY: THE KEYS ON ITS TRACK, MIDI ON ITS CHANNEL, OR THE OTHER TRACKS. IT STAYS TILL "
-               "A NEW ONE, AND EVERY TRACK THAT FOLLOWS THE CHORD FOLLOWS IT; ITS HITS PLAY ITS TONES"), 4,
-     KP(KL("SOURCE", 10, 0, LISSRC_NAME), K("CHANNEL", 1, 16, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM))},
+               "A NEW ONE, AND EVERY TRACK THAT FOLLOWS THE CHORD FOLLOWS IT; ITS HITS PLAY ITS TONES. VOICING; FORGET: THE KEY'S "
+               "CHORD AGAIN AFTER N BARS OF NOTHING; CHANGE: A NEW ONE AT ONCE, ON THE BEAT OR BAR; BASS: THE ROOT, OR YOUR LOWEST"), 8,
+     KP(KL("SOURCE", 10, 0, LISSRC_NAME), K("CHANNEL", 1, 16, 1, F_NUM), KL("TONES", 5, 4, TONES_NAME), K("OCTAVE", 1, 6, 3, F_NUM),
+        KL("VOICING", 2, 0, VOICING_NAME), K("FORGET", 0, 16, 0, F_NEVER0), KL("CHANGE", 2, 0, LCHANGE_NAME), KL("BASS", 1, 0, LBASS_NAME))},
     {"VOICE", TX("ONE VOICE OF THE CHORD NOW, MOVING TO THE NEAREST NOTE OF EACH NEW ONE: ON THREE TRACKS (LOWEST, SECOND, "
               "THIRD), A CHOIR. PASSING: A NOTE EITHER SIDE, OFF THE BEAT. OCTAVE; RANGE: WITHIN SO MANY OCTAVES ROUND C4; "
               "CHANGE: WITH EACH CHORD, OR AT THE BAR; DOUBLE: AN OCTAVE ABOVE WITH IT"), 6,
@@ -645,15 +661,19 @@ const mod_info_t PI_INFO[P_NTYPES] = {
      KP(KL("PHRASE", 2, 1, LENGTH_NAME), KR("REACH", 2, 12, 7, F_NUM, ROLE_WILD), KL("ENDING", 2, 1, ENDING_NAME), KL("HOME", 1, 0, HOME_NAME),
       K("OCTAVE", 1, 6, 3, F_NUM))},
     {"GRAVITY", TX("NOTES THROWN UP FROM FLOOR, FALLING BACK AND BOUNCING, EACH BOUNCE LOWER AND QUICKER; SETTLED, THROWN "
-                "AGAIN. HEIGHT: KEY NOTES. TIME: THE FIRST ARC, IN STEPS"), 4,
-     KP(K("FLOOR", 0, 127, 48, F_NOTE), K("HEIGHT", 1, 14, 7, F_NUM), KR("BOUNCY", 30, 95, 65, F_PCT, ROLE_WILD), K("TIME", 2, 32, 8, F_NUM))},
+                "AGAIN. HEIGHT: KEY NOTES. TIME: THE FIRST ARC, IN STEPS. VARY: EACH THROW HIGHER OR LOWER; INVERT: UPSIDE "
+                "DOWN, FLOOR THE CEILING; REST: STEPS SETTLED; NOTES: THE KEY'S OR THE CHORD'S"), 8,
+     KP(K("FLOOR", 0, 127, 48, F_NOTE), K("HEIGHT", 1, 14, 7, F_NUM), KR("BOUNCY", 30, 95, 65, F_PCT, ROLE_WILD), K("TIME", 2, 32, 8, F_NUM),
+        K("VARY", 0, 100, 0, F_PCT), K("INVERT", 0, 1, 0, F_OFFON), K("REST", 0, 16, 0, F_NUM), KL("NOTES", 1, 0, MNOTES_NAME))},
     {"TWELVE", TX("A TWELVE-TONE ROW: ALL TWELVE NOTES ONCE EACH, THEN AGAIN: FORWARDS, BACKWARDS, UPSIDE DOWN. MOVE: SEMITONES "
                "ON EACH TIME ROUND. ITS TRACK'S KEY GOES FREE"), 5,
      KP(KL("FORMS", 3, 0, FORMS_NAME), K("MOVE", 0, 11, 0, F_NUM), K("BASE", 0, 127, 60, F_NOTE), K("SPREAD", 1, 3, 1, F_NUM),
       KL("NEW ROW", 3, 0, NEWROW_NAME))},
     {"MODULATOR", TX("NOTES FROM A MODULATOR: WHERE IT IS AT EACH HIT, BETWEEN LOW AND HIGH, ON THE KEY'S NOTES (OR THE CHORD'S, "
-                  "OR ALL 12). STOPPED, IT SHOWS ITS LAST PASS"), 4,
-     KP(K("MODULATOR", 0, 7, 0, F_MODSRC), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE), KL("NOTES", 2, 0, MNOTES_NAME))},
+                  "OR ALL 12). STOPPED, IT SHOWS ITS LAST PASS. HOLD: A NEW NOTE EVERY N HITS; SMOOTH: AT MOST SO MANY NOTES "
+                  "FROM THE LAST; INVERT: HIGH WHEN IT'S LOW; JITTER"), 8,
+     KP(K("MODULATOR", 0, 7, 0, F_MODSRC), K("LOW", 0, 127, 48, F_NOTE), K("HIGH", 0, 127, 72, F_NOTE), KL("NOTES", 2, 0, MNOTES_NAME),
+        K("HOLD", 1, 16, 1, F_NUM), K("SMOOTH", 0, 12, 0, F_OFF0), K("INVERT", 0, 1, 0, F_OFFON), K("JITTER", 0, 100, 0, F_PCT))},
     {"OVERTONE", TX("A ROOT'S HARMONIC SERIES, PARTIALS FROM TO TO, EACH ITS NEAREST NOTE. THE 7TH, 11TH, 13TH ARE IN NO KEY: "
                  "ITS TRACK'S KEY GOES FREE. WALK: A NEIGHBOUR EACH TIME"), 5,
      KP(KL("ORDER", 4, 4, ORDER_NAME), K("FROM", 1, 16, 2, F_NUM), K("TO", 1, 16, 12, F_NUM), KL("ROOT", 13, 0, OROOT_NAME),
@@ -1155,6 +1175,23 @@ static uint16_t chord_bits(const chord_t *ch, int seventh)
 
 static const uint8_t MOVES[5][3] = {{0, 1, 2}, {1, 2, 2}, {0, 2, 2}, {2, 1, 0}, {0, 0, 0}};
 static const uint8_t MLEN[5] = {3, 2, 2, 3, 1};
+static int tonnetz_in_key(const slot_t *s)             /* the triad it has reached: all in the key */
+{
+    uint32_t r = s->bits[0] % 12u, k = pcs_of(key_now, mood_now);
+    return (k >> r & 1u) && (k >> (r + ((s->bits[1] & 1u) ? 3u : 4u)) % 12u & 1u) && (k >> (r + 7u) % 12u & 1u);
+}
+static void tonnetz_step(const ctx_t *c, slot_t *s, uint32_t done, uint32_t mv, int dice)   /* a move; HOME, STAY (dice:
+                                                         * not while looking ahead), IN KEY */
+{
+    uint32_t home = (uint32_t)KN(c, s, KIND_PI, 4), stay = (uint32_t)KN(c, s, KIND_PI, 7), k;
+    uint8_t b0 = s->bits[0], b1 = s->bits[1];
+    if (home && (done + 1u) % home == 0u) { s->bits[0] = key_now; s->bits[1] = (uint8_t)key_is_minor(); return; }
+    if (dice && stay && chance(stay)) return;
+    tonnetz_move(s, mv);
+    if (!KN(c, s, KIND_PI, 6)) return;
+    for (k = 1; k < 3u && !tonnetz_in_key(s); k++) { s->bits[0] = b0; s->bits[1] = b1; tonnetz_move(s, (mv + k) % 3u); }
+    if (!tonnetz_in_key(s)) { s->bits[0] = b0; s->bits[1] = b1; }   /* (none: it waits) */
+}
 static uint16_t led_mask;                               /* (the chord the voices were led to) */
 static uint8_t led_root = 0xFFu;
 void chords_tick(uint32_t tick)
@@ -1165,6 +1202,7 @@ void chords_tick(uint32_t tick)
     ctx_t c;
     c.preview = 0;
     if (tick % 4u == 0u) listen_tracks(tick);           /* LISTEN: the tracks, each beat; its chord beats the others */
+    listen_tick(tick);
     lis = chord_listen(&lm, &lr);
     for (t = 0; t < NSEQ; t++)
         for (i = 0; i < NPI; i++) {
@@ -1177,7 +1215,7 @@ void chords_tick(uint32_t tick)
                 if (m < done || done > m + 64u || tick == 0u) {   /* from the top: the key's own chord */
                     s->bits[0] = key_now; s->bits[1] = (uint8_t)key_is_minor(); done = 0;
                 }
-                for (; done < m; done++) tonnetz_move(s, mv == 4u ? rnd() % 3u : MOVES[mv][done % MLEN[mv]]);
+                for (; done < m; done++) tonnetz_step(&c, s, done, mv == 4u ? rnd() % 3u : MOVES[mv][done % MLEN[mv]], 1);
                 put16b(s, done);
                 tonnetz_at(&c, s, &ch);
             } else if (s->type == P_CHORDS) {
@@ -1228,7 +1266,7 @@ uint32_t chord_root_at(uint32_t tick)                   /* the chord's root at a
             if (s->type == P_TONNETZ && w) {            /* where its moves will have taken it (RANDOM: as P) */
                 slot_t cp = *s;
                 uint32_t mv = (uint32_t)KN(&c, s, KIND_PI, 0) % 5u, m = tick / (16u * (uint32_t)KN(&c, s, KIND_PI, 1)), done = reg16b(s), k;
-                for (k = 0; done < m && k < 8u; done++, k++) tonnetz_move(&cp, mv == 4u ? 0u : MOVES[mv][done % MLEN[mv]]);
+                for (k = 0; done < m && k < 8u; done++, k++) tonnetz_step(&c, &cp, done, mv == 4u ? 0u : MOVES[mv][done % MLEN[mv]], 0);
                 return cp.bits[0] % 12u;
             }
         }
@@ -1458,27 +1496,41 @@ uint32_t pi_run(ctx_t *c, slot_t *s)
         if (!c->preview) s->bits[2] = (uint8_t)(p + 1u);
         return p;
     }
-    case P_DRUNK: {                                     /* where it stands: bits[0] */
+    case P_DRUNK: {                                     /* where it stands: bits[0]. IN KEY; HOME; LEAPS; EDGES */
         uint32_t lo = span_lo(KN(c, s, KIND_PI, 2), KN(c, s, KIND_PI, 3)), hi = span_hi(KN(c, s, KIND_PI, 2), KN(c, s, KIND_PI, 3));
-        int32_t p = s->bits[0];
-        if (p < (int32_t)lo || p > (int32_t)hi) p = (int32_t)(lo + hi) / 2;
+        uint32_t ik = (uint32_t)KN(c, s, KIND_PI, 4), home = (uint32_t)KN(c, s, KIND_PI, 5), leap = (uint32_t)KN(c, s, KIND_PI, 6);
+        int32_t p = s->bits[0], mid = (int32_t)(lo + hi) / 2;
+        if (p < (int32_t)lo || p > (int32_t)hi) p = mid;
         if (!c->preview && chance((uint32_t)KN(c, s, KIND_PI, 1))) {
-            int32_t by = 1 + (int32_t)(rnd() % (uint32_t)KN(c, s, KIND_PI, 0));
-            p += rnd() & 1u ? by : -by;
+            int32_t by = 1 + (int32_t)(rnd() % (uint32_t)KN(c, s, KIND_PI, 0)), up = (int32_t)(rnd() & 1u);
+            if (home && chance(home)) up = p < mid;     /* HOME: toward the middle */
+            if (leap && chance(leap)) by = ik ? 7 : 12; /* LEAPS: an octave */
+            if (!up) by = -by;
+            p = ik ? (int32_t)degree_move((uint32_t)p, by) : p + by;
+            if (KN(c, s, KIND_PI, 7)) {                 /* EDGES WRAP: round to the other end */
+                if (p > (int32_t)hi) p = (int32_t)lo + (p - (int32_t)hi - 1) % (int32_t)(hi - lo + 1u);
+                if (p < (int32_t)lo) p = (int32_t)hi - ((int32_t)lo - p - 1) % (int32_t)(hi - lo + 1u);
+            }
             if (p > (int32_t)hi) p = 2 * (int32_t)hi - p;   /* off an edge: back the other way */
             if (p < (int32_t)lo) p = 2 * (int32_t)lo - p;
-            if (p < (int32_t)lo || p > (int32_t)hi) p = (int32_t)(lo + hi) / 2;
+            if (p < (int32_t)lo || p > (int32_t)hi) p = mid;
             s->bits[0] = (uint8_t)p;
+        }
+        if (ik) {                                       /* (IN KEY: the key's note, inside LOW and HIGH) */
+            uint32_t q = quantize_mask((uint32_t)p, key_now, key_mask());
+            if (q > hi) q = degree_move(q, -1); else if (q < lo) q = degree_move(q, 1);
+            return q;
         }
         return (uint32_t)p;
     }
     case P_CHORDS: { chord_t ch; chords_at2(c, s, c->preview ? c->st : eng_tick, (int32_t)c->st, &ch); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
-    case P_TONNETZ: { chord_t ch; tonnetz_at(c, s, &ch); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
+    case P_TONNETZ: { chord_t ch; tonnetz_at(c, s, &ch); voice_chord(&ch, (uint32_t)KN(c, s, KIND_PI, 5)); return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2)); }
     case P_LISTEN: {
         chord_t ch;
         int32_t q[4];
         listen_rtfs(s, 12 * (KN(c, s, KIND_PI, 3) + 1), q);
         ch.r = q[0]; ch.t = q[1]; ch.f = q[2]; ch.s = q[3];
+        voice_chord(&ch, (uint32_t)KN(c, s, KIND_PI, 4));   /* VOICING */
         return chord_pitch(c, s, &ch, (uint32_t)KN(c, s, KIND_PI, 2));
     }
     case P_FOLLOW: return heard_more(c, s, 0, KN(c, s, KIND_PI, 1), 2u);

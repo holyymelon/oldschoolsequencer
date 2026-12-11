@@ -184,11 +184,16 @@ static int32_t fit_line(const ctx_t *c, const uint8_t *nt, uint32_t target)
 }
 
 /* ---- GROW: an L-system, its symbols moves in the key ---- */
+static uint32_t grow_gens(const ctx_t *c, const slot_t *s)   /* GROWTH, or (REGROW) a generation more every N passes */
+{
+    uint32_t g = (uint32_t)KN(c, s, KIND_PI, 1), rg = (uint32_t)KN(c, s, KIND_PI, 4);
+    return rg ? 1u + (c->pass / rg) % g : g;
+}
 static void grow_make(ctx_t *c, slot_t *s)
 {
     static const char *const RULE[4][4] = {{"AB", "A", "C", "D"}, {"AB", "BA", "C", "D"}, {"ABA", "BBB", "C", "D"}, {"AC", "A", "DB", "C"}};
     static uint8_t a[MAXSTEP], b[MAXSTEP];
-    uint32_t rs = (uint32_t)KN(c, s, KIND_PI, 0) % 4u, gens = (uint32_t)KN(c, s, KIND_PI, 1), iv = (uint32_t)KN(c, s, KIND_PI, 2);
+    uint32_t rs = (uint32_t)KN(c, s, KIND_PI, 0) % 4u, gens = grow_gens(c, s), iv = (uint32_t)KN(c, s, KIND_PI, 2), mir = KN(c, s, KIND_PI, 7) != 0;
     uint32_t base = (uint32_t)KN(c, s, KIND_PI, 3), n = 1, g, i, k;
     int32_t deg = 0;
     a[0] = 0;
@@ -205,10 +210,11 @@ static void grow_make(ctx_t *c, slot_t *s)
         deg += a[i] == 0u ? (int32_t)iv : a[i] == 1u ? -1 : a[i] == 3u ? -(int32_t)iv : 0;
         if (deg > 14) deg = 28 - deg;
         if (deg < -14) deg = -28 - deg;
-        s->notes[i] = (uint8_t)degree_move(base, deg);
+        s->notes[i] = (uint8_t)degree_move(base, mir ? -deg : deg);   /* (MIRROR: upside down) */
     }
     s->bits[0] = (uint8_t)n;
     s->bits[1] = (uint8_t)rs; s->bits[2] = (uint8_t)gens; s->bits[3] = (uint8_t)iv; s->bits[4] = (uint8_t)base; s->bits[5] = key_now;
+    s->bits[6] = (uint8_t)mir;
 }
 
 /* ---- CHAOS: the Lorenz attractor, its x, y, z in notes[0..11] ---- */
@@ -358,21 +364,27 @@ uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of thes
         p = fold_range(clamp_note((int32_t)(p <= 127u ? p : shadow_last) + KN(c, s, KIND_PI, 2)), (uint32_t)KN(c, s, KIND_PI, 6));
         return KN(c, s, KIND_PI, 3) ? quantize_mask(p, key_now, key_mask()) : p;
     }
-    case P_ENDLESS: {                                   /* s(2n) = -s(n), s(2n + 1) = s(n) + 1 */
-        uint32_t n = (uint32_t)KN(c, s, KIND_PI, 0) * 16u + c->h, k;
+    case P_ENDLESS: {                                   /* s(2n) = -s(n), s(2n + 1) = s(n) + 1. IN KEY; STRIDE; LOOP; MIRROR */
+        uint32_t lp = (uint32_t)KN(c, s, KIND_PI, 6), n = (uint32_t)KN(c, s, KIND_PI, 0) * 16u + (lp ? c->h % lp : c->h) * (uint32_t)KN(c, s, KIND_PI, 5), k;
         int32_t v = 0, range = KN(c, s, KIND_PI, 3), span;
         for (k = 32u; k-- > 0u;) if ((n >> k) || v) v = (n >> k) & 1u ? v + 1 : -v;
         v *= KN(c, s, KIND_PI, 1);
+        if (KN(c, s, KIND_PI, 7)) v = -v;
         span = 4 * range;                               /* folded inside +-RANGE */
         v = ((v + range) % span + span) % span;
         v = v > 2 * range ? span - v : v;
+        if (KN(c, s, KIND_PI, 4)) return degree_move(quantize_mask((uint32_t)KN(c, s, KIND_PI, 2), key_now, key_mask()), v - range);
         return clamp_note(KN(c, s, KIND_PI, 2) + v - range);
     }
-    case P_GROW:
-        if (s->bits[1] != (uint8_t)KN(c, s, KIND_PI, 0) || s->bits[2] != (uint8_t)KN(c, s, KIND_PI, 1) || s->bits[3] != (uint8_t)KN(c, s, KIND_PI, 2)
-            || s->bits[4] != (uint8_t)KN(c, s, KIND_PI, 3) || s->bits[5] != key_now || !s->bits[0])
+    case P_GROW: {                                      /* REGROW; START; READ; MIRROR */
+        uint32_t n, h = c->h, rd = (uint32_t)KN(c, s, KIND_PI, 6), i;
+        if (s->bits[1] != (uint8_t)KN(c, s, KIND_PI, 0) || s->bits[2] != (uint8_t)grow_gens(c, s) || s->bits[3] != (uint8_t)KN(c, s, KIND_PI, 2)
+            || s->bits[4] != (uint8_t)KN(c, s, KIND_PI, 3) || s->bits[5] != key_now || !s->bits[0] || s->bits[6] != (uint8_t)KN(c, s, KIND_PI, 7))
             grow_make(c, s);
-        return s->notes[c->h % (s->bits[0] ? s->bits[0] : 1u)];
+        n = s->bits[0] ? s->bits[0] : 1u;
+        i = rd == 1u ? n - 1u - h % n : rd == 2u && n > 1u ? (h % (2u * n - 2u) < n ? h % (2u * n - 2u) : 2u * n - 2u - h % (2u * n - 2u)) : h % n;
+        return s->notes[(i + (uint32_t)KN(c, s, KIND_PI, 5)) % n];
+    }
     case P_CHAOS: {
         xyz_t v;
         float dt = (float)KN(c, s, KIND_PI, 0) * 0.0005f, rho = (float)KN(c, s, KIND_PI, 4), lo, hi, x;
@@ -402,7 +414,8 @@ uint32_t pi_more(ctx_t *c, slot_t *s)                   /* REST: not one of thes
     case P_EVOLVE: {
         uint32_t lo = (uint32_t)KN(c, s, KIND_PI, 2), hi = (uint32_t)KN(c, s, KIND_PI, 3), p = s->notes[c->st % c->len];
         if (lo > hi) { uint32_t t2 = lo; lo = hi; hi = t2; }
-        return p < lo ? lo : p > hi ? hi : p;
+        p = p < lo ? lo : p > hi ? hi : p;
+        return KN(c, s, KIND_PI, 5) ? quantize_mask(p, key_now, key_mask()) : p;   /* IN KEY */
     }
     default: return pi_chord(c, s);
     }
@@ -511,18 +524,28 @@ void pass_more(ctx_t *c, uint32_t kind, slot_t *s)      /* a pass begins */
             s->notes[0] = (uint8_t)(fm > fs ? 0u : s->notes[0] + 1u);
         }
     }
-    if (kind == KIND_PI && s->type == P_EVOLVE && c->pass) {
+    if (kind == KIND_PI && s->type == P_EVOLVE && c->pass) {   /* RATE; RESTART; FREEZE (bits[0]: passes with nothing better) */
         uint8_t m[MAXSTEP];
         uint32_t k, lo = (uint32_t)KN(c, s, KIND_PI, 2), hi = (uint32_t)KN(c, s, KIND_PI, 3), target = (uint32_t)KN(c, s, KIND_PI, 0);
-        uint32_t changes = 1u + (100u - (uint32_t)KN(c, s, KIND_PI, 1)) * c->len / 400u;
+        uint32_t changes = (1u + (100u - (uint32_t)KN(c, s, KIND_PI, 1)) * c->len / 400u) * (uint32_t)KN(c, s, KIND_PI, 4);
+        uint32_t rs = (uint32_t)KN(c, s, KIND_PI, 6);
+        int32_t fm, fs;
         if (lo > hi) { k = lo; lo = hi; hi = k; }
-        for (i = 0; i < c->len; i++) m[i] = s->notes[i] < lo ? (uint8_t)lo : s->notes[i] > hi ? (uint8_t)hi : s->notes[i];
-        for (k = 0; k < changes; k++) {
-            uint32_t j = rnd() % c->len;
-            int32_t q = (int32_t)m[j] + (int32_t)(rnd() % 7u) - 3;
-            m[j] = (uint8_t)(q < (int32_t)lo ? lo : q > (int32_t)hi ? hi : (uint32_t)q);
+        if (c->pass == 1u || s->bits[0] > 200u) s->bits[0] = 0;
+        if (rs && c->pass % rs == 0u) {                 /* RESTART: a fresh line */
+            for (i = 0; i < c->len; i++) s->notes[i] = (uint8_t)(lo + rnd() % (hi - lo + 1u));
+            s->bits[0] = 0;
+        } else if (!(KN(c, s, KIND_PI, 7) && s->bits[0] >= 8u)) {
+            for (i = 0; i < c->len; i++) m[i] = s->notes[i] < lo ? (uint8_t)lo : s->notes[i] > hi ? (uint8_t)hi : s->notes[i];
+            for (k = 0; k < changes; k++) {
+                uint32_t j = rnd() % c->len;
+                int32_t q = (int32_t)m[j] + (int32_t)(rnd() % 7u) - 3;
+                m[j] = (uint8_t)(q < (int32_t)lo ? lo : q > (int32_t)hi ? hi : (uint32_t)q);
+            }
+            fm = fit_line(c, m, target); fs = fit_line(c, s->notes, target);
+            if (fm >= fs) for (i = 0; i < c->len; i++) s->notes[i] = m[i];
+            s->bits[0] = (uint8_t)(fm > fs ? 0u : s->bits[0] + 1u);
         }
-        if (fit_line(c, m, target) >= fit_line(c, s->notes, target)) for (i = 0; i < c->len; i++) s->notes[i] = m[i];
     }
 }
 

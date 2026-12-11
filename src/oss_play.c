@@ -351,16 +351,32 @@ static uint32_t twelve(ctx_t *c, slot_t *s)
     return clamp_note((int32_t)(base + (pc + 12u - base % 12u) % 12u + 12u * (s->notes[12u + i] % spread)));
 }
 
-static uint32_t gravity(ctx_t *c, slot_t *s)            /* thrown up from FLOOR: arcs TIME, TIME x BOUNCY... steps long */
+static uint32_t chord_move(uint32_t p, int32_t k)      /* k of the chord's notes up (or down) from p's (the key's, if none) */
+{
+    uint32_t m = chord_mask & 0xFFFu;
+    int32_t q = (int32_t)p;
+    if (!m) return degree_move(p, k);
+    while (q > 0 && !(m >> (q % 12) & 1u)) q--;
+    for (; k > 0 && q < 127; ) { q++; if (m >> (q % 12) & 1u) k--; }
+    for (; k < 0 && q > 0; ) { q--; if (m >> (q % 12) & 1u) k++; }
+    return clamp_note(q);
+}
+static uint32_t gravity(ctx_t *c, slot_t *s)            /* thrown up from FLOOR: arcs TIME, TIME x BOUNCY... steps long. VARY;
+                                                         * INVERT; REST: settled longer; NOTES: THE CHORD */
 {
     float e = (float)KN(c, s, KIND_PI, 2) * 0.01f, T = (float)KN(c, s, KIND_PI, 3), H = (float)KN(c, s, KIND_PI, 1), tot = 0.0f, t, u, g = T;
-    uint32_t k;
+    uint32_t k, w = where(c), cyc, vary = (uint32_t)KN(c, s, KIND_PI, 4);
+    int32_t d;
     while (g >= 1.0f && tot < 1000.0f) { tot += g; g *= e; }
-    t = (float)(where(c) % (uint32_t)(tot + 1.0f));
+    cyc = (uint32_t)(tot + 1.0f) + (uint32_t)KN(c, s, KIND_PI, 6);
+    t = (float)(w % cyc);
+    if (vary) H *= 1.0f + (float)vary * 0.005f * ((float)(mix32(w / cyc * 2654435761u + 7u) & 1023u) * (2.0f / 1023.0f) - 1.0f);
     for (k = 0; k < 40u && T >= 1.0f && t >= T; k++) { t -= T; T *= e; H *= e * e; }   /* which arc, how far in */
     if (T < 1.0f) return clamp_note(KN(c, s, KIND_PI, 0));
     u = t / T;
-    return degree_move((uint32_t)KN(c, s, KIND_PI, 0), (int32_t)(4.0f * H * u * (1.0f - u) + 0.5f));
+    d = (int32_t)(4.0f * H * u * (1.0f - u) + 0.5f);
+    if (KN(c, s, KIND_PI, 5)) d = -d;                   /* INVERT: FLOOR the ceiling */
+    return KN(c, s, KIND_PI, 7) ? chord_move((uint32_t)KN(c, s, KIND_PI, 0), d) : degree_move((uint32_t)KN(c, s, KIND_PI, 0), d);
 }
 
 static uint32_t modulated(ctx_t *c, slot_t *s)         /* the notes from LOW to HIGH that NOTES allows, one picked by where
@@ -368,14 +384,25 @@ static uint32_t modulated(ctx_t *c, slot_t *s)         /* the notes from LOW to 
 {
     int32_t a = KN(c, s, KIND_PI, 1), b = KN(c, s, KIND_PI, 2);
     uint32_t lo = (uint32_t)(a < b ? a : b), hi = (uint32_t)(a < b ? b : a), which = (uint32_t)KN(c, s, KIND_PI, 3) % 3u, pcs, n = 0, p, k;
+    uint32_t hold = (uint32_t)KN(c, s, KIND_PI, 4), sm = (uint32_t)KN(c, s, KIND_PI, 5), jit = (uint32_t)KN(c, s, KIND_PI, 7);
+    float x;
     if (c->preview) return s->notes[c->st] <= 127u ? s->notes[c->st] : lo;
+    if (hold > 1u && c->h % hold && s->bits[0]) { s->notes[c->st] = (uint8_t)(s->bits[0] - 1u); return s->bits[0] - 1u; }   /* HOLD */
     pcs = which == 2u ? 0xFFFu : which == 1u && chord_mask ? chord_mask : pcs_of(key_now, mood_now);
     for (p = lo; p <= hi; p++) n += pcs >> (p % 12u) & 1u;
     if (!n) return lo;
-    k = (uint32_t)(mod_unit((uint32_t)KN(c, s, KIND_PI, 0)) * (float)n);
+    x = mod_unit((uint32_t)KN(c, s, KIND_PI, 0));
+    if (jit) { x += ((float)(rnd() % 1001u) * 0.001f - 0.5f) * (float)jit * 0.01f; x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }   /* JITTER */
+    if (KN(c, s, KIND_PI, 6)) x = 1.0f - x;             /* INVERT */
+    k = (uint32_t)(x * (float)n);
     if (k >= n) k = n - 1u;
+    if (sm && s->bits[1] && s->bits[1] <= n) {          /* SMOOTH: at most so many notes from the last */
+        uint32_t kl = s->bits[1] - 1u;
+        if (k > kl + sm) k = kl + sm; else if (k + sm < kl) k = kl - sm;
+    }
+    s->bits[1] = (uint8_t)(k + 1u);
     for (p = lo; p <= hi; p++) if (pcs >> (p % 12u) & 1u) { if (!k) break; k--; }
-    s->notes[c->st] = (uint8_t)p;
+    s->notes[c->st] = (uint8_t)p; s->bits[0] = (uint8_t)(p + 1u);
     return p;
 }
 

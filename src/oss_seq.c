@@ -252,6 +252,7 @@ static uint32_t rng_state = 0x9E3779B9u;               /* the audio interrupt's 
 uint32_t rnd(void) { rng_state ^= rng_state << 13; rng_state ^= rng_state >> 17; rng_state ^= rng_state << 5; return rng_state; }
 #ifdef OSS_TEST
 void rnd_seed(uint32_t v) { rng_state = v ? v : 1u; }    /* (tests: the same dice whatever ran before) */
+void urnd_seed(uint32_t v) { ui_rng = v ? v : 1u; }     /* (and the UI's) */
 #endif
 
 int bit(const slot_t *s, uint32_t i) { return (s->bits[(i >> 3) % (MAXSTEP / 8u)] >> (i & 7u)) & 1u; }
