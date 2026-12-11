@@ -125,6 +125,12 @@ static const char *const OUTSIDE_NAME[2] = {"PULL", "DROP"};
 static const char *const AXFROM_NAME[3] = {"FIXED", "FIRST", "THE KEY"};
 static const char *const MWHICH_NAME[3] = {"ALL", "LAST HALF", "ALTERNATE"};
 static const char *const ONTIME_NAME[3] = {"OFF", "ACCENTS", "THE BEATS"};
+static const char *const GON_NAME[4] = {"ALL", "ACCENTS", "BEATS", "OFFBEATS"};   /* (GRACE: which notes) */
+static const char *const SKEEP_NAME[3] = {"NONE", "THE ONE", "THE BEATS"};
+static const char *const CWHERE_NAME[3] = {"ALL", "JUST BEFORE", "JUST AFTER"};
+static const char *const KWHEN_NAME[3] = {"NOTE", "BEAT", "BAR"};
+static const char *const PHSHAPE_NAME[3] = {"AND BACK", "ONE WAY", "WANDER"};
+static const char *const FLIP_NAME[4] = {"NONE", "ACROSS", "UP-DOWN", "BOTH"};
 static const char *const CURVE_NAME[4] = {"EVEN", "FASTER", "SLOWER", "FADING"};
 static const char *const TIME_NAME[6] = {"1/4 STEP", "1/2 STEP", "1 STEP", "2 STEPS", "3 STEPS", "4 STEPS"};
 static const uint16_t TIME_TICKS[6] = {12, 24, 48, 96, 144, 192};
@@ -157,7 +163,7 @@ static const char *const SHUFFLE_NAME[4] = {"PAIRS", "BEATS", "HALVES", "RANDOM"
 #define SHUFFLE_HI 3
 #endif
 static const char *const CONNECT_NAME[4] = {"LINE", "FROM BELOW", "FROM ABOVE", "REPEAT"};
-static const char *const SHAPE_NAME[5] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS"};
+static const char *const SHAPE_NAME[8] = {"RISE", "FALL", "ARCH", "WAVE", "BEATS", "RANDOM", "OFFBEATS", "SWELL"};
 static const char *const ROOTKEY_NAME[13] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "THE KEY"};
 static const char *const SCALEKEY_NAME[NSCALE + 2u] = {   /* (SCALE's: the first 14, THE KEY, THE CHORD, then the new ones:
                                                          * a set keeps its numbers) */
@@ -224,7 +230,7 @@ static const char *const TARGET_P[5] = {"THE NOTES", "RISING", "FALLING", "ARCH"
 static const char *const LENGTH_NAME[3] = {"1 BAR", "2 BARS", "4 BARS"};
 static const char *const GROW_NAME[4] = {"FIBONACCI", "MORSE", "CANTOR", "BRANCHES"};
 static const char *const AXIS_NAME[3] = {"X", "Y", "Z"};
-static const char *const XY_NAME[4] = {"COLUMNS", "SNAKE", "DIAGONAL", "SPIRAL"};
+static const char *const XY_NAME[6] = {"COLUMNS", "SNAKE", "DIAGONAL", "SPIRAL", "KNIGHT", "WANDER"};
 static const char *const WITH_NAME[2] = {"WITH IT", "AGAINST"};
 static const char *const BACK_NAME[4] = {"1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t BACK_16[4] = {4, 8, 16, 32};
@@ -606,26 +612,40 @@ const mod_info_t FX_INFO[F_NTYPES] = {
               "UNEVEN LENGTHS; ON TIME: ACCENTS OR THE BEATS KEPT ON THE GRID; LAID BACK: THE WHOLE TRACK A LITTLE BEHIND", 6,
      KP(KR("TIME", 0, 100, 30, F_PCT, ROLE_WILD), K("VELOCITY", 0, 100, 30, F_PCT), K("DRIFT", 0, 100, 0, F_PCT), K("LENGTH", 0, 100, 0, F_PCT),
         KL("ON TIME", 2, 0, ONTIME_NAME), K("LAID BACK", 0, 100, 0, F_PCT))},
-    {"GRACE", "A QUICK NOTE JUST BEFORE THE NOTE: THE SAME ONE (FLAM, DRAG: TWO) OR ONE ABOVE OR BELOW", 2,
-     KP(KL("KIND", 3, 0, GRACE_NAME), KR("CHANCE", 0, 100, 50, F_PCT, ROLE_WILD))},
-    {"STRUM", "A CHORD'S NOTES ONE AFTER ANOTHER, SPEED 48THS OF A STEP APART", 2,
-     KP(K("SPEED", 1, 12, 3, F_NUM), KL("DIRECTION", 3, 0, STRUM_NAME))},
-    {"SHUFFLE", "THE STEPS TRADE PLACES: IN PAIRS, BY BEATS, BY HALVES, OR AT RANDOM (A NEW ORDER EVERY N PASSES)", 2,
-     KP(KL("MODE", SHUFFLE_HI, 0, SHUFFLE_NAME), K("EVERY", 1, 16, 4, F_NUM))},
-    {"CONNECT", "FILLS RESTS WITH NOTES LEADING TO THE NEXT ONE: A LINE, OR A STEP BELOW OR ABOVE IT", 2,
-     KP(KR("AMOUNT", 0, 100, 50, F_PCT, ROLE_DENSITY), KL("STYLE", 3, 0, CONNECT_NAME))},
-    {"DYNAMIC", "LOUDER AND SOFTER OVER THE PASS: RISING, FALLING, AN ARCH, A WAVE EACH BAR, OR THE BEATS", 2,
-     KP(KL("SHAPE", 4, 2, SHAPE_NAME), K("DEPTH", 0, 100, 50, F_PCT))},
+    {"GRACE", "A QUICK NOTE JUST BEFORE THE NOTE: THE SAME ONE (FLAM, DRAG: TWO) OR ONE ABOVE OR BELOW. ON: ALL, THE ACCENTS, "
+              "THE BEATS OR THE OFFBEATS; SPACING: HOW EARLY; IN KEY: ABOVE AND BELOW BY THE KEY'S NOTES; FROM LAST: FROM THE NOTE BEFORE", 6,
+     KP(KL("KIND", 3, 0, GRACE_NAME), KR("CHANCE", 0, 100, 50, F_PCT, ROLE_WILD), KL("ON", 3, 0, GON_NAME), K("SPACING", 1, 6, 1, F_NUM),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("FROM LAST", 0, 1, 0, F_OFFON))},
+    {"STRUM", "A CHORD'S NOTES ONE AFTER ANOTHER, SPEED 48THS OF A STEP APART. FADE: EACH LATER ONE SOFTER; CURVE: EVEN, FASTER "
+              "OR SLOWER AS IT GOES; RING: EACH HELD TO THE LAST ONE'S END; LOOSE: THE GAPS UNEVEN", 6,
+     KP(K("SPEED", 1, 12, 3, F_NUM), KL("DIRECTION", 3, 0, STRUM_NAME), K("FADE", 0, 100, 0, F_PCT), KL("CURVE", 2, 0, CURVE_NAME),
+        K("RING", 0, 1, 0, F_OFFON), K("LOOSE", 0, 100, 0, F_PCT))},
+    {"SHUFFLE", "THE STEPS TRADE PLACES: IN PAIRS, BY BEATS, BY HALVES, OR AT RANDOM (A NEW ORDER EVERY N PASSES). KEEP: THE ONE "
+                "OR THE BEATS IN PLACE; ALTERNATE: EVERY OTHER PASS STRAIGHT; LEAVE: SOME STEPS IN PLACE; FROM: ONLY FROM THAT STEP ON", 6,
+     KP(KL("MODE", SHUFFLE_HI, 0, SHUFFLE_NAME), K("EVERY", 1, 16, 4, F_NUM), KL("KEEP", 2, 0, SKEEP_NAME), K("ALTERNATE", 0, 1, 0, F_OFFON),
+        K("LEAVE", 0, 100, 0, F_PCT), K("FROM", 1, 16, 1, F_NUM))},
+    {"CONNECT", "FILLS RESTS WITH NOTES LEADING TO THE NEXT ONE: A LINE, OR A STEP BELOW OR ABOVE IT. WHERE: EVERY REST, OR ONLY "
+                "JUST BEFORE OR JUST AFTER A NOTE; IN KEY; LONGEST: ONLY RESTS SO LONG; LEGATO: SLIDING IN, HELD TO THE NEXT", 6,
+     KP(KR("AMOUNT", 0, 100, 50, F_PCT, ROLE_DENSITY), KL("STYLE", 3, 0, CONNECT_NAME), KL("WHERE", 2, 0, CWHERE_NAME),
+        K("IN KEY", 0, 1, 0, F_OFFON), K("LONGEST", 0, 15, 0, F_ALL0), K("LEGATO", 0, 1, 0, F_OFFON))},
+    {"DYNAMIC", "LOUDER AND SOFTER OVER THE PASS: RISING, FALLING, AN ARCH, A WAVE EACH BAR, THE BEATS, RANDOM, THE OFFBEATS, OR "
+                "A SWELL EACH BEAT. OVER: SO MANY PASSES; LENGTH: THE SOFT ONES SHORTER; ALTERNATE: EVERY OTHER TIME UPSIDE DOWN", 5,
+     KP(KL("SHAPE", 7, 2, SHAPE_NAME), K("DEPTH", 0, 100, 50, F_PCT), K("OVER", 1, 8, 1, F_NUM), K("LENGTH", 0, 1, 0, F_OFFON),
+        K("ALTERNATE", 0, 1, 0, F_OFFON))},
     {"MERGE", "ANOTHER TRACK'S NOTES PLAY HERE TOO, WITH THIS TRACK'S SOUND", 3,
      KP(KTRK, K("SEMITONES", -24, 24, 0, F_SIGNED), KR("CHANCE", 0, 100, 100, F_PCT, ROLE_DENSITY))},
     {"TIDES", "LOUDER WHEN ANOTHER TRACK HAS BEEN BUSY (OVER THE LAST 16THS), SOFTER WHEN IT HAS BEEN QUIET", 3,
      KP(KTRK, K("OVER", 4, 64, 16, F_NUM), K("DEPTH", 0, 100, 60, F_PCT))},
     {"GHOSTS", "QUIET NOTES IN THE RESTS: THE LAST NOTE AGAIN, SOFT AND SHORT", 3,
      KP(KR("CHANCE", 0, 100, 30, F_PCT, ROLE_DENSITY), K("VELOCITY", 5, 80, 30, F_NUM), K("OCTAVE", -2, 2, 0, F_SIGNED))},
-    {"KEYED", "FOLLOWS ANOTHER TRACK'S KEY: WRITTEN AROUND ROOT, MOVED TO WHERE ITS LAST NOTE IS", 2,
-     KP(KTRK, K("ROOT", 0, 11, 0, F_ROOT))},
-    {"PHASE", "THE TIMING DRIFTS SLOWLY LATER AND BACK, OVER DRIFT PASSES (STEVE REICH)", 2,
-     KP(K("DRIFT", 1, 64, 8, F_NUM), K("DEPTH", 0, 24, 12, F_STEP48))},
+    {"KEYED", "FOLLOWS ANOTHER TRACK'S KEY: WRITTEN AROUND ROOT, MOVED TO WHERE ITS LAST NOTE IS. WHEN: EACH NOTE, BEAT OR BAR; "
+              "IN KEY: THEN INTO THE KEY; MOVES: THE NEAREST WAY, UP OR DOWN; OCTAVES: ITS OCTAVE TOO", 6,
+     KP(KTRK, K("ROOT", 0, 11, 0, F_ROOT), KL("WHEN", 2, 0, KWHEN_NAME), K("IN KEY", 0, 1, 0, F_OFFON), KL("MOVES", 2, 0, ROUND_NAME),
+        K("OCTAVES", 0, 1, 0, F_OFFON))},
+    {"PHASE", "THE TIMING DRIFTS SLOWLY LATER AND BACK, OVER DRIFT PASSES (STEVE REICH). SHAPE: AND BACK, ONE WAY (THEN A JUMP "
+              "BACK) OR WANDER; OFFSET: SO MANY PASSES ON; ON TIME: THE ACCENTS OR BEATS KEPT ON THE GRID", 5,
+     KP(K("DRIFT", 1, 64, 8, F_NUM), K("DEPTH", 0, 48, 12, F_STEP48), KL("SHAPE", 2, 0, PHSHAPE_NAME), K("OFFSET", 0, 63, 0, F_NUM),
+        KL("ON TIME", 2, 0, ONTIME_NAME))},
     {"HARMONY", "ADDS NOTES IN THE KEY (GLO) ABOVE OR BELOW EACH NOTE: A THIRD, A FIFTH, A CHORD...", 3,
      KP(KL("ADD", 6, 0, ADD_NAME), KL("WHERE", 1, 0, BELOW_NAME), K("LEVEL", 10, 100, 80, F_PCT))},
     {"FORM", "A SONG'S FORM FROM WHAT PLAYS: EACH LETTER'S FIRST TIME IS KEPT, AND PLAYS AGAIN WHEN THE LETTER COMES BACK. "
@@ -635,8 +655,10 @@ const mod_info_t FX_INFO[F_NTYPES] = {
      KP(K("RATE", 1, 50, 10, F_PCT), K("FLOOR", 0, 100, 20, F_PCT), K("BLOOM", 0, 1, 1, F_OFFON))},
     {"WARP", "TIMING LIKE A WORN TAPE: WOW SWAYS IT SLOWLY, FLUTTER SHAKES IT, DROPOUT LOSES NOTES AND LEVEL", 3,
      KP(KR("WOW", 0, 100, 40, F_PCT, ROLE_WILD), K("FLUTTER", 0, 100, 30, F_PCT), K("DROPOUT", 0, 100, 10, F_PCT))},
-    {"XY", "THE STEPS AS A GRID, WIDTH WIDE: PLAYED DOWN ITS COLUMNS, AS A SNAKE, BY DIAGONALS OR ROUND A SPIRAL", 2,
-     KP(K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 3, 0, XY_NAME))},
+    {"XY", "THE STEPS AS A GRID, WIDTH WIDE: PLAYED DOWN ITS COLUMNS, AS A SNAKE, BY DIAGONALS, ROUND A SPIRAL, BY A KNIGHT'S "
+           "JUMPS OR WANDERING. FLIP: ACROSS, UP-DOWN OR BOTH; CYCLE: THE NEXT PATH EVERY N PASSES; START: FROM THAT STEP", 5,
+     KP(K("WIDTH", 2, 16, 4, F_NUM), KL("PATH", 5, 0, XY_NAME), KL("FLIP", 3, 0, FLIP_NAME), K("CYCLE", 0, 16, 0, F_NEVER0),
+        K("START", 1, 16, 1, F_NUM))},
     {"DUCK", "SOFTER (OR GONE) WHEN ANOTHER TRACK HITS, BACK OVER LENGTH 16THS: A SIDECHAIN, ON THE NOTES", 4,
      KP(KTRK, K("DEPTH", 0, 100, 70, F_PCT), K("DROP", 0, 100, 0, F_PCT), K("LENGTH", 1, 8, 2, F_NUM))},
     {"GROOVE", "SWING AND FEEL FOR THIS TRACK: EACH SECOND 16TH LATER (54% TO 71%, TRIPLETS), LAID BACK, OR LOOSE", 2,
@@ -1288,6 +1310,31 @@ uint32_t fx_scale_pcs(const slot_t *s)
     return out;
 }
 
+static int shuffle_stays(ctx_t *c, slot_t *s, uint32_t x)   /* SHUFFLE: a step kept in its place */
+{
+    uint32_t keep = (uint32_t)KN(c, s, KIND_FX, 2), leave = (uint32_t)KN(c, s, KIND_FX, 4);
+    return (keep == 1u && x == 0u) || (keep == 2u && x % 4u == 0u) || x + 1u < (uint32_t)KN(c, s, KIND_FX, 5)
+        || (leave && hash3(c->pass / (uint32_t)KN(c, s, KIND_FX, 1), x, (uint32_t)(uintptr_t)s) % 100u < leave);
+}
+
+uint32_t dyn_g(const slot_t *s, uint32_t st, uint32_t len, uint32_t pass)   /* DYNAMIC: how loud here, 0..100 */
+{
+    uint32_t over = (uint32_t)slot_live(s, KIND_FX, 2), g, L;
+    if (!over) over = 1u;
+    L = len * over; st += (pass % over) * len;
+    switch (slot_live(s, KIND_FX, 0)) {
+    case 0: g = L > 1u ? st * 100u / (L - 1u) : 100u; break;
+    case 1: g = L > 1u ? 100u - st * 100u / (L - 1u) : 100u; break;
+    case 2: { int32_t x = L > 1u ? (int32_t)(st * 200u / (L - 1u)) - 100 : 0; g = (uint32_t)(100 - (x < 0 ? -x : x)); break; }
+    case 3: { uint32_t b = st % 16u; g = b < 8u ? b * 100u / 8u : (16u - b) * 100u / 8u; break; }
+    case 5: g = hash3(pass, st, (uint32_t)(uintptr_t)s) % 101u; break;
+    case 6: g = st % 4u == 2u ? 100u : st % 2u ? 60u : 25u; break;
+    case 7: g = st % 4u * 100u / 3u; break;
+    default: g = st % 4u == 0u ? 100u : st % 2u == 0u ? 60u : 25u; break;
+    }
+    return slot_live(s, KIND_FX, 4) && (pass / over) % 2u ? 100u - g : g;
+}
+
 uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st)
 {
     uint32_t len = c->len;
@@ -1327,13 +1374,17 @@ uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st)
         sh = (by * m) % wl;
         return base + (uint32_t)(((int32_t)(st - base) - sh + 2 * wl) % wl);
     }
-    case F_SHUFFLE:
+    case F_SHUFFLE: {                                   /* KEEP, LEAVE, FROM: those stay, and none moves onto them; ALTERNATE */
+        uint32_t r;
         switch (KN(c, s, KIND_FX, 0)) {
-        case 0: return (st ^ 1u) < len ? st ^ 1u : st;
-        case 1: { uint32_t q = ((st >> 2) ^ 1u) << 2 | (st & 3u); return q < len ? q : st; }
-        case 2: return (st + len / 2u) % len;
-        default: return s->notes[st] < len ? s->notes[st] : st;   /* its order, made each EVERY passes */
+        case 0: r = (st ^ 1u) < len ? st ^ 1u : st; break;
+        case 1: { uint32_t q = ((st >> 2) ^ 1u) << 2 | (st & 3u); r = q < len ? q : st; break; }
+        case 2: r = (st + len / 2u) % len; break;
+        default: r = s->notes[st] < len ? s->notes[st] : st; break;   /* its order, made each EVERY passes */
         }
+        if ((KN(c, s, KIND_FX, 3) && c->pass % 2u) || shuffle_stays(c, s, st) || shuffle_stays(c, s, r)) return st;
+        return r;
+    }
     default: return order_more(c, s, st);
     }
 }
@@ -1461,6 +1512,12 @@ static uint32_t next_note(const ctx_t *c, uint32_t *gap)  /* the next note the t
     }
     *gap = 1;
     return c->last;
+}
+
+static int its_note(const ctx_t *c, uint32_t off)     /* a note the track itself played, off steps on (CONNECT) */
+{
+    uint32_t k = disp[c->t % NSEQ][(c->st + off) % c->len].kind;
+    return k == K_WRITTEN || k == K_CHANGED;
 }
 
 static void transpose(notes_t *n, int32_t by)
@@ -1657,44 +1714,65 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         }
         break;
     }
-    case F_GRACE: {
-        uint32_t kind = (uint32_t)KN(c, s, KIND_FX, 0), g = kind == 1u ? 2u : 1u, j;
+    case F_GRACE: {                                     /* ON: which notes; SPACING; IN KEY; FROM LAST */
+        uint32_t kind = (uint32_t)KN(c, s, KIND_FX, 0), g = kind == 1u ? 2u : 1u, j, on = (uint32_t)KN(c, s, KIND_FX, 2);
+        uint32_t sp = (uint32_t)KN(c, s, KIND_FX, 3), prev = s->bits[9];
         note_t main;
         if (!n->n || n->n + g > MAXN) break;
+        if (!c->preview) s->bits[9] = (uint8_t)(n->nt[0].pitch + 1u);   /* (FROM LAST: the note before, kept) */
+        if ((on == 1u && !(n->nt[0].flags & N_ACCENT)) || (on == 2u && c->st % 4u) || (on == 3u && !(c->st % 4u))) break;
         if (c->preview ? KN(c, s, KIND_FX, 1) < 50 : !chance((uint32_t)KN(c, s, KIND_FX, 1))) break;
         main = n->nt[0];
         for (i = n->n; i-- > 1u;) n->nt[i + g] = n->nt[i];
         for (j = 0; j < g; j++) {
             note_t gr = main;
-            gr.pitch = (uint8_t)clamp_note((int32_t)main.pitch + (kind == 2u ? 2 : kind == 3u ? -1 : 0));
+            int32_t by = kind == 2u ? 2 : kind == 3u ? -1 : 0;
+            gr.pitch = (uint8_t)(KN(c, s, KIND_FX, 5) && prev ? prev - 1u
+                                 : KN(c, s, KIND_FX, 4) && by ? key_steps(main.pitch, by > 0 ? 1 : -1) : (uint32_t)clamp_note((int32_t)main.pitch + by));
             gr.vel = (uint8_t)(main.vel * 3u / 5u + 1u);
-            gr.gate = 2u;
-            gr.at = (uint16_t)(main.at + j * 2u);
+            gr.gate = (uint8_t)(2u * sp);
+            gr.at = (uint16_t)(main.at + j * 2u * sp);
             gr.flags = 0;
             n->nt[j] = gr;
         }
-        main.at = (uint16_t)(main.at + 2u * g + 1u);
+        main.at = (uint16_t)(main.at + 2u * g * sp + 1u);
         main.flags &= (uint8_t)~N_SLIDE;
         n->nt[g] = main;
         n->n += g;
         break;
     }
-    case F_STRUM: {
-        uint32_t dir = (uint32_t)KN(c, s, KIND_FX, 1), sp = (uint32_t)KN(c, s, KIND_FX, 0);
+    case F_STRUM: {                                     /* FADE; CURVE: the gaps; RING: held to the last's end; LOOSE */
+        uint32_t dir = (uint32_t)KN(c, s, KIND_FX, 1), sp = (uint32_t)KN(c, s, KIND_FX, 0), fade = (uint32_t)KN(c, s, KIND_FX, 2);
+        uint32_t cv = (uint32_t)KN(c, s, KIND_FX, 3), loose = c->preview ? 0u : (uint32_t)KN(c, s, KIND_FX, 5), m, T, end;
         if (n->n < 2u) break;
         if (dir == 3u && !c->preview)
             for (i = n->n - 1u; i > 0u; i--) { uint32_t j = rnd() % (i + 1u); note_t x = n->nt[i]; n->nt[i] = n->nt[j]; n->nt[j] = x; }
         else sort_notes(n, dir == 1u || (dir == 2u && c->h % 2u));
-        for (i = 1; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[0].at + i * sp);
+        m = n->n - 1u; T = m * sp;
+        for (i = 1; i < n->n; i++) {
+            uint32_t d = cv == 2u ? T * i * i / (m * m) : cv == 1u ? T - T * (m - i) * (m - i) / (m * m) : i * sp, v;
+            if (loose) d += (rnd() % (sp + 1u)) * loose / 100u;
+            n->nt[i].at = (uint16_t)(n->nt[0].at + d);
+            v = n->nt[i].vel * (100u - fade * i / n->n) / 100u;
+            n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v);
+        }
+        end = n->nt[m].at + n->nt[m].gate;
+        if (KN(c, s, KIND_FX, 4))
+            for (i = 0; i < m; i++) { uint32_t g = end - n->nt[i].at; n->nt[i].gate = (uint8_t)(g > 255u ? 255u : g); }
         break;
     }
-    case F_CONNECT: {                                   /* on a rest: a note leading to the next */
-        uint32_t gap, nx;
+    case F_CONNECT: {                                   /* on a rest: a note leading to the next; WHERE; IN KEY; LONGEST; LEGATO */
+        uint32_t gap, nx, back = 0, fwd = 1, where = (uint32_t)KN(c, s, KIND_FX, 2), lg = (uint32_t)KN(c, s, KIND_FX, 4);
         int32_t to, from = (int32_t)c->last, p;
         note_t nt = {0, 70u, 24u, 0, 0, 0, 0};
         if (n->n) break;
-        if (c->preview ? KN(c, s, KIND_FX, 0) < 50 : !chance((uint32_t)KN(c, s, KIND_FX, 0))) break;
         nx = next_note(c, &gap);
+        if (where || lg) {                              /* (the rest it is in: back to, and on to, a note of its own) */
+            while (back + 1u < c->len && !its_note(c, c->len - 1u - back)) back++;
+            while (fwd < c->len && !its_note(c, fwd)) fwd++;
+        }
+        if ((where == 1u && fwd != 1u) || (where == 2u && back) || (lg && back + fwd > lg)) break;
+        if (c->preview ? KN(c, s, KIND_FX, 0) < 50 : !chance((uint32_t)KN(c, s, KIND_FX, 0))) break;
         to = (int32_t)nx;
         switch (KN(c, s, KIND_FX, 1)) {
         case 1: p = to - 1; break;
@@ -1703,21 +1781,17 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         default: p = from + (to - from) / (int32_t)(gap + 1u); if (p == from && to != from) p += to > from ? 1 : -1; break;
         }
         nt.pitch = (uint8_t)clamp_note(p);
+        if (KN(c, s, KIND_FX, 3)) nt.pitch = (uint8_t)quantize_mask(nt.pitch, key_now, key_mask());
+        if (KN(c, s, KIND_FX, 5)) { nt.flags = N_SLIDE; nt.gate = 48u; }
         n->nt[0] = nt; n->n = 1;
         break;
     }
-    case F_DYNAMIC: {
-        uint32_t st = c->st, len = c->len, depth = (uint32_t)KN(c, s, KIND_FX, 1), g;   /* g: 0..100, where it is loud */
-        switch (KN(c, s, KIND_FX, 0)) {
-        case 0: g = len > 1u ? st * 100u / (len - 1u) : 100u; break;
-        case 1: g = len > 1u ? 100u - st * 100u / (len - 1u) : 100u; break;
-        case 2: { int32_t x = len > 1u ? (int32_t)(st * 200u / (len - 1u)) - 100 : 0; g = (uint32_t)(100 - (x < 0 ? -x : x)); break; }
-        case 3: { uint32_t b = st % 16u; g = b < 8u ? b * 100u / 8u : (16u - b) * 100u / 8u; break; }
-        default: g = st % 4u == 0u ? 100u : st % 2u == 0u ? 60u : 25u; break;
-        }
+    case F_DYNAMIC: {                                   /* g: 0..100, where it is loud; LENGTH: the gate too */
+        uint32_t depth = (uint32_t)KN(c, s, KIND_FX, 1), f = 100u - depth * (100u - dyn_g(s, c->st, c->len, c->pass)) / 100u;
         for (i = 0; i < n->n; i++) {
-            uint32_t v = n->nt[i].vel * (100u - depth * (100u - g) / 100u) / 100u;
+            uint32_t v = n->nt[i].vel * f / 100u, g = n->nt[i].gate * f / 100u;
             n->nt[i].vel = (uint8_t)(v < 1u ? 1u : v);
+            if (KN(c, s, KIND_FX, 3)) n->nt[i].gate = (uint8_t)(g < 1u ? 1u : g);
         }
         break;
     }
@@ -1750,16 +1824,31 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         n->nt[0] = nt; n->n = 1;
         break;
     }
-    case F_KEYED: {
-        int32_t sh = ((int32_t)last_pitch[(uint32_t)KN(c, s, KIND_FX, 0) % NTRACK] - KN(c, s, KIND_FX, 1) + 120) % 12;
-        if (sh > 6) sh -= 12;
+    case F_KEYED: {                                     /* WHEN: held to the beat or bar (in its bits); IN KEY; MOVES; OCTAVES */
+        int32_t lp = (int32_t)last_pitch[(uint32_t)KN(c, s, KIND_FX, 0) % NTRACK], sh = (lp - KN(c, s, KIND_FX, 1) + 120) % 12;
+        uint32_t mv = (uint32_t)KN(c, s, KIND_FX, 4), wh = (uint32_t)KN(c, s, KIND_FX, 2);
+        if (mv == 2u ? sh > 0 : !mv && sh > 6) sh -= 12;
+        if (KN(c, s, KIND_FX, 5) && lp <= 127) sh = lp - 60 - KN(c, s, KIND_FX, 1);
+        if (wh && !c->preview) {                        /* (the beat or bar it is in, and its move: the first note's there) */
+            uint32_t idx = (c->pass * c->len + c->pos) / (wh == 1u ? 4u : 16u) % 255u + 1u;
+            if (s->bits[7] == idx) sh = (int32_t)s->bits[8] - 128;
+            else { s->bits[7] = (uint8_t)idx; s->bits[8] = (uint8_t)(sh + 128); }
+        }
         transpose(n, sh);
+        if (KN(c, s, KIND_FX, 3)) for (i = 0; i < n->n; i++) n->nt[i].pitch = (uint8_t)quantize_mask(n->nt[i].pitch, key_now, key_mask());
         break;
     }
-    case F_PHASE: {
-        uint32_t cyc = (uint32_t)KN(c, s, KIND_FX, 0) * c->len, at = (c->pass * c->len + c->st) % cyc, half = cyc / 2u, tri;
-        tri = half ? (at < half ? at * 100u / half : (cyc - at) * 100u / half) : 0u;
-        for (i = 0; i < n->n; i++) n->nt[i].at = (uint16_t)(n->nt[i].at + (uint32_t)KN(c, s, KIND_FX, 1) * tri / 100u);
+    case F_PHASE: {                                     /* SHAPE: and back, one way, wander; OFFSET; ON TIME */
+        uint32_t cyc = (uint32_t)KN(c, s, KIND_FX, 0) * c->len, k = ((c->pass + (uint32_t)KN(c, s, KIND_FX, 3)) * c->len + c->st);
+        uint32_t at = k % cyc, half = cyc / 2u, tri, shp = (uint32_t)KN(c, s, KIND_FX, 2), ot = (uint32_t)KN(c, s, KIND_FX, 4);
+        if (shp == 1u) tri = at * 100u / cyc;
+        else if (shp == 2u && half) {                   /* (WANDER: from one dice to the next, a half cycle apart) */
+            uint32_t salt = (uint32_t)(uintptr_t)s, a = hash3(k / half, 0, salt) % 101u, b = hash3(k / half + 1u, 0, salt) % 101u;
+            tri = (a * (half - k % half) + b * (k % half)) / half;
+        } else tri = half ? (at < half ? at * 100u / half : (cyc - at) * 100u / half) : 0u;
+        for (i = 0; i < n->n; i++)
+            if (!((ot == 1u && (n->nt[i].flags & N_ACCENT)) || (ot == 2u && c->st % 4u == 0u)))
+                n->nt[i].at = (uint16_t)(n->nt[i].at + (uint32_t)KN(c, s, KIND_FX, 1) * tri / 100u);
         break;
     }
     case F_FORM: {                                      /* each section: keep it (a letter's first time) or play it back */

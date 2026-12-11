@@ -250,6 +250,9 @@ static uint32_t ui_rng = 0x2545F491u;
 uint32_t urnd(void) { ui_rng ^= ui_rng << 13; ui_rng ^= ui_rng >> 17; ui_rng ^= ui_rng << 5; return ui_rng; }
 static uint32_t rng_state = 0x9E3779B9u;               /* the audio interrupt's dice */
 uint32_t rnd(void) { rng_state ^= rng_state << 13; rng_state ^= rng_state >> 17; rng_state ^= rng_state << 5; return rng_state; }
+#ifdef OSS_TEST
+void rnd_seed(uint32_t v) { rng_state = v ? v : 1u; }    /* (tests: the same dice whatever ran before) */
+#endif
 
 int bit(const slot_t *s, uint32_t i) { return (s->bits[(i >> 3) % (MAXSTEP / 8u)] >> (i & 7u)) & 1u; }
 void flip(slot_t *s, uint32_t i) { s->bits[(i >> 3) % (MAXSTEP / 8u)] ^= (uint8_t)(1u << (i & 7u)); }

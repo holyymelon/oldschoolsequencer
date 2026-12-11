@@ -812,6 +812,7 @@ int route_ok(const route_t *r);                         /* a route a saved set m
 
 /* what the sequencer and the voice read (render): a knob with its routes, clamped to its range */
 int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i);
+uint32_t dyn_g(const slot_t *s, uint32_t st, uint32_t len, uint32_t pass);   /* DYNAMIC: how loud there, 0..100 */
 uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint32_t hi);   /* link, amount, when... */
 int32_t live_off(uint32_t dest);                        /* the routes' sum, in the knob's own units */
 uint32_t voice_live(uint32_t t, uint32_t i);           /* track t's voice's knob i, as played */

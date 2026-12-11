@@ -1194,18 +1194,11 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
     }
     case F_DYNAMIC: case F_TIDES: case F_DUCK: {        /* how loud, step by step */
         uint32_t w0 = win_start(t, 16), len = track_len(t), j;
-        int32_t cw = w / 16, hh = rh - 4, depth = slot_get(s, KIND_FX, s->type == F_TIDES ? 2u : 1u), shp = slot_get(s, KIND_FX, 0);
+        int32_t cw = w / 16, hh = rh - 4, depth = slot_get(s, KIND_FX, s->type == F_TIDES ? 2u : 1u);
         for (j = 0; j < 16u && w0 + j < len; j++) {
             uint32_t st = w0 + j, g;
-            if (s->type == F_DYNAMIC) {
-                switch (shp) {
-                case 0: g = len > 1u ? st * 100u / (len - 1u) : 100u; break;
-                case 1: g = len > 1u ? 100u - st * 100u / (len - 1u) : 100u; break;
-                case 2: { int32_t xx = len > 1u ? (int32_t)(st * 200u / (len - 1u)) - 100 : 0; g = (uint32_t)(100 - (xx < 0 ? -xx : xx)); break; }
-                case 3: { uint32_t bb = st % 16u; g = bb < 8u ? bb * 100u / 8u : (16u - bb) * 100u / 8u; break; }
-                default: g = st % 4u == 0u ? 100u : st % 2u == 0u ? 60u : 25u; break;
-                }
-            } else if (s->type == F_DUCK) {           /* (the other's hit: quiet, then back) */
+            if (s->type == F_DYNAMIC) g = dyn_g(s, st, len, seq_pass(t));
+            else if (s->type == F_DUCK) {           /* (the other's hit: quiet, then back) */
                 uint32_t o = (uint32_t)slot_get(s, KIND_FX, 0) % NTRACK, dl = (uint32_t)slot_get(s, KIND_FX, 3), q, lo2 = track_len(o);
                 for (q = 0, g = 100u; q < dl; q++) if (played_at(o, (st + lo2 * 8u - q) % lo2)) { g = q * 100u / dl; break; }
             } else {

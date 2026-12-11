@@ -357,12 +357,24 @@ uint32_t pi_more_base(const slot_t *s)
     }
 }
 
-uint32_t order_more(ctx_t *c, slot_t *s, uint32_t st)   /* XY: the steps as a grid, WIDTH wide */
+static uint32_t gcd_u(uint32_t a, uint32_t b) { while (b) { uint32_t t2 = a % b; a = b; b = t2; } return a; }
+
+uint32_t order_more(ctx_t *c, slot_t *s, uint32_t st)   /* XY: the steps as a grid, WIDTH wide; FLIP, CYCLE, START */
 {
     uint8_t ord[MAXSTEP];
-    uint32_t w = (uint32_t)KN(c, s, KIND_FX, 0), len = c->len, h = (len + w - 1u) / w, n = 0, r, col, d;
+    uint32_t w = (uint32_t)KN(c, s, KIND_FX, 0), len = c->len, h = (len + w - 1u) / w, n = 0, r, col, d, cy = (uint32_t)KN(c, s, KIND_FX, 3);
+    uint32_t fl = (uint32_t)KN(c, s, KIND_FX, 2), x, y, cell = st;
     if (s->type != F_XY) return st;
-    switch (KN(c, s, KIND_FX, 1)) {
+    switch (((uint32_t)KN(c, s, KIND_FX, 1) + (cy ? c->pass / cy : 0u)) % 6u) {
+    case 4: for (d = 2u * w + 1u; gcd_u(d, len) != 1u; d++) {}   /* KNIGHT: two rows down and one across, each step */
+        cell = st * d % len; break;
+    case 5:                                             /* WANDER: to a neighbour, at random (its place in its bits) */
+        if (c->preview) break;
+        cell = ((uint32_t)s->bits[0] | (uint32_t)s->bits[1] << 8) % len; x = cell % w; y = cell / w;
+        switch (rnd() % 4u) { case 0: x = (x + 1u) % w; break; case 1: x = (x + w - 1u) % w; break; case 2: y = (y + 1u) % h; break; default: y = (y + h - 1u) % h; break; }
+        if (y * w + x < len) cell = y * w + x;
+        s->bits[0] = (uint8_t)cell; s->bits[1] = (uint8_t)(cell >> 8);
+        break;
     case 0: for (col = 0; col < w; col++) for (r = 0; r < h; r++) if (r * w + col < len) ord[n++] = (uint8_t)(r * w + col); break;   /* COLUMNS */
     case 1: for (r = 0; r < h; r++) for (col = 0; col < w; col++) { uint32_t cc = r % 2u ? w - 1u - col : col; if (r * w + cc < len) ord[n++] = (uint8_t)(r * w + cc); } break;
     case 2: for (d = 0; d + 1u < w + h; d++) for (r = 0; r < h; r++) if (d >= r && d - r < w && r * w + d - r < len) ord[n++] = (uint8_t)(r * w + d - r); break;
@@ -378,7 +390,12 @@ uint32_t order_more(ctx_t *c, slot_t *s, uint32_t st)   /* XY: the steps as a gr
         break;
     }
     }
-    return n ? ord[st % n] : st;
+    if (n) cell = ord[st % n];
+    x = cell % w; y = cell / w;                         /* FLIP: unless it lands past the end */
+    if (fl & 1u) x = w - 1u - x;
+    if (fl & 2u) y = h - 1u - y;
+    if (y * w + x < len) cell = y * w + x;
+    return (cell + (uint32_t)KN(c, s, KIND_FX, 4) - 1u) % len;
 }
 
 void pass_more(ctx_t *c, uint32_t kind, slot_t *s)      /* a pass begins */
