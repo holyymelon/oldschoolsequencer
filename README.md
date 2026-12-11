@@ -133,19 +133,19 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | --- | --- |
 | STEPS | the steps you write |
 | EUCLID | pulses spread evenly: PULSES, STEPS, ROTATE (the pulses later, as the ROTATE FX turns the steps), VELOCITY |
-| RANDOM | random hits: DENSITY, and LOCK keeps them; BEATS makes the beat likelier and the 16ths between rarer |
-| TURING | a loop of random hits LENGTH long; LOCK how likely it stays (Music Thing's Turing Machine) |
+| RANDOM | random hits: DENSITY, and LOCK keeps them; BEATS makes the beat likelier and the 16ths between rarer; THE ONE always, ACCENTS, a LENGTH of its own, RESEED |
+| TURING | a loop of random hits LENGTH long; LOCK how likely it stays (Music Thing's Turing Machine); VELOCITY from the bits, WRITE (a slip takes your step), MIRROR, ACCENTS |
 | FOLLOW | plays when another track plays, or only when it doesn't; ONLY its accents or loud ones, its VELOCITY or its own, SKIP, DROP |
 | CANON | another track's rhythm, DELAY 16ths later, or AGAINST it (its rests); EVERY Nth, DROP, SOFTER |
 | REPLY | what another track played a beat or a bar back (OFFSET steps more), only where it is quiet now, or ALWAYS; DROP, SOFTER |
-| LIFE | Conway's game of life on 8 rows of 16, a generation a pass: one row plays |
+| LIFE | Conway's game of life on 8 rows of 16, a generation a pass (or EVERY N): one row plays, or ROWS 1-4; WRAP or walled; VELOCITY by its neighbours |
 | CELLS | a line of cells, each pass (or EVERY N) the next by Wolfram's RULE (90, 30, 110...); RESEED, INVERT, MIRROR |
 | ANT | Langton's ant (or the turmites LLR, RLR, LRRL), 1-3 ANTS: it plays when it lights a cell, darkens one, or both; one ROW heard, or all |
 | MAPS | a drum map: 9 patterns, simple to busy and straight to broken, X and Y between them; KICK, SNARE, HAT, or ALL (each on its own note: C, D, F#) |
 | BYTES | bytebeat: a formula of time, its byte low enough plays |
-| TOMBOLA | balls bouncing between two walls at their own speeds; SPIN makes the speeds wander |
+| TOMBOLA | balls bouncing between two walls at their own speeds; SPIN makes the speeds wander; WALLS both or one, SYNC, VELOCITY by speed, FRICTION |
 | EVOLVE | a pattern evolving toward a TARGET (the steps, offbeat, steady, sparse, busy); RATE, RESTART, FREEZE, THE ONE always |
-| SHADOW | what you played on the keys, a bar (or two, or four) ago |
+| SHADOW | what you played on the keys, a bar (or two, or four) ago; QUANTIZE to 8ths or beats, DROP, OFFSET, REVERSE |
 | BOUNCE | a ball dropped: a hit each bounce, closer and softer (FADE) till it settles, off the 16ths; dropped AGAIN when settled or every 1, 2, 4 bars. HEIGHT: the first gap, BOUNCY: each the % of the last |
 | TUPLET | HITS spread evenly OVER so many steps, off the 16th grid (3 over 2, 5 over 4, 7 over 16), the first louder; its count its own, so it drifts against the track |
 | SIEVE | Xenakis' sieves: a hit where counting by A (from A FROM) lands, or by B; JOIN: OR, AND, ONE ONLY, A NOT B; both at once louder. ON AND ON: the count never starts again, so it comes round in A x B |
@@ -153,7 +153,7 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | THRESHOLD | a hit where a MODULATOR crosses LEVEL: RISING, FALLING, BOTH, or ABOVE (every step while it is over); on the step after it crosses. LORENZ, BOUNCE or DRUNK as a rhythm. Stopped, the screen shows its last pass |
 | QUASI | hits spread by the golden ratio: as even as DENSITY allows, gaps of only two sizes, never quite the same bar twice (DENSITY is nudged a hair off true, so it never comes round). SHIFT moves it; ACCENTS: louder where a slower golden rhythm agrees; COUNT: ON AND ON, or EACH PASS (the same bar again) |
 | BREAKS | 60 drum patterns, after the breaks and styles they're named for: breaks and hip hop (AMEN, FUNKY DRUM, IMPEACH, LEVEE, APACHE, BOOM BAP, DILLA...), house and techno, garage and bass, drum and bass and jungle, trap and its kin, Latin, African and Caribbean (DEMBOW, SAMBA, AFROBEAT, AMAPIANO, ONE DROP...), rock, pop and soul. PART: KICK, SNARE, HAT, OPEN, PERC, or ALL (each its kit note); AUTO: a lane's own drum (a track: KICK). VARIATION: AS IS (two bars where it has them), FIRST or SECOND BAR, CHOPPED (each bar's beats but the first picked from the two bars' eight, the same for every lane). Accents and ghost notes by VELOCITY. **SEL + EDIT** writes it as the track's (or lane's) own steps, 16 or 32, and makes it STEPS (SEL + OCT+: back) |
-| CLAVE | a timeline from around the world, a bar long: SON 3-2 and 2-3, RUMBA 3-2 and 2-3, BOSSA NOVA, TRESILLO, HABANERA, GAHU, SOUKOUS, SHIKO, and the twelve-pulse BEMBE and FUME-FUME as triplets, off the grid. ROTATE, VELOCITY |
+| CLAVE | a timeline from around the world, a bar long: SON 3-2 and 2-3, RUMBA 3-2 and 2-3, BOSSA NOVA, TRESILLO, HABANERA, GAHU, SOUKOUS, SHIKO, and the twelve-pulse BEMBE and FUME-FUME as triplets, off the grid. ROTATE, VELOCITY; ACCENTS, GHOSTS, SPEED (two bars, half a bar), FLIP |
 | MORSE | a word in Morse code: a dot a unit, a dash three (DASH: LONG, or an ACCENT a unit long); a unit between a letter's marks, three between letters, seven after the word; FIT: BARS (then to the bar's end) or RUN ON. UNIT: 1/32, 1/16 or 1/8. WORD: SOS, CQ, HELLO, OLDSCHOOL, RECESS, the styles, music words, MAYDAY, 73, FM1... or YOURS: up to 8 letters and digits on its LETTER knobs (pages 2 and 3; DICE leaves them be) |
 | PLANETS | up to 4 BODIES round a sun, a hit as each passes a mark (MARKS: ONE, the top; TWO, the sides; FOUR), off the grid, each body its own loudness. SYSTEM: INNER (Mercury to Mars), OUTER (Jupiter to Neptune), JUPITER (Io, Europa, Ganymede: 1:2:4, and Callisto), SATURN's moons, TRAPPIST-1, PLUTO 2:3 (Neptune and Pluto), their orbits as they are, SPEED the first's in steps; or CUSTOM: ORBIT 1-4 in steps (pages 2 and 3). ECCENTRIC: ellipses, quicker near the sun (Kepler's law), so the sides' hits bunch toward the top and spread at the bottom. Drawn: the orbits and the bodies where they are |
 | SNAKE | the game, on a board the track's size (16 steps: 4 x 4, a row a beat; 32: 8 x 4; 64: 8 x 8): its body plays, its head an accent, the food a ghost note. It moves SPEED times a bar (1, 2, 4, 8), eats and grows; bitten (or into a SOLID wall; WRAP goes round) it lies there a move, softly, and starts again 3 long; the whole board eaten, the same. HUNGER: how often it heads for the food (and steers clear of itself); less, it wanders |
@@ -168,10 +168,10 @@ Every module also has a **shared page**, the same for its kind (zero is always "
 | RANDOM | random notes between LOW and HIGH, BIAS and SPREAD shape where; LOCK keeps them |
 | TURING | a loop of random notes LENGTH long, LOCK how likely they stay |
 | DRUNK | each note a step or two from the last, between LOW and HIGH |
-| FOLLOW, CANON, REPLY | another track's notes: now, later, or a while back, moved by an interval |
+| FOLLOW, CANON, REPLY | another track's notes: now, later, or a while back, moved by an interval (FOLLOW: IN KEY, a RANGE, its OWN note sometimes, INVERT) |
 | CHORDS | a progression in the key, a chord every few bars (BARS): 40 of them, by the key's degrees (in a minor key VI is its own): I V VI IV and the classics; pop and rock (ROYAL ROAD, CANON); turnarounds and jazz (I VI II V, CIRCLE down by fifths, BLUES 12); two-chord loops (I IV, I VI, II V, I VII, I II); minor and modal (I VI III VII, ANDALUSIA, DORIAN's major IV, LYDIAN's major II); borrowed (MIXO ROCK, MARIO, EPIC, BACKDOOR, IV III VI). Over 8 chords, the picture shows the 8 round the one now. Then: root, third, fifth, in turn, or the whole chord. **WRITTEN**: a chord lane, the track's own steps the progression, each note a chord's root (the key's own chord; outside the key: its major, borrowed), a rest holding the last, at the track's DIVIDER (16: a chord a bar). **THE CHORD**: the chord now, whatever makes it. **TYPE**: TRIADS, SEVENTHS, SUS 2, SUS 4, ADD 9 (ALL plays the chord as TYPE makes it) |
 | TONNETZ | chords moving one note at a time (Riemann's P, L, R) |
-| MARKOV | learns from the notes you wrote what comes after what; HEAT from the likeliest to any |
+| MARKOV | learns from the notes you wrote what comes after what; HEAT from the likeliest to any; LOCK, RESET, RANGE |
 | SHADOW | the notes you played on the keys, a bar or more ago |
 | ENDLESS | Per Nørgård's infinity series: a melody that never quite repeats |
 | GROW | a melody grown by an L-system, in the key |

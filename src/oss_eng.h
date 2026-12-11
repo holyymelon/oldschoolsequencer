@@ -62,6 +62,8 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n);
 int fx_on_rests(uint32_t type);                         /* it can add a note where there is none */
 int fx_is_order(uint32_t type);                         /* it chooses which step plays (PATH, ROTATE...) */
 uint32_t fx_order(ctx_t *c, slot_t *s, uint32_t st);
+uint32_t fold_range(uint32_t p, uint32_t oct);          /* RANGE: into so many octaves round C4 (0: as it is) */
+uint32_t mk_hash(uint32_t a, uint32_t b, uint32_t c);   /* LOCK's dice: the same for the same a, b, c */
 uint32_t fx_pstep(ctx_t *c, slot_t *s, uint32_t pst);   /* which step's note plays (MIRROR: backwards) */
 void slot_pass(ctx_t *c, uint32_t kind, slot_t *s);     /* render: a pass of its track begins */
 void slot_init(slot_t *s, uint32_t kind, uint32_t type);   /* main loop: what it starts with, beyond its knobs */

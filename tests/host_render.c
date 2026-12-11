@@ -2288,6 +2288,111 @@ static void lot4_test(void)
     CHECK(!n && k && q.n, "EVOLVE THE ONE: the first step always; RESTART: a fresh pattern");
     fx8(0);
 }
+
+/* lot 5: the rhythms SHADOW, RANDOM, TURING, LIFE, TOMBOLA, CLAVE; the pitches FOLLOW, MARKOV */
+static void put_cell(slot_t *f, uint32_t r, uint32_t col) { uint32_t i = r * 16u + col; f->bits[i >> 3] |= (uint8_t)(1u << (i & 7u)); }
+static void lot5_test(void)
+{
+    uint32_t n, k, i, t0 = eng_tick;
+    uint8_t run0 = running, was[16];
+    slot_t *f;
+    ctx_t c;
+    memset(&c, 0, sizeof c); c.t = 7; c.len = 16; c.tr = &tracks[7];
+
+    t8(R_SHADOW, P_STEPS, 0); f = &tracks[7].rh[0];    /* a key at 200000 and one at 200017: a bar later */
+    running = 1; eng_tick = 200000u; shadow_add(60); eng_tick = 200017u; shadow_add(62); running = 0;
+    eng_tick = 200016u; n = rh8(&c, 0);
+    slot_set(f, KIND_RH, 4, 2); eng_tick = 200018u; k = rh8(&c, 2);
+    CHECK(n && k, "SHADOW: a bar later; OFFSET 2: two steps after that");
+    slot_set(f, KIND_RH, 4, 0); slot_set(f, KIND_RH, 2, 1); eng_tick = 200032u; n = rh8(&c, 0); eng_tick = 200033u; k = rh8(&c, 1);
+    CHECK(n && !k, "QUANTIZE 8THS: the odd one on the 8th before it");
+    slot_set(f, KIND_RH, 2, 0); slot_set(f, KIND_RH, 5, 1); eng_tick = 200031u; n = rh8(&c, 15); eng_tick = 200016u; k = rh8(&c, 0);
+    slot_set(f, KIND_RH, 5, 0); slot_set(f, KIND_RH, 3, 100);
+    CHECK(n && !k && !rh8(&c, 0), "REVERSE: the bar's first at its end; DROP 100: none");
+    eng_tick = t0; running = run0;
+
+    t8(R_RANDOM, P_STEPS, 0); f = &tracks[7].rh[0];    /* LOCK 100: no new dice. THE ONE; LENGTH 4; ACCENTS; RESEED */
+    slot_set(f, KIND_RH, 1, 100);
+    for (i = 0; i < 16u; i++) f->bits[i] = 0;
+    f->bits[0] = 2;                                     /* (step 2 alone) */
+    n = rh8(&c, 0); slot_set(f, KIND_RH, 3, 1); k = rh8(&c, 0);
+    CHECK(!n && k, "RANDOM THE ONE: the first step always");
+    slot_set(f, KIND_RH, 3, 0); n = rh8(&c, 5); slot_set(f, KIND_RH, 5, 4); k = rh8(&c, 5);
+    slot_set(f, KIND_RH, 4, 100); c.st = 1;
+    CHECK(!n && k && rh_run(&c, f).vel == 127, "LENGTH 4: step 6 plays step 2's; ACCENTS 100: loud");
+    slot_set(f, KIND_RH, 5, 0); slot_set(f, KIND_RH, 0, 100); slot_set(f, KIND_RH, 6, 4);
+    c.pass = 4; slot_pass(&c, KIND_RH, f); c.pass = 0;
+    CHECK(rh8(&c, 3) && rh8(&c, 11), "RESEED 4: all new, at DENSITY 100 every step");
+
+    t8(R_TURING, P_STEPS, 0); f = &tracks[7].rh[0];    /* LOCK 0, WRITE: the written steps go round; ACCENTS */
+    slot_set(f, KIND_RH, 1, 0); slot_set(f, KIND_RH, 4, 1);
+    for (i = 0; i < 8u; i++) rh8(&c, i);
+    n = f->notes[0];
+    slot_set(f, KIND_RH, 6, 100); c.st = 0;
+    CHECK(n == 0xAA && rh_run(&c, f).vel == 127, "TURING WRITE: its bits the steps you wrote (%02X); ACCENTS 100: loud", n);
+
+    t8(R_LIFE, P_STEPS, 0); f = &tracks[7].rh[0];      /* ROW 4: ROWS 2 hears row 5 too; VELOCITY; WRAP; EVERY */
+    for (i = 0; i < 16u; i++) f->bits[i] = 0;
+    put_cell(f, 4, 0); put_cell(f, 4, 1); put_cell(f, 5, 0);
+    n = rh8(&c, 0); slot_set(f, KIND_RH, 4, 2); slot_set(f, KIND_RH, 6, 1);
+    k = rh8(&c, 0); c.st = 0;
+    CHECK(!n && k && rh_run(&c, f).vel == 76, "LIFE ROWS 2: row 5 heard too; VELOCITY: two near, 76");
+    for (i = 0; i < 16u; i++) f->bits[i] = 0;
+    put_cell(f, 0, 0); put_cell(f, 7, 0);
+    slot_set(f, KIND_RH, 1, 1); slot_set(f, KIND_RH, 4, 1); n = rh_run(&c, f).vel;
+    slot_set(f, KIND_RH, 5, 1); k = rh_run(&c, f).vel;
+    CHECK(n == 68 && k == 60, "WRAP: the edges joined, a neighbour; WALLED: none (%u %u)", n, k);
+    slot_set(f, KIND_RH, 3, 2); memcpy(was, f->bits, 16);
+    c.pass = 1; slot_pass(&c, KIND_RH, f); n = !memcmp(was, f->bits, 16);
+    c.pass = 2; slot_pass(&c, KIND_RH, f); c.pass = 0;
+    CHECK(n && memcmp(was, f->bits, 16), "EVERY 2: a generation every other pass");
+
+    t8(R_TOMBOLA, P_STEPS, 0); f = &tracks[7].rh[0];   /* one ball near the right wall, fast: WALLS; VELOCITY; SYNC */
+    slot_set(f, KIND_RH, 0, 1); slot_set(f, KIND_RH, 1, 100); slot_set(f, KIND_RH, 5, 1);
+    f->notes[0] = 250; f->notes[4] = 64; f->bits[0] = 0; c.st = 0;
+    { rh_out_t o = rh_run(&c, f); n = o.hit; k = o.vel; }
+    f->notes[0] = 250; f->bits[0] = 0; slot_set(f, KIND_RH, 3, 1);
+    CHECK(n && k == 101 && !rh8(&c, 0), "TOMBOLA: a bounce on the right, 101 loud; WALLS LEFT: not heard (%u)", k);
+    slot_set(f, KIND_RH, 4, 2); c.pass = 2; slot_pass(&c, KIND_RH, f); c.pass = 0;
+    CHECK(!f->notes[0] && !f->bits[0], "SYNC 2: the balls in line");
+
+    t8(R_CLAVE, P_STEPS, 0); f = &tracks[7].rh[0];     /* SON 3-2: 0 3 6 10 12. ACCENTS; FLIP; GHOSTS; TWO BARS */
+    slot_set(f, KIND_RH, 3, 1);
+    c.pos = 0; n = rh_run(&c, f).vel; c.pos = 3; k = rh_run(&c, f).vel; c.pos = 10;
+    CHECK(n == 127 && k == 100 && rh_run(&c, f).vel == 127, "CLAVE ACCENTS: each half's first stroke (%u %u)", n, k);
+    slot_set(f, KIND_RH, 3, 0); slot_set(f, KIND_RH, 6, 1);
+    c.pos = 0; n = rh8(&c, 0); c.pos = 2; k = rh8(&c, 2);
+    slot_set(f, KIND_RH, 6, 0); slot_set(f, KIND_RH, 4, 100); c.pos = 1;
+    { rh_out_t o = rh_run(&c, f); CHECK(!n && k && o.hit && o.vel == 34, "FLIP: 2-3; GHOSTS: soft ones between (%u)", o.vel); }
+    slot_set(f, KIND_RH, 4, 0); slot_set(f, KIND_RH, 5, 1);
+    c.pos = 1; n = rh8(&c, 1); c.pos = 6; k = rh8(&c, 6); c.pos = 0;
+    CHECK(!n && k, "SPEED TWO BARS: its 4th stroke at step 7");
+
+    t8(R_STEPS, P_FOLLOW, 0); f = &tracks[7].pi[0];    /* track 1's E at step 6: IN KEY; RANGE; INVERT; OWN */
+    slot_set(f, KIND_PI, 0, 0); slot_set(f, KIND_PI, 1, 2);
+    for (i = 0; i < MAXSTEP; i++) disp[0][i].kind = K_NONE;
+    disp[0][5].kind = K_WRITTEN; disp[0][5].played = 64;
+    c.preview = 1; c.st = 5;
+    n = pi_run(&c, f); slot_set(f, KIND_PI, 2, 1); k = pi_run(&c, f);
+    CHECK(n == 66 && k == 65, "FOLLOW +2: F#; IN KEY: F (%u %u)", n, k);
+    slot_set(f, KIND_PI, 2, 0); slot_set(f, KIND_PI, 1, 12); slot_set(f, KIND_PI, 3, 1); n = pi_run(&c, f);
+    slot_set(f, KIND_PI, 1, 0); slot_set(f, KIND_PI, 3, 0); slot_set(f, KIND_PI, 5, 1); k = pi_run(&c, f);
+    c.preview = 0; c.st = 4; slot_set(f, KIND_PI, 5, 0); slot_set(f, KIND_PI, 4, 100);
+    CHECK(n == 64 && k == 56 && pi_run(&c, f) == 64, "RANGE 1: an octave up folded back; INVERT round C4; OWN 100: its own E (%u %u)", n, k);
+    c.st = 0;
+
+    t8(R_STEPS, P_MARKOV, 0); f = &tracks[7].pi[0];    /* the written line: 60 62 ... 74. RANGE; LOCK; RESET */
+    slot_set(f, KIND_PI, 4, 1); c.preview = 1; c.h = 7;
+    n = pi_run(&c, f); c.preview = 0; c.h = 0;
+    CHECK(n == 62, "MARKOV RANGE 1: 74 folded to 62 (%u)", n);
+    slot_set(f, KIND_PI, 4, 0); slot_set(f, KIND_PI, 1, 100); slot_set(f, KIND_PI, 2, 4);
+    c.st = 3; c.pass = 0; n = pi_run(&c, f); c.pass = 1; k = pi_run(&c, f);
+    CHECK(n == k, "LOCK 4: the same choice the next pass (%u %u)", n, k);
+    slot_set(f, KIND_PI, 2, 0); slot_set(f, KIND_PI, 1, 0); slot_set(f, KIND_PI, 3, 4);
+    c.st = 0; c.pass = 4; n = pi_run(&c, f); c.pass = 0;
+    CHECK(n == 60, "RESET 4: from the first note again (%u)", n);
+    fx8(0);
+}
 static int screen_agrees(uint32_t t, char *why)         /* each step: what the screen said played is what the voice got */
 {
     uint32_t st, j;
@@ -3323,6 +3428,7 @@ static void modules_test(void)
     fx_lot2_test();
     fx_lot3_test();
     lot4_test();
+    lot5_test();
     m6_test();
     m7_test();
     m8_test();
@@ -6688,7 +6794,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
-    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
+    if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
     set.view = VIEW_BARS;
 
@@ -6925,7 +7031,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_EDIT);
     CHECK(ui_where() == (2u << 8 | 0u), "EDIT again: rhythm 2's own pages (%04X)", ui_where());
     shot("edit");
-    enc(HB_ENC_SELECT, 2);                              /* past its knobs and its FEEL: its LINK */
+    enc(HB_ENC_SELECT, 3);                              /* past its two pages of knobs and its FEEL: its LINK */
     shot("edit-link");
     enc(HB_ENC_KNOB1, 1);
     CHECK(tracks[1].rh[1].link == L_NOT, "LINK page, KNOB 1: XOR > NOT (%u)", tracks[1].rh[1].link);

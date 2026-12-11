@@ -185,12 +185,30 @@ int rh_play(ctx_t *c, slot_t *s, rh_out_t *o)
         if (lv && part == 6u) o->note = (uint8_t)note;
         return 1;
     }
-    case R_CLAVE: {                                     /* a bar of 16 (the twelve-pulse ones: as triplets, off the grid) */
+    case R_CLAVE: {                                     /* a bar of 16 (the twelve-pulse ones: as triplets, off the grid). ACCENTS:
+                                                         * each half's first stroke; GHOSTS; SPEED: 2 bars, half a bar; FLIP */
         uint32_t pat = (uint32_t)KN(c, s, KIND_RH, 0) % 12u, rot = (uint32_t)KN(c, s, KIND_RH, 1), v = (uint32_t)KN(c, s, KIND_RH, 2);
-        uint32_t q = where(c) % 16u, k;
-        if (pat < 10u) { o->hit = (uint8_t)(CLAVE[pat] >> (q + 16u - rot % 16u) % 16u & 1u); o->vel = (uint8_t)v; return 1; }
-        for (k = 0; k < 12u; k++)                       /* pulse k: 4/3 of a step each, 64 48ths */
-            if (64u * k / 48u == q && CLAVE[pat] >> (k + 12u - rot % 12u) % 12u & 1u) hit_at(o, 64u * k % 48u, v);
+        uint32_t w = where(c), sp = (uint32_t)KN(c, s, KIND_RH, 5), q, k, n = pat < 10u ? 16u : 12u, gh = (uint32_t)KN(c, s, KIND_RH, 4);
+        uint32_t fl = KN(c, s, KIND_RH, 6) ? n / 2u : 0u, acc = (uint32_t)KN(c, s, KIND_RH, 3);
+        if (sp == 1u && w % 2u) { o->hit = 0; return 1; }
+        q = (sp == 1u ? w / 2u : sp == 2u ? w * 2u : w) % 16u;
+        if (pat < 10u) {
+            uint32_t at = (q + 16u - rot % 16u + fl) % 16u, on = CLAVE[pat] >> at & 1u;
+            if (sp == 2u) on |= CLAVE[pat] >> (at + 1u) % 16u & 1u;   /* (half a bar: two at once, the bar twice) */
+            o->hit = (uint8_t)on; o->vel = (uint8_t)v;
+            if (on && acc) {                            /* (the first of its half) */
+                uint32_t h0 = at / 8u * 8u, j;
+                for (j = h0; j < at && !(CLAVE[pat] >> j & 1u); j++) {}
+                if (j == at) o->vel = (uint8_t)(v + 27u > 127u ? 127u : v + 27u);
+            }
+        } else
+            for (k = 0; k < 12u; k++)                   /* pulse k: 4/3 of a step each, 64 48ths */
+                if (64u * k / 48u == q && CLAVE[pat] >> (k + 12u - rot % 12u + fl) % 12u & 1u) {
+                    uint32_t kk = (k + 12u - rot % 12u + fl) % 12u, j;
+                    for (j = kk / 6u * 6u; j < kk && !(CLAVE[pat] >> j & 1u); j++) {}
+                    hit_at(o, 64u * k % 48u, acc && j == kk ? (v + 27u > 127u ? 127u : v + 27u) : v);
+                }
+        if (!o->hit && !o->nmore && gh && !c->preview && chance(gh)) { o->hit = 1; o->vel = (uint8_t)(v / 3u + 1u); }   /* GHOSTS */
         return 1;
     }
     default: return rh_fun(c, s, o);
