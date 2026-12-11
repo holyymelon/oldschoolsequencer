@@ -578,13 +578,13 @@ static uint32_t changes(ctx_t *c, slot_t *s)
     return KN(c, s, KIND_PI, 2) ? chord_down(top, b) : degree_move(top, -(int32_t)b);
 }
 
-/* ---- DIGITS: a number's digits, each a degree of the key up from FROM. PI, E, GOLDEN, ROOT 2, ROOT 3: 1000 digits,
+/* ---- DIGITS: a number's digits, each a degree of the key up from FROM. PI, E, GOLDEN, ROOT 2, ROOT 3: 500 digits,
  * then round; 1/7, 1/13, 1/17, 1/19, 22/7: their loops (6, 6, 16, 18; 22/7: a 3, then 1/7's) ---- */
 uint32_t digits_at(uint32_t num, uint32_t k)
 {
     static const uint8_t Q[4] = {7, 13, 17, 19}, PER[4] = {6, 6, 16, 18};
     uint32_t q, r = 1, i;
-    if (num < 5u) { uint32_t b = DIGIT[num][(k % 1000u) / 2u]; return k % 2u ? b >> 4 : b & 15u; }
+    if (num < 5u) { uint32_t b = DIGIT[num][(k % 500u) / 2u]; return k % 2u ? b >> 4 : b & 15u; }
     if (num == 9u) { if (!k) return 3u; k--; num = 5u; }
     q = Q[(num - 5u) % 4u];
     k %= PER[(num - 5u) % 4u];

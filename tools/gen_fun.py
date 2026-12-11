@@ -5,7 +5,7 @@
 from math import isqrt
 import os, re
 
-N_DIG = 1000
+N_DIG = 500
 def pi_digits(n):
     scale = 10 ** (n + 10)
     def arctan_inv(x):

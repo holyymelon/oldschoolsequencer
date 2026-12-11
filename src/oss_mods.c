@@ -414,9 +414,9 @@ static const char *const HISTORY_NAME[9] = {"NOW", "1 PASS AGO", "2 PASSES", "3 
                                             "7 PASSES", "8 PASSES"};
 
 #define KP(...) ((const knob_info_t[]){__VA_ARGS__})   /* a module's knobs, as many as it has */
-#define K(n, lo, hi, def, fmt) {n, lo, hi, def, fmt, ROLE_NONE, 0}
-#define KR(n, lo, hi, def, fmt, role) {n, lo, hi, def, fmt, role, 0}
-#define KL(n, hi, def, list) {n, 0, hi, def, F_LIST, ROLE_NONE, list}
+#define K(n, lo, hi, def, fmt) KNOB(n, lo, hi, def, fmt, ROLE_NONE, 0)
+#define KR(n, lo, hi, def, fmt, role) KNOB(n, lo, hi, def, fmt, role, 0)
+#define KL(n, hi, def, list) KNOB(n, 0, hi, def, F_LIST, ROLE_NONE, list)
 #ifdef RECESS
 #define KTRK K("LANE", 0, 15, 0, F_TRACKN)              /* (the one it hears: RECESS's lanes) */
 static const char *const SPROUT_NAME[3] = {"BEATS", "OFFBEATS", "ANYWHERE"}, *const SPSEED_NAME[2] = {"ITS STEPS", "ONE HIT"};
@@ -697,9 +697,9 @@ const mod_info_t PI_INFO[P_NTYPES] = {
      KP(KL("METHOD", 5, 2, METHOD_NAME), K("BELLS", 4, 8, 6, F_NUM), KL("NOTES", 1, 0, BELLNOTES_NAME), K("TOP", 0, 127, 72, F_NOTE),
         K("BACKWARDS", 0, 1, 0, F_OFFON))},
     {"DIGITS", TX("A NUMBER'S DIGITS, EACH A NOTE OF THE KEY THAT MANY UP FROM FROM: PI, E, THE GOLDEN RATIO, ROOT 2, ROOT 3 "
-               "(1000 DIGITS, THEN ROUND), OR A FRACTION'S LOOP (1/7: 142857). START: 10 DIGITS IN EACH; LOOP: SO MANY, AGAIN. "
+               "(500 DIGITS, THEN ROUND), OR A FRACTION'S LOOP (1/7: 142857). START: 10 DIGITS IN EACH; LOOP: SO MANY, AGAIN. "
                "NOTES: THE KEY'S OR THE CHORD'S; MIRROR: DOWN FROM FROM"), 6,
-     KP(KL("NUMBER", NDIGITS - 1u, 0, NUMBER_NAME), K("FROM", 0, 127, 60, F_NOTE), K("START", 0, 99, 0, F_NUM), KL("LOOP", 7, 0, DLOOP_NAME),
+     KP(KL("NUMBER", NDIGITS - 1u, 0, NUMBER_NAME), K("FROM", 0, 127, 60, F_NOTE), K("START", 0, 49, 0, F_NUM), KL("LOOP", 7, 0, DLOOP_NAME),
         KL("NOTES", 1, 0, MNOTES_NAME), K("MIRROR", 0, 1, 0, F_OFFON))},
     {"TUNES", TX("A TUNE'S NOTES ON THE HITS, IN THE KEY (OR ITS OWN NOTES) FROM FROM'S ROOT: 36 OLD ONES, FOLK, CHANT, CLASSICS. "
               "VARY BENDS ONE NOW AND THEN; FORM: BACKWARDS, UPSIDE DOWN. SEL + EDIT: WRITTEN AS STEPS, ITS RHYTHM TOO"), 5,
@@ -2154,7 +2154,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         uint32_t x = (uint32_t)KN(c, s, KIND_FX, 0), over = (uint32_t)KN(c, s, KIND_FX, 1), depth = (uint32_t)KN(c, s, KIND_FX, 2), j, busy = 0;
         uint32_t nx = 1u, lv, f, thin = (uint32_t)KN(c, s, KIND_FX, 5);
         if (KN(c, s, KIND_FX, 6)) {                     /* (every other one, each counted) */
-            uint32_t k, all = (uint32_t)slot_info(KIND_FX, F_TIDES)->p[0].hi + 1u;
+            uint32_t k, all = (uint32_t)KI_HI(&slot_info(KIND_FX, F_TIDES)->p[0]) + 1u;
             for (k = 0, nx = 0; k < all; k++) if (HX(k) != c->t) { nx++; for (j = 1; j <= over; j++) busy += heard_at(c, k, j) <= 127u; }
             if (!nx) nx = 1u;
         } else for (j = 1; j <= over; j++) busy += heard_at(c, x, j) <= 127u;

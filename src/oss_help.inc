@@ -198,11 +198,11 @@ static void help_knobs(const mod_info_t *mi, char *b, uint32_t cap)
     for (i = 0; i < mi->np && (uint32_t)(p - b) + 40u < cap; i++) {
         const knob_info_t *k = &mi->p[i];
         p = cat(p, k->name);
-        if (k->fmt == F_LIST && k->list) p = cat(cat(cat(cat(cat(p, " ("), k->list[0]), " .. "), k->list[k->hi - k->lo]), ")");
-        else if (k->fmt == F_NUM || k->fmt == F_SIGNED || k->fmt == F_PCT) {
-            const char *u = k->fmt == F_PCT ? "%" : "";
-            if (k->lo < 0) p = cat(num(cat(cat(num(cat(p, " -"), (uint32_t)-k->lo, 0), u), " TO +"), (uint32_t)k->hi, 0), u);
-            else p = cat(num(cat(num(cat(p, " "), (uint32_t)k->lo, 0), "-"), (uint32_t)k->hi, 0), u);
+        if (KI_FMT(k) == F_LIST && k->list) p = cat(cat(cat(cat(cat(p, " ("), k->list[0]), " .. "), k->list[KI_HI(k) - k->lo]), ")");
+        else if (KI_FMT(k) == F_NUM || KI_FMT(k) == F_SIGNED || KI_FMT(k) == F_PCT) {
+            const char *u = KI_FMT(k) == F_PCT ? "%" : "";
+            if (k->lo < 0) p = cat(num(cat(cat(num(cat(p, " -"), (uint32_t)-k->lo, 0), u), " TO +"), (uint32_t)KI_HI(k), 0), u);
+            else p = cat(num(cat(num(cat(p, " "), (uint32_t)k->lo, 0), "-"), (uint32_t)KI_HI(k), 0), u);
         }
         p = cat(p, i + 1u < mi->np ? ", " : ".");
     }

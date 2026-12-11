@@ -50,53 +50,53 @@ static const char *const PENOUT_NAME[4] = {"TIP X", "TIP Y", "UPPER", "LOWER"};
 static const char *const SCRATCH_NAME[7] = {"BABY", "CHIRP", "TRANSFORMER", "FLARE", "SCRIBBLE", "TEAR", "MIX"};
 static const char *const SRATE_NAME[5] = {"1/16", "1/8", "1/4", "1/2", "1 BAR"};
 const mod_info_t MOD_INFO[M_NTYPES] = {
-    {"OFF", TX("NOTHING YET: ALGO CHOOSES WHAT IT IS"), 0, KP({0, 0, 0, 0, 0})},
+    {"OFF", TX("NOTHING YET: ALGO CHOOSES WHAT IT IS"), 0, KP(KNOB(0, 0, 0, 0, 0, 0, 0))},
     {"LFO", TX("A WAVE, IN TIME WITH THE TEMPO (SYNC ON) OR FREE"), 4,
-     KP({"SHAPE", 0, 4, 0, F_SHAPE}, {"RATE", 0, 127, 72, F_RATE}, {"PHASE", 0, 99, 0, F_PCT}, {"SYNC", 0, 1, 1, F_ONOFF})},
+     KP(KNOB("SHAPE", 0, 4, 0, F_SHAPE, 0, 0), KNOB("RATE", 0, 127, 72, F_RATE, 0, 0), KNOB("PHASE", 0, 99, 0, F_PCT, 0, 0), KNOB("SYNC", 0, 1, 1, F_ONOFF, 0, 0))},
     {"S&H", TX("A NEW RANDOM VALUE EACH TIME; LOCK KEEPS THEM, SO A LOOP OF LENGTH VALUES COMES BACK"), 4,
-     KP({"RATE", 0, 15, 3, F_STEPS}, {"SMOOTH", 0, 100, 0, F_PCT}, {"LOCK", 0, 100, 0, F_PCT}, {"LENGTH", 1, 16, 8, F_NUM})},
+     KP(KNOB("RATE", 0, 15, 3, F_STEPS, 0, 0), KNOB("SMOOTH", 0, 100, 0, F_PCT, 0, 0), KNOB("LOCK", 0, 100, 0, F_PCT, 0, 0), KNOB("LENGTH", 1, 16, 8, F_NUM, 0, 0))},
     {"ENV", "AN ENVELOPE, STARTED BY A " TRK_NAME "'S NOTES", 3,
-     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"ATTACK", 0, 127, 0, F_MS}, {"DECAY", 0, 127, 70, F_MS})},
+     KP(KNOB(TRK_NAME, 0, NHIT - 1, 0, F_TRACK, 0, 0), KNOB("ATTACK", 0, 127, 0, F_MS, 0, 0), KNOB("DECAY", 0, 127, 70, F_MS, 0, 0))},
     {"STEP", TX("ITS OWN 16 VALUES, ONE EACH TIME (SEL: SET THEM)"), 3,
-     KP({"RATE", 0, 15, 0, F_STEPS}, {"LENGTH", 1, 16, 8, F_NUM}, {"SMOOTH", 0, 100, 0, F_PCT})},
+     KP(KNOB("RATE", 0, 15, 0, F_STEPS, 0, 0), KNOB("LENGTH", 1, 16, 8, F_NUM, 0, 0), KNOB("SMOOTH", 0, 100, 0, F_PCT, 0, 0))},
     {"CHAOS", TX("A RESTLESS LINE THAT NEVER REPEATS"), 3,
-     KP({"RATE", 0, 127, 70, F_HZ}, {"CHAOS", 0, 100, 80, F_PCT}, {"SMOOTH", 0, 100, 50, F_PCT})},
+     KP(KNOB("RATE", 0, 127, 70, F_HZ, 0, 0), KNOB("CHAOS", 0, 100, 80, F_PCT, 0, 0), KNOB("SMOOTH", 0, 100, 50, F_PCT, 0, 0))},
     {"VELOCITY", "THE VELOCITY OF A " TRK_NAME "'S LAST NOTE", 2,
-     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"SMOOTH", 0, 100, 20, F_PCT})},
+     KP(KNOB(TRK_NAME, 0, NHIT - 1, 0, F_TRACK, 0, 0), KNOB("SMOOTH", 0, 100, 20, F_PCT, 0, 0))},
     {"MIDI CC", TX("A CONTROLLER FROM MIDI IN (THE MOD WHEEL IS 1)"), 2,
-     KP({"NUMBER", 0, 127, 1, F_NUM}, {"SMOOTH", 0, 100, 30, F_PCT})},
+     KP(KNOB("NUMBER", 0, 127, 1, F_NUM, 0, 0), KNOB("SMOOTH", 0, 100, 30, F_PCT, 0, 0))},
     {"PRESSURE", TX("HOW HARD YOU PRESS A KEY YOU HOLD (THE KEYS THAT SENSE IT)"), 1,
-     KP({"SMOOTH", 0, 100, 30, F_PCT})},
+     KP(KNOB("SMOOTH", 0, 100, 30, F_PCT, 0, 0))},
     {"BOUNCE", "A BALL DROPPED BY A " TRK_NAME "'S HIT (HARDER: HIGHER) OR EVERY SO MANY BARS: IT BOUNCES LOWER AND QUICKER", 3,
-     KP({"DROP", 0, NHIT + 3, NHIT, F_DROP}, {"GRAVITY", 0, 100, 40, F_PCT}, {"ELASTIC", 0, 95, 60, F_PCT})},
+     KP(KNOB("DROP", 0, NHIT + 3, NHIT, F_DROP, 0, 0), KNOB("GRAVITY", 0, 100, 40, F_PCT, 0, 0), KNOB("ELASTIC", 0, 95, 60, F_PCT, 0, 0))},
     {"LORENZ", TX("THE LORENZ ATTRACTOR: A SMOOTH SWIRLING LINE THAT NEVER REPEATS. CHAOS LOW: IT SETTLES"), 3,
-     KP({"RATE", 0, 127, 60, F_HZ}, {"AXIS", 0, 2, 0, F_LIST, 0, AXIS_NAME}, {"CHAOS", 0, 100, 50, F_PCT})},
+     KP(KNOB("RATE", 0, 127, 60, F_HZ, 0, 0), KNOB("AXIS", 0, 2, 0, F_LIST, 0, AXIS_NAME), KNOB("CHAOS", 0, 100, 50, F_PCT, 0, 0))},
     {"DRUNK", TX("A RANDOM WALK: A STEP UP OR DOWN EACH TIME, TURNED BACK AT ITS EDGES"), 3,
-     KP({"RATE", 0, 15, 1, F_STEPS}, {"STEP", 1, 100, 15, F_PCT}, {"SMOOTH", 0, 100, 40, F_PCT})},
+     KP(KNOB("RATE", 0, 15, 1, F_STEPS, 0, 0), KNOB("STEP", 1, 100, 15, F_PCT, 0, 0), KNOB("SMOOTH", 0, 100, 40, F_PCT, 0, 0))},
     {"SPRING", "A SPRING KICKED BY A " TRK_NAME "'S NOTES (HARDER: FURTHER): IT OVERSHOOTS AND WOBBLES BACK", 3,
-     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"STIFFNESS", 0, 100, 40, F_PCT}, {"DAMPING", 0, 100, 25, F_PCT})},
+     KP(KNOB(TRK_NAME, 0, NHIT - 1, 0, F_TRACK, 0, 0), KNOB("STIFFNESS", 0, 100, 40, F_PCT, 0, 0), KNOB("DAMPING", 0, 100, 25, F_PCT, 0, 0))},
     {"FOLLOW", "A " TRK_NAME "'S NOTES: PITCH (C4 THE MIDDLE, TWO OCTAVES EACH WAY), DENSITY (HOW BUSY), GATE (A NOTE ON)", 3,
-     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"WHAT", 0, 2, 0, F_LIST, 0, WHAT_NAME}, {"SMOOTH", 0, 100, 20, F_PCT})},
+     KP(KNOB(TRK_NAME, 0, NHIT - 1, 0, F_TRACK, 0, 0), KNOB("WHAT", 0, 2, 0, F_LIST, 0, WHAT_NAME), KNOB("SMOOTH", 0, 100, 20, F_PCT, 0, 0))},
     {"LOUDNESS", "HOW LOUD A " TRK_NAME "'S SOUND IS NOW: ITS NOTES PUMP WHATEVER IT GOES TO", 3,
-     KP({TRK_NAME, 0, NHIT - 1, 0, F_TRACK}, {"ATTACK", 0, 127, 10, F_MS}, {"RELEASE", 0, 127, 60, F_MS})},
+     KP(KNOB(TRK_NAME, 0, NHIT - 1, 0, F_TRACK, 0, 0), KNOB("ATTACK", 0, 127, 10, F_MS, 0, 0), KNOB("RELEASE", 0, 127, 60, F_MS, 0, 0))},
     {"PHRASE", TX("A RAMP OVER SO MANY BARS, FROM THE TOP EACH TIME: A BUILD, A SLOW SWEEP ACROSS A SECTION"), 2,
-     KP({"BARS", 1, 64, 8, F_BARS}, {"SHAPE", 0, 3, 0, F_LIST, 0, PSHAPE_NAME})},
+     KP(KNOB("BARS", 1, 64, 8, F_BARS, 0, 0), KNOB("SHAPE", 0, 3, 0, F_LIST, 0, PSHAPE_NAME))},
     {"MATH", TX("TWO MODULATORS: THEIR SUM, DIFFERENCE, MIN OR MAX; OR A ALONE, IN AMOUNT'S STEPS OR LAGGING"), 4,
-     KP({"A", 0, NMOD - 1, 0, F_MOD}, {"B", 0, NMOD, 0, F_MODN}, {"DO", 0, 5, 0, F_LIST, 0, OP_NAME}, {"AMOUNT", 0, 100, 30, F_PCT})},
+     KP(KNOB("A", 0, NMOD - 1, 0, F_MOD, 0, 0), KNOB("B", 0, NMOD, 0, F_MODN, 0, 0), KNOB("DO", 0, 5, 0, F_LIST, 0, OP_NAME), KNOB("AMOUNT", 0, 100, 30, F_PCT, 0, 0))},
     {"BREATH", TX("BREATHING: IN (INHALE OF THE BREATH), A HOLD, OUT SLOWER, A HOLD; SECONDS A BREATH, NOW AND THEN A DEEP SIGH"), 4,
-     KP({"SECONDS", 2, 20, 5, F_NUM}, {"INHALE", 20, 80, 40, F_PCT}, {"HOLD", 0, 40, 10, F_PCT}, {"SIGHS", 0, 100, 15, F_PCT})},
+     KP(KNOB("SECONDS", 2, 20, 5, F_NUM, 0, 0), KNOB("INHALE", 20, 80, 40, F_PCT, 0, 0), KNOB("HOLD", 0, 40, 10, F_PCT, 0, 0), KNOB("SIGHS", 0, 100, 15, F_PCT, 0, 0))},
     {"HEART", TX("A HEARTBEAT IN TIME: LUB-DUB, EACH BEAT OR SO; EXCITED: THE DUB SOONER AND HARDER; SKIPS: NOW AND THEN ONE MISSED"), 4,
-     KP({"BEATS", 0, 3, 1, F_LIST, 0, HBEAT_NAME}, {"EXCITED", 0, 100, 30, F_PCT}, {"DECAY", 0, 100, 50, F_PCT}, {"SKIPS", 0, 100, 0, F_PCT})},
+     KP(KNOB("BEATS", 0, 3, 1, F_LIST, 0, HBEAT_NAME), KNOB("EXCITED", 0, 100, 30, F_PCT, 0, 0), KNOB("DECAY", 0, 100, 50, F_PCT, 0, 0), KNOB("SKIPS", 0, 100, 0, F_PCT, 0, 0))},
     {"ORBIT", TX("TWO MOONS CIRCLING, THE SECOND RATIO TIMES QUICKER (NEVER QUITE A WHOLE NUMBER) AND SIZE SMALLER: X, Y, HOW FAR "
               "OUT, OR THE ANGLE. TWO ORBITS ON X AND Y: A PAIR"), 4,
-     KP({"RATE", 0, 127, 50, F_HZ}, {"RATIO", 1, 16, 5, F_NUM}, {"SIZE", 0, 100, 40, F_PCT}, {"OUTPUT", 0, 3, 0, F_LIST, 0, ORBOUT_NAME})},
+     KP(KNOB("RATE", 0, 127, 50, F_HZ, 0, 0), KNOB("RATIO", 1, 16, 5, F_NUM, 0, 0), KNOB("SIZE", 0, 100, 40, F_PCT, 0, 0), KNOB("OUTPUT", 0, 3, 0, F_LIST, 0, ORBOUT_NAME))},
     {"PENDULUM", TX("A DOUBLE PENDULUM: LIFTED LOW IT SWINGS CALMLY, HIGH IT TUMBLES IN CHAOS; DAMPING SETTLES IT; LIFTED AGAIN EVERY SO "
                  "MANY BARS. ITS TIP, OR EITHER ARM'S ANGLE"), 5,
-     KP({"RATE", 0, 100, 50, F_PCT}, {"LIFT", 10, 180, 120, F_NUM}, {"DAMPING", 0, 100, 20, F_PCT}, {"AGAIN", 0, 6, 3, F_LIST, 0, AGAIN_NAME},
-        {"OUTPUT", 0, 3, 0, F_LIST, 0, PENOUT_NAME})},
+     KP(KNOB("RATE", 0, 100, 50, F_PCT, 0, 0), KNOB("LIFT", 10, 180, 120, F_NUM, 0, 0), KNOB("DAMPING", 0, 100, 20, F_PCT, 0, 0), KNOB("AGAIN", 0, 6, 3, F_LIST, 0, AGAIN_NAME),
+        KNOB("OUTPUT", 0, 3, 0, F_LIST, 0, PENOUT_NAME))},
     {"SCRATCH", TX("A RECORD SCRATCHED BACK AND FORTH, IN TIME: BABY, CHIRP, TRANSFORMER (THE FADER CUTTING), FLARE, SCRIBBLE, TEAR, "
                 "OR A MIX; EACH RATE LONG"), 3,
-     KP({"PATTERN", 0, 6, 0, F_LIST, 0, SCRATCH_NAME}, {"RATE", 0, 4, 2, F_LIST, 0, SRATE_NAME}, {"DEPTH", 0, 100, 100, F_PCT})},
+     KP(KNOB("PATTERN", 0, 6, 0, F_LIST, 0, SCRATCH_NAME), KNOB("RATE", 0, 4, 2, F_LIST, 0, SRATE_NAME), KNOB("DEPTH", 0, 100, 100, F_PCT, 0, 0))},
 };
 
 modl_t mods[NMOD];
@@ -165,7 +165,7 @@ int32_t mod_get(uint32_t m, uint32_t i)
     int32_t v;
     if (i >= mi->np) return 0;
     v = mi->p[i].lo + (int32_t)mods[m % NMOD].p[i];
-    return v > mi->p[i].hi ? mi->p[i].hi : v;
+    return v > KI_HI(&mi->p[i]) ? KI_HI(&mi->p[i]) : v;
 }
 
 void mod_set(uint32_t m, uint32_t i, int32_t v)
@@ -173,7 +173,7 @@ void mod_set(uint32_t m, uint32_t i, int32_t v)
     const mod_info_t *mi = &MOD_INFO[mods[m % NMOD].type < M_NTYPES ? mods[m % NMOD].type : 0];
     if (i >= mi->np) return;
     if (v < mi->p[i].lo) v = mi->p[i].lo;
-    if (v > mi->p[i].hi) v = mi->p[i].hi;
+    if (v > KI_HI(&mi->p[i])) v = KI_HI(&mi->p[i]);
     mods[m % NMOD].p[i] = (uint8_t)(v - mi->p[i].lo);
 }
 
@@ -185,7 +185,7 @@ void mod_type(uint32_t m, uint32_t type)
     const mod_info_t *mi = &MOD_INFO[type < M_NTYPES ? type : 0];
     uint32_t i;
     md->type = 0;                                       /* plays as nothing while it changes */
-    for (i = 0; i < 8u; i++) md->p[i] = i < mi->np ? (uint8_t)(mi->p[i].def - mi->p[i].lo) : 0u;
+    for (i = 0; i < 8u; i++) md->p[i] = i < mi->np ? mi->p[i].dof : 0u;
     for (i = 0; i < 16u; i++) md->val[i] = STEP_DEF[i];
     m_a[m % NMOD] = m_b[m % NMOD] = m_c[m % NMOD] = 0.0f;
     md->type = (uint8_t)(type < M_NTYPES ? type : 0);
@@ -235,7 +235,7 @@ const char *mod_fmt(uint32_t m, uint32_t i, char *b)
     int32_t v = mod_get(m, i);
     b[0] = 0;
     if (i >= mi->np) return b;
-    switch (mi->p[i].fmt) {
+    switch (KI_FMT(&mi->p[i])) {
     case F_SHAPE: put_s(b, SHAPE_NAME[(uint32_t)v % 5u]); break;
     case F_STEPS: put_s(b, SYNC_NAME[(uint32_t)v & 15u]); break;
     case F_RATE: if (mod_get(m, 3)) put_s(b, SYNC_NAME[((uint32_t)v >> 3) & 15u]); else fmt_hz(b, (uint32_t)v); break;
@@ -326,7 +326,7 @@ int dest_range(uint32_t d, int32_t *lo, int32_t *hi)
         if (c < 8u) {
             const mod_info_t *mi = slot_info(kind, s->type);
             if (c >= mi->np) return 0;
-            *lo = mi->p[c].lo; *hi = mi->p[c].hi;
+            *lo = mi->p[c].lo; *hi = KI_HI(&mi->p[c]);
             return 1;
         }
         if (c == DP_LINK || c == DP_AMOUNT) {
@@ -352,7 +352,7 @@ int dest_range(uint32_t d, int32_t *lo, int32_t *hi)
     case 5: {
         const mod_info_t *mi = &MOD_INFO[mods[b].type < M_NTYPES ? mods[b].type : 0];
         if (c >= mi->np) return 0;
-        *lo = mi->p[c].lo; *hi = mi->p[c].hi;
+        *lo = mi->p[c].lo; *hi = KI_HI(&mi->p[c]);
         return 1;
     }
     default: return 0;
@@ -520,7 +520,7 @@ int32_t slot_live(const slot_t *s, uint32_t kind, uint32_t i)
     int32_t v = slot_get(s, kind, i);
     if (i >= mi->np || i >= 8u || !where(s, &t, &si)) return v;   /* (routes reach knobs 0-7; past them: the link, WHEN...) */
     v += off_slot[t][si][i];
-    return v < mi->p[i].lo ? mi->p[i].lo : v > mi->p[i].hi ? mi->p[i].hi : v;
+    return v < mi->p[i].lo ? mi->p[i].lo : v > KI_HI(&mi->p[i]) ? KI_HI(&mi->p[i]) : v;
 }
 
 uint32_t slot_u8_live(const slot_t *s, uint32_t p, uint32_t v, uint32_t lo, uint32_t hi)
@@ -601,7 +601,7 @@ static int32_t mp(uint32_t m, uint32_t i)               /* a modulator's knob, w
     int32_t v;
     if (i >= mi->np) return 0;
     v = mod_get(m, i) + off_mod[m][i];
-    return v < mi->p[i].lo ? mi->p[i].lo : v > mi->p[i].hi ? mi->p[i].hi : v;
+    return v < mi->p[i].lo ? mi->p[i].lo : v > KI_HI(&mi->p[i]) ? KI_HI(&mi->p[i]) : v;
 }
 
 static float wave(uint32_t shape, float ph)             /* ph 0..1 > -1..1 */

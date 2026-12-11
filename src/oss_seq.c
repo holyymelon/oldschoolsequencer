@@ -233,7 +233,7 @@ int32_t slot_get(const slot_t *s, uint32_t kind, uint32_t i)
     int32_t v;
     if (i >= mi->np) return 0;
     v = mi->p[i].lo + (int32_t)*cell_c(s, i);
-    return v > mi->p[i].hi ? mi->p[i].hi : v;
+    return v > KI_HI(&mi->p[i]) ? KI_HI(&mi->p[i]) : v;
 }
 
 void slot_set(slot_t *s, uint32_t kind, uint32_t i, int32_t v)
@@ -241,7 +241,7 @@ void slot_set(slot_t *s, uint32_t kind, uint32_t i, int32_t v)
     const mod_info_t *mi = slot_info(kind, s->type);
     if (i >= mi->np) return;
     if (v < mi->p[i].lo) v = mi->p[i].lo;
-    if (v > mi->p[i].hi) v = mi->p[i].hi;
+    if (v > KI_HI(&mi->p[i])) v = KI_HI(&mi->p[i]);
     *cell(s, i) = (uint8_t)(v - mi->p[i].lo);
 }
 
@@ -272,9 +272,9 @@ int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i)
     (void)c;
     if (!energy_now && !steer_now && !(perf & 1u << PF_FREEZE)) return v;
     mi = slot_info(kind, s->type);
-    if (i >= mi->np || mi->p[i].role == ROLE_NONE) return v;
-    lo = mi->p[i].lo; hi = mi->p[i].hi;
-    switch (mi->p[i].role) {
+    if (i >= mi->np || KI_ROLE(&mi->p[i]) == ROLE_NONE) return v;
+    lo = mi->p[i].lo; hi = KI_HI(&mi->p[i]);
+    switch (KI_ROLE(&mi->p[i])) {
     case ROLE_DENSITY: v += energy_now * (hi - lo) / 100; break;
     case ROLE_LOCK: v = perf & 1u << PF_FREEZE ? hi : v - steer_now * (hi - lo) / 100; break;
     default: v = perf & 1u << PF_FREEZE ? lo : v + steer_now * (hi - lo) / 100; break;
@@ -286,9 +286,9 @@ static void listen_default(slot_t *s, uint32_t kind, uint32_t t)   /* a module h
 {
     const mod_info_t *mi = slot_info(kind, s->type);
 #ifdef RECESS
-    if (mi->np && mi->p[0].fmt == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t > NTRACK ? t - NTRACK - 1u : 1u));   /* (the lane above) */
+    if (mi->np && KI_FMT(&mi->p[0]) == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t > NTRACK ? t - NTRACK - 1u : 1u));   /* (the lane above) */
 #else
-    if (mi->np && mi->p[0].fmt == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t ? t - 1u : 1u));
+    if (mi->np && KI_FMT(&mi->p[0]) == F_TRACKN) slot_set(s, kind, 0, (int32_t)(t ? t - 1u : 1u));
 #endif
 }
 
@@ -299,7 +299,7 @@ static void slot_defaults(slot_t *s, uint32_t kind, uint32_t type)
     for (i = 0; i < sizeof s->bits; i++) s->bits[i] = 0;
     for (i = 0; i < MAXSTEP; i++) s->notes[i] = REST;
     for (i = 0; i < 8u; i++) s->p[i] = 0;
-    for (i = 0; i < mi->np; i++) *cell(s, i) = (uint8_t)(mi->p[i].def - mi->p[i].lo);
+    for (i = 0; i < mi->np; i++) *cell(s, i) = mi->p[i].dof;
     slot_init(s, kind, type);
     s->type = (uint8_t)type;
 }
@@ -366,16 +366,16 @@ int slot_dice(uint32_t t, uint32_t kind, uint32_t i)
     mi = slot_info(kind, s->type);
     for (k = 0; k < mi->np && k < 8u; k++) {
         const knob_info_t *p = &mi->p[k];
-        int32_t lo = p->lo, hi = p->hi, v;
-        if (p->fmt == F_TRACKN || p->fmt == F_NOTE || p->fmt == F_ROOT || p->fmt == F_SCALE_N || p->fmt == F_MODSRC || p->fmt == F_CHAN) continue;
+        int32_t lo = p->lo, hi = KI_HI(p), v;
+        if (KI_FMT(p) == F_TRACKN || KI_FMT(p) == F_NOTE || KI_FMT(p) == F_ROOT || KI_FMT(p) == F_SCALE_N || KI_FMT(p) == F_MODSRC || KI_FMT(p) == F_CHAN) continue;
         if (kind == KIND_FX && s->type == F_CCOUT && k < 2u) continue;   /* (its CC and SOURCE: the gear it drives) */
         if (kind == KIND_RH && s->type == R_MORSE && k >= 4u) continue;   /* (YOURS: the word you spelled) */
         if (kind == KIND_RH && s->type == R_BREAKS && k == 1u) continue;   /* (BREAKS' PART: the drum it is for) */
         if (kind == KIND_FX && s->type == F_WEIGHTS && k) continue;   /* (its notes' weights: a scale of its own) */
-        if (p->fmt == F_LIST || p->fmt == F_OFFON || p->fmt == F_PMODE) v = lo + (int32_t)(urnd() % (uint32_t)(hi - lo + 1));
-        else if (p->role == ROLE_DENSITY) v = lo + (hi - lo) * (20 + (int32_t)(urnd() % 61u)) / 100;
-        else if (p->role == ROLE_LOCK) v = lo + (hi - lo) * (40 + (int32_t)(urnd() % 61u)) / 100;
-        else v = dice_near(p->def, lo, hi);
+        if (KI_FMT(p) == F_LIST || KI_FMT(p) == F_OFFON || KI_FMT(p) == F_PMODE) v = lo + (int32_t)(urnd() % (uint32_t)(hi - lo + 1));
+        else if (KI_ROLE(p) == ROLE_DENSITY) v = lo + (hi - lo) * (20 + (int32_t)(urnd() % 61u)) / 100;
+        else if (KI_ROLE(p) == ROLE_LOCK) v = lo + (hi - lo) * (40 + (int32_t)(urnd() % 61u)) / 100;
+        else v = dice_near(KI_DEF(p), lo, hi);
         slot_set(s, kind, k, v);
     }
     if (kind == KIND_FX) {
@@ -1723,7 +1723,7 @@ static void put_str(char *b, const char *s) { while ((*b++ = *s++) != 0) {} }
 
 const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
 {
-    switch (i < mi->np ? mi->p[i].fmt : F_NUM) {
+    switch (i < mi->np ? KI_FMT(&mi->p[i]) : F_NUM) {
     case F_NOTE: return note_name((uint32_t)v, b);
     case F_SIGNED: if (v > 0) { *b = '+'; put_num(b + 1, v); } else put_num(b, v); return b;
     case F_ROOT: put_str(b, ROOT_NAME[(uint32_t)v % 12u]); return b;

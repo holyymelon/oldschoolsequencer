@@ -29,7 +29,7 @@ static uint32_t kind_n(uint32_t i) { return i < NRH ? KIND_RH : i < NRH + NPI ? 
 static int is_choice(uint32_t kind, const slot_t *s, uint32_t k)   /* a knob that chooses (it jumps, halfway) */
 {
     const mod_info_t *mi = slot_info(kind, s->type);
-    uint32_t f = k < mi->np ? mi->p[k].fmt : F_NUM;
+    uint32_t f = k < mi->np ? KI_FMT(&mi->p[k]) : F_NUM;
     return f == F_LIST || f == F_OFFON || f == F_PMODE || f == F_TRACKN || f == F_ROOT || f == F_SCALE_N || f == F_MODSRC ||
            f == F_CCSRC || f == F_CHAN;
 }
@@ -166,7 +166,7 @@ static void oracle_draw(void)
         mi = slot_info(kinds[i], sl[i]->type);
         k = ornd() % (mi->np > 8u ? 8u : mi->np);
         v = slot_get(sl[i], kinds[i], k);
-        span = mi->p[k].hi - mi->p[k].lo;
+        span = KI_HI(&mi->p[k]) - mi->p[k].lo;
         d = span * (deck ? 30 : 10) / 100;
         if (d < 1) d = 1;
         slot_set(sl[i], kinds[i], k, v + (ornd() & 1u ? d : -d));

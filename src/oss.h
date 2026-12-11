@@ -413,11 +413,18 @@ typedef struct { uint8_t written, played, kind, by; } disp_t;   /* a step as it 
 #define BY_KIND(by) ((uint32_t)(by) >> 6)
 #define BY_TYPE(by) ((uint32_t)(by) & 63u)
 
-typedef struct {
-    const char *name; int16_t lo, hi, def; uint8_t fmt;
-    uint8_t role;                                       /* what the ENERGY and STEER macros do to it */
+typedef struct {                                        /* (12 bytes: KNOB() makes one, KI_HI() and the rest read it) */
+    const char *name;
     const char *const *list;                            /* F_LIST: the values' names, from lo */
+    int8_t lo;
+    uint8_t span, dof;                                  /* hi - lo; def - lo */
+    uint8_t fr;                                         /* its format (6 bits); the role ENERGY and STEER give it (2 bits) */
 } knob_info_t;
+#define KNOB(n, lo, hi, def, fmt, role, list) {n, list, (int8_t)(lo), (uint8_t)((hi) - (lo)), (uint8_t)((def) - (lo)), (uint8_t)((fmt) | (role) << 6)}
+#define KI_HI(k) ((int32_t)(k)->lo + (int32_t)(k)->span)
+#define KI_DEF(k) ((int32_t)(k)->lo + (int32_t)(k)->dof)
+#define KI_FMT(k) ((uint32_t)(k)->fr & 63u)
+#define KI_ROLE(k) ((uint32_t)(k)->fr >> 6)
 typedef struct {
     const char *name, *about;                           /* at most 7 letters; one line on what it does */
     uint8_t np;                                         /* knobs: 0-7 in the slot's p[]; 8-18 at its notes' end (WEIGHTS, CC OUT) */

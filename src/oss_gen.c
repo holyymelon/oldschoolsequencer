@@ -172,7 +172,7 @@ static int chords_prog_n(const char *const *names, uint32_t n)   /* a PROGRESS a
     const char *want = names[rn(n)];
     uint32_t i, k;
     const knob_info_t *p = &slot_info(KIND_PI, P_CHORDS)->p[0];
-    for (i = 0; (int32_t)i <= p->hi; i++) {
+    for (i = 0; (int32_t)i <= KI_HI(p); i++) {
         for (k = 0; want[k] && want[k] == p->list[i][k]; k++) {}
         if (!want[k] && !p->list[i][k]) return (int)i;
     }

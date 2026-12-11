@@ -240,7 +240,7 @@ static void sweep_test(void)                            /* every module of every
             btn(HB_BTN_PLAY);
             for (e = 0; e < 3; e++) {
                 slot_t *s = kind == KIND_RH ? &tracks[7].rh[0] : kind == KIND_PI ? &tracks[7].pi[0] : &tracks[7].fx[0];
-                for (i = 0; i < mi->np; i++) slot_set(s, kind, i, e == 0 ? mi->p[i].lo : e == 1 ? mi->p[i].hi : mi->p[i].def);
+                for (i = 0; i < mi->np; i++) slot_set(s, kind, i, e == 0 ? mi->p[i].lo : e == 1 ? KI_HI(&mi->p[i]) : KI_DEF(&mi->p[i]));
                 run_ms(300, 0);
             }
             btn(HB_BTN_PLAY);
@@ -6760,7 +6760,7 @@ static void harmony_test(void)
     tracks[7].dest = DEST_VOICE; tracks[7].mute = 0;
     s = &tracks[7].pi[0];
     CHECK(!strcmp(slot_info(KIND_PI, P_CHORDS)->p[0].list[23], "BLUES 12") && !strcmp(slot_info(KIND_PI, P_CHORDS)->p[0].list[9], "THE CHORD") &&
-          slot_info(KIND_PI, P_CHORDS)->p[0].hi == (int32_t)NPROG + 1, "PROGRESS: 40 and WRITTEN, THE CHORD where they were");
+          KI_HI(&slot_info(KIND_PI, P_CHORDS)->p[0]) == (int32_t)NPROG + 1, "PROGRESS: 40 and WRITTEN, THE CHORD where they were");
     slot_set(s, KIND_PI, 0, 23);
     n = chords_prog(7, s, deg, &now);
     CHECK(n == 12u && deg[4] == 4u && deg[8] == 5u && deg[11] == 5u, "BLUES 12: twelve bars, IV on the fifth, V on the ninth (%u)", n);
