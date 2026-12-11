@@ -7,6 +7,7 @@
 #include <math.h>
 #include "../src/oss.h"
 #include "../src/oss_eng.h"
+void rnd_seed(uint32_t v);                              /* (oss_seq.c, tests only) */
 
 extern const hb_module_t hb_module;
 #define M hb_module
@@ -659,6 +660,13 @@ int main(int argc, char **argv)
         for (p = 7, bad = 0; p < 13u; p++) { c.pass = p; rcs_pass(&c, KIND_RH, f); bad += !bit(f, 0); }
         CHECK(!bad, "WANDER KEEP THE ONE: it stays (%u passes away)", bad);
         lanes[10].note[0] = REST; lanes[10].note[2] = lanes[10].note[10] = 48u;
+        c.t = LN(11); c.tr = TR(LN(11));                /* STYLE on the kick's steps: KEEP 100; THE ONE */
+        f = slot_of(LN(11), KIND_RH, 0);
+        slot_set(f, KIND_RH, 4, 100); slot_set(f, KIND_RH, 2, 1); c.pass = 1; rcs_pass(&c, KIND_RH, f);
+        for (st = 0, bad = 0; st < 16u; st++) bad += bit(f, st) != (lanes[11].note[st] <= 127u);
+        slot_set(f, KIND_RH, 4, 0); slot_set(f, KIND_RH, 1, 0); slot_set(f, KIND_RH, 3, 1);
+        for (p = 2, n = 0; p < 12u; p++) { c.pass = p; rcs_pass(&c, KIND_RH, f); n += !bit(f, 0); }
+        CHECK(!bad && !n, "STYLE KEEP 100: as written (%u off); THE ONE: always there", bad);
     }
     {
         /* FILL on the snare lane: ROLL over the last 4 steps every 2 bars */
@@ -1561,7 +1569,8 @@ int main(int argc, char **argv)
             slot_add(LN(0), KIND_FX); slot_type(LN(0), KIND_FX, 0, F_ORNAMENT);
             slot_set(slot_of(LN(0), KIND_FX, 0), KIND_FX, 3, 100);
             slot_of(LN(0), KIND_FX, 0)->when = W_ON;    /* (its WHEN as the slot's last module left it: ON here) */
-            btn(HB_BTN_PLAY); h0 = heard_n; run_ms(2000.0); flam = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
+            rnd_seed(0x9E3779B9u);                      /* (the same dice, whatever ran before) */
+            btn(HB_BTN_PLAY); h0 = heard_n; run_ms(4000.0); flam = heard_since(h0, LN(0)); btn(HB_BTN_PLAY);
             for (q = h0; q < heard_n; q++) if (heard_log[q % NHEARD_LOG].t == LN(0)) { if (heard_log[q % NHEARD_LOG].vel < 60u) gr++; else mn++; }
             CHECK(plain >= 2u && mn >= 2u && gr == mn, "ORNAMENT FLAM on lane 1: a grace with each hit (%u hits, %u graces; %u without it)", mn, gr, plain);   /* (the
                                                          * kit's own chance drops some: each counted as heard) */

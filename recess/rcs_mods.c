@@ -200,10 +200,12 @@ static void rh_pass(ctx_t *c, slot_t *s)
             uint32_t cx = ctx & mask, tot = (uint32_t)n0[cx] + n1[cx], p = tot ? ((uint32_t)n1[cx] * 100u + 50u) / (tot + 1u) : 25u, on;
             p = p + ((int32_t)50 - (int32_t)p) * (int32_t)wild / 100;
             on = rnd() % 100u < p;
+            if (KN(c, s, KIND_RH, 4) && chance((uint32_t)KN(c, s, KIND_RH, 4))) on = (uint32_t)written(c, i);   /* KEEP */
             put_bit(s, i, (int)on);
             ctx = ctx << 1 | on;
         }
         if (!count(s, len)) for (i = 0; i < len; i++) put_bit(s, i, written(c, i));
+        if (KN(c, s, KIND_RH, 3)) put_bit(s, 0, 1);    /* THE ONE */
         break;
     }
     default: break;
