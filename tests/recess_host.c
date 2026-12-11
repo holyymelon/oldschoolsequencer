@@ -693,6 +693,62 @@ int main(int argc, char **argv)
             fx_note(&c, f, 0, &q);
             CHECK(a == 36u && b == 3u && q.nt[0].vel == 18u && q.nt[1].at == 5u, "ORNAMENT FLAM QUIETER 50: the grace half as loud (%u); WIDE 2: twice as far (%u)",
                   q.nt[0].vel, q.nt[1].at);
+            {                                           /* lot 13: PREY, FLOCK, TERRITORY against lane 1's hits; RECALL */
+                uint32_t z, ln;
+                uint8_t n5 = lanes[1].note[5];
+                CHECK(slot_type(LN(1), KIND_FX, 0, F_PREY) >= 0, "PREY on lane 2"); f = slot_of(LN(1), KIND_FX, 0);
+                for (ln = 0; ln < NLANE; ln++) for (z = 0; z < 16u; z++) disp[LN(ln)][z].kind = K_NONE;   /* (after: a new module redraws them) */
+                disp[LN(0)][3].kind = K_WRITTEN;
+                slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 2, 100); c.pass = 0;
+                c.pos = c.st = 4; q.n = 0; fx_note(&c, f, 0, &q); a = q.n && q.nt[0].vel == 90u;
+                slot_set(f, KIND_FX, 3, 50); q.n = 0; fx_note(&c, f, 0, &q); b = q.n && q.nt[0].vel == 45u; slot_set(f, KIND_FX, 3, 0);
+                c.pos = c.st = 2; q.n = 0; fx_note(&c, f, 0, &q); k = q.n;
+                slot_set(f, KIND_FX, 5, 1); q.n = 0; fx_note(&c, f, 0, &q); n = q.n; slot_set(f, KIND_FX, 5, 0);
+                CHECK(a && b && !k && n, "PREY a step after lane 1, 90; SOFTER 50: 45; AHEAD: a step before it (%u %u %u %u)", a, b, k, n);
+                slot_set(f, KIND_FX, 4, 100); c.pos = c.st = 3;
+                for (z = 0, a = 0; z < 20u; z++) { memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); a += q.n; }
+                CHECK(a == 20u, "BOLD 100: never out of its way (%u of 20)", a);
+
+                CHECK(slot_type(LN(1), KIND_FX, 0, F_FLOCK) >= 0, "FLOCK on lane 2"); f = slot_of(LN(1), KIND_FX, 0);
+                for (ln = 0; ln < NLANE; ln++) for (z = 0; z < 16u; z++) disp[LN(ln)][z].kind = K_NONE;
+                slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 100); slot_set(f, KIND_FX, 3, 1); f->notes[0] = 0;
+                disp[LN(0)][3].kind = K_NONE; disp[LN(0)][4].kind = K_WRITTEN; lanes[1].note[5] = 48u;
+                c.pos = c.st = 4; q.n = 0; fx_note(&c, f, 0, &q); a = q.n;
+                c.pos = c.st = 5; memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); b = q.n;
+                slot_set(f, KIND_FX, 3, 0); slot_set(f, KIND_FX, 4, 100); f->notes[0] = 0; c.pos = c.st = 4; q.n = 0; fx_note(&c, f, 0, &q); k = q.n;
+                CHECK(a == 1u && !b && k == 1u, "FLOCK WAY EARLIER: its next lone hit a step early, with lane 1 (%u %u); JOIN 100: with them", a, b);
+                slot_set(f, KIND_FX, 4, 0); slot_set(f, KIND_FX, 0, 16); slot_set(f, KIND_FX, 2, 100);
+                disp[LN(0)][6].kind = disp[LN(2)][6].kind = disp[LN(3)][6].kind = K_WRITTEN; c.pos = c.st = 6;
+                memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); a = q.n;
+                slot_set(f, KIND_FX, 5, 4);
+                memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); b = q.n;
+                CHECK(!a && b == 1u, "SPACE 100: out of a crowd of 3; CROWD 4: 3 are not one (%u %u)", a, b);
+                lanes[1].note[5] = n5;
+
+                CHECK(slot_type(LN(1), KIND_FX, 0, F_TERRITORY) >= 0, "TERRITORY on lane 2"); f = slot_of(LN(1), KIND_FX, 0);
+                for (ln = 0; ln < NLANE; ln++) for (z = 0; z < 16u; z++) disp[LN(ln)][z].kind = K_NONE;
+                slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 1, 100); slot_set(f, KIND_FX, 2, 100); slot_set(f, KIND_FX, 3, 1);
+                c.pos = c.st = 5; q.n = 0; fx_note(&c, f, 0, &q); a = q.n;
+                c.pos = c.st = 8; q.n = 0; fx_note(&c, f, 0, &q); b = q.n && q.nt[0].vel == 80u;
+                slot_set(f, KIND_FX, 4, 50); q.n = 0; fx_note(&c, f, 0, &q); k = q.n && q.nt[0].vel == 40u; slot_set(f, KIND_FX, 4, 0);
+                disp[LN(0)][3].kind = K_WRITTEN; c.pos = c.st = 4;
+                memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); n = q.n;
+                slot_set(f, KIND_FX, 5, 1);
+                memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q);
+                CHECK(!a && b && k && n == 1u && !q.n, "TERRITORY WHERE ON THE BEAT: claims there alone; SOFTER 50; BORDER: out of the step beside theirs");
+
+                CHECK(slot_type(LN(1), KIND_FX, 0, F_RECALL) >= 0, "RECALL on lane 2"); f = slot_of(LN(1), KIND_FX, 0);
+                for (z = 0; z < 64u; z++) f->notes[z] = 0;
+                f->notes[57] = 2; f->notes[56] = 2; f->notes[0] = 1;   /* (two passes back: step 1 alone) */
+                slot_set(f, KIND_FX, 3, 50); c.pos = c.st = 0; q.n = 0; fx_note(&c, f, 0, &q); a = q.n && q.nt[0].vel == 50u;
+                c.pos = c.st = 1; memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); b = q.n;
+                slot_set(f, KIND_FX, 5, 1);
+                memset(&q, 0, sizeof q); q.nt[0].pitch = 48; q.nt[0].vel = 100; q.nt[0].gate = 4; q.n = 1; fx_note(&c, f, 0, &q); k = q.n;
+                slot_set(f, KIND_FX, 0, 100); slot_set(f, KIND_FX, 4, 1); f->notes[57] = 0; f->notes[58] = 0; f->notes[59] = 5;
+                c.pass = 1; rcs_pass(&c, KIND_FX, f); a = a && f->notes[57] == 4u;
+                slot_set(f, KIND_FX, 4, 2); f->notes[57] = 0; f->notes[58] = 0; c.pass = 2; rcs_pass(&c, KIND_FX, f); c.pass = 0;
+                CHECK(a && !b && k == 1u && f->notes[57] == 2u, "RECALL SOFTER 50: what comes back half as loud; BOTH: its own too; WHICH THE OLDEST, BEFORE LAST");
+            }
         }
         slot_type(LN(1), KIND_FX, 0, 0);
         /* TERRITORY on the hats' lane, keeping out of the kick's steps: none there; PREY after the kick */

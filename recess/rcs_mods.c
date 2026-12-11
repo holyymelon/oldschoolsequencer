@@ -244,18 +244,21 @@ int rcs_fx(ctx_t *c, slot_t *s, notes_t *n)
         if (!BEGUN(s)) { for (i = 0; i < 63u; i++) s->notes[i] = 0; s->notes[63] = 0; }
         if (c->preview) return 1;
         put_bit(s, st % 64u, n->n > 0u);                /* this pass, as it would play */
-        if (s->notes[57]) {
+        if (s->notes[57]) {                             /* SOFTER; BOTH: its own hits too */
             uint32_t at = (s->notes[56] + 7u - s->notes[57] % 8u) % 7u, on = s->notes[at * 8u + (st % 64u) / 8u] >> (st % 8u) & 1u;
-            if (on && !n->n) add_hit(c, n, 100u, 0);
-            else if (!on) n->n = 0;
+            uint32_t sf = (uint32_t)KN(c, s, KIND_FX, 3), i;
+            if (on && !n->n) add_hit(c, n, 100u * (100u - sf) / 100u, 0);
+            else if (!on && !KN(c, s, KIND_FX, 5)) n->n = 0;
+            else if (sf) for (i = 0; i < n->n; i++) n->nt[i].vel = (uint8_t)(1u + n->nt[i].vel * (100u - sf) / 100u);
         }
         return 1;
     }
     case F_PREY: {
         uint32_t with = (uint32_t)KN(c, s, KIND_FX, 0), d = (uint32_t)KN(c, s, KIND_FX, 1), ch = (uint32_t)KN(c, s, KIND_FX, 2);
         if (c->preview) return 1;
-        if (!n->n && others(c, with, (st + len * 4u - d) % len) && chance(ch)) add_hit(c, n, 90u, 0);
-        else if (n->n && others(c, with, st) && chance(ch / 2u)) n->n = 0;   /* (out of its way) */
+        if (!n->n && others(c, with, KN(c, s, KIND_FX, 5) ? (st + d) % len : (st + len * 4u - d) % len) && chance(ch))   /* AHEAD */
+            add_hit(c, n, 90u * (100u - (uint32_t)KN(c, s, KIND_FX, 3)) / 100u, 0);   /* SOFTER */
+        else if (n->n && others(c, with, st) && chance(ch * (100u - (uint32_t)KN(c, s, KIND_FX, 4)) / 200u)) n->n = 0;   /* (out of its way; BOLD: less) */
         return 1;
     }
     case F_FLOCK: {
@@ -263,17 +266,24 @@ int rcs_fx(ctx_t *c, slot_t *s, notes_t *n)
         if (c->preview) return 1;
         here = others(c, with, st); next = others(c, with, (st + 1u) % len);
         if (s->notes[0] == 1u && !n->n) { add_hit(c, n, 90u, 0); s->notes[0] = 0; return 1; }
+        if (s->notes[0] == 2u && n->n) { n->n = 0; s->notes[0] = 0; return 1; }   /* (EARLIER: it went a step before) */
         s->notes[0] = 0;
-        if (n->n && !here && next && chance((uint32_t)KN(c, s, KIND_FX, 1))) { n->n = 0; s->notes[0] = 1u; }   /* to the next */
-        else if (n->n && here >= 3u && chance((uint32_t)KN(c, s, KIND_FX, 2))) n->n = 0;   /* (a crowd) */
+        if (KN(c, s, KIND_FX, 3) != 1 && n->n && !here && next && chance((uint32_t)KN(c, s, KIND_FX, 1))) { n->n = 0; s->notes[0] = 1u; }   /* to the next */
+        else if (n->n && here >= (uint32_t)KN(c, s, KIND_FX, 5) && chance((uint32_t)KN(c, s, KIND_FX, 2))) n->n = 0;   /* (a crowd: CROWD) */
+        else if (KN(c, s, KIND_FX, 3) && !n->n && here && written(c, (st + 1u) % len) && !next && chance((uint32_t)KN(c, s, KIND_FX, 1))) {
+            add_hit(c, n, 90u, 0); s->notes[0] = 2u;    /* WAY EARLIER: its next step's lone hit, here with them */
+        } else if (KN(c, s, KIND_FX, 4) && !n->n && here && chance((uint32_t)KN(c, s, KIND_FX, 4))) add_hit(c, n, 90u, 0);   /* JOIN */
         return 1;
     }
     case F_TERRITORY: {
-        uint32_t with = (uint32_t)KN(c, s, KIND_FX, 0), here;
+        uint32_t with = (uint32_t)KN(c, s, KIND_FX, 0), here, wh;
         if (c->preview) return 1;
         here = others(c, with, st);
+        if (KN(c, s, KIND_FX, 5)) here += others(c, with, (st + 1u) % len) + others(c, with, (st + len - 1u) % len);   /* BORDER */
+        wh = (uint32_t)KN(c, s, KIND_FX, 3);
         if (n->n && here && chance((uint32_t)KN(c, s, KIND_FX, 1))) n->n = 0;
-        else if (!n->n && !here && chance((uint32_t)KN(c, s, KIND_FX, 2))) add_hit(c, n, 80u, 0);
+        else if (!n->n && !here && !(wh == 1u && st % 4u) && !(wh == 2u && !(st % 4u)) && chance((uint32_t)KN(c, s, KIND_FX, 2)))   /* WHERE */
+            add_hit(c, n, 80u * (100u - (uint32_t)KN(c, s, KIND_FX, 4)) / 100u, 0);   /* SOFTER */
         return 1;
     }
     default: return 0;
@@ -302,7 +312,8 @@ void rcs_pass(ctx_t *c, uint32_t kind, slot_t *s)
         if (s->notes[58]) s->notes[58]--;
         else s->notes[57] = 0;
         if (!s->notes[57] && have >= 2u && chance((uint32_t)KN(c, s, KIND_FX, 0))) {
-            s->notes[57] = (uint8_t)(2u + rnd() % ((mem < have ? mem : have) - 1u));   /* (2 back or more: the last is what plays) */
+            uint32_t wc = (uint32_t)KN(c, s, KIND_FX, 4), most = mem < have ? mem : have;   /* WHICH */
+            s->notes[57] = (uint8_t)(wc == 1u ? most : wc == 2u ? 2u : 2u + rnd() % (most - 1u));   /* (2 back or more: the last is what plays) */
             s->notes[58] = (uint8_t)(KN(c, s, KIND_FX, 2) - 1);
         }
     }
