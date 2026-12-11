@@ -1,0 +1,2111 @@
+
+fm1-dock/build/modules/oldschool/module_02211100.elf:	file format ELF32-pi32v2
+
+SYMBOL TABLE:
+00000000         *UND*		 00000000 
+02211100 l    d  .text		 00000000 .text
+01c30000 l    d  .data		 00000000 .data
+01c04000 l    d  .ram_text		 00000000 .ram_text
+01c300b0 l    d  .bss		 00000000 .bss
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss.c
+022111b0         .text		 00000000 .GJTIE3_0_0_
+022111ac         .text		 00000000 .GJTIS3_0_0_
+01c300b0 l       .bss		 00000014 .L_MergedGlobals
+02211188 l     F .text		 0000009a cc
+022524ff l       .text		 00000028 cc.TO
+022113ec l     F .text		 00000018 draw
+02211138 l     F .text		 00000038 init
+02211404 l     F .text		 00000066 midi
+02211180 l     F .text		 00000008 note
+01c300b8 l       .bss		 00000004 r_end
+01c300c0 l       .bss		 00000004 r_grid
+01c300b4 l       .bss		 00000004 r_on
+01c300b0 l       .bss		 00000004 r_per
+01c300bc l       .bss		 00000004 r_start
+02211170 l     F .text		 00000010 release
+02211222 l     F .text		 000001c6 render
+022113e8 l     F .text		 00000004 ui
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_chord.c
+022120b0         .text		 00000000 .GJTIE16_0_0_
+02212942         .text		 00000000 .GJTIE19_0_0_
+02212f22         .text		 00000000 .GJTIE21_0_0_
+022120a8         .text		 00000000 .GJTIL16_0_0_
+0221293a         .text		 00000000 .GJTIS19_0_0_
+02212f1e         .text		 00000000 .GJTIS21_0_0_
+01c300d0 l       .bss		 00000160 .L_MergedGlobals
+022525f0 l       .text		 0000000e ARP_TICKS
+022525db l       .text		 00000014 MOTIF_SHAPE
+02252586 l       .text		 00000014 SHAPE
+0225259c l       .text		 00000028 SHAPE_NAME
+01c301b0 l       .bss		 00000080 arp_cap
+01c300e0 l       .bss		 00000008 arp_dn
+01c30150 l       .bss		 00000060 arp_list
+01c300e8 l       .bss		 00000008 arp_n
+0221290e l     F .text		 000000c2 arp_pick
+02212056 l     F .text		 00000036 chord_tone
+02211954 l     F .text		 000001d2 detect
+022525d3 l       .text		 00000008 groove_late.BRK
+02252604 l       .text		 00000004 groove_late.LAID
+022525fe l       .text		 00000006 groove_late.SW
+022118a2 l     F .text		 00000038 has_listen
+022118da l     F .text		 0000007a held_event
+01c300d8 l       .bss		 00000008 lis_dn
+01c300f0 l       .bss		 00000060 lis_key
+01c300d0 l       .bss		 00000008 lis_n
+02211b9e l     F .text		 00000104 listen_apply
+02211b26 l     F .text		 00000078 listen_put
+02211864 l     F .text		 0000003e listens_to
+022525cb l       .text		 00000008 pi_chord.DEF
+022525c8 l       .text		 00000003 pi_chord.FIFTH
+022525c4 l       .text		 00000004 pi_chord.THIRD
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_fun.c
+0221364c         .text		 00000000 .GJTIE11_0_0_
+0221428c         .text		 00000000 .GJTIE30_0_0_
+022147e6         .text		 00000000 .GJTIE30_1_1_
+022151da         .text		 00000000 .GJTIE39_0_0_
+02214282         .text		 00000000 .GJTIL30_0_0_
+022151d0         .text		 00000000 .GJTIL39_0_0_
+02213648         .text		 00000000 .GJTIS11_0_0_
+022147e0         .text		 00000000 .GJTIS30_1_1_
+0225398c l       .text		 0000000c .Lswitch.table
+02252b1c l       .text		 000004e2 DIGIT
+02252b08 l       .text		 00000004 EV
+02252b0c l       .text		 00000004 GAP_ST
+02252ffe l       .text		 00000008 LOOP_N
+02252a48 l       .text		 00000026 M90
+02253874 l       .text		 00000090 MCODE
+0225383a l       .text		 00000015 MODE_SC
+022529e0 l       .text		 00000007 PL_N
+022529e8 l       .text		 00000060 PL_RATIO
+02253970 l       .text		 0000001c PL_VEL
+02253058 l       .text		 000007e2 TUNE
+0225300e l       .text		 0000004a TUNE_AT
+0225384f l       .text		 00000024 TUNE_MODE
+02214f0c l     F .text		 00000038 bl_fits
+02214f44 l     F .text		 0000006c bl_lock
+02214fb0 l     F .text		 00000200 bl_spawn
+0225395b l       .text		 00000015 bl_spawn.SET
+02252b18 l       .text		 00000004 blocks.PER
+02213724 l     F .text		 0000002e ch_apply
+02213752 l     F .text		 0000005e ch_course
+022135c4 l     F .text		 00000160 ch_lead
+02253928 l       .text		 00000020 ch_lead.MAJ
+02253910 l       .text		 00000018 ch_lead.MIN
+02253904 l       .text		 0000000c ch_lead.SIX
+02252b04 l       .text		 00000004 digits_at.PER
+02252b00 l       .text		 00000004 digits_at.Q
+02214eaa l     F .text		 00000062 hit_at
+02252b10 l       .text		 00000004 jackpot_block.EV
+022141de l     F .text		 00000022 lift
+02214200 l     F .text		 0000006a near_oct
+02252b14 l       .text		 00000004 ornament.LONG
+0225394b l       .text		 00000010 ornament.SEQ
+02253948 l       .text		 00000003 ornament.SPD
+01c30230 l       .bss		 00000010 rally.pv
+0221412e l     F .text		 000000b0 ratchet
+02214e5e l     F .text		 0000004c sn_dist
+02214db8 l     F .text		 0000004c sn_food
+02214d8a l     F .text		 0000002e sn_food_at
+02214e04 l     F .text		 0000005a sn_new
+022131d6 l     F .text		 00000078 sn_step
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_fx.c
+022160f0         .text		 00000000 .GJTIE4_0_0_
+022160c0         .text		 00000000 .GJTIL4_0_0_
+01c30000 l       .data		 00000020 .L_MergedGlobals
+01c4bd40 l       .bss		 00000190 .L_MergedGlobals.57
+01c4bed0 l       .bss		 000001c0 .L_MergedGlobals.58
+01c4c090 l       .bss		 00000100 .L_MergedGlobals.59
+02253ae1 l       .text		 0000001c FX_HI
+02253998 l       .text		 00000070 FX_NAME
+02253b40 l       .text		 00000024 GPITCH_NAME
+02253be0 l       .text		 00000024 GRATIO
+02253b78 l       .text		 00000010 RLEN
+02253b30 l       .text		 00000010 SINT_NAME
+02253b88 l       .text		 00000010 SINT_RATIO
+02253b64 l       .text		 00000014 SLICE_NAME
+02253bbc l       .text		 00000018 TIME_32
+02253b00 l       .text		 00000030 TIME_NAME
+01c4be10 l       .bss		 00000008 abase
+01c44628 l       .bss		 00000710 abuf
+01c4be18 l       .bss		 00000008 apos
+01c4bd74 l       .bss		 00000004 cbase
+01c30c40 l       .bss		 00001000 cbuf
+01c4bd78 l       .bss		 00000004 cdepth
+01c4bd7c l       .bss		 00000004 cfbg
+01c4bd6c l       .bss		 00000004 cinc
+01c4bd70 l       .bss		 00000004 cph
+01c4bd80 l       .bss		 00000004 cw
+01c4be08 l       .bss		 00000004 dacc.0
+01c4be0c l       .bss		 00000004 dacc.1
+01c38c40 l       .bss		 00008000 dbuf
+01c30008 l       .data		 00000004 dcur
+01c4bdcc l       .bss		 00000004 dg
+01c4be20 l       .bss		 00000008 dhp
+01c4bdd8 l       .bss		 00000004 dhpc
+01c4be28 l       .bss		 00000008 dlp
+01c4bdd4 l       .bss		 00000004 dlpc
+01c4bdb4 l       .bss		 00000004 dodd
+0221712e l     F .text		 000001b8 down2
+01c04000 l     F .ram_text		 000000fc down2r
+01c30000 l       .data		 00000004 dtgt
+01c4be00 l       .bss		 00000004 dw
+01c4bdd0 l       .bss		 00000004 dwid
+01c4bdfc l       .bss		 00000004 gback
+01c45d38 l       .bss		 00006000 gbuf
+01c4bd48 l       .bss		 00000004 gfrz
+01c30004 l       .data		 00000004 gidle
+01c4bdf4 l       .bss		 00000004 gint
+01c4bd44 l       .bss		 00000004 glev
+01c4bdc4 l       .bss		 00000004 gnext
+02253b98 l       .text		 00000010 grain_new.FIF
+02253bd4 l       .text		 0000000c grain_new.OCT
+01c4bed0 l       .bss		 000000c0 grn
+01c30014 l       .data		 00000004 grnd
+01c4bdf8 l       .bss		 00000004 gscat
+01c4bdf0 l       .bss		 00000004 gsize
+01c4bdc0 l       .bss		 00000004 gw_
+01c4bd58 l       .bss		 00000004 gwash
+01c30840 l       .bss		 00000400 hu
+01c4bd68 l       .bss		 00000004 hup
+01c30240 l       .bss		 00000600 hx
+01c4bd60 l       .bss		 00000004 hxp
+01c4bd64 l       .bss		 00000004 ph
+01c4bd5c l       .bss		 00000004 qc
+01c4bd50 l       .bss		 00000004 qd
+01c4bd54 l       .bss		 00000004 qr
+01c4bd4c l       .bss		 00000004 quiet
+01c4be30 l       .bss		 00000010 rbase
+01c40c40 l       .bss		 000039e8 rbuf
+01c3001c l       .data		 00000004 rdamp
+01c4bd40 l       .bss		 00000001 rfrozen
+01c4be70 l       .bss		 00000020 rgain
+01c4bde0 l       .bss		 00000004 rinc
+02253c04 l       .text		 00000020 rlenf
+02253ba8 l       .text		 00000010 rlenp
+01c4be50 l       .bss		 00000020 rlp
+01c4bddc l       .bss		 00000004 rmot
+01c4bdc8 l       .bss		 00000004 rph
+01c4be40 l       .bss		 00000010 rpos
+01c30010 l       .data		 00000004 rsz
+01c3000c l       .data		 00000004 rszt
+01c4bde8 l       .bss		 00000004 samt
+01c44d38 l       .bss		 00001000 sbuf
+01c30018 l       .data		 00000004 sd1
+01c4bdb8 l       .bss		 00000004 sfb
+01c4bdbc l       .bss		 00000004 slp
+01c4bdec l       .bss		 00000004 slpc
+01c4bd90 l       .bss		 00000004 sph
+01c4bde4 l       .bss		 00000004 srate
+01c4bd9c l       .bss		 00000004 st_g
+01c4bd84 l       .bss		 00000004 st_len
+01c4bda0 l       .bss		 00000004 st_min
+01c4bd98 l       .bss		 00000004 st_on
+01c4be90 l       .bss		 00000040 st_pend
+01c4bd88 l       .bss		 00000004 st_pend_n
+01c4bdac l       .bss		 00000004 st_pos
+01c4bda8 l       .bss		 00000004 st_rec
+01c4bda4 l       .bss		 00000004 st_start
+01c31c40 l       .bss		 00007000 stb
+02253bb8 l       .text		 00000004 stutter_block.S16x2
+01c4bd94 l       .bss		 00000004 stw
+01c4c090 l       .bss		 00000100 su
+01c4bdb0 l       .bss		 00000004 sup
+01c4be04 l       .bss		 00000004 sw_
+01c4bf90 l       .bss		 00000100 sx
+01c4bd8c l       .bss		 00000004 sxp
+01c040fc l     F .ram_text		 000000ee up2r
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_gen.c
+02218816         .text		 00000000 .GJTIE18_0_0_
+0221879e         .text		 00000000 .GJTIE18_1_1_
+02219cd4         .text		 00000000 .GJTIE22_0_0_
+0221880a         .text		 00000000 .GJTIL18_0_0_
+02218794         .text		 00000000 .GJTIL18_1_1_
+02219ccc         .text		 00000000 .GJTIS22_0_0_
+01c4c190 l       .bss		 00000010 .L_MergedGlobals
+02254100 l       .text		 0000002c .Lswitch.table
+02254130 l       .text		 0000002c .Lswitch.table.95
+02254160 l       .text		 0000002c .Lswitch.table.96
+01c4c194 l       .bss		 00000004 MASK
+02253ee7 l       .text		 00000048 PARTS
+02254019 l       .text		 00000028 PROG4
+01c4c190 l       .bss		 00000004 T
+02217b56 l     F .text		 0000006c amb_tracks
+02253f8c l       .text		 00000080 ambient_lanes.A
+0225400c l       .text		 0000000d ambient_lanes.ODD
+022184f4 l     F .text		 00000118 breaks
+0221940e l     F .text		 0000059a build
+02254070 l       .text		 00000010 build_new.P_BRK
+0225404c l       .text		 00000010 build_new.P_DUB
+0225405c l       .text		 00000014 build_new.P_HOU
+02254080 l       .text		 00000010 build_new.P_LOF
+02218712 l     F .text		 00000cfc build_part
+02254044 l       .text		 00000005 build_part.TO
+0221860c l     F .text		 0000006c chords_prog_n
+02217c7e l     F .text		 00000098 deg_note
+022184ba l     F .text		 0000003a euclid
+022199d0 l     F .text		 000000c4 follow_written
+01c4c198 l       .bss		 00000004 gchop
+01c30020 l       .data		 00000004 gen_poll.last
+02253f2f l       .text		 00000004 gen_write.K
+01c30024 l       .data		 00000004 gpat
+01c4c19c l       .bss		 00000004 gpat_style
+02219ddc l     F .text		 00000030 has_other
+02219e0c l     F .text		 00000044 has_steps
+02217d16 l     F .text		 00000356 lane_steps
+02253f37 l       .text		 00000004 lane_steps.DRONE_DEG
+02253f33 l       .text		 00000004 lane_steps.PAD_DEG
+022540d0 l       .text		 00000018 pat_for.BEAT
+02254090 l       .text		 00000010 pat_for.DUB
+022540a0 l       .text		 00000018 pat_for.HOU
+022540b8 l       .text		 00000018 pat_for.JUN
+022540e8 l       .text		 00000014 pat_for.LOFI
+02217c32 l     F .text		 0000004c put
+02218678 l     F .text		 00000064 random_rh
+022186dc l     F .text		 00000036 range
+02217c0e l     F .text		 00000024 rr
+022180fe l     F .text		 00000072 sends
+0221806c l     F .text		 00000092 sound
+022199a8 l     F .text		 00000028 style_of
+02253f65 l       .text		 00000012 style_world.BPM
+02253f41 l       .text		 00000024 style_world.MOODS
+02253f77 l       .text		 00000012 style_world.SWING
+02218170 l     F .text		 00000232 write_prog
+02254041 l       .text		 00000003 write_prog.BOR
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_link.c
+0221a680         .text		 00000000 .GJTIE4_0_0_
+0221a67a         .text		 00000000 .GJTIS4_0_0_
+01c4c5a0 l       .bss		 000001f4 .L_MergedGlobals
+01c4c7a0 l       .bss		 00000100 .L_MergedGlobals.3
+01c4c7a0 l       .bss		 00000100 anc_n
+01c4c614 l       .bss		 00000080 anc_new
+01c4c3a0 l       .bss		 00000200 anc_t
+01c4c604 l       .bss		 00000010 ancq
+01c4c5c0 l       .bss		 00000004 ancq_r
+01c4c5c4 l       .bss		 00000004 ancq_w
+01c4c5b4 l       .bss		 00000004 lk_blocks
+01c4c5a7 l       .bss		 00000001 lk_bph
+0221a414 l     F .text		 00000026 lk_can
+01c4c5cc l       .bss		 00000004 lk_corr
+01c4c5dc l       .bss		 00000004 lk_dly
+01c4c5b8 l       .bss		 00000004 lk_dmin
+01c4c5a3 l       .bss		 00000001 lk_dok
+01c4c5d8 l       .bss		 00000004 lk_drift
+01c4c5e0 l       .bss		 00000004 lk_err
+01c4c5a8 l       .bss		 00000001 lk_err_ok
+0221a840 l     F .text		 000000da lk_fix
+01c4c5a5 l       .bss		 00000001 lk_hb_sent
+01c4c5e8 l       .bss		 00000004 lk_heard
+0221a43a l     F .text		 00000032 lk_heard_now
+0221a816 l     F .text		 0000002a lk_leading
+01c4c5a2 l       .bss		 00000001 lk_lock
+01c4c5b0 l       .bss		 00000004 lk_now
+01c4c5f4 l       .bss		 00000004 lk_off
+01c4c5a0 l       .bss		 00000001 lk_other
+01c4c5f0 l       .bss		 00000004 lk_rdmin
+01c4c5a1 l       .bss		 00000001 lk_req
+01c4c5a9 l       .bss		 00000001 lk_rok
+01c4c5d4 l       .bss		 00000004 lk_sched
+01c4c5c8 l       .bss		 00000004 lk_start_at
+01c4c5a6 l       .bss		 00000001 lk_start_go
+01c4c5bc l       .bss		 00000004 lk_state_at
+01c4c5d0 l       .bss		 00000004 lk_synced
+01c4c5a4 l       .bss		 00000001 lk_tempo_sent
+01c30028 l       .data		 00000004 lk_tps
+01c4c694 l       .bss		 00000100 own_n
+01c4c1a0 l       .bss		 00000200 own_t
+01c4c5ac l       .bss		 00000004 rxn
+01c4c5f8 l       .bss		 0000000c rxw
+0221a7d8 l     F .text		 0000003e w32
+01c4c5ec l       .bss		 00000004 win_min
+01c4c5e4 l       .bss		 00000004 win_n
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_midi.c
+01c4cee0 l       .bss		 00000090 .L_MergedGlobals
+01c4ceec l       .bss		 00000004 blk
+01c4cef0 l       .bss		 00000080 live_on
+01c4cee8 l       .bss		 00000004 noff
+0221aef0 l     F .text		 00000036 off_at
+01c4cca0 l       .bss		 00000240 offs
+0221ae98 l     F .text		 00000058 out
+01c4c8a0 l       .bss		 00000400 q
+01c4cee4 l       .bss		 00000004 q_in
+01c4cee0 l       .bss		 00000004 q_out
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_mod.c
+0221bb12         .text		 00000000 .GJTIE11_0_0_
+0221bbc2         .text		 00000000 .GJTIE11_1_1_
+0221bd2e         .text		 00000000 .GJTIE12_0_0_
+0221be3a         .text		 00000000 .GJTIE12_1_1_
+0221beb8         .text		 00000000 .GJTIE13_0_0_
+0221c00e         .text		 00000000 .GJTIE16_0_0_
+0221c45c         .text		 00000000 .GJTIE19_0_0_
+0221cae6         .text		 00000000 .GJTIE27_0_0_
+0221d51e         .text		 00000000 .GJTIE27_1_1_
+0221d1be         .text		 00000000 .GJTIE27_2_2_
+0221e3a6         .text		 00000000 .GJTIE27_3_3_
+0221f272         .text		 00000000 .GJTIE27_4_4_
+0221f38e         .text		 00000000 .GJTIE27_5_5_
+0221b634         .text		 00000000 .GJTIE7_0_0_
+0221c004         .text		 00000000 .GJTIL16_0_0_
+0221cabc         .text		 00000000 .GJTIL27_0_0_
+0221d514         .text		 00000000 .GJTIL27_1_1_
+0221d1b4         .text		 00000000 .GJTIL27_2_2_
+0221e39e         .text		 00000000 .GJTIL27_3_3_
+0221b608         .text		 00000000 .GJTIL7_0_0_
+0221bb0c         .text		 00000000 .GJTIS11_0_0_
+0221bbbc         .text		 00000000 .GJTIS11_1_1_
+0221bd28         .text		 00000000 .GJTIS12_0_0_
+0221be34         .text		 00000000 .GJTIS12_1_1_
+0221beb2         .text		 00000000 .GJTIS13_0_0_
+0221c456         .text		 00000000 .GJTIS19_0_0_
+0221f26c         .text		 00000000 .GJTIS27_4_4_
+0221f388         .text		 00000000 .GJTIS27_5_5_
+01c3002c l       .data		 00000008 .L_MergedGlobals
+01c4e900 l       .bss		 000001b4 .L_MergedGlobals.188
+01c4eac0 l       .bss		 00000100 .L_MergedGlobals.189
+01c4ebc0 l       .bss		 00000100 .L_MergedGlobals.190
+02254920 l       .text		 0000000c .compoundliteral
+02254cdc l       .text		 00000024 .compoundliteral.102
+0225495c l       .text		 00000030 .compoundliteral.14
+0225498c l       .text		 00000024 .compoundliteral.20
+022549b0 l       .text		 00000024 .compoundliteral.23
+022549d4 l       .text		 00000024 .compoundliteral.26
+022549f8 l       .text		 00000018 .compoundliteral.29
+02254a10 l       .text		 00000018 .compoundliteral.33
+02254a28 l       .text		 0000000c .compoundliteral.36
+02254a34 l       .text		 00000024 .compoundliteral.42
+02254a64 l       .text		 00000024 .compoundliteral.46
+02254a88 l       .text		 00000024 .compoundliteral.49
+02254aac l       .text		 00000024 .compoundliteral.54
+02254adc l       .text		 00000024 .compoundliteral.58
+02254b00 l       .text		 00000024 .compoundliteral.62
+02254b34 l       .text		 00000018 .compoundliteral.66
+02254b64 l       .text		 00000030 .compoundliteral.73
+0225492c l       .text		 00000030 .compoundliteral.8
+02254b94 l       .text		 00000030 .compoundliteral.80
+02254bd4 l       .text		 00000030 .compoundliteral.86
+02254c14 l       .text		 00000030 .compoundliteral.92
+02254c70 l       .text		 0000003c .compoundliteral.97
+02254c44 l       .text		 0000001c AGAIN_NAME
+02254a58 l       .text		 0000000c AXIS_NAME
+02254bc4 l       .text		 00000010 HBEAT_NAME
+02254b4c l       .text		 00000018 OP_NAME
+02254c04 l       .text		 00000010 ORBOUT_NAME
+02254c60 l       .text		 00000010 PENOUT_NAME
+02254b24 l       .text		 00000010 PSHAPE_NAME
+02254cac l       .text		 0000001c SCRATCH_NAME
+02254e60 l       .text		 00000014 SHAPE_NAME
+02254cc8 l       .text		 00000014 SRATE_NAME
+02254e74 l       .text		 00000040 SYNC_NAME
+02254ec0 l       .text		 00000020 SYNC_STEPS
+02254ad0 l       .text		 0000000c WHAT_NAME
+02254eb4 l       .text		 0000000c dest_name.TW
+01c4e91c l       .bss		 00000008 env_up
+0221b422 l     F .text		 00000172 fmt_hz
+01c4e904 l       .bss		 00000008 hit_now
+01c4e914 l       .bss		 00000008 hit_pitch
+01c4e90c l       .bss		 00000008 hit_vel
+02254ee0 l       .text		 00000200 hz_inc
+01c4eac0 l       .bss		 00000080 last_dest
+01c4e974 l       .bss		 00000020 m_a
+01c4e954 l       .bss		 00000020 m_b
+01c4e934 l       .bss		 00000020 m_c
+01c4ea34 l       .bss		 00000020 m_clk
+01c4e9d4 l       .bss		 00000020 m_last
+01c3002c l       .data		 00000004 m_n
+01c4e994 l       .bss		 00000020 m_out
+01c4e9b4 l       .bss		 00000020 m_ph
+01c4e9f4 l       .bss		 00000020 m_pos
+01c4ea14 l       .bss		 00000020 m_x
+022552e4 l       .text		 00000007 mod_fun.AG
+022552e0 l       .text		 00000004 mod_fun.PER
+022552eb l       .text		 00000005 mod_fun.RT
+01c30030 l       .data		 00000004 mrng
+022550e0 l       .text		 00000200 ms_len
+01c4e900 l       .bss		 00000004 off_glob
+01c4eb40 l       .bss		 00000080 off_mod
+01c4cf74 l       .bss		 00001180 off_slot
+01c4ea54 l       .bss		 00000060 off_track
+01c4e0f4 l       .bss		 00000800 off_voice
+01c4ebc0 l       .bss		 00000100 sh_v
+01c4cf70 l       .bss		 00000004 slot_xtra.none
+01c4e924 l       .bss		 00000010 vmod
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_mods.c
+02220b64         .text		 00000000 .GJTIE37_0_0_
+022213f8         .text		 00000000 .GJTIE41_0_0_
+02221d18         .text		 00000000 .GJTIE45_0_0_
+02221f3e         .text		 00000000 .GJTIE47_0_0_
+0221f8b8         .text		 00000000 .GJTIE4_0_0_
+022227e8         .text		 00000000 .GJTIE55_0_0_
+02222b08         .text		 00000000 .GJTIE55_1_1_
+02224670         .text		 00000000 .GJTIE55_2_2_
+02220b56         .text		 00000000 .GJTIL37_0_0_
+022213d6         .text		 00000000 .GJTIL41_0_0_
+02221f36         .text		 00000000 .GJTIL47_0_0_
+022227b0         .text		 00000000 .GJTIL55_0_0_
+02222afc         .text		 00000000 .GJTIL55_1_1_
+02224662         .text		 00000000 .GJTIL55_2_2_
+02221d10         .text		 00000000 .GJTIS45_0_0_
+0221f8b2         .text		 00000000 .GJTIS4_0_0_
+01c30038 l       .data		 00000004 .L_MergedGlobals
+01c555d0 l       .bss		 00000060 .L_MergedGlobals.1016
+0225cd90 l       .text		 0000000c .Lchords_at2.up
+0225cab4 l       .text		 0000000c .Lrh_run.o
+02259a10 l       .text		 0000000c .compoundliteral
+02259c54 l       .text		 00000054 .compoundliteral.104
+02259cb0 l       .text		 00000048 .compoundliteral.107
+02259d14 l       .text		 00000048 .compoundliteral.114
+02259d6c l       .text		 00000060 .compoundliteral.123
+02259dfc l       .text		 00000060 .compoundliteral.128
+02259e70 l       .text		 00000054 .compoundliteral.136
+02259ed8 l       .text		 00000048 .compoundliteral.144
+02259f38 l       .text		 00000048 .compoundliteral.150
+02259f9c l       .text		 00000060 .compoundliteral.160
+0225a008 l       .text		 00000060 .compoundliteral.167
+0225a080 l       .text		 00000048 .compoundliteral.174
+0225a0d0 l       .text		 00000060 .compoundliteral.180
+0225a140 l       .text		 00000060 .compoundliteral.188
+0225a1b0 l       .text		 00000060 .compoundliteral.192
+0225a24c l       .text		 00000054 .compoundliteral.198
+0225a2e8 l       .text		 00000060 .compoundliteral.203
+0225a36c l       .text		 00000060 .compoundliteral.210
+0225a3e4 l       .text		 00000060 .compoundliteral.217
+0225a45c l       .text		 00000060 .compoundliteral.224
+0225a4d8 l       .text		 00000090 .compoundliteral.239
+0225a590 l       .text		 0000006c .compoundliteral.250
+0225a7cc l       .text		 0000000c .compoundliteral.251
+0225a7e8 l       .text		 00000048 .compoundliteral.258
+0225a830 l       .text		 0000003c .compoundliteral.264
+0225a86c l       .text		 00000060 .compoundliteral.267
+0225a8d4 l       .text		 00000060 .compoundliteral.275
+0225a934 l       .text		 00000048 .compoundliteral.280
+0225a97c l       .text		 00000054 .compoundliteral.283
+0225a9d0 l       .text		 00000054 .compoundliteral.285
+0225ab04 l       .text		 00000048 .compoundliteral.293
+0225ab60 l       .text		 00000060 .compoundliteral.298
+0225abc0 l       .text		 0000003c .compoundliteral.302
+0225abfc l       .text		 00000054 .compoundliteral.304
+0225ac50 l       .text		 00000060 .compoundliteral.308
+0225accc l       .text		 00000060 .compoundliteral.316
+0225ad38 l       .text		 0000003c .compoundliteral.320
+0225ad74 l       .text		 0000003c .compoundliteral.322
+0225adc4 l       .text		 00000060 .compoundliteral.324
+0225ae64 l       .text		 00000060 .compoundliteral.332
+0225aedc l       .text		 00000048 .compoundliteral.337
+0225af40 l       .text		 00000054 .compoundliteral.344
+0225afb4 l       .text		 00000054 .compoundliteral.349
+0225b028 l       .text		 0000003c .compoundliteral.354
+0225b084 l       .text		 0000003c .compoundliteral.359
+0225b0d4 l       .text		 0000003c .compoundliteral.365
+0225b11c l       .text		 00000060 .compoundliteral.371
+0225b19c l       .text		 0000003c .compoundliteral.376
+0225b1d8 l       .text		 00000060 .compoundliteral.379
+0225b284 l       .text		 0000003c .compoundliteral.385
+0225b2e0 l       .text		 0000003c .compoundliteral.392
+0225b364 l       .text		 00000048 .compoundliteral.396
+0225b3c4 l       .text		 0000003c .compoundliteral.401
+0225b5f0 l       .text		 0000000c .compoundliteral.402
+0225b60c l       .text		 00000030 .compoundliteral.406
+0225b63c l       .text		 0000003c .compoundliteral.409
+0225b720 l       .text		 0000003c .compoundliteral.415
+0225b780 l       .text		 0000003c .compoundliteral.420
+0225b7bc l       .text		 0000009c .compoundliteral.423
+0225b8ac l       .text		 00000060 .compoundliteral.426
+0225b924 l       .text		 00000054 .compoundliteral.430
+0225b98c l       .text		 00000030 .compoundliteral.433
+0225ba00 l       .text		 0000003c .compoundliteral.437
+0225ba60 l       .text		 0000003c .compoundliteral.441
+0225babc l       .text		 00000054 .compoundliteral.447
+0225bb30 l       .text		 00000060 .compoundliteral.452
+0225bc08 l       .text		 0000003c .compoundliteral.456
+0225bc50 l       .text		 00000048 .compoundliteral.461
+0225bca8 l       .text		 00000048 .compoundliteral.467
+0225bd00 l       .text		 00000048 .compoundliteral.471
+0225bd58 l       .text		 00000048 .compoundliteral.474
+0225bdbc l       .text		 00000048 .compoundliteral.479
+0225be24 l       .text		 0000003c .compoundliteral.481
+0225be6c l       .text		 00000054 .compoundliteral.485
+0225bec8 l       .text		 00000054 .compoundliteral.491
+0225bf38 l       .text		 00000054 .compoundliteral.494
+0225bf98 l       .text		 00000048 .compoundliteral.498
+0225bfec l       .text		 0000003c .compoundliteral.501
+0225c044 l       .text		 00000054 .compoundliteral.505
+0225c0cc l       .text		 00000048 .compoundliteral.509
+0225c124 l       .text		 00000054 .compoundliteral.514
+0225c188 l       .text		 00000054 .compoundliteral.523
+0225c204 l       .text		 0000003c .compoundliteral.528
+02259a1c l       .text		 0000000c .compoundliteral.53
+0225c240 l       .text		 00000048 .compoundliteral.531
+0225c2b8 l       .text		 0000003c .compoundliteral.535
+0225c31c l       .text		 00000048 .compoundliteral.540
+0225c384 l       .text		 00000054 .compoundliteral.545
+0225c3d8 l       .text		 00000054 .compoundliteral.548
+0225c440 l       .text		 00000030 .compoundliteral.551
+0225c48c l       .text		 0000003c .compoundliteral.554
+0225c4c8 l       .text		 000000e4 .compoundliteral.574
+0225c5d8 l       .text		 00000054 .compoundliteral.582
+0225c648 l       .text		 00000054 .compoundliteral.588
+0225c6cc l       .text		 00000048 .compoundliteral.592
+0225c738 l       .text		 00000054 .compoundliteral.597
+0225c7a8 l       .text		 00000048 .compoundliteral.605
+02259a28 l       .text		 00000060 .compoundliteral.63
+02259a88 l       .text		 00000054 .compoundliteral.71
+02259adc l       .text		 00000054 .compoundliteral.76
+02259b4c l       .text		 00000048 .compoundliteral.84
+02259b94 l       .text		 00000048 .compoundliteral.90
+02259bf4 l       .text		 00000048 .compoundliteral.96
+0225a348 l       .text		 00000010 ABAR_NAME
+0225c028 l       .text		 0000001c ADD_NAME
+02259f80 l       .text		 00000010 AGAIN_NAME
+02259cf8 l       .text		 0000000c APLAY_NAME
+0225af34 l       .text		 0000000c APPROACH_NAME
+0225bbdc l       .text		 0000002c ARPSRC_NAME
+0225bb90 l       .text		 00000020 ARP_NAME
+02259d04 l       .text		 00000010 ARULE_NAME
+0225ba48 l       .text		 0000000c AXFROM_NAME
+0225ad2c l       .text		 0000000c AXIS_NAME
+02252b08 l       .text		 00000004 BACK_16
+02259bdc l       .text		 00000010 BACK_NAME
+0225af24 l       .text		 00000010 BASS_NAME
+0225b918 l       .text		 0000000c BEATS_NAME
+0225b2d8 l       .text		 00000008 BELLNOTES_NAME
+0225af94 l       .text		 00000008 BELOW_NAME
+0225c5ac l       .text		 00000010 BEVERY_NAME
+0225c5bc l       .text		 00000010 BGAP_NAME
+0225a2cc l       .text		 00000010 BGHOST_NAME
+0225a2dc l       .text		 0000000c BKSPEED_NAME
+0225a2a0 l       .text		 0000001c BPART_NAME
+02259f90 l       .text		 0000000c BSNAP_NAME
+02259dec l       .text		 00000010 BSPEED_NAME
+0225a2bc l       .text		 00000010 BVAR_NAME
+02259dcc l       .text		 00000020 BYTES_NAME
+0225c62c l       .text		 0000001c CALL_NAME
+0225afa8 l       .text		 0000000c CHOLD_NAME
+0225b5fc l       .text		 00000010 CKEEP_NAME
+0225a210 l       .text		 00000030 CLAVE_NAME
+0225a3d8 l       .text		 0000000c CLEARS_NAME
+0225b90c l       .text		 0000000c CLIMB_NAME
+0225bda0 l       .text		 00000010 CONNECT_NAME
+0225b01c l       .text		 0000000c CONTRAST_NAME
+0225a078 l       .text		 00000008 COUNT_NAME
+0225a130 l       .text		 00000010 CROSS_NAME
+0225a240 l       .text		 0000000c CSPEED_NAME
+0225aaf0 l       .text		 00000014 CTYPE_NAME
+0225ba9c l       .text		 00000010 CURVE_NAME
+0225bdb0 l       .text		 0000000c CWHERE_NAME
+0225a4c8 l       .text		 00000008 DASH_NAME
+0225af9c l       .text		 0000000c DIST_NAME
+0225b344 l       .text		 00000020 DLOOP_NAME
+0225cb0b l       .text		 00000016 DN_OFF
+0225a8cc l       .text		 00000008 EDGES_NAME
+0225b0c0 l       .text		 0000000c ENDING_NAME
+0225c114 l       .text		 00000010 EORDER_NAME
+0225b9bc l       .text		 00000044 EVERY_NAME
+0225bb28 l       .text		 00000008 EWHICH_NAME
+0225a4d0 l       .text		 00000008 FIT_NAME
+0225c1f4 l       .text		 00000010 FLIP_NAME
+02259b38 l       .text		 0000000c FONLY_NAME
+0225b17c l       .text		 00000010 FORMS_NAME
+0225c098 l       .text		 00000024 FORM_NAME
+0225a0c8 l       .text		 00000008 FRAC_NAME
+02259b44 l       .text		 00000008 FVEL_NAME
+022599e0 l       .text		 00000030 FX_GROUP
+0225cb5d l       .text		 0000002b FX_ORDER
+0225bf28 l       .text		 00000010 GNOTE_NAME
+0225baac l       .text		 00000010 GON_NAME
+0225bc98 l       .text		 00000010 GRACE_NAME
+0225acc0 l       .text		 0000000c GREAD_NAME
+0225c288 l       .text		 00000030 GROOVE_NAME
+0225acb0 l       .text		 00000010 GROW_NAME
+0225bf1c l       .text		 0000000c GWHERE_NAME
+0225bec0 l       .text		 00000008 HEARS_NAME
+0225b75c l       .text		 00000024 HISTORY_NAME
+0225c378 l       .text		 0000000c HOCT_NAME
+0225b0cc l       .text		 00000008 HOME_NAME
+02259d5c l       .text		 00000010 INST_NAME
+0225a068 l       .text		 00000010 JOIN_NAME
+0225bf8c l       .text		 0000000c KWHEN_NAME
+0225caee l       .text		 00000007 LADDER
+0225ae5c l       .text		 00000008 LBASS_NAME
+0225ae50 l       .text		 0000000c LCHANGE_NAME
+02259f20 l       .text		 0000000c LENGTH_NAME
+02259c3c l       .text		 00000010 LIFE_NAME
+0225ae24 l       .text		 0000002c LISSRC_NAME
+0225a584 l       .text		 0000000c MARKS_NAME
+0225b2c0 l       .text		 00000018 METHOD_NAME
+0225ba3c l       .text		 0000000c MIRROR_NAME
+0225caaf l       .text		 00000005 MLEN
+0225b110 l       .text		 0000000c MNOTES_NAME
+0225b008 l       .text		 00000014 MOTIF_NAME
+0225caa0 l       .text		 0000000f MOVES
+0225ab4c l       .text		 00000014 MOVES_NAME
+0225be60 l       .text		 0000000c MWHERE_NAME
+0225ba54 l       .text		 0000000c MWHICH_NAME
+0225b18c l       .text		 00000010 NEWROW_NAME
+0225b31c l       .text		 00000028 NUMBER_NAME
+0225bc44 l       .text		 0000000c ONTIME_NAME
+0225c6b0 l       .text		 00000010 OON_NAME
+0225b238 l       .text		 00000014 ORDER_NAME
+0225c69c l       .text		 00000014 ORN_NAME
+0225b24c l       .text		 00000038 OROOT_NAME
+0225c6c0 l       .text		 0000000c OSPEED_NAME
+0225b894 l       .text		 0000000c OTHER_NAME
+0225b718 l       .text		 00000008 OUTSIDE_NAME
+022598f8 l       .text		 00000016 PAR
+0225b978 l       .text		 00000014 PATH_NAME
+0225c47c l       .text		 00000010 PEDAL_NAME
+0225bfe0 l       .text		 0000000c PHSHAPE_NAME
+0225a3cc l       .text		 0000000c PIECES_NAME
+022599a8 l       .text		 00000038 PI_GROUP
+0225cb3e l       .text		 0000001f PI_ORDER
+0225c79c l       .text		 0000000c PRIZE_NAME
+0225cb88 l       .text		 00000208 PROG
+0225aa24 l       .text		 000000a8 PROG_NAME
+0225c470 l       .text		 0000000c PSTYLE_NAME
+02259f2c l       .text		 0000000c QSNAP_NAME
+0225c5cc l       .text		 0000000c RATCH_NAME
+0225bbb0 l       .text		 0000002c RATE_NAME
+0225a1a0 l       .text		 00000010 RATIO_NAME
+0225c78c l       .text		 00000010 REELS_NAME
+02259912 l       .text		 0000002c REL
+0225c0bc l       .text		 00000010 RENEW_NAME
+02259970 l       .text		 00000038 RH_GROUP
+0225cb21 l       .text		 0000001d RH_ORDER
+0225b678 l       .text		 00000034 ROOTKEY_NAME
+0225b70c l       .text		 0000000c ROUND_NAME
+0225b858 l       .text		 00000020 RULE_NAME
+02259bec l       .text		 00000008 RWHERE_NAME
+0225b6ac l       .text		 00000060 SCALEKEY_NAME
+022598cc l       .text		 0000002c SCALE_MASK
+0225b064 l       .text		 0000000c SDIR_NAME
+02259ca8 l       .text		 00000008 SEED_NAME
+0225be04 l       .text		 00000020 SHAPE_NAME
+0225bd48 l       .text		 00000010 SHUFFLE_NAME
+0225a450 l       .text		 0000000c SIDES_NAME
+0225b8a0 l       .text		 0000000c SKEEP_NAME
+0225c2f4 l       .text		 00000014 SLICE_NAME
+0225a444 l       .text		 0000000c SNAP_NAME
+0225a7d8 l       .text		 00000010 SORDER_NAME
+0225c42c l       .text		 00000014 SPEED_NAME
+0225a360 l       .text		 0000000c SPLAYS_NAME
+0225b070 l       .text		 00000014 SSTEP_NAME
+0225c308 l       .text		 00000014 START_NAME
+0225c178 l       .text		 00000010 STOPS_NAME
+0225bcf0 l       .text		 00000010 STRUM_NAME
+0225a568 l       .text		 0000001c SYSTEM_NAME
+02259ffc l       .text		 0000000c TACC_NAME
+0225c724 l       .text		 0000000c TAKE_NAME
+0225adb0 l       .text		 00000014 TARGET_P
+02259ec4 l       .text		 00000014 TARGET_R
+0225c714 l       .text		 00000010 TEVERY_NAME
+0225b3ac l       .text		 00000010 TFORM_NAME
+0225bb10 l       .text		 00000018 TIME_NAME
+0225cae2 l       .text		 0000000c TIME_TICKS
+0225b3bc l       .text		 00000008 TNOTES_NAME
+0225aacc l       .text		 00000018 TONES_NAME
+0225c730 l       .text		 00000008 TREG_NAME
+0225c364 l       .text		 00000014 TURNS_NAME
+02259e68 l       .text		 00000008 TVEL_NAME
+02259e5c l       .text		 0000000c TWALLS_NAME
+0225a4bc l       .text		 0000000c UNIT_NAME
+0225caf5 l       .text		 00000016 UP_OFF
+0225aed4 l       .text		 00000008 VCHANGE_NAME
+0225aec4 l       .text		 00000010 VOICE_NAME
+0225aae4 l       .text		 0000000c VOICING_NAME
+0225a358 l       .text		 00000008 WALLS_NAME
+0225b878 l       .text		 0000001c WHERE_NAME
+02259b30 l       .text		 00000008 WITH_NAME
+02259c4c l       .text		 00000008 WRAP_NAME
+0225c1dc l       .text		 00000018 XY_NAME
+0222121c l     F .text		 0000009a chord_pitch
+0221ffa4 l     F .text		 0000020c chords_at2
+022222bc l     F .text		 0000002e first_of
+01c555f8 l       .bss		 0000000a form_L
+01c55612 l       .bss		 0000001e form_has
+01c519c2 l       .bss		 00003c00 form_kept
+01c30038 l       .data		 00000002 form_lane
+01c555e4 l       .bss		 0000000a form_mode
+0225cac0 l       .text		 00000012 fx_note.ADDS
+0221fd8a l     F .text		 0000007a heard_at
+022212b6 l     F .text		 000000ee heard_more
+0221fe08 l     F .text		 00000020 heard_note
+0221fba8 l     F .text		 0000003c key_degrees
+0221fbe4 l     F .text		 00000026 key_off
+02222670 l     F .text		 00000080 key_steps
+02255425 l       .text		 00000005 key_walk_to.BY
+0225990e l       .text		 00000004 key_walk_to.MED
+01c4ecc0 l       .bss		 00000002 led_mask
+01c30034 l       .data		 00000001 led_root
+0221f790 l     F .text		 00000088 mood_step
+01c555da l       .bss		 0000000a mut_back
+01c514c2 l       .bss		 00000500 mut_hbits
+01c555ee l       .bss		 0000000a mut_head
+01c4ecc2 l       .bss		 00002800 mut_hist
+01c3003a l       .data		 00000002 mut_lane
+01c555d0 l       .bss		 0000000a mut_n
+02222712 l     F .text		 00000050 next_note
+02220a9e l     F .text		 00000046 rh_thin
+02222236 l     F .text		 00000086 row_of
+01c55602 l       .bss		 00000010 rule_yes
+02221e14 l     F .text		 000000aa shuffle_stays
+0221fe6a l     F .text		 00000074 tonnetz_at
+0222040a l     F .text		 00000068 tonnetz_in_key
+022203a8 l     F .text		 00000062 tonnetz_move
+02220472 l     F .text		 000000d4 tonnetz_step
+022226f0 l     F .text		 00000022 transpose
+0221fede l     F .text		 00000016 voice_chord
+0221fef4 l     F .text		 000000b0 written_at
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_more.c
+02226434         .text		 00000000 .GJTIE11_0_0_
+0222684e         .text		 00000000 .GJTIE14_0_0_
+022271ba         .text		 00000000 .GJTIE16_0_0_
+02225028         .text		 00000000 .GJTIE3_0_0_
+02225194         .text		 00000000 .GJTIE7_0_0_
+02225acc         .text		 00000000 .GJTIE9_0_0_
+02226428         .text		 00000000 .GJTIL11_0_0_
+02225184         .text		 00000000 .GJTIL7_0_0_
+02225abe         .text		 00000000 .GJTIL9_0_0_
+0222684a         .text		 00000000 .GJTIS14_0_0_
+022271b2         .text		 00000000 .GJTIS16_0_0_
+02225020         .text		 00000000 .GJTIS3_0_0_
+01c55e30 l       .bss		 00000105 .L_MergedGlobals
+0225cdba l       .text		 0000006c MAP
+02225014 l     F .text		 00000068 bytebeat
+0222671e l     F .text		 0000004e cells_seed
+0222681e l     F .text		 000000be fit_line
+0222676c l     F .text		 000000b2 fit_rhythm
+02225a70 l     F .text		 00000032 grow_gens
+0225ce28 l       .text		 00000040 grow_make.RULE
+01c55e35 l       .bss		 00000080 grow_make.a
+01c55eb5 l       .bss		 00000080 grow_make.b
+022250b2 l     F .text		 0000005c life_near
+0225ce68 l       .text		 00000008 life_step.BIRTH
+0225ce70 l       .text		 00000008 life_step.STAY
+02224f2a l     F .text		 00000036 map_level
+0225cdb6 l       .text		 00000003 pi_more.CYC
+0225cdb3 l       .text		 00000003 rh_more.KIT_NOTE
+0225cd9c l       .text		 00000010 rh_more.TURN
+01c55e30 l       .bss		 00000001 rh_more.pb
+01c55e31 l       .bss		 00000004 rh_more.pp
+01c55630 l       .bss		 00000800 shadow
+0222510e l     F .text		 00000054 shadow_at
+01c3003c l       .data		 00000001 shadow_last
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_play.c
+02228266         .text		 00000000 .GJTIE11_0_0_
+0222874c         .text		 00000000 .GJTIE11_1_1_
+02228cd8         .text		 00000000 .GJTIE12_0_0_
+02228d82         .text		 00000000 .GJTIE15_0_0_
+022290d6         .text		 00000000 .GJTIE15_1_1_
+02229178         .text		 00000000 .GJTIE15_2_2_
+022273fc         .text		 00000000 .GJTIE8_0_0_
+0222825a         .text		 00000000 .GJTIL11_0_0_
+02228744         .text		 00000000 .GJTIL11_1_1_
+02228d76         .text		 00000000 .GJTIL15_0_0_
+022290ce         .text		 00000000 .GJTIL15_1_1_
+022273ec         .text		 00000000 .GJTIL8_0_0_
+02228cd2         .text		 00000000 .GJTIS12_0_0_
+02229174         .text		 00000000 .GJTIS15_2_2_
+0225d048 l       .text		 00000960 BREAK
+0225d9cc l       .text		 00000005 BREAK_NOTE
+0225d9d2 l       .text		 00000018 CLAVE
+0225d9fc l       .text		 00000011 PARTIAL
+0225d9f4 l       .text		 00000005 SHEP_STEP
+0222725e l     F .text		 00000076 breaks_at
+0222736c l     F .text		 00000066 breaks_step
+022272d4 l     F .text		 00000044 hit_at
+02227318 l     F .text		 00000054 mod_unit
+01c55f38 l       .bss		 000006c0 rep
+0225da0e l       .text		 0000000a repeat.SL
+0225d9a8 l       .text		 00000004 rh_play.BARS
+0225d9bc l       .text		 00000010 rh_play.BF
+0225d9ac l       .text		 00000010 rh_play.OFF
+0225d9ea l       .text		 0000000a speed_ratio.R
+0225d9f9 l       .text		 00000003 tension.PH
+02252b0c l       .text		 00000004 twelve.NEWR
+022281d0 l     F .text		 00000060 twelve_new
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_scene.c
+01c30040 l       .data		 00000008 .L_MergedGlobals
+01c56600 l       .bss		 00000008 .L_MergedGlobals.8
+02229ab2 l     F .text		 00000354 blend
+02229a5e l     F .text		 00000054 is_choice
+01c30040 l       .data		 00000004 last_bar
+01c30044 l       .data		 00000004 oracle_bar
+0225da18 l       .text		 00000005 oracle_poll.EVERY
+01c565f8 l       .bss		 00000008 scene_knobs.none
+01c56604 l       .bss		 00000004 song_bar
+01c56600 l       .bss		 00000004 was_running
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_seq.c
+0222adf8         .text		 00000000 .GJTIE30_0_0_
+0222aeb8         .text		 00000000 .GJTIE31_0_0_
+0222b602         .text		 00000000 .GJTIE35_0_0_
+0222ed4e         .text		 00000000 .GJTIE85_0_0_
+0222ed2e         .text		 00000000 .GJTIL85_0_0_
+0222adf4         .text		 00000000 .GJTIS30_0_0_
+0222aeb0         .text		 00000000 .GJTIS31_0_0_
+0222b5fe         .text		 00000000 .GJTIS35_0_0_
+01c3006c l       .data		 0000000c .L_MergedGlobals
+01c5bd90 l       .bss		 000001d8 .L_MergedGlobals.32
+01c5bf70 l       .bss		 000001a0 .L_MergedGlobals.33
+01c5c110 l       .bss		 00000170 .L_MergedGlobals.34
+01c5c280 l       .bss		 000000c8 .L_MergedGlobals.35
+01c5c350 l       .bss		 00000180 .L_MergedGlobals.36
+01c5c4d0 l       .bss		 00000180 .L_MergedGlobals.37
+01c5c650 l       .bss		 00000180 .L_MergedGlobals.38
+0225db00 l       .text		 00000010 BASS
+0225daac l       .text		 00000010 DIV_CODE
+0225dadf l       .text		 00000011 DRIFT_PCT
+0225db2c l       .text		 00000020 FIRST_SOUND
+0225db10 l       .text		 00000010 LEAD
+0225dabc l       .text		 00000010 LEN_PCT
+0225db20 l       .text		 00000005 WALK_BARS
+01c5bdc0 l       .bss		 00000004 acc
+0223037c l     F .text		 000001ee bank_ready
+0222d33e l     F .text		 0000003e base_len
+01c5bdb8 l       .bss		 00000004 beat_ph
+0222d634 l     F .text		 00000082 breath
+01c5bd9a l       .bss		 00000002 chord_last
+01c5bd98 l       .bss		 00000002 chord_was
+01c5bdbc l       .bss		 00000004 clk_left
+01c5be14 l       .bss		 00000004 clk_per
+01c5bdf4 l       .bss		 00000004 clk_ph
+0222d71e l     F .text		 0000005c clock_pair
+01c5be9c l       .bss		 00000010 cur_div
+01c5be8c l       .bss		 00000010 cur_len
+0225dad1 l       .text		 00000005 div_ratio.SP
+0225dacc l       .text		 00000005 div_ratio.TK
+01c5bee8 l       .bss		 00000020 drem
+0222d54a l     F .text		 00000030 drift_top
+01c5be44 l       .bss		 00000008 dwas
+01c5bd9c l       .bss		 00000004 energy_now
+0222f6ca l     F .text		 0000004c env_convert
+0225db25 l       .text		 00000006 env_convert.AK
+0225dad6 l       .text		 00000004 env_convert.FK
+01c5b188 l       .bss		 00000c00 evq
+0225daf0 l       .text		 00000010 fmt_value.CS
+01c5be20 l       .bss		 00000004 fw_b
+01c5be30 l       .bss		 00000004 fw_early
+01c5bdf0 l       .bss		 00000004 fw_fit
+01c5be38 l       .bss		 00000004 fw_late
+01c5be28 l       .bss		 00000004 fw_m
+01c5bde4 l       .bss		 00000004 fw_on
+01c5be24 l       .bss		 00000004 fw_pp
+01c5be2c l       .bss		 00000004 fw_snap
+01c5bde8 l       .bss		 00000004 fw_step
+01c5bdc4 l       .bss		 00000004 fw_sync
+01c5be34 l       .bss		 00000004 fw_w
+01c5bdec l       .bss		 00000004 fw_x
+0222ad80 l     F .text		 00000128 fx_active
+01c5c040 l       .bss		 00000040 hits_of
+01c5bfa0 l       .bss		 00000030 hold_left
+01c5bfd0 l       .bss		 00000030 hold_note
+01c5be18 l       .bss		 00000004 jump_seen
+0222c922 l     F .text		 000000ac keep_seq
+0222c9ce l     F .text		 0000005e keep_undo
+0222f5a2 l     F .text		 00000128 kit_blank
+0222bff6 l     F .text		 00000040 kit_free
+0222acb0 l     F .text		 00000052 kit_take
+01c5bd96 l       .bss		 00000001 last_mood
+01c5bd95 l       .bss		 00000001 last_root
+01c5c280 l       .bss		 000000c8 lmods
+0222f3f6 l     F .text		 000001ac load_track
+0222a618 l     F .text		 0000006c lock_pcs_at
+01c5c650 l       .bss		 00000180 lroutes
+01c5beac l       .bss		 00000019 lset
+01c5bdac l       .bss		 00000004 mclk
+01c5bf70 l       .bss		 00000030 mine_en
+01c5bf08 l       .bss		 00000030 mine_of
+01c5bf38 l       .bss		 00000030 mine_on
+0223056a l     F .text		 00000110 mine_put
+01c5bdd0 l       .bss		 00000004 nev
+01c56608 l       .bss		 0000009f no_slot
+0222af06 l     F .text		 0000006a own
+01c5be3c l       .bss		 00000008 ownc_on
+01c5c0c0 l       .bss		 00000050 ownc_type
+01c5be5c l       .bss		 00000010 ownm_kind
+01c5be6c l       .bss		 00000010 ownm_type
+0222d77a l     F .text		 00000102 pass_begins
+01c5c000 l       .bss		 00000040 pass_of
+0222b000 l     F .text		 000000b0 pi_reg
+01c5be08 l       .bss		 00000004 pl_base
+01c5be04 l       .bss		 00000004 pl_from
+0222eb36 l     F .text		 00000074 pl_gap
+01c5bdfc l       .bss		 00000004 pl_n
+01c5be00 l       .bss		 00000004 pl_stop
+01c571c4 l       .bss		 00000200 pl_t
+0222ecac l     F .text		 00000052 put_num
+0222ca38 l     F .text		 00000130 put_track
+01c5bdd4 l       .bss		 00000004 req_cont
+01c5bdb0 l       .bss		 00000004 req_start
+01c5bdc8 l       .bss		 00000004 req_stop
+0222d57a l     F .text		 000000ba restart
+0222af70 l     F .text		 00000090 rh_feel
+01c30070 l       .data		 00000004 rng_state
+0222b0b0 l     F .text		 00000e7e run_step
+01c573c4 l       .bss		 00003dc4 scr
+01c5bdd8 l       .bss		 00000004 seen_cont
+01c5bdb4 l       .bss		 00000004 seen_start
+01c5bdcc l       .bss		 00000004 seen_stop
+01c5bec5 l       .bss		 00000020 seq_load.ty
+01c5bda4 l       .bss		 00000004 seq_now
+01c57154 l       .bss		 00000070 seq_preview.o
+01c5c180 l       .bss		 00000080 seq_remove_steps.gone
+01c5be4c l       .bss		 00000010 seq_remove_steps.nb
+01c5c200 l       .bss		 00000080 seq_remove_steps.nn
+02230c8a l     F .text		 00000180 set_clear
+0222f33c l     F .text		 00000044 set_defaults
+01c5be7c l       .bss		 00000010 set_len
+01c5bda8 l       .bss		 00000004 since
+0222ad02 l     F .text		 0000007e slot_defaults
+0225dada l       .text		 00000005 slot_dice.E
+0225d9a8 l       .text		 00000004 slot_dice.W
+01c5bda0 l       .bss		 00000004 steer_now
+0222d6b6 l     F .text		 00000068 step_len
+01c30074 l       .data		 00000004 step_n
+0222d87c l     F .text		 00000278 step_play
+01c5c080 l       .bss		 00000040 stp
+0222d48c l     F .text		 000000be take_len
+01c5be0c l       .bss		 00000004 tb_n
+0222df52 l     F .text		 000003b0 tick
+01c5be1c l       .bss		 00000004 tick.head
+01c5bdf8 l       .bss		 00000004 tick_n
+0222f380 l     F .text		 00000076 track_ok
+0222daf4 l     F .text		 0000045e track_tick
+01c5c110 l       .bss		 00000070 tt_o
+01c30064 l       .data		 00000004 ui_rng
+01c5bd90 l       .bss		 00000001 undo_free
+01c5bd91 l       .bss		 00000001 undo_lock
+01c5c4d0 l       .bss		 00000180 undo_rt
+01c5c350 l       .bss		 00000180 undo_rtmp
+01c30068 l       .data		 00000001 undo_t
+01c566a7 l       .bss		 00000aac undo_tr
+01c5bddc l       .bss		 00000004 usb_epoch
+01c5bde0 l       .bss		 00000004 usb_epoch_seen
+01c3006c l       .data		 00000001 walk_mood
+01c5bd94 l       .bss		 00000001 walk_off
+01c5bd93 l       .bss		 00000001 was_mood
+01c5be10 l       .bss		 00000004 was_on
+01c5bd92 l       .bss		 00000001 was_root
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_skin.c
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_sound.c
+0223142c         .text		 00000000 .GJTIE7_0_0_
+0223168e         .text		 00000000 .GJTIE9_0_0_
+02231680         .text		 00000000 .GJTIL9_0_0_
+02231424         .text		 00000000 .GJTIS7_0_0_
+02262010 l       .text		 0000001c .Lswitch.table
+02262030 l       .text		 0000001c .Lswitch.table.368
+02262050 l       .text		 0000001c .Lswitch.table.369
+02262070 l       .text		 00000018 .Lswitch.table.370
+02262090 l       .text		 00000064 .Lswitch.table.371
+02260aa8 l       .text		 00000020 ALGO_NAME
+02261fd4 l       .text		 0000001c CARP_NAME
+02261f5c l       .text		 00000020 CHORD_NAME
+02261ff0 l       .text		 00000020 CHZ_NAME
+02261f4c l       .text		 00000010 COLOR_NAME
+02261fb4 l       .text		 00000020 CWAVE_NAME
+02260c18 l       .text		 00000030 DEF_ANALOG
+02260be8 l       .text		 00000030 DEF_CHIP
+02260c48 l       .text		 00000010 DEF_COMMON
+02260af8 l       .text		 00000030 DEF_DRUMS
+02260ac8 l       .text		 00000030 DEF_FM
+02260b88 l       .text		 00000030 DEF_RESON
+02260b28 l       .text		 00000030 DEF_SWARM
+02260bb8 l       .text		 00000030 DEF_TEXTURE
+02260b58 l       .text		 00000030 DEF_WAVE
+0225dfcc l       .text		 00000020 DICE_COM
+0225e2ec l       .text		 00000008 DICE_IV
+0225dfec l       .text		 00000300 DICE_LIM
+02261eac l       .text		 00000030 DRUM_NAME
+02260a88 l       .text		 00000020 ENGINE_NAME
+02261f3c l       .text		 00000010 EXCITER_NAME
+02261efc l       .text		 00000010 FTYPE_NAME
+02261f0c l       .text		 00000010 LFOW_NAME
+02261dbc l       .text		 000000a0 LSET
+02261f1c l       .text		 00000020 MODEL_NAME
+022609b8 l       .text		 000000d0 PG_ANALOG
+02260948 l       .text		 00000070 PG_CHIP
+02260608 l       .text		 00000060 PG_DRUMS
+02260548 l       .text		 000000c0 PG_FM
+02260508 l       .text		 00000040 PG_LANE
+02260808 l       .text		 000000a0 PG_RESON
+02260668 l       .text		 000000d0 PG_SWARM
+022608a8 l       .text		 000000a0 PG_TEXTURE
+02260738 l       .text		 000000d0 PG_WAVE
+02260c74 l       .text		 00001148 PRESETS
+02261e64 l       .text		 00000048 RATIO_NAME
+022602c8 l       .text		 00000240 SP_ANALOG
+02260088 l       .text		 00000240 SP_CHIP
+0225f230 l       .text		 000000c0 SP_COMMON
+0225f548 l       .text		 00000240 SP_DRUMS
+0225f308 l       .text		 00000240 SP_FM
+0225f2fc l       .text		 0000000c SP_GRAINS
+0225f2f0 l       .text		 0000000c SP_MORPH
+0225f9c8 l       .text		 00000240 SP_RESON
+0225f788 l       .text		 00000240 SP_SWARM
+0225fc08 l       .text		 00000240 SP_TEXTURE
+0225fe48 l       .text		 00000240 SP_WAVE
+02261f7c l       .text		 00000038 TABLE_NAME
+02261eec l       .text		 00000010 VOICES_NAME
+02261edc l       .text		 00000010 WAVE_NAME
+0225e2f4 l       .text		 00000008 kit_sound.PAN
+01c5c7d0 l       .bss		 00000040 list_mask
+022313a6 l     F .text		 00000052 putn
+022315e6 l     F .text		 0000002e sl_val
+0225e2fc l       .text		 0000000c sound_param.NONE
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_ui.c
+0223baf8         .text		 00000000 .GJTIE111_0_0_
+0223bc56         .text		 00000000 .GJTIE112_0_0_
+0223d200         .text		 00000000 .GJTIE124_0_0_
+02241dfe         .text		 00000000 .GJTIE124_10_10_
+0223d8b0         .text		 00000000 .GJTIE124_11_11_
+02240e50         .text		 00000000 .GJTIE124_12_12_
+0223c922         .text		 00000000 .GJTIE124_13_13_
+0223ca98         .text		 00000000 .GJTIE124_1_1_
+0223e334         .text		 00000000 .GJTIE124_2_2_
+0223f992         .text		 00000000 .GJTIE124_3_3_
+0223f03e         .text		 00000000 .GJTIE124_4_4_
+0223e978         .text		 00000000 .GJTIE124_5_5_
+0223fe6e         .text		 00000000 .GJTIE124_6_6_
+02242c8e         .text		 00000000 .GJTIE124_7_7_
+02242f06         .text		 00000000 .GJTIE124_8_8_
+022430ec         .text		 00000000 .GJTIE124_9_9_
+02246808         .text		 00000000 .GJTIE125_0_0_
+022471b8         .text		 00000000 .GJTIE134_0_0_
+022479ea         .text		 00000000 .GJTIE135_0_0_
+02247fde         .text		 00000000 .GJTIE141_0_0_
+02248e38         .text		 00000000 .GJTIE145_0_0_
+02248a26         .text		 00000000 .GJTIE145_1_1_
+02249128         .text		 00000000 .GJTIE145_2_2_
+02249216         .text		 00000000 .GJTIE145_3_3_
+02248fca         .text		 00000000 .GJTIE145_4_4_
+0224b5e0         .text		 00000000 .GJTIE147_0_0_
+0224c2ce         .text		 00000000 .GJTIE148_0_0_
+0224c3b0         .text		 00000000 .GJTIE148_1_1_
+02232398         .text		 00000000 .GJTIE17_0_0_
+0223279a         .text		 00000000 .GJTIE28_0_0_
+0223298e         .text		 00000000 .GJTIE30_0_0_
+02233190         .text		 00000000 .GJTIE43_0_0_
+022333fa         .text		 00000000 .GJTIE46_0_0_
+02233e3a         .text		 00000000 .GJTIE55_0_0_
+022340da         .text		 00000000 .GJTIE56_0_0_
+022341d6         .text		 00000000 .GJTIE56_1_1_
+02234716         .text		 00000000 .GJTIE70_0_0_
+02235834         .text		 00000000 .GJTIE70_1_1_
+02236a8c         .text		 00000000 .GJTIE77_0_0_
+022372ec         .text		 00000000 .GJTIE77_1_1_
+02238d0e         .text		 00000000 .GJTIE79_0_0_
+02238f60         .text		 00000000 .GJTIE80_0_0_
+02238fe6         .text		 00000000 .GJTIE80_1_1_
+02239fd8         .text		 00000000 .GJTIE80_2_2_
+0223ab96         .text		 00000000 .GJTIE94_0_0_
+0223b2b2         .text		 00000000 .GJTIE98_0_0_
+0223d8a0         .text		 00000000 .GJTIL124_11_11_
+0223c912         .text		 00000000 .GJTIL124_13_13_
+0223ca8a         .text		 00000000 .GJTIL124_1_1_
+0223e32c         .text		 00000000 .GJTIL124_2_2_
+0223f984         .text		 00000000 .GJTIL124_3_3_
+0223f012         .text		 00000000 .GJTIL124_4_4_
+0223e96e         .text		 00000000 .GJTIL124_5_5_
+0223fe62         .text		 00000000 .GJTIL124_6_6_
+022430e4         .text		 00000000 .GJTIL124_9_9_
+022471a8         .text		 00000000 .GJTIL134_0_0_
+02247fd2         .text		 00000000 .GJTIL141_0_0_
+02248e28         .text		 00000000 .GJTIL145_0_0_
+02248a16         .text		 00000000 .GJTIL145_1_1_
+02249120         .text		 00000000 .GJTIL145_2_2_
+0224920a         .text		 00000000 .GJTIL145_3_3_
+02248fbc         .text		 00000000 .GJTIL145_4_4_
+0224b5c4         .text		 00000000 .GJTIL147_0_0_
+022346de         .text		 00000000 .GJTIL70_0_0_
+02236a52         .text		 00000000 .GJTIL77_0_0_
+02238f0c         .text		 00000000 .GJTIL80_0_0_
+02238fda         .text		 00000000 .GJTIL80_1_1_
+0223ab86         .text		 00000000 .GJTIL94_0_0_
+0223baf2         .text		 00000000 .GJTIS111_0_0_
+0223bc4e         .text		 00000000 .GJTIS112_0_0_
+0223d1fa         .text		 00000000 .GJTIS124_0_0_
+02241dfa         .text		 00000000 .GJTIS124_10_10_
+02240e4a         .text		 00000000 .GJTIS124_12_12_
+02242c8a         .text		 00000000 .GJTIS124_7_7_
+02242f00         .text		 00000000 .GJTIS124_8_8_
+02246800         .text		 00000000 .GJTIS125_0_0_
+022479e4         .text		 00000000 .GJTIS135_0_0_
+0224c2c2         .text		 00000000 .GJTIS148_0_0_
+0224c3aa         .text		 00000000 .GJTIS148_1_1_
+02232392         .text		 00000000 .GJTIS17_0_0_
+02232794         .text		 00000000 .GJTIS28_0_0_
+02232988         .text		 00000000 .GJTIS30_0_0_
+0223318a         .text		 00000000 .GJTIS43_0_0_
+022333f4         .text		 00000000 .GJTIS46_0_0_
+02233e34         .text		 00000000 .GJTIS55_0_0_
+022340d4         .text		 00000000 .GJTIS56_0_0_
+022341d0         .text		 00000000 .GJTIS56_1_1_
+02235830         .text		 00000000 .GJTIS70_1_1_
+022372e8         .text		 00000000 .GJTIS77_1_1_
+02238d0a         .text		 00000000 .GJTIS79_0_0_
+02239fd0         .text		 00000000 .GJTIS80_2_2_
+0223b2ae         .text		 00000000 .GJTIS98_0_0_
+01c30080 l       .data		 0000002c .L_MergedGlobals
+01c61700 l       .bss		 000001dc .L_MergedGlobals.1064
+01c618e0 l       .bss		 000001b8 .L_MergedGlobals.1065
+01c61aa0 l       .bss		 00000180 .L_MergedGlobals.1066
+01c61c20 l       .bss		 00000100 .L_MergedGlobals.1067
+01c61d20 l       .bss		 00000140 .L_MergedGlobals.1068
+02268a18 l       .text		 00000010 .Lpaint_roster.names
+02268ed0 l       .text		 00000014 .Lswitch.table
+02268ef0 l       .text		 00000014 .Lswitch.table.1060
+02268f10 l       .text		 00000014 .Lswitch.table.1061
+02268f30 l       .text		 00000014 .Lswitch.table.1062
+02268f50 l       .text		 00000014 .Lswitch.table.1063
+02268afc l       .text		 00000008 ALG_C
+0226735f l       .text		 00000020 ALG_M
+022677cd l       .text		 0000001b BLACK_OF
+022683e8 l       .text		 00000058 BREAK_GROUP
+022673be l       .text		 0000003c BREAK_ORDER
+022681d0 l       .text		 000000f0 BREAK_TEXT
+02267809 l       .text		 0000000a CHAIN_BLACK
+02267803 l       .text		 00000006 EDIT_BLACK
+02268970 l       .text		 00000020 FS_NAME
+02267858 l       .text		 0000016a HELP_CHAIN
+02267e14 l       .text		 000000cf HELP_ENV
+02267ee4 l       .text		 00000038 HELP_GLO
+02267814 l       .text		 00000024 HELP_HOME
+022679c2 l       .text		 000000d4 HELP_KEY
+02267838 l       .text		 0000000c HELP_KIT
+02267dac l       .text		 00000068 HELP_MODTOR
+02267bf2 l       .text		 0000009d HELP_MOD_FX
+02267b4b l       .text		 000000a7 HELP_MOD_PI
+02267a96 l       .text		 000000b5 HELP_MOD_RH
+02267f4e l       .text		 000001dd HELP_PICK
+02267c8f l       .text		 0000011d HELP_ROSTER
+02267844 l       .text		 00000014 HELP_SEQ
+02267f1c l       .text		 00000032 HELP_TAIL
+0226836c l       .text		 0000000c KIND_LABEL
+02268950 l       .text		 00000020 LEN_NAME
+022683a8 l       .text		 00000030 LFO_GROUP
+0226739f l       .text		 00000016 LFO_ORDER
+02268ea8 l       .text		 00000010 MODS_NAME
+02268480 l       .text		 00000020 MOOD_GROUP
+0226741e l       .text		 00000016 MOOD_ORDER
+02268507 l       .text		 000001c0 OSS_FONT
+02268d7c l       .text		 00000024 PF_NAME
+022684d0 l       .text		 00000028 SCALE_GROUP
+02267455 l       .text		 00000018 SCALE_ORDER
+02268378 l       .text		 00000030 SKIN_GROUP
+0226733f l       .text		 00000020 SKIN_ORDER
+0226812c l       .text		 00000080 SKIN_TEXT
+022683d8 l       .text		 00000010 STYLE_GROUP_NAME
+022673b5 l       .text		 00000009 STYLE_ORDER
+022681ac l       .text		 00000024 STYLE_TEXT
+02268440 l       .text		 00000040 TUNE_GROUP
+022673fa l       .text		 00000024 TUNE_ORDER
+022682c0 l       .text		 00000090 TUNE_TEXT
+022676c6 l       .text		 00000100 TXO
+0226746d l       .text		 00000259 TXW
+02268840 l       .text		 00000010 VIEW_NAME
+022677e8 l       .text		 0000001b WHITE_OF
+022684a0 l       .text		 00000030 WORD_GROUP
+02267434 l       .text		 00000021 WORD_ORDER
+022688dc l       .text		 0000000c XABOUT
+022688e8 l       .text		 00000030 XNAME
+022688d0 l       .text		 0000000c XPAGE
+0223ad46 l     F .text		 00000036 amount_str
+01c617bc l       .bss		 00000004 arp_fill
+01c61910 l       .bss		 0000003c band_hash
+0223b13c l     F .text		 0000027a bars
+0223447a l     F .text		 00000046 blob
+022339cc l     F .text		 00000100 box
+02234350 l     F .text		 00000066 bsin
+0224b568 l     F .text		 00000b4e button
+0223b114 l     F .text		 00000028 by_name
+022320b0 l     F .text		 00000022 cat
+02233362 l     F .text		 00000076 chain_line
+01c617d8 l       .bss		 00000004 chain_pos
+02232226 l     F .text		 00000136 choose_track
+02232d1c l     F .text		 00000078 chosen
+01c61718 l       .bss		 00000001 clip_gate
+01c617f8 l       .bss		 00000004 clip_has
+01c61716 l       .bss		 00000001 clip_note
+01c61717 l       .bss		 00000001 clip_vel
+01c61760 l       .bss		 00000004 clr_held
+01c6176c l       .bss		 00000004 clr_ms
+01c61768 l       .bss		 00000004 clr_stage
+01c61770 l       .bss		 00000004 cursor
+0223b616 l     F .text		 00000036 dest_track
+01c61230 l       .bss		 00000240 dh
+01c61814 l       .bss		 00000004 dh_at
+01c61818 l       .bss		 00000004 dh_n
+01c30090 l       .data		 00000004 dh_where
+01c61810 l       .bss		 00000004 dice_kept
+02246d40 l     F .text		 000000ac dice_mark
+01c61800 l       .bss		 00000004 dice_marks
+02246b78 l     F .text		 00000100 dice_roll
+01c61738 l       .bss		 00000004 dirty
+0223c60a l     F .text		 00000062 drift_name
+022321cc l     F .text		 0000005a drum_of
+01c617b0 l       .bss		 00000004 e_slot
+02231fea l     F .text		 00000020 ed
+02248442 l     F .text		 0000306e encoder
+02246a24 l     F .text		 0000005c ensure_steps
+02232676 l     F .text		 00000040 env_engine
+0223c792 l     F .text		 00000034 env_is_morph
+022326b6 l     F .text		 0000007c env_page
+0223bfda l     F .text		 0000006e exp2_ui
+01c617ac l       .bss		 00000004 f_slot
+01c5d270 l       .bss		 00003840 fb
+0223b816 l     F .text		 00000022 filled
+0223b714 l     F .text		 0000004a filled_slot
+0223a826 l     F .text		 00000028 first_held
+01c6178c l       .bss		 00000004 flash
+01c30084 l       .data		 00000004 flash_shown
+02232f22 l     F .text		 000001d6 flush
+02234640 l     F .text		 0000002a fmt_slot
+0223a764 l     F .text		 000000c2 footer
+022344c0 l     F .text		 0000004c frame
+01c61794 l       .bss		 00000004 from_midi
+02268b04 l       .text		 00000008 fx_page_base.B
+02238902 l     F .text		 000003e6 fx_roll
+01c617f0 l       .bss		 00000004 glo_pick
+02233acc l     F .text		 000000a2 glyphs_at
+0224b4b0 l     F .text		 000000b8 go
+02233c5a l     F .text		 0000018a header
+01c617b8 l       .bss		 00000004 held_on
+01c6184c l       .bss		 00000010 held_st
+01c61778 l       .bss		 00000004 held_steps
+01c617b4 l       .bss		 00000004 held_turned
+01c6171e l       .bss		 00000002 help_at
+01c61719 l       .bss		 00000001 help_eat
+022337c2 l     F .text		 00000128 help_knobs
+02233b6e l     F .text		 000000c4 help_lines
+022338ea l     F .text		 00000060 help_name
+01c61734 l       .bss		 00000004 help_on
+01c3008c l       .data		 00000004 hint_k
+01c617ec l       .bss		 00000004 hint_ms
+01c617e8 l       .bss		 00000004 hint_si
+0223687c l     F .text		 0000002c hline
+022343b6 l     F .text		 0000004a ink
+02247052 l     F .text		 00000960 key_down
+02232cbe l     F .text		 00000038 key_here
+01c61898 l       .bss		 0000001b key_note
+01c6187d l       .bss		 0000001b key_role
+02232ed0 l     F .text		 00000022 key_trk
+022479b2 l     F .text		 00000130 key_up
+022367b4 l     F .text		 000000c8 keys_v
+02232cf6 l     F .text		 00000026 keystage
+02246a80 l     F .text		 000000f8 kit_hit_n
+0223ab6e l     F .text		 000001d8 knob_dest
+0223badc l     F .text		 0000015c knob_name
+02268a28 l       .text		 0000000c knob_name.TW
+0223ad7c l     F .text		 00000398 knob_row
+022345fa l     F .text		 00000046 label
+01c6179c l       .bss		 00000004 lane
+0223c66c l     F .text		 00000126 lane_row
+02234536 l     F .text		 000000c4 lanes16
+01c6182c l       .bss		 00000010 last_note
+01c61790 l       .bss		 00000004 last_paint
+02232e86 l     F .text		 00000028 led
+01c618b3 l       .bss		 00000029 led_now
+01c617c0 l       .bss		 00000004 lfo_held
+01c61808 l       .bss		 00000004 lfo_used
+022677c6 l       .text		 00000007 lights.SECBTN
+01c60ab0 l       .bss		 00000780 line
+02234400 l     F .text		 0000007a ln
+0223aa50 l     F .text		 0000006e main_knobs_at
+02234304 l     F .text		 0000004c mark
+01c61470 l       .bss		 00000288 mdh
+01c6181c l       .bss		 00000004 mdh_at
+01c61820 l       .bss		 00000004 mdh_n
+022483de l     F .text		 00000064 mdh_take
+01c30094 l       .data		 00000004 mdh_where
+01c61798 l       .bss		 00000004 midi_said
+01c617a8 l       .bss		 00000004 mod_sel
+0223b8fa l     F .text		 0000017a module_knobs
+01c6177c l       .bss		 00000004 note_ms
+0223674a l     F .text		 00000034 notes16
+0223bc38 l     F .text		 00000074 npages
+022320d2 l     F .text		 0000004a num
+01c617e0 l       .bss		 00000004 nzone
+01c617dc l       .bss		 00000004 octave
+0223c2e6 l     F .text		 00000048 other_label
+01c6172c l       .bss		 00000004 page
+01c61788 l       .bss		 00000004 page_ms
+02246cfe l     F .text		 00000042 page_slot
+0223a9be l     F .text		 0000004e pagedots
+0223c7c6 l     F .text		 00009510 paint
+02268990 l       .text		 00000018 paint_chain.F
+02268e88 l       .text		 00000010 paint_dice.F
+02268e98 l       .text		 00000010 paint_dice.N
+02268d18 l       .text		 00000020 paint_effects.A
+02268d38 l       .text		 00000008 paint_effects.F
+02268cf8 l       .text		 00000020 paint_effects.H
+02268a5c l       .text		 000000a0 paint_env.CHAIN
+02268a34 l       .text		 00000018 paint_env.F
+02268a4c l       .text		 00000010 paint_env.FM_
+02268e40 l       .text		 00000010 paint_free.F
+02268e50 l       .text		 00000010 paint_free.N
+02268e20 l       .text		 00000010 paint_generate.F
+02268e30 l       .text		 00000010 paint_generate.N
+02268ba0 l       .text		 00000010 paint_glo.EASED
+02268b80 l       .text		 00000010 paint_glo.F
+02268bb0 l       .text		 00000008 paint_glo.F.724
+02268bdc l       .text		 00000008 paint_glo.F.739
+02268b90 l       .text		 00000010 paint_glo.N
+02268bb8 l       .text		 00000010 paint_glo.N.725
+02268be4 l       .text		 00000098 paint_glo.R
+02268bc8 l       .text		 00000014 paint_glo.WALK
+02268890 l       .text		 00000010 paint_key.F
+022688a0 l       .text		 00000010 paint_key.N
+02268860 l       .text		 00000010 paint_kit_seq.F
+02268880 l       .text		 00000010 paint_kit_seq.FH
+02268870 l       .text		 00000010 paint_kit_seq.FR
+02268e60 l       .text		 00000018 paint_lanes.F
+02268e78 l       .text		 00000010 paint_lanes.N
+022689a8 l       .text		 00000010 paint_lfo.F
+022689b8 l       .text		 00000040 paint_lfo.SN
+02268c9c l       .text		 00000008 paint_link.F
+02268ca4 l       .text		 00000010 paint_link.N
+02268cb4 l       .text		 00000018 paint_link.ST
+02268c7c l       .text		 00000010 paint_midi.F
+02268c8c l       .text		 00000010 paint_midi.N
+02268dd4 l       .text		 0000000c paint_oracle.DK
+02268dc0 l       .text		 00000014 paint_oracle.EV
+02268da0 l       .text		 00000010 paint_oracle.F
+02268db0 l       .text		 00000010 paint_oracle.N
+02268d5c l       .text		 00000010 paint_perform.F
+02268d6c l       .text		 00000010 paint_perform.N
+02268350 l       .text		 0000001c paint_pick.WHAT
+022689f8 l       .text		 00000010 paint_roster.F
+02268a08 l       .text		 00000010 paint_roster.FW
+02268de0 l       .text		 00000010 paint_scenes.F
+02268df0 l       .text		 00000010 paint_scenes.N
+022687fc l       .text		 00000018 paint_seq.F
+02268850 l       .text		 00000010 paint_seq.FH
+02268814 l       .text		 00000018 paint_seq.FR
+0226882c l       .text		 00000014 paint_seq.PG
+02268ccc l       .text		 00000010 paint_skin.F
+02268cdc l       .text		 00000010 paint_skin.N
+02268cec l       .text		 0000000c paint_skin.PN
+02268918 l       .text		 00000014 paint_slots.ABOUT
+0226892c l       .text		 00000010 paint_slots.ABOUT.552
+0226893c l       .text		 00000014 paint_slots.ABOUT.558
+022688b0 l       .text		 00000010 paint_slots.FE
+022688c0 l       .text		 00000010 paint_slots.FF
+02268b0c l       .text		 00000018 paint_slots_mine.F
+022687e4 l       .text		 00000018 paint_slots_own.F
+02268e00 l       .text		 00000010 paint_song.F
+02268e10 l       .text		 00000010 paint_song.N
+02268eb8 l       .text		 00000018 paint_tracks.F
+0223b8ba l     F .text		 00000024 part_modules
+0223b8de l     F .text		 0000001c part_ok
+0223c466 l     F .text		 000001a4 perform_keys
+0223bcac l     F .text		 0000027c pic_algo
+02268b30 l       .text		 00000018 pic_bands.ST
+02252b08 l       .text		 00000004 pic_build.EV
+01c61b20 l       .bss		 00000080 pic_cells.a
+01c61ba0 l       .bss		 00000080 pic_cells.b
+02268b68 l       .text		 00000015 pic_chip.ARP
+0226737f l       .text		 00000020 pic_chip.O4
+02268d4c l       .text		 00000009 pic_cloud.UP
+02268704 l       .text		 00000028 pic_digits.NN
+0223c048 l     F .text		 00000112 pic_env
+0226875c l       .text		 00000015 pic_fxmod.ADD
+02268778 l       .text		 00000024 pic_fxmod.FM
+0226872c l       .text		 00000030 pic_fxmod.PC
+02268771 l       .text		 00000006 pic_fxmod.TQ
+0226879c l       .text		 0000003c pic_jackpot.FXN
+022687d8 l       .text		 0000000c pic_jackpot.RN
+0223c15a l     F .text		 0000018c pic_lfo
+022684f8 l       .text		 0000000c pic_maps.NM
+022369d2 l     F .text		 00001f30 pic_pitch
+022686ef l       .text		 00000007 pic_pitch.BK_
+022686f8 l       .text		 0000000c pic_pitch.FROM
+022686c8 l       .text		 00000020 pic_pitch.RN
+022686e8 l       .text		 00000007 pic_pitch.WK
+02238ce8 l     F .text		 000000fc pic_reel
+02268d40 l       .text		 0000000c pic_returns.EN
+022346a0 l     F .text		 000020aa pic_rhythm
+02268504 l       .text		 00000003 pic_shadow.CYC
+02268b58 l       .text		 00000010 pic_shimmer.STEP
+01c617e4 l       .bss		 00000004 pic_si
+02238de4 l     F .text		 000016da pic_slot
+02268d55 l       .text		 00000005 pic_stutter.W
+02268b24 l       .text		 0000000c pic_swarm.OFF
+0223bf28 l     F .text		 000000b2 pic_wave
+0223466a l     F .text		 00000036 pic_where
+01c6175c l       .bss		 00000004 pick_slot
+01c61730 l       .bss		 00000004 picking
+01c61720 l       .bss		 00000002 pk_at
+02247d3a l     F .text		 0000025a pk_back
+01c617d0 l       .bss		 00000004 pk_chain
+01c6171a l       .bss		 00000001 pk_eat
+01c6194c l       .bss		 0000004c pk_favs
+02247b42 l     F .text		 00000030 pk_first_real
+01c61c20 l       .bss		 00000100 pk_fl
+02232936 l     F .text		 00000388 pk_go
+02233de4 l     F .text		 000002da pk_group
+01c6170c l       .bss		 00000001 pk_idx
+02247b72 l     F .text		 00000170 pk_keep
+01c61804 l       .bss		 00000004 pk_keys
+01c61706 l       .bss		 00000001 pk_kind
+01c61711 l       .bss		 00000001 pk_lead
+0223235c l     F .text		 00000020 pk_mine
+01c617c8 l       .bss		 00000004 pk_ms
+01c61708 l       .bss		 00000001 pk_nc
+01c61705 l       .bss		 00000001 pk_nf
+0223291c l     F .text		 0000001a pk_now
+01c61707 l       .bss		 00000001 pk_ny
+01c5cc10 l       .bss		 00000660 pk_old
+01c61700 l       .bss		 00000001 pk_on
+02247f94 l     F .text		 000002bc pk_open
+01c6171c l       .bss		 00000001 pk_page
+01c617c4 l       .bss		 00000004 pk_pend
+02247ce2 l     F .text		 00000058 pk_refav
+022324f8 l     F .text		 0000014e pk_restore_all
+01c61722 l       .bss		 00000002 pk_seen
+01c61709 l       .bss		 00000001 pk_src
+02232646 l     F .text		 00000030 pk_synth_at
+01c6170b l       .bss		 00000001 pk_t
+01c617cc l       .bss		 00000004 pk_tried
+01c61724 l       .bss		 00000002 pk_was
+022333d8 l     F .text		 000003ea pk_words
+01c61824 l       .bss		 00000008 pk_yc
+01c6183c l       .bss		 00000010 pk_ym
+02232dfe l     F .text		 00000048 play_key
+02232d94 l     F .text		 0000006a play_lane
+0223a6a4 l     F .text		 00000046 polyline
+0223200e l     F .text		 00000062 prefs_put
+02232160 l     F .text		 0000006c preset_label
+01c61702 l       .bss		 00000001 pulse
+01c30098 l       .data		 00000011 pv_note
+02232e46 l     F .text		 00000040 pv_off
+02246c78 l     F .text		 00000086 pv_on
+01c6186c l       .bss		 00000011 pv_trk
+01c61784 l       .bss		 00000004 rec_on
+0224c61e l     F .text		 0000000c rnd_ui
+022368a8 l     F .text		 00000102 roll
+01c61703 l       .bss		 00000001 ros_filter
+0223b64c l     F .text		 00000018 ros_key
+0223b664 l     F .text		 000000b0 ros_list
+0224836c l     F .text		 00000072 ros_pick
+01c30081 l       .data		 00000001 ros_r
+01c30082 l       .data		 00000001 ros_src
+02232ef2 l     F .text		 00000030 row_shades
+01c61754 l       .bss		 00000004 save_done
+01c61750 l       .bss		 00000004 save_held
+01c61758 l       .bss		 00000004 save_ms
+0223a6ea l     F .text		 0000007a say_wrap
+01c5c810 l       .bss		 00000400 scope
+01c61740 l       .bss		 00000004 scope_ms
+01c61744 l       .bss		 00000004 scope_n
+01c61728 l       .bss		 00000004 sec
+01c6173c l       .bss		 00000004 sel
+01c61764 l       .bss		 00000004 sel_held
+01c617a0 l       .bss		 00000004 sel_used
+0223c32e l     F .text		 00000138 sentence
+0223aa0c l     F .text		 0000001e sgn
+01c61701 l       .bss		 00000001 skin
+01c30088 l       .data		 00000004 skin_shown
+0223a4be l     F .text		 00000130 skin_swatch
+0223aabe l     F .text		 000000b0 slot_pages
+0223b3b6 l     F .text		 00000260 slot_row
+0223b838 l     F .text		 00000082 snd_pages
+01c30080 l       .data		 00000001 solo_k
+01c61780 l       .bss		 00000004 solo_ms
+01c61714 l       .bss		 00000001 solo_on
+01c61713 l       .bss		 00000001 solo_pre
+01c61712 l       .bss		 00000001 solo_t
+01c61715 l       .bss		 00000001 solo_was
+01c617f4 l       .bss		 00000004 song_cur
+022369aa l     F .text		 00000028 spread
+0223a8b8 l     F .text		 00000106 step_map
+01c61774 l       .bss		 00000004 step_page
+02248250 l     F .text		 0000011c steps_twice
+01c6180c l       .bss		 00000004 steps_twice.last_ms
+0223450c l     F .text		 0000002a tag
+01c6185c l       .bss		 00000010 tap_at
+01c617fc l       .bss		 00000004 tap_n
+0223211c l     F .text		 00000044 toast
+01c618e0 l       .bss		 00000030 toast_msg
+01c617d4 l       .bss		 00000004 toast_until
+0223a5ee l     F .text		 000000b6 trace
+02232eae l     F .text		 00000022 track_has
+0223aa2a l     F .text		 00000026 tune_str
+02232070 l     F .text		 00000040 tx_get
+0223394a l     F .text		 00000082 tx_line
+022340be l     F .text		 000001d2 u_fav_bit
+0223237c l     F .text		 000000a4 u_n
+0223316e l     F .text		 00000196 u_name
+0223277a l     F .text		 000001a2 u_now
+02232420 l     F .text		 00000028 u_of
+02234290 l     F .text		 0000002c u_starred
+01c6174c l       .bss		 00000004 ui_draw.gsaid
+01c61748 l       .bss		 00000004 ui_draw.said
+01c61a18 l       .bss		 00000080 ui_key.live_map
+01c61aa0 l       .bss		 00000080 ui_key.live_set
+01c61998 l       .bss		 00000080 ui_key.on_trk
+01c6171d l       .bss		 00000001 via_chain
+01c6171b l       .bss		 00000001 vl_enc
+0223247c l     F .text		 0000003e vl_get
+01c61710 l       .bss		 00000001 vl_idx
+0223245a l     F .text		 00000022 vl_info
+01c6170d l       .bss		 00000001 vl_kind
+01c6170a l       .bss		 00000001 vl_lib
+02233304 l     F .text		 0000005e vl_mood
+022330f8 l     F .text		 00000076 vl_name
+01c6170e l       .bss		 00000001 vl_param
+02232732 l     F .text		 00000048 vl_pos
+022324ba l     F .text		 0000003e vl_set
+02232448 l     F .text		 00000012 vl_slot
+01c6170f l       .bss		 00000001 vl_t
+0223b75e l     F .text		 000000b8 where_default
+01c61726 l       .bss		 00000002 where_new
+0223ba74 l     F .text		 00000068 where_of
+01c61704 l       .bss		 00000001 where_on
+0223a84e l     F .text		 0000006a who
+0223677e l     F .text		 00000036 wide
+02233c32 l     F .text		 00000028 width
+022342bc l     F .text		 00000048 win_start
+01c61d20 l       .bss		 00000140 zone
+01c617a4 l       .bss		 00000004 zoom
+00000000 l    df *ABS*		 00000000 modules/oldschool/oss_voice.c
+0224dc1e         .text		 00000000 .GJTIE27_0_0_
+0224dde0         .text		 00000000 .GJTIE27_1_1_
+0224ddd2         .text		 00000000 .GJTIL27_1_1_
+0224dc16         .text		 00000000 .GJTIS27_0_0_
+01c63c20 l       .bss		 000001d4 .L_MergedGlobals
+01c63e00 l       .bss		 000001c0 .L_MergedGlobals.1
+01c63fc0 l       .bss		 000001c0 .L_MergedGlobals.2
+01c64180 l       .bss		 00000180 .L_MergedGlobals.3
+01c64300 l       .bss		 00000180 .L_MergedGlobals.4
+02268afc l       .text		 00000008 ALG_CAR
+0226735f l       .text		 00000020 ALG_MOD
+022732a3 l       .text		 00000015 CHIP_ARP
+0227329c l       .text		 00000007 CHIP_ARPN
+02272838 l       .text		 00000008 CHIP_HZ
+02269028 l       .text		 00000004 LANE_POOL
+02268f64 l       .text		 000000c0 MODE_ST
+0226737f l       .text		 00000020 ORGAN4
+02272c40 l       .text		 00000200 OSS_DECAY
+02272840 l       .text		 00000200 OSS_ENV
+02269030 l       .text		 00000200 OSS_ENVT
+02273040 l       .text		 00000244 OSS_G
+02272e40 l       .text		 00000200 OSS_GLIDE
+02271e30 l       .text		 00000204 OSS_INC
+02272a40 l       .text		 00000200 OSS_LFO
+02272034 l       .text		 00000804 OSS_SINQ
+02269230 l       .text		 00007000 OSS_WT
+02270230 l       .text		 00001c00 OSS_WTH
+01c62c20 l       .bss		 00000400 Q
+02269024 l       .text		 00000004 SW_BUDGET
+02273284 l       .text		 00000018 TX_ST
+01c61e60 l       .bss		 00000dc0 VO
+0226902c l       .text		 00000004 V_CAP
+01c63c44 l       .bss		 00000004 ages
+01c63020 l       .bss		 00000400 bus0
+01c63620 l       .bss		 00000400 bus1
+01c63c40 l       .bss		 00000004 fx_n
+01c64080 l       .bss		 00000040 fxi_c
+01c64000 l       .bss		 00000040 fxi_d
+01c640c0 l       .bss		 00000040 fxi_g
+01c64040 l       .bss		 00000040 fxi_r
+01c63f80 l       .bss		 00000040 fxo_l
+01c63fc0 l       .bss		 00000040 fxo_r
+01c63c24 l       .bss		 00000002 g_calm
+01c63c2c l       .bss		 00000004 g_cut
+01c63c20 l       .bss		 00000001 g_over
+01c63c28 l       .bss		 00000004 g_top
+01c63c90 l       .bss		 00000008 held
+01c63c70 l       .bss		 00000008 hold_v
+01c63c30 l       .bss		 00000004 hush_req
+01c63c34 l       .bss		 00000004 hush_seen
+01c63f40 l       .bss		 00000040 ins_cnt
+01c64100 l       .bss		 00000040 ins_hold
+01c05dca l     F .ram_text		 00000184 job
+01c63c3c l       .bss		 00000004 job_n
+01c63c21 l       .bss		 00000001 key_trk
+0224d04a l     F .text		 0000024e lane_keys
+01c63c98 l       .bss		 00000008 lane_keys.dr_was
+01c63c78 l       .bss		 00000008 lane_off_req
+01c63ca0 l       .bss		 00000008 lane_off_seen
+01c63c60 l       .bss		 00000008 lane_req
+01c63c88 l       .bss		 00000008 lane_req_note
+01c63c80 l       .bss		 00000008 lane_req_vel
+01c63c68 l       .bss		 00000008 lane_seen
+01c63c38 l       .bss		 00000004 lane_sw
+01c63cc4 l       .bss		 00000010 lin
+01c63c50 l       .bss		 00000008 main_of
+01c64180 l       .bss		 00000180 mg
+01c64300 l       .bss		 00000180 mix1
+01c05c62 l     F .ram_text		 00000168 mix_sums
+01c63db4 l       .bss		 00000040 mixl
+01c63e00 l       .bss		 00000040 mixr
+01c63c22 l       .bss		 00000001 n_held
+01c63cb4 l       .bss		 00000010 q_ok
+01c63ca8 l       .bss		 0000000c run_on
+01c05af4 l     F .ram_text		 0000016e run_one
+01c63c4c l       .bss		 00000004 run_one.fxs_n
+01c63420 l       .bss		 00000200 side0
+01c63a20 l       .bss		 00000200 side1
+01c63c58 l       .bss		 00000008 side_on
+01c63ec0 l       .bss		 00000040 snd_c
+01c63e40 l       .bss		 00000040 snd_d
+01c63f00 l       .bss		 00000040 snd_g
+01c63e80 l       .bss		 00000040 snd_r
+0224cb70 l     F .text		 000000b6 take_voice
+01c63d74 l       .bss		 00000040 tape_p
+01c64140 l       .bss		 00000040 tlp
+01c63d44 l       .bss		 00000030 vcost
+01c63cf4 l       .bss		 00000020 voice_block.tf
+01c63cd4 l       .bss		 00000020 voice_block.tw
+0224d8fa l     F .text		 000041ee voice_run
+0224d6cc l     F .text		 0000022e wave
+01c63d14 l       .bss		 00000030 wrote
+0224c62a l     F .text		 000000f6 wt_osc
+01c63c48 l       .bss		 00000004 xcost
+00000000 l    df *ABS*		 00000000 modules/lib/hb_lib.c
+00000000 l    df *ABS*		 00000000 fixunssfdi.c
+00000000 l    df *ABS*		 00000000 floatundisf.c
+00000000 l    df *ABS*		 00000000 floatunsidf.c
+00000000 l    df *ABS*		 00000000 muldf3.c
+02251e7c l     F .text		 00000028 normalize
+00000000 l    df *ABS*		 00000000 umoddi3.c
+00000000 l    df *ABS*		 00000000 adddf3.c
+02252144 l     F .text		 0000001e normalize
+02252162 l     F .text		 00000010 rep_clz
+00000000 l    df *ABS*		 00000000 comparesf2.c
+00000000 l    df *ABS*		 00000000 extendsfdf2.c
+00000000 l    df *ABS*		 00000000 fixunsdfsi.c
+00000000 l    df *ABS*		 00000000 udivmoddi4.c
+02221c46 g     F .text		 00000090 fx_scale_pcs
+0222cd86 g     F .text		 000000e4 seq_clear_steps
+02213408 g     F .text		 00000098 morse_mark
+02217b24 g     F .text		 00000032 gen_part
+0222d416 g     F .text		 0000000c seq_bar
+022211ee g     F .text		 0000002e pi_base
+02213954 g     F .text		 00000050 tune_note
+022129d0 g     F .text		 00000540 fx_arp
+02228cc6 g     F .text		 00000050 pi_play_base
+022528c8 g       .text		 00000084 MORSE_WORD
+01c644f2 g       .bss		 0000000c midi_cfg
+0222024e g     F .text		 0000015a chords_prog
+0224c0b6 g     F .text		 000003aa ui_event
+01c730bc g       .bss		 00000001 guard_lvl
+0221f888 g     F .text		 00000120 key_walk_to
+022201b0 g     F .text		 0000009e chord_now
+02211ca2 g     F .text		 00000042 listen_key
+02229932 g     F .text		 0000012c scene_store
+02229e2c g     F .text		 00000046 scene_fade
+01c730bd g       .bss		 00000010 now_gate
+0221a14a g     F .text		 000002ca gen_poll
+02230e0a g     F .text		 0000005c seq_plain
+02225162 g     F .text		 0000090e rh_more
+02216f3a g     F .text		 0000018e fx_clear
+022306f6 g     F .text		 00000016 own_mod_kind
+0222a922 g     F .text		 00000030 stack_used
+0224d582 g     F .text		 00000040 env_old
+02259884 g       .text		 0000001c KY_NAME
+0221fa2c g     F .text		 000000ec mod_group
+0221146a g     F .text		 0000007c chord_name
+022138a6 g     F .text		 0000005c digits_index
+022114e6 g     F .text		 000002e2 voice_lead
+02212fb6 g     F .text		 0000020c fx_chord
+0224c936 g     F .text		 000000b8 voice_load
+02213302 g     F .text		 00000048 rally_state
+022213a4 g     F .text		 0000085e pi_run
+02273368         *ABS*		 00000000 _hb_rt_load
+0221208c g     F .text		 00000782 pi_chord
+0221fb8e g     F .text		 0000001a key_mask
+01c661c4 g       .bss		 00000001 fill_on
+0224d53a g     F .text		 0000001e voice_hush
+01c661c8 g       .bss		 00005510 tracks
+0223020e g     F .text		 000000b0 mine_other
+0222a9ba g     F .text		 00000074 seq_twice
+02228d5e g     F .text		 000008dc fx_play
+0221fd6c g     F .text		 0000001e fold_range
+022117c8 g     F .text		 0000003c listen_of
+022134f0 g     F .text		 00000084 planets_period
+0222f716 g     F .text		 000008d0 seq_load
+022133d8 g     F .text		 00000030 morse_code
+0221600a g     F .text		 000000a4 fx_decay_s
+0222a7ba g     F .text		 00000014 clamp_note
+01c6b6d8 g       .bss		 00000008 heard_vel
+01c6b6e0 g       .bss		 00000008 trk_lock
+0222813a g     F .text		 00000096 chord_move
+02213824 g     F .text		 00000082 digits_at
+0222eb16 g     F .text		 00000014 seq_stop
+022301fa g     F .text		 00000014 mine_engine
+0222d3b8 g     F .text		 0000005e seq_where
+0221acde g     F .text		 0000002a link_rate
+02217ac8 g     F .text		 00000020 gen_style_part
+02221ebe g     F .text		 0000030c fx_order
+02253ee1 g       .text		 00000006 EVERY_BARS
+0221adb6 g     F .text		 00000020 midi_defaults
+01c6b6e8 g       .bss		 000013e0 kit_slot
+0222ab3e g     F .text		 0000004e slot_set
+0225418c g       .text		 0000000c LINK_NAME
+0225da98 g       .text		 00000014 WHEN_NAME
+0222a386 g     F .text		 00000042 scene_init
+022268dc g     F .text		 000007fe pass_more
+01c6cac8 g       .bss		 00000060 own_hit
+01c6cb28 g       .bss		 00000001 running
+0223137e g     F .text		 00000028 sound_pages
+0221c744 g     F .text		 000000b0 slot_u8_live
+02247ae2 g     F .text		 00000060 ui_note
+0223134e g     F .text		 00000024 sound_is_list
+0221f562 g     F .text		 00000152 mod_defaults
+01c6cb29 g       .bss		 00000300 own_note
+02230e66 g     F .text		 0000002a seq_init
+022732b8         *ABS*		 00000000 _hb_data_load
+0223119e g     F .text		 0000005e sound_param
+0225c7f0 g       .text		 000002b0 FX_INFO
+0221c66a g     F .text		 000000da slot_live
+0221f6f2 g     F .text		 0000009e pcs_pent
+0222eafa g     F .text		 0000000c seq_play_now
+0221a09c g     F .text		 000000ae gen_free
+0222d278 g     F .text		 000000bc rhythm_preview
+02221cd6 g     F .text		 0000013e dyn_g
+0221c414 g     F .text		 000000e8 route_ok
+02251af4 g     F .text		 0000002c memcpy
+0221b104 g     F .text		 00000090 midi_release
+0222c484 g     F .text		 00000066 seq_reroll
+01c6ce29 g       .bss		 00000010 pos
+01c64489 g       .bss		 0000001c fxs
+0221a91a g     F .text		 00000186 link_block
+0221b08e g     F .text		 00000042 midi_block
+0221bfb0 g     F .text		 00000430 dest_name
+0221bacc g     F .text		 00000016 dest_slot
+01c644a8 g       .bss		 00000004 gen_n
+0221a4b8 g     F .text		 000002ee link_midi
+0221ad08 g     F .text		 00000046 link_state
+02220ae4 g     F .text		 0000070a rh_run
+0221f818 g     F .text		 00000070 lock_of
+02252a70 g       .text		 00000090 TUNE_NAME
+02211d3e g     F .text		 00000160 listen_tracks
+0222abbc g     F .text		 00000014 bit
+0225a5fc g       .text		 000001d0 RH_INFO
+01c6ce39 g       .bss		 00000400 fx_did
+02252172 g     F .text		 00000040 __lesf2
+0225227a g     F .text		 00000034 __fixunsdfsi
+02231f0e g     F .text		 000000dc osc_shape
+0222aa5c g     F .text		 00000038 div_ratio
+01c64484 g       .bss		 00000001 chord_root
+02231308 g     F .text		 00000046 sound_init
+02253e80 g       .text		 00000024 STYLE_NAME
+01c647d8 g       .bss		 00000020 song
+0224d348 g     F .text		 00000018 voice_lane_off
+0223094a g     F .text		 0000017a own_chain_apply
+02230722 g     F .text		 00000016 own_chain_used
+022134a0 g     F .text		 00000050 planets_n
+01c730cd g       .bss		 00000001 load_top
+0221b0d0 g     F .text		 00000016 midi_all_off
+0221b264 g     F .text		 0000004a mod_get
+0222d422 g     F .text		 0000000a seq_clock
+022522ae g     F .text		 00000236 __udivmoddi4
+0221ad4e g     F .text		 00000010 link_delay_us
+02216838 g     F .text		 00000702 fx_setup
+0221ad5e g     F .text		 0000001a link_err_us
+0223070c g     F .text		 00000016 own_mod_type
+02221c02 g     F .text		 00000022 fx_on_rests
+0222e302 g     F .text		 000007e4 seq_advance
+022128f8 g     F .text		 00000016 arp_held
+0222c7c6 g     F .text		 0000015c slot_copy
+02211100 g       .text		 00000038 hb_module
+022598a0 g       .text		 0000002c WD_NAME
+0222eae6 g     F .text		 00000014 seq_play
+02252216 g     F .text		 00000064 __extendsfdf2
+0221c3e0 g     F .text		 00000016 route_remove
+02228230 g     F .text		 00000a96 pi_play
+02231cf6 g     F .text		 00000038 sound_order
+02251eb8 g     F .text		 0000028c __adddf3
+01c6d239 g       .bss		 00000001 kit_pic
+02252212 g     F .text		 00000002 __nesf2
+0222aa4a g     F .text		 00000012 div_code
+0221add6 g     F .text		 0000002a midi_ch
+02251ea4 g     F .text		 00000014 __umoddi3
+0221bf84 g     F .text		 0000002c dest_routes
+02231c6e g     F .text		 0000006c sound_engine
+0221c816 g     F .text		 00002cd8 mod_block
+01c730ce g       .bss		 00000010 last_gate
+0224d444 g     F .text		 000000f6 voice_key
+02225aa2 g     F .text		 000008f4 pi_more
+02211804 g     F .text		 00000060 chord_listen
+02221c24 g     F .text		 00000022 fx_is_order
+0222c4ea g     F .text		 00000082 slot_add
+01c6d23a g       .bss		 00000040 fx_pass_on
+02251c16 g     F .text		 0000002c __floatunsidf
+0224c460 g     F .text		 000001be ui_init
+0222d442 g     F .text		 0000004a drift_speed
+022183a2 g     F .text		 00000118 lane_dice
+022310d4 g     F .text		 000000ca skin_shade
+0222aea8 g     F .text		 0000005e fs_takes
+022302be g     F .text		 000000be mine_load
+02253edc g       .text		 00000005 ENDLESS_BARS
+0221280e g     F .text		 000000ea arp_key
+0222ca2c g     F .text		 0000000c seq_keep
+0225b400 g       .text		 000001f0 PI_INFO
+022306e2 g     F .text		 00000014 mine_clear
+022172e6 g     F .text		 000000cc stutter_rec
+0222d380 g     F .text		 00000018 seq_since
+0222d42c g     F .text		 00000016 drift_pct
+0224cc26 g     F .text		 00000424 voice_note
+01c05f4e g     F .ram_text		 00001fa4 voice_block
+02253f3b g       .text		 00000006 AUTO_BARS
+02231614 g     F .text		 0000065a sound_line
+0221b0e6 g     F .text		 00000016 midi_cc
+0221ac2c g     F .text		 000000b2 link_pair
+01c730de g       .bss		 00000010 played
+0222d37c g     F .text		 00000004 seq_sixteenth
+0221f9a8 g     F .text		 0000003c mod_pos
+022301e0 g     F .text		 0000001a mine_from
+02231e6e g     F .text		 00000074 kit_sound
+0222d3a8 g     F .text		 00000010 seq_hits
+01c6d27a g       .bss		 00000001 mq_set
+022263b2 g     F .text		 0000036c order_more
+0221fc8e g     F .text		 00000056 mods_reset
+022170c8 g     F .text		 00000066 fx_init
+02224ede g     F .text		 00000018 mood_mask
+01c644ac g       .bss		 0000001e gen
+02252214 g     F .text		 00000002 __gtsf2
+0221af60 g     F .text		 0000012e midi_note
+0221fd2a g     F .text		 00000042 mk_hash
+022311fc g     F .text		 0000010c sound_dice
+02219a94 g     F .text		 0000031e gen_build_all
+0221334a g     F .text		 0000008e morse_word
+01c6d27b g       .bss		 00000008 lane_drift
+0222ffe6 g     F .text		 000001e0 mine_scan
+02224d84 g     F .text		 00000118 slot_init
+0221f9f6 g     F .text		 00000036 mod_at
+01c730f0 g       .bss		 00000040 voice_count
+02224e9c g     F .text		 00000042 knob_lib
+02220546 g     F .text		 00000392 chords_tick
+0221b194 g     F .text		 0000008c midi_live
+0222a73a g     F .text		 00000080 lock_move
+0224d29a g     F .text		 000000ae voice_all_off
+01c647f8 g       .bss		 00000020 scene_lock
+01c6d283 g       .bss		 00000400 fx_to
+02213920 g     F .text		 00000034 tune_dur
+02253ea4 g       .text		 0000002c PART_NAME
+01c6d683 g       .bss		 00000400 fx_from
+0222a82a g     F .text		 0000002e pic_row
+02231cda g     F .text		 0000001c sound_kind
+01c6da83 g       .bss		 00000800 played_from
+01c64485 g       .bss		 00000004 voicing
+02254d00 g       .text		 00000160 MOD_INFO
+02252608 g       .text		 00000038 BLOCK
+0224d360 g     F .text		 00000064 voice_level
+01c041ea g     F .ram_text		 0000179c fx_block
+02217bc2 g     F .text		 0000004c gen_part_shown
+02231d4a g     F .text		 0000001c sound_engine_of
+01c30062 g       .data		 00000002 chord_mask
+01c644fe g       .bss		 00000080 cc_val
+0222a952 g     F .text		 00000022 slot_before
+0222eb06 g     F .text		 00000010 seq_shift
+01c644ca g       .bss		 00000028 gen_said
+02229e72 g     F .text		 000004a2 scene_poll
+0221bae2 g     F .text		 000001f4 dest_range
+02230e90 g     F .text		 00000244 seq_demo
+0221ae00 g     F .text		 00000054 out_of
+01c6e284 g       .bss		 00000004 weather_now
+01c6e288 g       .bss		 00000020 kit_own
+0221ad78 g     F .text		 00000018 link_drift_ppm
+0222ac10 g     F .text		 000000a0 knob_of
+0222aa2e g     F .text		 0000001c div_pos
+0222a974 g     F .text		 00000046 track_len
+0221324e g     F .text		 00000094 snake_at
+0225220e g     F .text		 00000002 __eqsf2
+02226396 g     F .text		 0000001c pi_more_base
+0222ce6a g     F .text		 0000014c seq_clear_track
+01c6457e g       .bss		 00000010 mod_out
+02231e56 g     F .text		 00000004 kit_count
+0222eb2a g     F .text		 0000000c seq_stop_now
+02231ee2 g     F .text		 0000002c lane_of_note
+0221a494 g     F .text		 00000024 link_needs_dock
+0221ae54 g     F .text		 00000044 midi_flush
+02230c7a g     F .text		 00000010 kit_park
+02215f86 g     F .text		 0000005a fx_defaults
+01c6e2a8 g       .bss		 00002360 lanes
+0222a858 g     F .text		 00000022 kit_used
+0221b594 g     F .text		 00000528 mod_fmt
+0221af26 g     F .text		 0000003a midi_t_off
+01c30000         .data		 00000000 _hb_data_start
+02231372 g     F .text		 0000000c lane_pages
+02224ef6 g     F .text		 00000034 shadow_add
+022296b6 g     F .text		 00000210 breaks_write
+0222721e g     F .text		 00000040 breaks_find
+0222a806 g     F .text		 0000000e stack_size
+02231d66 g     F .text		 00000004 sound_npresets
+02231d6a g     F .text		 0000002a sound_valid
+02251b74 g     F .text		 000000a2 __floatundisf
+01c70608 g       .bss		 00000004 eng_tick
+022131c2 g     F .text		 00000014 snake_cells
+01c64818 g       .bss		 00001224 scenes
+0222ab8c g     F .text		 00000018 urnd
+01c7060c g       .bss		 00000800 heard
+0225dc04 g       .text		 00000380 SKINS
+0224d558 g     F .text		 0000001a voice_keys_off
+02251c42 g     F .text		 0000023a __muldf3
+01c73130 g       .bss		 00000010 last_vel
+01c65a3c g       .bss		 00000060 oracle_said
+0222a314 g     F .text		 00000072 kscene_init
+02231e12 g     F .text		 00000044 sound_preset_of
+01c65a9c g       .bss		 00000720 kscenes
+0223067a g     F .text		 00000068 mine_save
+022173b2 g     F .text		 00000716 stutter_block
+0221a7be g     F .text		 0000001a link_stop
+01c70e0c g       .bss		 00000001 pic_track
+02211e9e g     F .text		 000000e6 listen_tick
+0222963a g     F .text		 0000007c init_play
+0222abe4 g     F .text		 0000002c put_bit
+0222abd0 g     F .text		 00000014 flip
+022132e2 g     F .text		 00000020 blocks_row
+02251ae8 g     F .text		 0000000c memset
+0221f9e4 g     F .text		 00000012 npick
+022137b0 g     F .text		 00000074 changes_row
+0222cb68 g     F .text		 0000009e seq_copy_track
+01c70e0d g       .bss		 00000001 key_now
+02213fb2 g     F .text		 00000028 pi_fun_base
+02252210 g     F .text		 00000002 __ltsf2
+02231db0 g     F .text		 00000062 sound_preset
+0222eeda g     F .text		 00000462 seq_save
+01c64480 g       .bss		 00000004 H
+0222a7ce g     F .text		 00000038 slot_info
+0224d3c4 g     F .text		 00000040 voice_gate
+01c70e0e g       .bss		 00000008 trk_live
+0224c720 g     F .text		 00000086 wt_sample
+01c6458e g       .bss		 00000180 routes
+0221c4fc g     F .text		 000000a4 route_turn
+02251b20 g     F .text		 00000054 __fixunssfdi
+02215ff6 g     F .text		 00000014 fx_hi
+02231e5a g     F .text		 00000014 kit_name
+0221aaa0 g     F .text		 0000000a link_at
+02215fe0 g     F .text		 00000016 fx_name
+02228d2e g     F .text		 00000030 speed_ratio
+0221abe6 g     F .text		 00000046 link_stopped
+0221b0fc g     F .text		 00000008 midi_rt
+0225da74 g       .text		 00000014 RLINK_NAME
+02213fda g     F .text		 000000c6 build_phase
+0221bf4e g     F .text		 00000036 dest_live
+0222a6a0 g     F .text		 0000009a lock_note
+0221ad90 g     F .text		 00000026 link_reset
+022521b2 g     F .text		 00000040 __gesf2
+02211ce4 g     F .text		 0000005a listen_midi
+01c70e18 g       .bss		 00000020 heard_cnt
+0222cfb6 g     F .text		 000002c2 seq_remove_steps
+0224c9ee g     F .text		 00000182 voice_busy
+01c07ef4         .ram_text		 00000000 _hb_rt_end
+0222d398 g     F .text		 00000010 seq_pass
+022160ae g     F .text		 00000776 fx_value
+02259940 g       .text		 00000030 ROOT_NAME
+0221fc0a g     F .text		 00000084 degree_move
+02216824 g     F .text		 00000014 fx_delay_time
+01c661bc g       .bss		 00000001 song_at
+022313f8 g     F .text		 000001ee sound_value
+02231d94 g     F .text		 0000001c sound_preset_name
+02213574 g     F .text		 00000050 planets_side
+0221aaaa g     F .text		 0000013c link_start
+0221fe2e g     F .text		 0000003c chords_four
+02220a7e g     F .text		 00000020 turing_value
+022221ca g     F .text		 0000006c fx_pstep
+02230ac4 g     F .text		 0000011a own_chain_save
+0222ebaa g     F .text		 000000b0 seq_midi_rt
+0222a3c8 g     F .text		 00000250 capture
+022140a0 g     F .text		 0000005c trade_now
+0222a814 g     F .text		 00000016 kit_track
+01c70e38 g       .bss		 00000050 lane_slot
+0221fb7a g     F .text		 00000014 quantize
+0221a46c g     F .text		 00000028 link_following
+0223075c g     F .text		 0000011e own_mod_apply
+0225982c g       .text		 00000058 SCALE_NAME
+02222762 g     F .text		 00002622 fx_note
+02212f10 g     F .text		 000000a6 groove_late
+0222cc06 g     F .text		 00000180 seq_undo
+0222c19c g     F .text		 000002e8 slot_dice
+0224d572 g     F .text		 00000010 env_time
+02217ae8 g     F .text		 0000003c gen_defaults
+0222d334 g     F .text		 0000000a seq_time
+0222aa94 g     F .text		 0000005c div_name
+022541a0 g       .text		 00000010 DEST_NAME
+0221f6b4 g     F .text		 0000003e pcs_of
+0221fce4 g     F .text		 00000046 mod_hears
+02211f84 g     F .text		 000000d2 listen_rtfs
+0224d404 g     F .text		 00000040 voice_lane_hit
+01c70e88 g       .bss		 00000004 perf_jump
+0221babc g     F .text		 00000010 slot_index
+0225df84 g       .text		 00000048 FM_RATIO
+0222bf2e g     F .text		 000000c8 seq_preview
+022521f2 g     F .text		 0000001c __unordsf2
+0222aba4 g     F .text		 00000018 rnd
+01c300ac g       .data		 00000001 oss_split
+022208d8 g     F .text		 000001a6 chord_root_at
+0221426a g     F .text		 00000b20 fx_fun
+01c70e8c g       .bss		 00000008 trk_spice
+0221be8c g     F .text		 000000c2 live_off
+01c70e94 g       .bss		 00000008 other_how
+01c73154         .bss		 00000000 _hb_bss_end
+0223087a g     F .text		 000000d0 own_mod_save
+0224d298 g     F .text		 00000002 voice_at
+02246dec g     F .text		 00000266 ui_key
+0221c3f6 g     F .text		 0000001e route_count
+0221a7a6 g     F .text		 00000018 link_play
+0221fe04 g     F .text		 00000004 mod_heard
+02245cd6 g     F .text		 00000d4e ui_draw
+02213a34 g     F .text		 000001aa tunes_write
+0222a87a g     F .text		 000000a8 slot_of
+0222ec5a g     F .text		 00000052 note_name
+01c04000         .ram_text		 00000000 _hb_rt_start
+02261e5c g       .text		 00000008 LANE_GM
+02230bde g     F .text		 0000009c kit_load
+0222a684 g     F .text		 0000001c lock_pcs
+0221b220 g     F .text		 00000044 mod_bip
+022140fc g     F .text		 00000032 jackpot_block
+01c70e9c g       .bss		 00000001 mq_seen
+022298c6 g     F .text		 0000006c scene_knobs
+0223200a g     F .text		 00000004 ui_edit
+02231d2e g     F .text		 0000001c sound_pos
+0221fb18 g     F .text		 00000062 quantize_mask
+01c73140 g       .bss		 00000010 now_note
+0221bcd6 g     F .text		 000001b6 dest_set
+022273d2 g     F .text		 00000d68 rh_play
+0222c036 g     F .text		 00000166 slot_type
+02229e06 g     F .text		 00000026 scene_recall
+01c6470e g       .bss		 000000c8 mods
+0221b3e2 g     F .text		 00000040 mod_name
+01c300b0         .data		 00000000 _hb_data_end
+022732b8         .text		 00000000 _hb_text_end
+022270da g     F .text		 00000144 init_more
+01c661c0 g       .bss		 00000004 oracle_n
+02219e50 g     F .text		 0000024c gen_write
+0222aaf0 g     F .text		 0000004e slot_get
+02213bde g     F .text		 000003d4 pi_fun
+01c05986 g     F .ram_text		 0000016e voice_live_all
+02260c58 g       .text		 0000001c KIND_NAME
+0221fe28 g     F .text		 00000006 mod_heard_note
+0224d5c2 g     F .text		 0000010a voice_init
+0222507c g     F .text		 00000036 bytes_value
+01c30048 g       .data		 00000019 set
+022301c6 g     F .text		 0000001a mine_used
+02230738 g     F .text		 00000024 own_chain_type
+01c70e9d g       .bss		 00000010 last_pitch
+02224f60 g     F .text		 000000b4 maps_level
+0221c7f4 g     F .text		 00000022 mod_hit
+01c73150 g       .bss		 00000001 load_pct
+0222c56c g     F .text		 0000025a slot_move
+01c647d6 g       .bss		 00000001 key_pressure
+01c70ead g       .bss		 00000001 mood_now
+0225da88 g       .text		 00000010 PLINK_NAME
+02219db2 g     F .text		 0000002a gen_build
+022139a4 g     F .text		 00000090 tune_pitch
+0221b2ae g     F .text		 0000004c mod_set
+022222ea g     F .text		 00000386 slot_pass
+0225294c g       .text		 00000094 MORSE_LETTER
+0222ecfe g     F .text		 000001dc fmt_value
+0221c5a0 g     F .text		 000000ca slot_xtra
+02213902 g     F .text		 0000001e tune_len
+02228d16 g     F .text		 00000018 play_reset
+01c70eae g       .bss		 00000200 other_snd
+01c710b0 g       .bss		 00000004 perf
+01c710b4 g       .bss		 00002000 disp
+01c730b4 g       .bss		 00000008 heard_acc
+0221f4ee g     F .text		 00000074 mod_init
+0225cf58 g       .text		 000000f0 BREAK_NAME
+02253ed0 g       .text		 0000000c FREE_NAME
+0221b2fa g     F .text		 000000e8 mod_type
+0224c7a6 g     F .text		 00000190 reson_mode
+022151b0 g     F .text		 00000dd6 rh_fun
