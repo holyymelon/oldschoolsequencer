@@ -589,6 +589,7 @@ uint32_t kit_count(void);                               /* the factory kits (oss
 /* the drum machines (recess/rcs_mach.c): their knobs, pages, sounds and kits */
 const sp_t *mach_param(uint32_t drum, uint32_t i);      /* a machine's knob i, or 0 when it is the drums' own */
 const spage_t *mach_pages(uint32_t drum, uint32_t *n);  /* a machine lane's ENV pages */
+const char *mach_about(const uint8_t *snd, uint32_t page);   /* KICK's, SNARE's page 4: its text by MODEL (0: the page's) */
 void drum_ctx(uint32_t drum);                           /* whose knobs sound_param names (the lane on screen) */
 uint32_t drum_ctx_now(void);
 uint32_t drum_step(uint32_t drum, int32_t arg);         /* the DRUM knob: the machines first, then the classics */

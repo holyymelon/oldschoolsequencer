@@ -1043,7 +1043,7 @@ int main(int argc, char **argv)
     /* 29. the machines' MODELs (HATS' and CYMBALS' 8 TYPEs) and their pages 3 and 4: each, from its machine's first
      *     sound, with those knobs at 0, at 127 and between, soft and hard: heard, clear of clipping, and over */
     {
-        static const uint8_t NMDL[NMACH] = {8, 3, 8, 4, 4, 3, 3, 3, 9, 4, BM_N, NM_N, VW_N, GM_N};   /* HATS SHAKER CYMBALS SNARE KICK */
+        static const uint8_t NMDL[NMACH] = {8, 3, 8, 8, 8, 3, 3, 3, 9, 4, BM_N, NM_N, VW_N, GM_N};   /* HATS SHAKER CYMBALS SNARE KICK */
         static const uint8_t MSLOT[NMACH] = {D_M0, D_M6, D_M0, D_M6, D_M6, D_M6, D_M6, D_M6, D_M0, D_M6, D_M0, D_M0, D_M0, D_M0};   /* CLAP
                                                          * TOM PERC, the mutants, BASS, NOISE FX, VOX (its VOWEL), GLITCH */
         uint32_t m, md, set, i, k, loud = 0, quiet = 0, on = 0;
@@ -1065,6 +1065,8 @@ int main(int argc, char **argv)
             for (k = D_M6; k <= D_M10; k++) if (k != MSLOT[m])
                 lanes[15].snd[k] = (uint8_t)(set == 0u ? 0u : set == 1u ? 127u : (k * 37u + md * 19u) % 128u);
             if (m == 7u) lanes[15].snd[D_M10] = (uint8_t)(lanes[15].snd[D_M10] % 12u);   /* (PERC's RATIO 2: a list) */
+            if (m == 3u || m == 4u) lanes[15].snd[D_M5] = (uint8_t)(set == 0u ? 0u : set == 1u ? 127u : (md * 41u + 23u) % 128u);   /*
+                                                         * (SNARE's and KICK's CHARACTER) */
             run_ms(50.0);
             esum = dsum = 0.0; peak = 0; hit_for(15, 64, 600.0); esoft = esum; bs = dsum; ps = peak;
             esum = dsum = 0.0; peak = 0; hit_for(15, 127, 900.0); ehard = esum; bh = dsum; ph = peak;
@@ -1089,6 +1091,25 @@ int main(int argc, char **argv)
         }
         free(cap); cap = 0;
         CHECK(!loud && !quiet && !on, "every MODEL and TYPE, pages 3 and 4 at 0, 127 and between: heard, clear of clipping, and over (%u loud, %u quiet, %u on)", loud, quiet, on);
+    }
+    /* 29b. KICK's and SNARE's CHARACTER: a sound leaves none behind; a set keeps it; a set from before it (its head's
+     *      sixth byte 0) has a kick's or snare's back to 0 (left over from another drum there: the sound as it was) */
+    {
+        uint32_t i, k, kick = 0, perc = 0;
+        for (i = 0; i < mach_npresets(); i++) { if (!kick && mach_preset_drum(i) == DR_MKICK) kick = i; if (!perc && mach_preset_drum(i) == DR_MPERC) perc = i; }
+        mach_preset(lanes[0].snd, perc); lanes[0].snd[D_M5] = 99u;   /* (PERC's SHAPE) */
+        mach_preset(lanes[0].snd, kick);
+        CHECK(lanes[0].snd[D_DRUM] == DR_MKICK && lanes[0].snd[D_M5] == 0u, "a kick after a PERC: CHARACTER 0 (%u)", lanes[0].snd[D_M5]);
+        lanes[0].snd[D_M5] = 77u;
+        mach_preset(lanes[1].snd, perc); lanes[1].snd[D_M5] = 88u;
+        CHECK(set_save(2) == 0 && banks[7][5] == 1u, "SAVE: the head says CHARACTER");
+        lanes[0].snd[D_M5] = 0;
+        CHECK(set_load(2) == 0 && lanes[0].snd[D_M5] == 77u && lanes[1].snd[D_M5] == 88u, "LOAD: CHARACTER kept (%u, PERC's %u)",
+              lanes[0].snd[D_M5], lanes[1].snd[D_M5]);
+        banks[7][5] = 0;
+        CHECK(set_load(2) == 0 && lanes[0].snd[D_M5] == 0u && lanes[1].snd[D_M5] == 88u,
+              "LOAD from before CHARACTER: the kick's 0, the PERC's kept (%u, %u)", lanes[0].snd[D_M5], lanes[1].snd[D_M5]);
+        for (k = 0; k < 2u; k++) mach_defaults(lanes[k].snd, k ? DR_MSNARE : DR_MKICK);
     }
     {                                                   /* PRESETS: machine by machine, the new sounds with their own */
         uint32_t a, b, c, d;

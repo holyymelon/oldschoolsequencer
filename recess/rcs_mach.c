@@ -16,8 +16,8 @@ static const char *const CTYPE_NAME[8] = {"SPLASH", "BELL", "CHINA", "RIDE", "CR
 static const char *const N4_NAME[4] = {"1", "2", "3", "4"};
 static const char *const N6_NAME[6] = {"1", "2", "3", "4", "5", "6"};
 static const char *const PRATIO_NAME[12] = {"0.5", "1", "1.41", "2", "2.76", "3", "3.5", "4.2", "5.4", "7", "8.3", "11"};
-static const char *const KMODEL_NAME[4] = {"SINE", "FM", "SKIN", "FOLD"};
-static const char *const SMODEL_NAME[4] = {"ACOUSTIC", "ELECTRO", "GATED", "TRASH"};
+static const char *const KMODEL_NAME[8] = {"SINE", "FM", "SKIN", "FOLD", "SYNC", "HARD", "RUMBLE", "CHIP"};
+static const char *const SMODEL_NAME[8] = {"ACOUSTIC", "ELECTRO", "GATED", "TRASH", "REVERSE", "CHIP", "BRUSH", "RIMSHOT"};
 static const char *const CMODEL_NAME[3] = {"ANALOG", "CROWD", "CLEAN"};
 static const char *const TMODEL_NAME[3] = {"SKIN", "ELECTRO", "HOLLOW"};
 static const char *const PMODEL_NAME[3] = {"FM", "MODAL", "TICK"};
@@ -37,52 +37,53 @@ static const char *const GMODEL_NAME[GM_N] = {"ANY", "BITS", "BUZZ", "MODEM", "S
 #define SM(n) {n, SF_SEMI, 127, 0}
 #define LS(n, l, k) {n, SF_LIST, (k) - 1, l}
 #define NO_ {"", SF_NUM, 127, 0}
-#define NMK 13u                                         /* (a machine's knobs: its 8, then pages 3 and 4's 5) */
+#define NMK 14u                                         /* (a machine's knobs: its 8, then pages 3 and 4's 5, then
+                                                         *  KICK's and SNARE's CHARACTER) */
 typedef struct { const char *name; uint8_t slot[NMK]; sp_t sp[NMK]; } mach_t;
 static const mach_t MACH[NMACH] = {
-    {"HATS", {D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, N_},
+    {"HATS", {D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, N_, N_},
      {SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("TYPE", HTYPE_NAME, 8), PT("METAL"), PT("NOISE"), PT("RESONANCE"), PT("ATTACK"),
-      PT("CHICK"), PT("TAIL"), PT("GRIT"), PT("SWEEP"), NO_}},
-    {"SHAKER", {D_DECAY, D_M0, D_TONE, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, D_M9, D_M10},
+      PT("CHICK"), PT("TAIL"), PT("GRIT"), PT("SWEEP"), NO_, NO_}},
+    {"SHAKER", {D_DECAY, D_M0, D_TONE, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, D_M9, D_M10, N_},
      {NM("LENGTH"), PT("GRAINS"), PT("COLOUR"), LS("SHAKES", N4_NAME, 4), NM("SPACING"), PT("ACCENT"), PT("SHELL"), PT("RESONANCE"),
-      LS("MODEL", SHMODEL_NAME, 3), PT("LOOSE"), PT("SWELL"), PT("BEAD"), PT("SPREAD")}},
-    {"CYMBALS", {D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, N_},
+      LS("MODEL", SHMODEL_NAME, 3), PT("LOOSE"), PT("SWELL"), PT("BEAD"), PT("SPREAD"), NO_}},
+    {"CYMBALS", {D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, N_, N_},
      {SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("TYPE", CTYPE_NAME, 8), PT("SIZE"), PT("BELL"), PT("WASH"), PT("SHIMMER"),
-      PT("STICK"), PT("TAIL"), PT("GRIT"), PT("DIP"), NO_}},
-    {"SNARE", {D_TUNE, D_DECAY, D_M0, D_SNAP, D_M1, D_M2, D_TONE, D_M3, D_M6, D_M7, D_M8, D_M9, D_M10},
+      PT("STICK"), PT("TAIL"), PT("GRIT"), PT("DIP"), NO_, NO_}},
+    {"SNARE", {D_TUNE, D_DECAY, D_M0, D_SNAP, D_M1, D_M2, D_TONE, D_M3, D_M6, D_M7, D_M8, D_M9, D_M10, D_M5},
      {SM("TUNE"), NM("DECAY"), PT("SNARES"), PT("SNAP"), PT("TENSION"), NM("RATTLE"), PT("COLOUR"), PT("RING"),
-      LS("MODEL", SMODEL_NAME, 4), PT("WIRE LOW"), PT("ROOM"), PT("SHELL"), PT("GRIT")}},
-    {"KICK", {D_TUNE, D_DECAY, D_M0, D_M1, D_SNAP, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, D_M10},
+      LS("MODEL", SMODEL_NAME, 8), PT("WIRE LOW"), PT("ROOM"), PT("SHELL"), PT("GRIT"), PT("CHARACTER")}},
+    {"KICK", {D_TUNE, D_DECAY, D_M0, D_M1, D_SNAP, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, D_M10, D_M5},
      {SM("TUNE"), NM("DECAY"), NM("DROP"), PT("SPEED"), PT("CLICK"), PT("SHAPE"), PT("BOOM"), PT("TIGHT"),
-      LS("MODEL", KMODEL_NAME, 4), NM("BEND"), PT("ATTACK"), PT("GROWL"), PT("BEATER")}},
-    {"CLAP", {D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_TUNE, D_M4, D_M6, D_M7, D_M8, D_M9, D_M10},
+      LS("MODEL", KMODEL_NAME, 8), NM("BEND"), PT("ATTACK"), PT("GROWL"), PT("BEATER"), PT("CHARACTER")}},
+    {"CLAP", {D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_TUNE, D_M4, D_M6, D_M7, D_M8, D_M9, D_M10, N_},
      {NM("DECAY"), PT("COLOUR"), LS("CLAPS", N6_NAME, 6), NM("SPREAD"), PT("TAIL"), PT("RESONANCE"), SM("TUNE"), PT("ROOM"),
-      LS("MODEL", CMODEL_NAME, 3), PT("LOOSE"), NM("BURST"), PT("PALM"), PT("HANDS")}},
-    {"TOM", {D_TUNE, D_DECAY, D_M0, D_M1, D_M2, D_M3, D_M4, D_SNAP, D_M6, D_M7, D_M8, D_M9, D_M10},
+      LS("MODEL", CMODEL_NAME, 3), PT("LOOSE"), NM("BURST"), PT("PALM"), PT("HANDS"), NO_}},
+    {"TOM", {D_TUNE, D_DECAY, D_M0, D_M1, D_M2, D_M3, D_M4, D_SNAP, D_M6, D_M7, D_M8, D_M9, D_M10, N_},
      {SM("TUNE"), NM("DECAY"), NM("DROP"), PT("SPEED"), PT("SKIN"), PT("SHAPE"), PT("RING"), PT("CLICK"),
-      LS("MODEL", TMODEL_NAME, 3), PT("HEAD"), NM("BEND"), PT("GROWL"), PT("MODES")}},
-    {"PERC", {D_TUNE, D_DECAY, D_M0, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, D_M9, D_M10},
+      LS("MODEL", TMODEL_NAME, 3), PT("HEAD"), NM("BEND"), PT("GROWL"), PT("MODES"), NO_}},
+    {"PERC", {D_TUNE, D_DECAY, D_M0, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, D_M9, D_M10, N_},
      {SM("TUNE"), NM("DECAY"), LS("RATIO", PRATIO_NAME, 12), PT("DEPTH"), NM("DROP"), PT("SPEED"), PT("NOISE"), PT("SHAPE"),
-      LS("MODEL", PMODEL_NAME, 3), PT("CLICK"), PT("COLOUR"), PT("OVERTONES"), LS("RATIO 2", PRATIO_NAME, 12)}},
+      LS("MODEL", PMODEL_NAME, 3), PT("CLICK"), PT("COLOUR"), PT("OVERTONES"), LS("RATIO 2", PRATIO_NAME, 12), NO_}},
     /* the mutants: WILD, LOCK, KEEP first (each hit's sound: recess/rcs_drum.inc mut_q), then where the hits center */
-    {"MUTANT HATS", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M8, D_M7},
+    {"MUTANT HATS", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M8, D_M7, N_},
      {PT("WILD"), PT("LOCK"), LS("KEEP", KEEP_NAME, KEEP_N), SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("TYPE", XTYPE_NAME, 9),
-      PT("METAL"), PT("NOISE"), PT("RESONANCE"), PT("ATTACK"), PT("GRIT"), PT("TAIL")}},
-    {"MUTANT PERC", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M6, D_M0, D_M1, D_M2, D_M4, D_M7, D_M9},
+      PT("METAL"), PT("NOISE"), PT("RESONANCE"), PT("ATTACK"), PT("GRIT"), PT("TAIL"), NO_}},
+    {"MUTANT PERC", {D_WILD, D_LOCK, D_KEEP, D_TUNE, D_DECAY, D_TONE, D_M6, D_M0, D_M1, D_M2, D_M4, D_M7, D_M9, N_},
      {PT("WILD"), PT("LOCK"), LS("KEEP", KEEP_NAME, KEEP_N), SM("TUNE"), NM("DECAY"), PT("COLOUR"), LS("MODEL", XMODEL_NAME, 4),
-      LS("RATIO", PRATIO_NAME, 12), PT("DEPTH"), NM("DROP"), PT("NOISE"), PT("SHAPE"), PT("OVERTONES")}},
-    {"BASS", {D_M0, D_TONE, D_DECAY, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_SNAP, D_TUNE, D_M8},
+      LS("RATIO", PRATIO_NAME, 12), PT("DEPTH"), NM("DROP"), PT("NOISE"), PT("SHAPE"), PT("OVERTONES"), NO_}},
+    {"BASS", {D_M0, D_TONE, D_DECAY, D_M1, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_SNAP, D_TUNE, D_M8, N_},
      {LS("MODEL", BMODEL_NAME, BM_N), PT("COLOUR"), NM("DECAY"), LS("HOLD", HOLD_NAME, 2), PT("RESONANCE"), PT("ENV"), PT("GLIDE"),
-      PT("DRIVE"), PT("SHAPE"), PT("SUB"), PT("CLICK"), SM("TUNE"), PT("ACCENT")}},
-    {"NOISE FX", {D_M0, D_M1, D_TUNE, D_TONE, D_DECAY, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, N_},
+      PT("DRIVE"), PT("SHAPE"), PT("SUB"), PT("CLICK"), SM("TUNE"), PT("ACCENT"), NO_}},
+    {"NOISE FX", {D_M0, D_M1, D_TUNE, D_TONE, D_DECAY, D_M2, D_M3, D_M4, D_M5, D_M6, D_M7, D_M8, N_, N_},
      {LS("MODEL", NMODEL_NAME, NM_N), LS("LENGTH", LEN_NAME, 7), SM("TUNE"), PT("COLOUR"), NM("DECAY"), PT("DENSITY"), PT("NOISE"),
-      PT("BODY"), NM("SWEEP"), PT("RESONANCE"), PT("DRIVE"), NM("CURVE"), NO_}},
-    {"VOX", {D_M0, D_M1, D_M2, D_M3, D_M4, D_DECAY, D_TUNE, D_TONE, D_M5, D_M6, D_M7, D_M8, D_M9},
+      PT("BODY"), NM("SWEEP"), PT("RESONANCE"), PT("DRIVE"), NM("CURVE"), NO_, NO_}},
+    {"VOX", {D_M0, D_M1, D_M2, D_M3, D_M4, D_DECAY, D_TUNE, D_TONE, D_M5, D_M6, D_M7, D_M8, D_M9, N_},
      {LS("VOWEL", VOWEL_NAME, VW_N), LS("TO", VOWEL_NAME, VW_N), NM("MORPH"), LS("START", START_NAME, VS_N), LS("HOLD", HOLD_NAME, 2),
-      NM("DECAY"), SM("TUNE"), PT("COLOUR"), PT("BREATH"), NM("SIZE"), PT("VIBRATO"), PT("GLIDE"), PT("GRIT")}},
-    {"GLITCH", {D_WILD, D_LOCK, D_KEEP, D_M0, D_TUNE, D_DECAY, D_TONE, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7},
+      NM("DECAY"), SM("TUNE"), PT("COLOUR"), PT("BREATH"), NM("SIZE"), PT("VIBRATO"), PT("GLIDE"), PT("GRIT"), NO_}},
+    {"GLITCH", {D_WILD, D_LOCK, D_KEEP, D_M0, D_TUNE, D_DECAY, D_TONE, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, N_},
      {PT("WILD"), PT("LOCK"), LS("KEEP", KEEP_NAME, KEEP_N), LS("MODEL", GMODEL_NAME, GM_N), SM("TUNE"), NM("DECAY"), PT("COLOUR"),
-      PT("RATE"), PT("CRUSH"), PT("JITTER"), PT("CHOP"), PT("DRIVE"), NM("SWEEP")}},
+      PT("RATE"), PT("CRUSH"), PT("JITTER"), PT("CHOP"), PT("DRIVE"), NM("SWEEP"), NO_}},
 };
 
 static uint32_t ctx = DR_KICK;
@@ -114,9 +115,11 @@ const sp_t *mach_param(uint32_t drum, uint32_t i)       /* 0: the drums' own (SP
      {S_DRIVE, S_CRUSH, S_LOFI, S_CHORUS}, PIC_FX},                                                                     \
     {"GROUP", "CHOKE: A HIT CUTS THE LANES OF ITS GROUP STILL RINGING (THE HATS: A). PUMP: HOW MUCH THE LANE DUCKS TO "  \
               "GLO > PUMP. MACROS: WHETHER HOME > MACROS MOVE IT", {D_CHOKE, D_PUMP, D_MACRO, N_}, PIC_SENDS}
-#define MPAGES(nm, a1, a2, a3, a4, s0, s1, s2, s3, s4, s5, s6, s7, t0, t1, u0, u1, u2)                               \
+#define MPAGESC(nm, a1, a2, a3, a4, s0, s1, s2, s3, s4, s5, s6, s7, t0, t1, u0, u1, u2, u3)                          \
     {{nm, a1, {D_DRUM, s0, s1, s2}, PIC_DRUM}, {nm " 2", a2, {s3, s4, s5, s6}, PIC_HIT},                                 \
-     {nm " 3", a3, {s7, S_VELO, t0, t1}, PIC_HIT}, {nm " 4", a4, {u0, u1, u2, N_}, PIC_HIT}, COMMON_PAGES}
+     {nm " 3", a3, {s7, S_VELO, t0, t1}, PIC_HIT}, {nm " 4", a4, {u0, u1, u2, u3}, PIC_HIT}, COMMON_PAGES}
+#define MPAGES(nm, a1, a2, a3, a4, s0, s1, s2, s3, s4, s5, s6, s7, t0, t1, u0, u1, u2)                               \
+    MPAGESC(nm, a1, a2, a3, a4, s0, s1, s2, s3, s4, s5, s6, s7, t0, t1, u0, u1, u2, N_)
 #define NMPAGE 9u
 static const spage_t MPAGE[NMACH][NMPAGE] = {
     MPAGES("HATS", "HI-HATS: TUNE, DECAY (CLOSED TO OPEN), COLOUR: HOW HIGH THE SIZZLE SITS. PRESETS: A HAT'S SOUND",
@@ -141,21 +144,20 @@ static const spage_t MPAGE[NMACH][NMPAGE] = {
            "AS IT HITS; TAIL: A SLOWER SECOND FADE",
            "GRIT: THE METAL FOLDED, TRASHIER, ON ANY TYPE; DIP: ITS PITCH BENDING AS IT IS STRUCK, A GONG'S WOBBLE",
            D_TUNE, D_DECAY, D_TONE, D_M0, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7, D_M8, D_M9, N_),
-    MPAGES("SNARE", "SNARES: TUNE AND DECAY OF THE DRUM'S BODY; SNARES: THE WIRES' RATTLE. PRESETS: A SNARE'S SOUND",
+    MPAGESC("SNARE", "SNARES: TUNE AND DECAY OF THE DRUM'S BODY; SNARES: THE WIRES' RATTLE. PRESETS: A SNARE'S SOUND",
            "SNAP: THE STICK'S CLICK. TENSION: THE SKIN'S PITCH FALLING AS IT HITS; RATTLE: HOW LONG THE WIRES GO ON; "
            "COLOUR: HOW BRIGHT THEY ARE",
            "RING: THE SHELL'S OVERTONES, TIGHT TO RINGING. VELOCITY: HARDER HITS LOUDER, SNAPPIER. WIRE LOW: HOW LOW THE "
            "WIRES REACH, FIZZY TO THICK; ROOM: A SHORT ROOM",
-           "MODEL: ACOUSTIC, ELECTRO (TWO SINES AND HISS), GATED (THE WIRES HELD, THEN CUT) OR TRASH (CRUSHED). SHELL: "
-           "ITS OVERTONES WOOD TO METAL; GRIT: FOLDED",
-           D_TUNE, D_DECAY, D_M0, D_SNAP, D_M1, D_M2, D_TONE, D_M3, D_M7, D_M8, D_M6, D_M9, D_M10),
-    MPAGES("KICK", "KICKS: TUNE, DECAY, DROP: HOW FAR THE PITCH FALLS FROM. PRESETS: A KICK'S SOUND",
+           "MODEL: 8 SNARES. SHELL: ITS OVERTONES WOOD TO METAL; GRIT: FOLDED; CHARACTER: EACH MODEL'S OWN",
+           D_TUNE, D_DECAY, D_M0, D_SNAP, D_M1, D_M2, D_TONE, D_M3, D_M7, D_M8, D_M6, D_M9, D_M10, D_M5),
+    MPAGESC("KICK", "KICKS: TUNE, DECAY, DROP: HOW FAR THE PITCH FALLS FROM. PRESETS: A KICK'S SOUND",
            "SPEED: HOW FAST IT FALLS; CLICK: THE BEATER; SHAPE: ROUND TO HARD; BOOM: A LOWER TONE RINGING UNDER IT",
            "TIGHT: HELD, THEN CUT SHORT. VELOCITY: HARDER HITS LOUDER, CLICKIER, FURTHER DROP. BEND: A SLOWER SECOND FALL, "
            "SO MANY SEMITONES; ATTACK: SOFTER IN",
-           "MODEL: SINE, FM (A BRIGHT THWACK), SKIN (SHELL AND BEATER) OR FOLD (GNARLY). GROWL: A SECOND SINE BENDING IT; "
-           "BEATER: THE CLICK HARD TO A SOFT THUD",
-           D_TUNE, D_DECAY, D_M0, D_M1, D_SNAP, D_M2, D_M3, D_M4, D_M7, D_M8, D_M6, D_M9, D_M10),
+           "MODEL: 8 KICKS. GROWL: A SECOND SINE BENDING IT; BEATER: THE CLICK HARD TO A SOFT THUD; CHARACTER: EACH "
+           "MODEL'S OWN",
+           D_TUNE, D_DECAY, D_M0, D_M1, D_SNAP, D_M2, D_M3, D_M4, D_M7, D_M8, D_M6, D_M9, D_M10, D_M5),
     MPAGES("CLAP", "CLAPS: DECAY OF ITS TAIL; COLOUR: HOW HIGH; CLAPS: HOW MANY HANDS. PRESETS: A CLAP'S SOUND",
            "SPREAD: HOW LOOSELY THEY COME; TAIL: HOW LOUD THE LAST ONE RINGS; RESONANCE: A RING IN IT; TUNE: ALL OF IT "
            "HIGHER OR LOWER",
@@ -229,6 +231,46 @@ static const spage_t MPAGE[NMACH][NMPAGE] = {
            "CHOP: CUT ON AND OFF AT RATE. DRIVE: DIRTIER. SWEEP: ITS PITCH MOVING, UNDER HALF DOWN, OVER UP",
            D_WILD, D_LOCK, D_KEEP, D_M0, D_TUNE, D_DECAY, D_TONE, D_M1, D_M2, D_M3, D_M4, D_M6, D_M7),
 };
+/* KICK's and SNARE's page 4, its text by the MODEL on it (what CHARACTER does: each its own) */
+static const char *const KICK4[8] = {
+    TX("SINE: A PURE ONE. GROWL: A SECOND SINE BENDING IT; BEATER: THE CLICK HARD TO A SOFT THUD; CHARACTER: PUNCH, THE "
+       "TOP PITCH HELD A MOMENT"),
+    TX("FM: A BRIGHT THWACK. GROWL: MORE OF IT; BEATER: THE CLICK HARD TO A SOFT THUD; CHARACTER: ITS RATIO, AN OCTAVE TO "
+       "METAL"),
+    TX("SKIN: A SHELL AND BEATER. GROWL: A SECOND SINE BENDING IT; BEATER: THE CLICK HARD TO A SOFT THUD; CHARACTER: THE "
+       "SHELL'S RING, SHORT TO DEEP"),
+    TX("FOLD: GNARLY (SHAPE: HOW HARD). GROWL: A SECOND SINE BENDING IT; BEATER: THE CLICK HARD TO A SOFT THUD; "
+       "CHARACTER: LOPSIDED, ROUGHER"),
+    TX("SYNC: A SECOND SINE SYNCED TO IT, FALLING: A BITING ZAP. GROWL: A SINE BENDING IT; BEATER: CLICK TO THUD; "
+       "CHARACTER: THE BITE"),
+    TX("HARD: CLIPPED HARD, GABBER (SHAPE: HOW HARD). GROWL: A SINE BENDING IT; BEATER: CLICK TO THUD; CHARACTER: ITS "
+       "DISTORTED TAIL, LONGER"),
+    TX("RUMBLE: A LOW, DRIVEN ROAR ROLLING IN AFTER IT. GROWL: A SINE BENDING IT; BEATER: CLICK TO THUD; CHARACTER: HOW "
+       "LONG IT ROLLS"),
+    TX("CHIP: 8-BIT, ITS PITCH IN STEPS (SHAPE: A TRIANGLE TO A SQUARE). GROWL: A SINE BENDING IT; BEATER: CLICK TO "
+       "THUD; CHARACTER: CHUNKIER STEPS")};
+static const char *const SNARE4[8] = {
+    TX("ACOUSTIC: SKIN, SHELL AND WIRES. SHELL: ITS OVERTONES WOOD TO METAL; GRIT: FOLDED; CHARACTER: THE STICK FROM THE "
+       "CENTRE TO THE EDGE"),
+    TX("ELECTRO: TWO SINES AND HISS. SHELL: ITS OVERTONES WOOD TO METAL; GRIT: FOLDED; CHARACTER: THE TWO SINES' BALANCE, "
+       "LOW TO HIGH"),
+    TX("GATED: THE WIRES AND A ROOM HELD FOR DECAY, THEN CUT. SHELL: WOOD TO METAL; GRIT: FOLDED; CHARACTER: THE CUT TO A "
+       "SHORT FADE"),
+    TX("TRASH: CRUSHED, FOLDED. SHELL: ITS OVERTONES WOOD TO METAL; GRIT: FOLDED HARDER; CHARACTER: HOW CRUSHED"),
+    TX("REVERSE: SWELLING OVER DECAY, ITS PITCH RISING, THEN CUT DEAD. SHELL: WOOD TO METAL; GRIT: FOLDED; CHARACTER: A "
+       "HIT AT THE CUT"),
+    TX("CHIP: 8-BIT, A SQUARE AND ONE BIT OF NOISE (COLOUR: HOW HIGH). GRIT: FOLDED; CHARACTER: THE NOISE FALLING AS IT "
+       "FADES"),
+    TX("BRUSH: A SWISH OF BRISTLES, THE STICK SOFT. SHELL: WOOD TO METAL; GRIT: FOLDED; CHARACTER: A TAP TO A LONG SWEEP"),
+    TX("RIMSHOT: THE STICK ON THE RIM AND SKIN AT ONCE, RINGING. SHELL: WOOD TO METAL; GRIT: FOLDED; CHARACTER: TOWARD A "
+       "CROSS-STICK")};
+const char *mach_about(const uint8_t *snd, uint32_t page)   /* 0: the page's own */
+{
+    if (page != 3u) return 0;
+    if (snd[D_DRUM] == DR_MKICK) return KICK4[snd[D_M6] & 7u];
+    if (snd[D_DRUM] == DR_MSNARE) return SNARE4[snd[D_M6] & 7u];
+    return 0;
+}
 const spage_t *mach_pages(uint32_t drum, uint32_t *n) { *n = NMPAGE; return MPAGE[(IS_MACH(drum) ? drum - DR_MHATS : 0u) % NMACH]; }
 
 /* the DRUM knob: the machines first, then the classics (never KIT: a lane is one drum) */
@@ -448,6 +490,25 @@ static const mpre_t PRE[] = {
     {"CHOPPED", DR_MGLITCH,        {50, 80, 0, 2, 60, 50, 80, 100, 50, 40, 110, 20, 64}, NOLY},
     {"BROKEN", DR_MGLITCH,         {110, 20, 0, 0, 64, 40, 90, 90, 90, 100, 60, 50, 64}, NOLY},
     {"BLEEPS", DR_MGLITCH,         {40, 110, 0, 4, 80, 20, 100, 60, 0, 60, 0, 0, 40}, NOLY},
+    /* ---- KICK's and SNARE's new MODELs, two each, with CHARACTER (last) */
+    /*                              TUNE DECAY SNARES SNAP TENSION RATTLE COLOUR RING | MODEL WIRE-LOW ROOM SHELL GRIT CHARACTER */
+    {"REVERSE", DR_MSNARE,         {64, 60, 90, 70, 40, 60, 80, 30, 4, 0, 30, 0, 0, 0}, NOLY},
+    {"SUCK SNARE", DR_MSNARE,      {62, 40, 100, 80, 50, 50, 85, 30, 4, 20, 20, 0, 0, 100}, NOLY},
+    {"CHIP SNARE", DR_MSNARE,      {64, 30, 100, 60, 50, 50, 80, 0, 5, 0, 0, 0, 0, 40}, NOLY},
+    {"NES NOISE", DR_MSNARE,       {70, 25, 110, 80, 80, 70, 40, 0, 5, 0, 0, 0, 0, 120}, NOLY},
+    {"BRUSH TAP", DR_MSNARE,       {60, 30, 80, 40, 20, 60, 60, 10, 6, 30, 20, 0, 0, 10}, NOLY},
+    {"BRUSH SWEEP", DR_MSNARE,     {58, 40, 90, 30, 20, 90, 55, 10, 6, 30, 40, 0, 0, 100}, NOLY},
+    {"RIMSHOT", DR_MSNARE,         {66, 30, 70, 100, 40, 35, 95, 40, 7, 0, 10, 30, 0, 0}, NOLY},
+    {"CROSS STICK", DR_MSNARE,     {70, 20, 40, 90, 30, 25, 90, 20, 7, 0, 10, 0, 0, 115}, NOLY},
+    /*                              TUNE DECAY DROP SPEED CLICK SHAPE BOOM TIGHT | MODEL BEND ATTACK GROWL BEATER CHARACTER */
+    {"SYNC KICK", DR_MKICK,        {64, 50, 60, 40, 40, 10, 10, 20, 4, 0, 0, 0, 0, 40}, NOLY},
+    {"SYNC ZAP", DR_MKICK,         {66, 40, 90, 55, 30, 20, 0, 20, 4, 0, 0, 30, 0, 110}, NOLY},
+    {"HARD KICK", DR_MKICK,        {64, 55, 70, 45, 60, 50, 0, 30, 5, 0, 0, 0, 0, 30}, NOLY},
+    {"GABBER", DR_MKICK,           {62, 70, 90, 40, 70, 110, 0, 20, 5, 20, 0, 20, 0, 90}, NOLY},
+    {"RUMBLE", DR_MKICK,           {60, 50, 50, 45, 40, 15, 0, 20, 6, 0, 0, 0, 0, 50}, NOLY},
+    {"DEEP RUMBLE", DR_MKICK,      {56, 60, 45, 45, 30, 25, 20, 10, 6, 0, 0, 10, 40, 110}, NOLY},
+    {"CHIP KICK", DR_MKICK,        {64, 55, 70, 50, 0, 0, 0, 20, 7, 0, 0, 0, 0, 20}, NOLY},
+    {"CHIP BLIP", DR_MKICK,        {70, 45, 100, 60, 0, 127, 0, 30, 7, 0, 0, 0, 0, 110}, NOLY},
 };
 #define NPRE (sizeof PRE / sizeof PRE[0])
 uint32_t mach_npresets(void) { return NPRE; }
@@ -487,6 +548,9 @@ void mach_preset(uint8_t *snd, uint32_t i)
     const mach_t *m = &MACH[(p->drum - DR_MHATS) % NMACH];
     uint32_t k;
     snd[D_DRUM] = p->drum;
+    snd[D_DECAY] = snd[D_TONE] = snd[D_SNAP] = snd[D_PUNCH] = 0; snd[D_TUNE] = 64u;   /* (the knobs it doesn't have: as */
+    for (k = D_M0; k <= D_M5; k++) snd[k] = 0;          /*  new, nothing left over from the drum before: CHARACTER at 0, */
+    for (k = D_M6; k <= D_M10; k++) snd[k] = 0;         /*  the sound as it was) */
     for (k = 0; k < NMK; k++) if (m->slot[k] != N_) snd[m->slot[k]] = p->v[k];
     snd[D_LKIND] = p->ly[0]; snd[D_LLEVEL] = p->ly[1]; snd[D_LTUNE] = p->ly[2]; snd[D_LDECAY] = p->ly[3];
     i %= NPRE;

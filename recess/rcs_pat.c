@@ -361,6 +361,7 @@ static void stream(void)                                /* the set, out (s_count
     uint32_t l, p, n = 0;
     uint8_t head[8] = {0x52, 0x43, 0x53, 0x32, 0, 0, 0, 0}, lane[NLANE][NS + 2u];
     head[4] = pat_cur;
+    head[5] = 1u;                                       /* (1: kept with KICK's and SNARE's CHARACTER; before it, 0) */
     s_put(head, sizeof head);
     s_sec(&set, sizeof set);
     for (l = 0; l < NLANE; l++) {
@@ -483,6 +484,12 @@ int set_load(uint32_t s)                                /* 0 loaded; -1 none the
                 n -= 1u + sizeof mut_gen[0];
             }
         }
+    }
+    if (head[5] == 0u) for (l = 0; l < NLANE; l++) {    /* (a set from before CHARACTER: a kick's or snare's knob there, */
+        uint32_t sc;                                    /*  left over from another drum, back to 0: the sound as it was) */
+        if (lanes[l].snd[D_DRUM] == DR_MKICK || lanes[l].snd[D_DRUM] == DR_MSNARE) lanes[l].snd[D_M5] = 0;
+        for (sc = 0; sc < NSCENE; sc++)
+            if (kscenes[sc].snd[l][D_DRUM] == DR_MKICK || kscenes[sc].snd[l][D_DRUM] == DR_MSNARE) kscenes[sc].snd[l][D_M5] = 0;
     }
     for (l = 0; l < NLANE; l++) {                       /* (the classics, gone: as the machines' nearest, the lanes' and scenes') */
         uint32_t sc, k;

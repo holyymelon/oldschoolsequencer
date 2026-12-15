@@ -488,6 +488,13 @@ static const spage_t *env_page(uint32_t *n)
     } else
 #endif
     pg = on_kit() ? lane_pages(n) : sound_pages(env_engine(), n);
+#ifdef RECESS
+    if (on_kit()) {                                     /* (KICK's and SNARE's page 4: its text by the MODEL on it) */
+        static spage_t own;
+        const char *a = mach_about(lanes[lane % NLANE].snd, page < *n ? page : 0u);
+        if (a) { own = pg[page < *n ? page : 0u]; own.about = a; return &own; }
+    }
+#endif
     return &pg[page < *n ? page : 0u];
 }
 

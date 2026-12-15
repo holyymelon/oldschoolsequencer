@@ -10,9 +10,11 @@
  *   CYMBALS   six squares at a cymbal's ratios (TYPE's), the wash: with noise, high-passed at COLOUR, SHIMMER beating
  *             them; three sines, the BELL; CHINA folded, falling a little; SIZE lower and longer
  *   SNARE     the skin: two (with RING, three) of a drum's modes, its pitch falling as it's hit (TENSION); the wires:
- *             noise between a low cut and COLOUR, over RATTLE; SNAP: the stick's click
+ *             noise between a low cut and COLOUR, over RATTLE; SNAP: the stick's click. REVERSE all of it swelling then
+ *             cut, CHIP a square and one bit of noise, BRUSH the wires swept in, RIMSHOT the rim's two tones on it
  *   KICK      a sine falling DROP semitones over SPEED, shaped (SHAPE), held then cut (TIGHT); BOOM an octave under it;
- *             CLICK the beater
+ *             CLICK the beater. SYNC a sine synced to it, HARD clipped, RUMBLE low noise rolling in after, CHIP a 4-bit
+ *             triangle or square in steps. CHARACTER: each MODEL's own
  *   CLAP      noise in a band (COLOUR, RESONANCE), CLAPS bursts SPREAD apart, then the TAIL; ROOM a darker one after
  *   TOM       a sine falling DROP over SPEED, two more of the skin's modes (RING), the head's slap (SKIN), CLICK
  *   PERC      a sine moved by another at RATIO (DEPTH, its own fall: SHAPE), falling DROP over SPEED, NOISE in a band
@@ -394,26 +396,54 @@ typedef struct {
                                                          * samples (under 2: not); GRIT: folded so hard (0: not) */
     float rgn, rcf;                                     /* ROOM: how loud, its fall */
     sk_t ca, cl, cr;                                    /* the wires' band, their low cut; the room's */
+    /* the _x loop's alone (snare_run never reads them): */
+    uint32_t xs;                                        /* XS_REVERSE, XS_CHIP, XS_RIM, XS_BRUSH */
+    float rmp, irmp;                                    /* the wires' ramp in: 44 samples (BRUSH: its sweep) */
+    float rvg, rvh, rvc;                                /* REVERSE: the swell x rvg a sample for rvh samples; then a hit, so loud */
+    float chn;                                          /* CHIP: the noise held longer as it fades, up to 1 + chn times */
+    float rr1, rr2, rrd, rrg;                           /* RIMSHOT: the rim's two tones (x the skin's), their fall, how loud */
 } snare_t;
+enum { XS_REVERSE = 1, XS_CHIP = 2, XS_RIM = 4, XS_BRUSH = 8 };
 static inline __attribute__((always_inline)) void snare_loop(voice_t *v, uint32_t n, const snare_t *P, float *y, uint32_t ext)
 {
-    uint32_t i, nz = v->noise;
+    uint32_t i, nz = v->noise, xs = ext ? P->xs : 0u;
     float p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], p3 = v->ph[3], tf = v->ms[0], md = v->ms[1], sn2 = v->ms[2];
     float ae = v->aenv, ne = v->nenv, clk = v->clock, s0 = v->f[0], s1 = v->f[1], s2 = v->f[2], s3 = v->f[3];
     float rl = v->ms[3], rf = v->ms[4], hc = v->ms[5], hw = v->ms[6], q0 = v->ph[4], q1 = v->ph[5];
+    float p6 = v->ph[6], p7 = v->ph[7], re = v->ms[7], sv = v->penv, hit = v->fenv;   /* (the rim's; REVERSE's swell, its hit) */
     float f1 = P->f1, tw = P->tw, rw = P->rw, r3 = P->r3, rg = P->rg, wg = P->wg, sg = P->sg, cd = P->cd, c2 = P->c2, cn = P->cn;
     float s1r = P->s1r, s2r = P->s2r, gh = P->gh, hn = P->hn, gr = P->gr, rgn = P->rgn, rcf = P->rcf;
+    float rmp = P->rmp, irmp = P->irmp, rvg = P->rvg, rvh = P->rvh, rvc = P->rvc, chn = P->chn;
+    float rr1 = P->rr1, rr2 = P->rr2, rrd = P->rrd, rrg = P->rrg;
     float f4 = f1 * 4.0f, lp1, lp2, bp;
     sk_t ca = P->ca, cl = P->cl, cr = P->cr;
     for (i = 0; i < n; i++) {
-        float f = f1 * (1.0f + tw * tf), body, wire, snap, w = rnd_i(&nz), o;
-        if (ext && hn > 1.0f) { if (hc <= 0.0f) { hw = w; hc = hn; } hc -= 1.0f; w = hw; }   /* (TRASH: the noise held) */
+        float f, body, wire, snap, w = rnd_i(&nz), o;
+        if (ext && xs & XS_REVERSE) {                   /* REVERSE: all of it swelling, its pitch rising; then cut, */
+            if (clk < rvh) { sv *= rvg; ae = md = sv * sv * sv; ne = sv; sn2 = 0.0f; tf = 1.0f - sv; }   /* or a hit */
+            else if (hit == 0.0f) { hit = 1.0f; ae = md = ne = sn2 = rvc; tf = 1.0f; }
+        }
+        f = f1 * (1.0f + tw * tf);
+        if (ext && hn > 1.0f) {                         /* (TRASH: the noise held; CHIP: one bit of it, held longer as it fades) */
+            if (hc <= 0.0f) { hw = w; hc = hn * (1.0f + chn * (1.0f - ne)); if (xs & XS_CHIP) hw = hw < 0.0f ? -0.8f : 0.8f; }
+            hc -= 1.0f; w = hw;
+        }
+        if (ext && xs & XS_BRUSH) w *= (nz >> 9 & 7u) < 2u ? 2.2f : 0.55f;   /* (BRUSH: the bristles, uneven) */
         p0 += f; WRAP(p0); p1 += f * s1r; WRAP(p1);
-        body = sine_i(p0) * ae + sine_i(p1) * rw * md;
+        if (ext && xs & XS_CHIP) body = (p0 < 0.5f ? 0.55f : -0.55f) * ae;   /* (CHIP: a square) */
+        else body = sine_i(p0) * ae + sine_i(p1) * rw * md;
         if (rg > 0.05f) { p2 += f * s2r; WRAP(p2); body += sine_i(p2) * r3 * md; }
-        lp1 = svk(w, ca, &s0, &s1, &bp);              /* (the wires: noise between a low cut and COLOUR) */
-        lp2 = svk(lp1, cl, &s2, &s3, &bp);
-        wire = (lp1 - lp2) * ne * wg * (clk < 44.0f ? clk * (1.0f / 44.0f) : 1.0f);
+        if (ext && xs & XS_RIM) {                       /* (RIMSHOT: the rim's two tones) */
+            p6 += f * rr1; WRAP(p6); p7 += f * rr2; WRAP(p7);
+            body += (sine_i(p6) + sine_i(p7) * 0.6f) * re * rrg;
+            re -= re * rrd;
+        }
+        if (ext && xs & XS_CHIP) wire = w * ne * wg * 0.5f;   /* (CHIP: the noise as it is) */
+        else {
+            lp1 = svk(w, ca, &s0, &s1, &bp);            /* (the wires: noise between a low cut and COLOUR) */
+            lp2 = svk(lp1, cl, &s2, &s3, &bp);
+            wire = (lp1 - lp2) * ne * wg * (ext ? (clk < rmp ? clk * irmp : 1.0f) : (clk < 44.0f ? clk * (1.0f / 44.0f) : 1.0f));
+        }
         p3 += f4; WRAP(p3);
         snap = (w * 0.7f + sine_i(p3) * 0.5f) * sn2 * sg;
         o = (body * 0.9f + wire + snap) * 0.75f;
@@ -427,7 +457,7 @@ static inline __attribute__((always_inline)) void snare_loop(voice_t *v, uint32_
         y[i] = o;
         ae -= ae * cd;
         md -= md * c2;
-        if (!ext || clk >= gh) ne -= ne * cn;           /* (GATED: held, then cut) */
+        if (!ext || clk >= gh) ne -= ne * cn;           /* (GATED: held, then cut; BRUSH: through its sweep) */
         tf -= tf * 0.0012f;
         sn2 -= sn2 * CLICK_FALL;
         clk += 1.0f;
@@ -435,16 +465,19 @@ static inline __attribute__((always_inline)) void snare_loop(voice_t *v, uint32_
     v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ph[3] = p3; v->ms[0] = tf; v->ms[1] = md; v->ms[2] = sn2; v->noise = nz;
     v->aenv = ae; v->nenv = ne; v->clock = clk; v->f[0] = s0; v->f[1] = s1; v->f[2] = s2; v->f[3] = s3;
     v->ms[3] = rl; v->ms[4] = rf; v->ms[5] = hc; v->ms[6] = hw; v->ph[4] = q0; v->ph[5] = q1;
+    if (ext) { v->ph[6] = p6; v->ph[7] = p7; v->ms[7] = re; v->penv = sv; v->fenv = hit; }
 }
 static void snare_run(voice_t *v, uint32_t n, const snare_t *P, float *y) { snare_loop(v, n, P, y, 0u); }
 static __attribute__((noinline)) void snare_run_x(voice_t *v, uint32_t n, const snare_t *P, float *y) { snare_loop(v, n, P, y, 1u); }
-                                                        /* (_x: ROOM, GATED, TRASH, GRIT; the plain one as it was, as fast) */
+                                                        /* (_x: ROOM, GATED, TRASH, GRIT and the new models; the plain one
+                                                         *  as it was, as fast) */
 static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
 {
     float sn = (float)q[D_M0] * (1.0f / 127.0f) * (1.0f + 0.4f * hd), sp = (float)q[D_SNAP] * (1.0f / 127.0f) * (1.0f + 0.6f * hd);
     float c = (float)q[D_TONE] * (1.0f / 127.0f), wl = (float)q[D_M7] * (1.0f / 127.0f), rm = (float)q[D_M8] * (1.0f / 127.0f);
     float sh = (float)q[D_M9] * (1.0f / 127.0f), gt = (float)q[D_M10] * (1.0f / 127.0f), lo = 70.0f, hi = 100.0f;
-    uint32_t mdl = q[D_M6] & 3u;                        /* MODEL: ACOUSTIC, ELECTRO, GATED, TRASH */
+    float ch = (float)q[D_M5] * (1.0f / 127.0f), a0 = 1.0f; /* CHARACTER; (the skin's start: CHARACTER's on ACOUSTIC, ELECTRO) */
+    uint32_t mdl = q[D_M6] & 7u;                        /* MODEL: ACOUSTIC, ELECTRO, GATED, TRASH, REVERSE, CHIP, BRUSH, RIMSHOT */
     snare_t P;
     P.rg = (float)q[D_M3] * (1.0f / 127.0f);
     P.f1 = inc_of(54.0f + up); P.tw = (float)q[D_M1] * (1.0f / 127.0f) * 0.6f;
@@ -454,26 +487,51 @@ static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8
     P.s1r = 1.59f + sh * 1.33f; P.s2r = 2.14f + sh * 2.2f;   /* (SHELL: wood to metal) */
     P.gh = 0.0f; P.hn = 0.0f; P.gr = gt > 0.0f ? 1.0f + gt * 5.0f : 0.0f;
     P.rgn = rm * 0.9f; P.rcf = OSS_DECAY[dk_at(30.0f + rm * 30.0f)];
-    if (mdl == 1u) {                                    /* ELECTRO: two sines and a bright hiss, the skin falling further */
+    P.xs = 0; P.rmp = 44.0f; P.irmp = 1.0f / 44.0f; P.rvg = P.rvh = P.rvc = P.chn = 0.0f; P.rr1 = P.rr2 = P.rrd = P.rrg = 0.0f;
+    if (mdl == 0u && ch > 0.0f) {                       /* ACOUSTIC: CHARACTER the stick from the centre to the edge: less */
+        a0 = 1.0f - 0.5f * ch; P.rw += ch * 0.5f; P.r3 += ch * 0.45f; hi += ch * 6.0f;   /* fundamental, more ring */
+        if (P.rg <= 0.05f) P.rg = 0.06f;
+    } else if (mdl == 1u) {                             /* ELECTRO: two sines and a bright hiss, the skin falling further */
         P.s1r = 1.83f + sh * 1.2f; P.rw = 0.55f + 0.2f * P.rg; P.r3 = P.rg * 0.3f; P.tw *= 1.8f; P.sg *= 0.6f;
         lo = 82.0f; hi = 110.0f;
+        a0 = 1.0f - 0.6f * ch; P.rw *= 1.0f + ch;       /* (CHARACTER: the two sines' balance, low to high) */
     } else if (mdl == 2u) {                             /* GATED: the wires and a room held for DECAY, then cut */
         P.gh = (0.03f + (float)q[D_DECAY] * (0.2f / 127.0f)) * 44100.0f;
-        P.cn = OSS_DECAY[6]; P.rgn = 0.45f + rm * 0.6f; P.rcf = OSS_DECAY[6];
-    } else if (mdl == 3u) {                             /* TRASH: the noise held (crushed), folded */
-        P.hn = 3.0f; P.gr = 2.5f + gt * 4.0f; hi = 112.0f;
+        P.cn = OSS_DECAY[dk_at(6.0f + ch * 40.0f)]; P.rgn = 0.45f + rm * 0.6f; P.rcf = OSS_DECAY[dk_at(6.0f + ch * 40.0f)];
+    } else if (mdl == 3u) {                             /* TRASH: the noise held (crushed), folded; CHARACTER: held longer */
+        P.hn = 3.0f + ch * 21.0f; P.gr = 2.5f + gt * 4.0f; hi = 112.0f;
+    } else if (mdl == 4u) {                             /* REVERSE: swelling over DECAY, its pitch rising, then cut dead; */
+        P.xs = XS_REVERSE; P.rvh = (0.08f + (float)q[D_DECAY] * (0.6f / 127.0f)) * 44100.0f;   /* CHARACTER: a hit at */
+        P.rvg = 5.0f / P.rvh; P.rvg = 1.0f + P.rvg * (1.0f + P.rvg * (0.5f + P.rvg * (1.0f / 6.0f))); P.rvc = ch;   /* the */
+                                                        /* cut. (rvg: e to the 5 / rvh, in all 5 / rvh small) */
+    } else if (mdl == 5u) {                             /* CHIP: a square falling further, one bit of noise held (COLOUR: */
+        P.xs = XS_CHIP; P.hn = 1.5f + (1.0f - c) * 8.0f; P.chn = ch * 12.0f;   /* how fast), longer as it fades */
+        P.tw *= 2.5f; P.rg = 0.0f;                      /* (CHARACTER: how much longer) */
+    } else if (mdl == 6u) {                             /* BRUSH: a swish of bristles, the skin and stick soft; CHARACTER: */
+        P.xs = XS_BRUSH; P.rmp = 88.0f + ch * ch * 6600.0f; P.irmp = 1.0f / P.rmp; P.gh = P.rmp;   /* a tap to a long sweep */
+        a0 = 0.35f; P.rw *= 0.35f; P.r3 *= 0.35f; P.sg *= 0.25f; lo = 60.0f; hi = 92.0f;
+    } else if (mdl == 7u) {                             /* RIMSHOT: the rim's ringing crack on the skin; CHARACTER: toward */
+        P.xs = XS_RIM; P.rr1 = 7.3f - ch * 3.3f; P.rr2 = 11.7f - ch * 5.0f;   /* a cross-stick: the rim alone, woodier, */
+        P.rrd = OSS_DECAY[dk_at(30.0f - ch * 18.0f)]; P.rrg = 0.45f;   /* shorter */
+        a0 = 1.0f - 0.7f * ch; P.rw *= 1.0f - 0.7f * ch; P.r3 *= 1.0f - 0.7f * ch; P.wg *= 1.0f - 0.9f * ch; P.sg *= 1.3f;
     }
-    if (v->choke) { P.cd += 0.004f; P.cn += 0.004f; P.c2 += 0.004f; P.rcf += 0.004f; }
+    if (v->clock == 0.0f) {                             /* (a hit's start: the skin; the rim's ring; REVERSE's swell) */
+        v->aenv = a0; v->ms[7] = 1.0f; v->penv = 0.0067379f; v->fenv = 0.0f;   /* (penv: e to the -5) */
+    }
+    if (v->choke) { P.cd += 0.004f; P.cn += 0.004f; P.c2 += 0.004f; P.rcf += 0.004f; P.rrd += 0.004f; }
     P.ca = sk_of(gnote(hi + c * 30.0f + hd * 8.0f), 1.2f); P.cl = sk_of(gnote(lo - wl * 36.0f), 1.4f);   /* (WIRE LOW) */
     P.cr = sk_of(gnote(76.0f + c * 10.0f + up * 0.5f), 1.2f);
-    if (P.hn > 1.0f || P.rgn > 0.0f || P.gr > 0.0f || P.gh > 0.0f) snare_run_x(v, n, &P, y);
+    if (P.hn > 1.0f || P.rgn > 0.0f || P.gr > 0.0f || P.gh > 0.0f || P.xs) snare_run_x(v, n, &P, y);
     else snare_run(v, n, &P, y);
     return v->aenv > 0.0004f || v->nenv * sn > 0.0004f || v->ms[1] > 0.0004f || v->ms[2] > 0.001f
-        || (P.rgn > 0.0f && (v->ms[3] > 0.0004f || v->ms[4] > 0.001f));
+        || (P.rgn > 0.0f && (v->ms[3] > 0.0004f || v->ms[4] > 0.001f)) || (P.xs & XS_REVERSE && v->clock < P.rvh)
+        || (P.xs & XS_RIM && v->ms[7] > 0.0004f);
 }
 
 /* ---- BODY: KICK, TOM and PERC, one loop (in RAM too): a sine falling DROP semitones (its step worked out every 16
- * samples, straight between), moved by a second (PERC's FM) or with modes beside it, shaped; noise in a band, a click ---- */
+ * samples, straight between), moved by a second (PERC's FM) or with modes beside it, shaped; noise in a band, a click.
+ * The KICK's MODELs past FOLD (and CHARACTER on SINE and FOLD) run the same loop with more in it, from the flash
+ * (body_run_x): the others as fast as they were ---- */
 typedef struct {
     float base, dr, cp, c16;                            /* the fall: from base + dr (semitones), by cp a sample */
     float db, cp2, c162;                                /* BEND: a second, slower fall of db semitones, by cp2 a sample */
@@ -484,57 +542,97 @@ typedef struct {
     float a2, a3, a4, a5, rs;                           /* noise: band x a2 (falling by rs); white x a3, low x a4, a first-sample click a5 */
     float cd, c2, hold;                                 /* the body's fall (after hold), the modes' */
     uint32_t fo;                                        /* the shaping folds it (FOLD), not rounds it */
+    /* body_run_x's alone (body_run never reads them): */
+    uint32_t xk;                                        /* XK_SYNC, XK_CHIP, XK_HARD, XK_RUMBLE, XK_PUNCH, XK_BIAS */
+    float sk, sc;                                       /* SYNC: the sine synced at 1 + sk times, sk falling by sc a sample */
+    float fr, qz, tq;                                   /* CHIP: a step each fr 16ths, qz semitones a step; the square's share */
+    float ph, bb;                                       /* PUNCH: the top held so many samples; FOLD's bias (CHARACTER) */
+    float rg, rr, rcf;                                  /* RUMBLE: how loud, how fast it comes in, its fall */
+    sk_t cr;                                            /* its band */
 } body_t;
-RAMCODE static void body_run(voice_t *v, uint32_t n, const body_t *P, float *y)
+enum { XK_SYNC = 1, XK_CHIP = 2, XK_HARD = 4, XK_RUMBLE = 8, XK_PUNCH = 16, XK_BIAS = 32 };
+static inline __attribute__((always_inline)) void body_loop(voice_t *v, uint32_t n, const body_t *P, float *y, uint32_t ext)
 {
-    uint32_t i, nz = v->noise;
+    uint32_t i, nz = v->noise, xk = ext ? P->xk : 0u;
     float p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], sw = v->ms[0], sl = v->ms[1], cl = v->ms[2], de = v->ms[3], s2 = v->ms[4];
     float ae = v->aenv, ne = v->nenv, clk = v->clock, s0 = v->f[0], s1 = v->f[1], fa = 0.0f, df = 0.0f, bp;
     float base = P->base, dr = P->dr, cp = P->cp, c16 = P->c16, db = P->db, cp2 = P->cp2, c162 = P->c162;
     float r1 = P->r1, i1 = P->i1, r2 = P->r2, i2 = P->i2, fmd = P->fmd, cm = P->cm;
     float gs = P->gs, ga = P->ga, ta = P->ta, ita = P->ita, w1 = P->w1, w2 = P->w2, a2 = P->a2, a3 = P->a3, a4 = P->a4;
     float a5 = P->a5, rs = P->rs, cd = P->cd, c2 = P->c2, hold = P->hold;
+    float se = v->ms[5], rl = v->ms[6], rf = v->ms[7], fc = v->ph[3], nq = v->ph[4], u0 = v->f[2], u1 = v->f[3];   /* (the
+                                                         * KICK's: SYNC's fall, RUMBLE's, CHIP's frame and its note) */
+    float sk = P->sk, sc = P->sc, fr = P->fr, qz = P->qz, tq = P->tq, ph = P->ph, bb = P->bb, rg = P->rg, rr = P->rr, rcf = P->rcf;
     uint32_t fo = P->fo;
-    sk_t cn = P->cn;
+    sk_t cn = P->cn, cr = P->cr;
     for (i = 0; i < n; i++) {
         float f, m1, x, o, w, lp;
         if (SWEEP_AT(i)) {                              /* (BEND's fall: s2 as it is at each 16th sample) */
             float fb;
             if (i) s2 *= c162;
-            fb = inc_i(base + dr * sw * c16 + db * s2 * c162);
-            fa = i ? fa : inc_i(base + dr * sw + db * s2); df = (fb - fa) * (1.0f / 16.0f);
+            if (ext && xk & XK_CHIP) {                  /* (CHIP: the pitch in steps, each held a frame) */
+                if (fc <= 0.0f) { nq = base + (float)(int32_t)((dr * sw + db * s2) / qz + 0.5f) * qz; fc += fr; }
+                fc -= 1.0f; fa = inc_i(nq); df = 0.0f;
+            } else {
+                fb = inc_i(base + (ext && xk & XK_PUNCH && clk + 16.0f < ph ? dr * sw : dr * sw * c16) + db * s2 * c162);
+                                                        /* (PUNCH: the top, held) */
+                fa = i ? fa : inc_i(base + dr * sw + db * s2); df = (fb - fa) * (1.0f / 16.0f);
+            }
         }
         f = fa; fa += df;
         p0 += f; WRAP(p0);
         p1 += f * r1 + i1; WRAP(p1);
         m1 = sine_i(p1);
-        x = sine_i(p0 + m1 * fmd * de);
-        if (gs > 0.0f) x = fo ? fold_i(x * gs) : softclip(x * gs);
-        o = x * ga * ae;
-        if (clk < ta) o *= clk * ita;
+        if (ext && xk & XK_SYNC) x = sine_i(p0 * (1.0f + sk * se) + m1 * fmd * de);   /* (SYNC: reset with the first) */
+        else if (ext && xk & XK_CHIP) {                 /* (CHIP: a 4-bit triangle to a square) */
+            float pp = p0 + m1 * fmd * de, t;
+            pp -= (float)(int32_t)pp; if (pp < 0.0f) pp += 1.0f;
+            t = pp < 0.5f ? 4.0f * pp - 1.0f : 3.0f - 4.0f * pp;
+            t = (float)(int32_t)((t + 1.0f) * 7.5f + 0.5f) * (2.0f / 15.0f) - 1.0f;
+            x = t + ((pp < 0.5f ? 1.0f : -1.0f) - t) * tq;
+        } else x = sine_i(p0 + m1 * fmd * de);
+        if (gs > 0.0f) {
+            if (ext && xk & XK_HARD) { x *= gs; x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x; }   /* (HARD: clipped) */
+            else if (ext && xk & XK_BIAS) x = fold_i(x * gs + bb) - bb;   /* (FOLD: lopsided) */
+            else x = fo ? fold_i(x * gs) : softclip(x * gs);
+        }
+        o = x * ga * (ext && xk & XK_CHIP ? (float)(int32_t)(ae * 15.0f + 0.5f) * (1.0f / 15.0f) : ae);   /* (CHIP: */
+        if (clk < ta) o *= clk * ita;                   /*  its level in 16 steps) */
         if (w2 > 0.0f) { p2 += f * r2 + i2; WRAP(p2); o += (m1 * w1 + sine_i(p2) * w2) * ne; }
         else o += m1 * w1 * ne;
         w = rnd_i(&nz);
         lp = svk(w, cn, &s0, &s1, &bp);
         o += bp * a2 * sl + (w * a3 + lp * a4 + (clk < 1.0f ? a5 : 0.0f)) * cl;
+        if (ext && xk & XK_RUMBLE) {                    /* (RUMBLE: noise low in a band, rolling in after it, driven) */
+            float ub, ul = svk(w, cr, &u0, &u1, &ub);
+            rl += (rf - rl) * rr;
+            o += softclip(ul * 5.0f) * rl * rg;
+            rf -= rf * rcf;
+        }
         y[i] = o;
         if (clk >= hold) ae -= ae * cd;
         ne -= ne * c2;
-        sw -= sw * cp;
+        if (!ext || !(xk & XK_PUNCH) || clk >= ph) sw -= sw * cp;
         de -= de * cm;
         sl -= sl * rs;
         cl -= cl * CLICK_FALL;
+        if (ext) se -= se * sc;
         clk += 1.0f;
     }
     if (n) for (i = (n - 1u) & ~15u; i < n; i++) s2 -= s2 * cp2;   /* (to the block's end, from its last 16th) */
     v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ms[0] = sw; v->ms[1] = sl; v->ms[2] = cl; v->ms[3] = de; v->ms[4] = s2; v->noise = nz;
     v->aenv = ae; v->nenv = ne; v->clock = clk; v->f[0] = s0; v->f[1] = s1;
+    if (ext) { v->ms[5] = se; v->ms[6] = rl; v->ms[7] = rf; v->ph[3] = fc; v->ph[4] = nq; v->f[2] = u0; v->f[3] = u1; }
 }
+RAMCODE static void body_run(voice_t *v, uint32_t n, const body_t *P, float *y) { body_loop(v, n, P, y, 0u); }
+static __attribute__((noinline)) void body_run_x(voice_t *v, uint32_t n, const body_t *P, float *y) { body_loop(v, n, P, y, 1u); }
 static void body_zero(body_t *P)
 {
     P->r1 = P->i1 = P->r2 = P->i2 = P->fmd = P->cm = P->gs = P->ta = P->ita = P->w1 = P->w2 = 0.0f;
     P->a2 = P->a3 = P->a4 = P->a5 = P->rs = P->c2 = P->hold = 0.0f;
     P->db = P->cp2 = P->c162 = 0.0f; P->fo = 0;
+    P->xk = 0; P->sk = P->sc = P->fr = P->qz = P->tq = P->ph = P->bb = P->rg = P->rr = P->rcf = 0.0f;
+    P->cr.a1 = P->cr.a2 = P->cr.a3 = 0.0f;
 }
 static void body_bend(body_t *P, const uint8_t *q, uint32_t slot)   /* BEND: a second, slower fall (DECAY sets how slow) */
 {
@@ -548,7 +646,8 @@ static __attribute__((noinline)) int m_kick(voice_t *v, uint32_t n, const uint8_
     float spd = (float)q[D_M1] * (1.0f / 127.0f), ck = (float)q[D_SNAP] * (1.0f / 127.0f) * (1.0f + 0.6f * hd);
     float sh = (float)q[D_M2] * (1.0f / 127.0f), bm = (float)q[D_M3] * (1.0f / 127.0f), tg = (float)q[D_M4] * (1.0f / 127.0f);
     float at = (float)q[D_M8] * (1.0f / 127.0f), gr = (float)q[D_M9] * (1.0f / 127.0f), bt = (float)q[D_M10] * (1.0f / 127.0f);
-    uint32_t md = q[D_M6] & 3u;                         /* MODEL: SINE, FM, SKIN, FOLD */
+    float ch = (float)q[D_M5] * (1.0f / 127.0f);       /* CHARACTER */
+    uint32_t md = q[D_M6] & 7u;                         /* MODEL: SINE, FM, SKIN, FOLD, SYNC, HARD, RUMBLE, CHIP */
     body_t P;
     body_zero(&P);
     P.base = 31.0f + up; P.dr = (float)q[D_M0] * (48.0f / 127.0f) + hd * 4.0f;
@@ -565,19 +664,37 @@ static __attribute__((noinline)) int m_kick(voice_t *v, uint32_t n, const uint8_
     body_bend(&P, q, D_M7);
     if (at > 0.0f) { P.ta = 1.0f + at * at * 700.0f; P.ita = 1.0f / P.ta; }   /* (ATTACK: up to 16 ms in) */
     P.r1 = 1.0f; P.fmd = gr * gr * 2.5f; P.cm = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.7f)];   /* (GROWL: the second sine, as high) */
-    if (md == 1u) {                                     /* FM: an octave up, hard, falling fast: a bright thwack */
-        P.r1 = 2.0f; P.fmd = 1.4f + gr * 3.0f; P.cm = OSS_DECAY[dk_at(16.0f + gr * 22.0f)];
+    if (md == 0u && ch > 0.0f) {                        /* SINE: CHARACTER its PUNCH, the top held up to 15 ms */
+        P.xk = XK_PUNCH; P.ph = ch * 0.015f * 44100.0f;
+    } else if (md == 1u) {                              /* FM: an octave up, hard, falling fast: a bright thwack */
+        P.r1 = 2.0f + ch * 3.4f; P.fmd = 1.4f + gr * 3.0f; P.cm = OSS_DECAY[dk_at(16.0f + gr * 22.0f)];   /* (CHARACTER: */
     } else if (md == 2u) {                              /* SKIN: the shell's first overtone, its head's slap (the beater's band) */
-        P.r1 = 1.59f; P.w1 = 0.22f; P.fmd = gr * gr * 1.5f;
+        P.r1 = 1.59f; P.w1 = 0.22f + ch * 0.45f; P.fmd = gr * gr * 1.5f;   /* (CHARACTER: the shell louder, longer) */
+        if (ch > 0.0f) P.c2 = OSS_DECAY[dk_at((float)q[D_DECAY] * 0.8f + 15.0f + ch * 35.0f)] + (v->choke ? 0.004f : 0.0f);
         P.cn = sk_of(gnote(P.base + 40.0f - bt * 20.0f), 1.2f); P.a2 += 0.3f; P.rs = OSS_DECAY[dk_at(14.0f + bt * 16.0f)];
-    } else if (md == 3u) {                              /* FOLD: folded, not rounded */
+    } else if (md == 3u) {                              /* FOLD: folded, not rounded (CHARACTER: lopsided) */
         P.fo = 1u; P.gs = 1.6f + sh * 7.0f; P.ga = 0.75f / (1.0f + sh * 0.3f);
+        if (ch > 0.0f) { P.xk = XK_BIAS; P.bb = ch * 0.8f; }
+    } else if (md == 4u) {                              /* SYNC: a sine synced to it, 2 to 7 times as high (CHARACTER: the */
+        P.xk = XK_SYNC; P.sk = 1.0f + ch * 5.0f;        /* bite), falling to it a little after the pitch */
+        P.sc = OSS_DECAY[dk_at((1.0f - spd) * 40.0f + 18.0f)];
+    } else if (md == 5u) {                              /* HARD: clipped hard; CHARACTER: its tail held, up to 0.4 s more */
+        P.xk = XK_HARD; P.gs = 2.5f + sh * 18.0f; P.ga = 0.62f; P.hold += ch * 0.4f * 44100.0f;
+    } else if (md == 6u) {                              /* RUMBLE: a low, driven roar rolling in after it (CHARACTER: how */
+        P.xk = XK_RUMBLE; P.rg = 0.55f; P.rr = 0.0012f; P.cr = sk_of(gnote(P.base + 12.0f), 0.45f);   /* long) */
+        P.rcf = OSS_DECAY[dk_at(52.0f + ch * 55.0f)] + (v->choke ? 0.004f : 0.0f);
+    } else if (md == 7u) {                              /* CHIP: a 4-bit triangle (SHAPE: to a square), the pitch in steps */
+        P.xk = XK_CHIP; P.gs = 0.0f; P.tq = sh; P.ga = 0.8f;   /* (CHARACTER: chunkier: longer, bigger) */
+        P.fr = 2.0f + ch * ch * 90.0f; P.qz = 1.0f + (float)(uint32_t)(ch * 2.99f);
     }
     if (P.fmd <= 0.0f && P.w1 <= 0.0f) {                /* (no GROWL, no skin: BOOM on the second sine, as it was: */
         P.r1 = 0.0f; P.i1 = P.i2; P.w1 = P.w2; P.w2 = 0.0f; P.i2 = 0.0f;   /*  one sine less) */
     }
-    FAR(body_run)(v, n, &P, y);
-    return v->aenv > 0.0004f || v->nenv * (bm + (md == 2u ? 0.22f : 0.0f)) > 0.0004f || v->ms[1] * P.a2 > 0.0004f;
+    if (v->clock == 0.0f) { v->ms[5] = 1.0f; v->ms[6] = 0.0f; v->ms[7] = 1.0f; v->ph[3] = 0.0f; }   /* (SYNC's, RUMBLE's, CHIP's) */
+    if (P.xk) body_run_x(v, n, &P, y);
+    else FAR(body_run)(v, n, &P, y);
+    return v->aenv > 0.0004f || v->nenv * (bm + (md == 2u ? P.w1 : 0.0f)) > 0.0004f || v->ms[1] * P.a2 > 0.0004f
+        || (P.xk & XK_RUMBLE && (v->ms[6] > 0.0004f || v->ms[7] > 0.001f));
 }
 
 static __attribute__((noinline)) int m_clap(voice_t *v, uint32_t n, const uint8_t *q, float up, float hd, float *y)
