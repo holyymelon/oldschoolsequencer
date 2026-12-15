@@ -190,6 +190,8 @@ R_SHOTS = [
     ("ENV, KICK, PAGE 2", R_BUILT + r_sec(1850, ENV, 2)),
     ("ENV, KICK, PAGE 3", R_BUILT + r_sec(1850, ENV, 3)),
     ("ENV, KICK, MODEL", R_BUILT + r_sec(1850, ENV, 4)),
+    ("ENV, KICK, RUMBLE", R_BUILT + r_sec(1850, ENV, 4) + ["2600:e2:6", "2800:e5:60"]),   # (MODEL to RUMBLE, CHARACTER up)
+    ("ENV, SNARE, REVERSE", R_BUILT + ["1750:e1:1"] + r_sec(1850, ENV, 4) + ["2600:e2:4", "2800:e5:60"]),
     ("ENV, LAYER", R_BUILT + r_sec(1850, ENV, 5)),
     ("ENV, FILTER", R_BUILT + r_sec(1850, ENV, 6)),
     ("ENV, MIX", R_BUILT + r_sec(1850, ENV, 7)),
