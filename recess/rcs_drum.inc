@@ -624,8 +624,54 @@ static inline __attribute__((always_inline)) void body_loop(voice_t *v, uint32_t
     v->aenv = ae; v->nenv = ne; v->clock = clk; v->f[0] = s0; v->f[1] = s1;
     if (ext) { v->ms[5] = se; v->ms[6] = rl; v->ms[7] = rf; v->ph[3] = fc; v->ph[4] = nq; v->f[2] = u0; v->f[3] = u1; }
 }
-RAMCODE static void body_run(voice_t *v, uint32_t n, const body_t *P, float *y) { body_loop(v, n, P, y, 0u); }
 static __attribute__((noinline)) void body_run_x(voice_t *v, uint32_t n, const body_t *P, float *y) { body_loop(v, n, P, y, 1u); }
+/* (the plain loop, in RAM: body_loop's with nothing of the KICK's own, written out as it was, so the RAM code stays the
+ *  size it was: body_loop with ext 0 came out 144 B bigger) */
+RAMCODE static void body_run(voice_t *v, uint32_t n, const body_t *P, float *y)
+{
+    uint32_t i, nz = v->noise;
+    float p0 = v->ph[0], p1 = v->ph[1], p2 = v->ph[2], sw = v->ms[0], sl = v->ms[1], cl = v->ms[2], de = v->ms[3], s2 = v->ms[4];
+    float ae = v->aenv, ne = v->nenv, clk = v->clock, s0 = v->f[0], s1 = v->f[1], fa = 0.0f, df = 0.0f, bp;
+    float base = P->base, dr = P->dr, cp = P->cp, c16 = P->c16, db = P->db, cp2 = P->cp2, c162 = P->c162;
+    float r1 = P->r1, i1 = P->i1, r2 = P->r2, i2 = P->i2, fmd = P->fmd, cm = P->cm;
+    float gs = P->gs, ga = P->ga, ta = P->ta, ita = P->ita, w1 = P->w1, w2 = P->w2, a2 = P->a2, a3 = P->a3, a4 = P->a4;
+    float a5 = P->a5, rs = P->rs, cd = P->cd, c2 = P->c2, hold = P->hold;
+    uint32_t fo = P->fo;
+    sk_t cn = P->cn;
+    for (i = 0; i < n; i++) {
+        float f, m1, x, o, w, lp;
+        if (SWEEP_AT(i)) {                              /* (BEND's fall: s2 as it is at each 16th sample) */
+            float fb;
+            if (i) s2 *= c162;
+            fb = inc_i(base + dr * sw * c16 + db * s2 * c162);
+            fa = i ? fa : inc_i(base + dr * sw + db * s2); df = (fb - fa) * (1.0f / 16.0f);
+        }
+        f = fa; fa += df;
+        p0 += f; WRAP(p0);
+        p1 += f * r1 + i1; WRAP(p1);
+        m1 = sine_i(p1);
+        x = sine_i(p0 + m1 * fmd * de);
+        if (gs > 0.0f) x = fo ? fold_i(x * gs) : softclip(x * gs);
+        o = x * ga * ae;
+        if (clk < ta) o *= clk * ita;
+        if (w2 > 0.0f) { p2 += f * r2 + i2; WRAP(p2); o += (m1 * w1 + sine_i(p2) * w2) * ne; }
+        else o += m1 * w1 * ne;
+        w = rnd_i(&nz);
+        lp = svk(w, cn, &s0, &s1, &bp);
+        o += bp * a2 * sl + (w * a3 + lp * a4 + (clk < 1.0f ? a5 : 0.0f)) * cl;
+        y[i] = o;
+        if (clk >= hold) ae -= ae * cd;
+        ne -= ne * c2;
+        sw -= sw * cp;
+        de -= de * cm;
+        sl -= sl * rs;
+        cl -= cl * CLICK_FALL;
+        clk += 1.0f;
+    }
+    if (n) for (i = (n - 1u) & ~15u; i < n; i++) s2 -= s2 * cp2;   /* (to the block's end, from its last 16th) */
+    v->ph[0] = p0; v->ph[1] = p1; v->ph[2] = p2; v->ms[0] = sw; v->ms[1] = sl; v->ms[2] = cl; v->ms[3] = de; v->ms[4] = s2; v->noise = nz;
+    v->aenv = ae; v->nenv = ne; v->clock = clk; v->f[0] = s0; v->f[1] = s1;
+}
 static void body_zero(body_t *P)
 {
     P->r1 = P->i1 = P->r2 = P->i2 = P->fmd = P->cm = P->gs = P->ta = P->ita = P->w1 = P->w2 = 0.0f;
