@@ -146,6 +146,7 @@ jobs:
           grep -E "render:|last crash|strikes" out/emu-log.txt || true
           grep -E "render:|last crash|strikes" out/emu-stress-log.txt || true
           python3 oss/tools/screens.py --boot fm1-dock/build/recess.fwsc out/recess-start.png
+          python3 oss/tools/screens.py --recess fm1-dock/build/recess.fwsc out/recess-screens
       - name: The profiling build in the emulator (-DOSS_PROF -DOSS_STRESS; where the worst blocks' time goes)
         if: steps.emu.outcome == 'success'
         continue-on-error: true

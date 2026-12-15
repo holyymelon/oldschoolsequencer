@@ -6,6 +6,7 @@ without an FM-1 and without downloading anything.
   FM1_LIVE=path/to/fm1-live tools/screens.py FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR
   FM1_LIVE=path/to/fm1-live tools/screens.py --boot FIRMWARE.fwsc OUT.png    (one screen after power-on: RECESS)
   FM1_LIVE=path/to/fm1-live tools/screens.py --prof FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR   (the profiling build: emu-prof.txt)
+  FM1_LIVE=path/to/fm1-live tools/screens.py --recess RECESS.fwsc OUT-DIR   (RECESS's screens, a picture each)
 
 writes into OUT-DIR:
   screen-start.png    the tracks screen, playing, at 2 x
@@ -156,6 +157,87 @@ def boot(fw, png):
     print(f"screens.py: {png}")
 
 
+# RECESS's screens, one picture each (for its guide): a pattern built by GENERATE (HOME five times from the GRID, SEL),
+# then PLAY; the lane chosen with ALGORITHM (lane 2 the snare, lane 5 the hats)
+def r_home(t, n): return [x for i in range(n) for x in press(t + 150 * i, HOME)]
+def r_sec(t, b, n): return [x for i in range(n) for x in press(t + 150 * i, b)]
+R_BUILT = r_home(600, 5) + press(1450, SEL) + press(1650, PLAY)
+R_GRID = R_BUILT + press(1800, SEQ) + press(2000, HOME)
+R_SHOTS = [
+    ("GRID", R_GRID),
+    ("GRID, TWO LANES MUTED", R_GRID + press(2200, BLACK[0]) + press(2350, BLACK[4]), 5000),
+    ("GRID, PADS", R_GRID + press(2200, BLACK[9])),
+    ("GRID, SEL HELD", R_GRID + hold(2300, SEL)),
+    ("GRID, HELP", R_GRID + [f"2300:{SEL}"] + press(2400, GLO) + [f"2600:{SEL}^"]),
+    ("PERFORM", R_GRID + press(2200, HOME)),
+    ("PATTERNS", R_BUILT + press(1850, ARP)),
+    ("SCENES", R_GRID + r_home(2200, 3)),
+    ("SONG", R_BUILT + press(1850, BLACK[10])),
+    ("GENERATE", R_BUILT),
+    ("DICE", R_BUILT + press(1850, HOME)),
+    ("MACROS", R_BUILT + r_home(1850, 2)),
+    ("SEQ", R_BUILT + ["1750:e1:1"] + press(1850, SEQ)),
+    ("SEQ, A STEP HELD", R_BUILT + ["1750:e1:1"] + press(1850, SEQ) + hold(2100, WHITE[4])),
+    ("SEQ, MORE", R_BUILT + ["1750:e1:1"] + press(1850, SEQ) + ["2050:e0:1"]),
+    ("SEQ, TRIG", R_BUILT + ["1750:e1:1"] + press(1850, SEQ) + ["2050:e0:2"]),
+    ("SEQ, THE LANE", R_BUILT + ["1750:e1:1"] + press(1850, SEQ) + ["2050:e0:3"]),
+    ("EDIT, THE CHAIN", R_BUILT + ["1750:e1:4"] + press(1850, EDIT)),
+    ("EDIT, PICK", R_BUILT + ["1750:e1:4"] + press(1850, EDIT) + press(2050, BLACK[1]) + ["2250:e6:1"]),
+    ("FX", R_BUILT + ["1750:e1:1"] + press(1850, FX)),
+    ("LFO, ROSTER", R_BUILT + press(1850, LFO)),
+    ("LFO, A MODULATOR", R_BUILT + r_sec(1850, LFO, 2)),
+    ("ENV, KICK", R_BUILT + press(1850, ENV)),
+    ("ENV, KICK, PAGE 2", R_BUILT + r_sec(1850, ENV, 2)),
+    ("ENV, KICK, PAGE 3", R_BUILT + r_sec(1850, ENV, 3)),
+    ("ENV, KICK, MODEL", R_BUILT + r_sec(1850, ENV, 4)),
+    ("ENV, LAYER", R_BUILT + r_sec(1850, ENV, 5)),
+    ("ENV, FILTER", R_BUILT + r_sec(1850, ENV, 6)),
+    ("ENV, MIX", R_BUILT + r_sec(1850, ENV, 7)),
+    ("ENV, FX", R_BUILT + r_sec(1850, ENV, 8)),
+    ("ENV, GROUP", R_BUILT + r_sec(1850, ENV, 9)),
+    ("ENV, SNARE", R_BUILT + ["1750:e1:1"] + press(1850, ENV)),
+    ("ENV, HATS", R_BUILT + ["1750:e1:4"] + press(1850, ENV)),
+    ("ENV, PICK", R_BUILT + press(1850, ENV) + ["2050:e6:1"]),
+    ("GLO, SETTINGS", R_BUILT + press(1850, GLO)),
+    ("GLO, MIDI", R_BUILT + r_sec(1850, GLO, 2)),
+    ("GLO, LINK", R_BUILT + r_sec(1850, GLO, 3)),
+    ("GLO, BUS", R_BUILT + r_sec(1850, GLO, 4)),
+    ("GLO, EFFECTS", R_BUILT + r_sec(1850, GLO, 5)),
+    ("GLO, DELAY", R_BUILT + r_sec(1850, GLO, 6)),
+    ("GLO, REVERB", R_BUILT + r_sec(1850, GLO, 7)),
+    ("GLO, PUMP", R_BUILT + r_sec(1850, GLO, 8)),
+    ("GLO, THROWS", R_BUILT + r_sec(1850, GLO, 10)),
+    ("GLO, KEY", R_BUILT + r_sec(1850, GLO, 11)),
+    ("GLO, SKIN", R_BUILT + r_sec(1850, GLO, 13)),
+    ("GLO, CONTROLS", R_BUILT + r_sec(1850, GLO, 14)),
+]
+
+
+def recess(fw, out):
+    """RECESS: every screen in R_SHOTS, a picture each at 2 x (out/NN-NAME.png), and all of them on one sheet"""
+    out.mkdir(parents=True, exist_ok=True)
+    shots = []
+    for i, (name, keys, *ms) in enumerate(R_SHOTS):
+        try:
+            img = lcd_shot(fw, keys, ms[0] if ms else SHOT_MS)
+        except SystemExit as e:
+            print(f"screens.py: {name}: {e}")
+            continue
+        slug = "".join(c if c.isalnum() else "-" for c in name.lower()).replace("--", "-").strip("-")
+        img.resize((480, 480), Image.NEAREST).save(out / f"{i + 1:02d}-{slug}.png")
+        shots.append((name, img))
+    pad, label, cols = 12, 22, 6
+    rows = (len(shots) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * (240 + pad) + pad, rows * (240 + pad + label) + pad), (24, 24, 24))
+    d = ImageDraw.Draw(sheet)
+    for i, (name, img) in enumerate(shots):
+        x, y = pad + (i % cols) * (240 + pad), pad + (i // cols) * (240 + pad + label)
+        sheet.paste(img, (x, y + label))
+        d.text((x, y + 4), name, fill=(200, 200, 200))
+    sheet.save(out / "all.png")
+    print(f"screens.py: {len(shots)} RECESS screens in {out}")
+
+
 def prof(fw, dock, out):
     """the profiling build (-DOSS_PROF -DOSS_STRESS): where the worst blocks' time goes, the default set, the heavy one,
     and the stress set (REC: every slot of all eight tracks a module, the heaviest); its log lines into emu-prof.txt"""
@@ -179,6 +261,8 @@ def prof(fw, dock, out):
 def main():
     if sys.argv[1] == "--boot":                         # screens.py --boot FIRMWARE.fwsc OUT.png
         return boot(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
+    if sys.argv[1] == "--recess":                       # screens.py --recess FIRMWARE.fwsc OUT-DIR
+        return recess(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve())
     if sys.argv[1] == "--prof":                         # screens.py --prof FIRMWARE.fwsc FM1-DOCK-DIR OUT-DIR
         return prof(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), Path(sys.argv[4]).resolve())
     fw, dock, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
