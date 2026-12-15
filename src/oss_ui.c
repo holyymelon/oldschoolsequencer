@@ -2354,8 +2354,8 @@ static void pic_algo(uint32_t alg, int32_t hi, int32_t x0, int32_t step)   /* th
     say(x0 - 18, PY + PH + 3, "OUT", C1);
 }
 
-static void pic_decay(uint8_t dk, int pitch, uint8_t punch)   /* a hit: its level falling (and its pitch) */
-{
+static void pic_decay(uint8_t dk, int pitch, uint8_t punch, int rev)   /* a hit: its level falling (and its pitch); */
+{                                                       /* rev: rising, then cut (RECESS's REVERSE snare) */
     int32_t ys[PW], yp[PW];
     uint32_t i;
     float e = 1.0f, pe = 1.0f, c = 1.0f - exp2_ui(-(float)(PW) / (4.0f + (float)dk * 1.5f) / 8.0f);
@@ -2365,8 +2365,10 @@ static void pic_decay(uint8_t dk, int pitch, uint8_t punch)   /* a hit: its leve
         e -= e * c * 0.25f;
         pe -= pe * 0.12f;
     }
+    if (rev) for (i = 0; i < PW / 2u; i++) { int32_t t = ys[i]; ys[i] = ys[PW - 1u - i]; ys[PW - 1u - i] = t; }
     if (pitch && punch) polyline(PX, yp, PW, C1);
     polyline(PX, ys, PW, C0);
+    if (rev) box(PX + PW - 1, ys[PW - 1u], 1, PY + PH - 3 - ys[PW - 1u], C0);
     box(PX, PY + PH - 3, PW, 1, C2);
 }
 
@@ -2732,7 +2734,14 @@ static void paint_env(void)
         break;
     }
 #endif
-    case PIC_DRUM: case PIC_HIT: pic_decay(snd[D_DECAY], snd[D_DRUM] == DR_KICK || snd[D_DRUM] == DR_TOM || snd[D_DRUM] == DR_KIT, snd[D_PUNCH]); break;
+    case PIC_DRUM: case PIC_HIT:
+        pic_decay(snd[D_DECAY], snd[D_DRUM] == DR_KICK || snd[D_DRUM] == DR_TOM || snd[D_DRUM] == DR_KIT, snd[D_PUNCH],
+#ifdef RECESS
+                  pg->pic == PIC_HIT && snd[D_DRUM] == DR_MSNARE && (snd[D_M6] & 7u) == 4u);   /* (REVERSE) */
+#else
+                  0);
+#endif
+        break;
     case PIC_FX: pic_fx(snd[S_DRIVE], snd[S_CRUSH]); break;
     case PIC_SENDS: pic_sends(snd); break;
 #ifndef RECESS

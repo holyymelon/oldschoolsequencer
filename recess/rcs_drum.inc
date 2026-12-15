@@ -1352,6 +1352,8 @@ static uint32_t drum_weight(const uint8_t *s)
 {
     static const uint8_t W[NMACH] = {4, 3, 6, 5, 3, 3, 5, 3, 4, 3, 4, 4, 5, 3};   /* HATS SHAKER CYMBALS SNARE KICK CLAP TOM PERC, the mutants,
                                                                          * BASS, NOISE FX, VOX, GLITCH */
-    uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 4u;
+    uint32_t w = IS_MACH(s[D_DRUM]) ? W[s[D_DRUM] - DR_MHATS] : 4u, md = s[D_M6] & 7u;
+    if (s[D_DRUM] == DR_MKICK && (md >= 4u || (s[D_M5] && (md == 0u || md == 3u)))) w++;   /* (KICK's loop from the flash, */
+    if (s[D_DRUM] == DR_MSNARE && md == 7u) w++;        /*  RIMSHOT's two tones more: measured, 16 lanes of each) */
     return w + (s[D_LKIND] && s[D_LKIND] < LK_N && s[D_LLEVEL] ? 1u : 0u);
 }
