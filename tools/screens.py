@@ -208,8 +208,9 @@ R_SHOTS = [
     ("GLO, PUMP", R_BUILT + r_sec(1850, GLO, 8)),
     ("GLO, THROWS", R_BUILT + r_sec(1850, GLO, 10)),
     ("GLO, KEY", R_BUILT + r_sec(1850, GLO, 11)),
-    ("GLO, SKIN", R_BUILT + r_sec(1850, GLO, 13)),
-    ("GLO, CONTROLS", R_BUILT + r_sec(1850, GLO, 14)),
+    ("GLO, STUTTER", R_BUILT + r_sec(1850, GLO, 12), 5500),   # (past 3.5 s: these take longer to reach)
+    ("GLO, SKIN", R_BUILT + r_sec(1850, GLO, 13), 5500),
+    ("GLO, CONTROLS", R_BUILT + r_sec(1850, GLO, 14), 5500),
 ]
 
 
