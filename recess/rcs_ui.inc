@@ -149,13 +149,13 @@ static int rcs_event(uint32_t ev, int32_t arg)          /* 1: RECESS took it */
         rcs_glo_knob(id - HB_ENC_KNOB1, arg);
         return 1;
     }
-    if (kind == HB_EV_ENC && (id == HB_ENC_KNOB1 || id == HB_ENC_KNOB2) && sec == S_GLO && (page == GP_GRAINS || page == GP_GPITCH)
-        && !sel_held && !lfo_held) {                    /* THROWS: THROW TO, ORDER; KEY: ROOT, SCALE */
-        if (page == GP_GRAINS && id == HB_ENC_KNOB1) rcs.throw_to = (uint8_t)clampi((int32_t)rcs.throw_to + arg, 0, 2);
-        else if (page == GP_GRAINS) rcs.order = (uint8_t)clampi((int32_t)rcs.order + arg, 0, 3);
+    if (kind == HB_EV_ENC && id >= HB_ENC_KNOB1 && id <= HB_ENC_KNOB4 && sec == S_GLO && (page == GP_THROWS || page == GP_RKEY)
+        && !sel_held && !lfo_held) {                    /* THROWS: THROW TO; KEY: ROOT, SCALE (the other knobs: nothing) */
+        if (id >= HB_ENC_KNOB3 || (page == GP_THROWS && id == HB_ENC_KNOB2)) return 1;
+        if (page == GP_THROWS) rcs.throw_to = (uint8_t)clampi((int32_t)rcs.throw_to + arg, 0, 2);
         else if (id == HB_ENC_KNOB1) set.key_root = (uint8_t)wrap((int32_t)(set.key_root % 12u) + arg, 12);
         else set.mood = (uint8_t)clampi((int32_t)(set.mood % NSCALE) + arg, 0, (int32_t)NSCALE - 1);
-        if (page == GP_GPITCH) seq_preview();
+        if (page == GP_RKEY) seq_preview();
         dirty = 1u;
         return 1;
     }
@@ -635,25 +635,22 @@ static void rcs_glo_knob(uint32_t k, int32_t arg)
     dirty = 1u;
 }
 
-/* ---- step 7: GLO > THROWS, GLO > RESLICE, HOME > MACROS; FX + a white key: a throw ---- */
+/* ---- step 7: GLO > THROWS, HOME > MACROS; FX + a white key: a throw ---- */
 static const char *const THROW_NAME[3] = {"DELAY", "REVERB", "BOTH"};
-static const char *const ORDER_NAME[4] = {"SHUFFLE", "BACKWARDS", "STEPS", "DICE"};
 
-static void rcs_glo_later(void)                         /* THROWS and RESLICE (GRAINS' page), the KEY (its pitch's) */
+static void rcs_glo_later(void)                         /* THROWS, the KEY */
 {
     static const char *const F[] = {"GLO", "NEXT PAGE"};
-    static const char *const NT[4] = {"THROW TO", "ORDER", "", ""}, *const NK[4] = {"ROOT", "SCALE", "", ""};
+    static const char *const NT[4] = {"THROW TO", "", "", ""}, *const NK[4] = {"ROOT", "SCALE", "", ""};
     char vals[4][24], b[40];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header(page == GP_GRAINS ? "GLO > THROWS" : "GLO > KEY");
+    header(page == GP_THROWS ? "GLO > THROWS" : "GLO > KEY");
     pagedots(14, GP_N, page);
     vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
-    if (page == GP_GRAINS) {
+    if (page == GP_THROWS) {
         say_wrap(4, 30, "THROW TO: FX HELD AND A WHITE KEY HELD, THAT LANE GOES WHOLLY TO THE DELAY (OR THE REVERB, OR BOTH), ITS "
-                        "ECHOES RINGING ON AFTER. ORDER: RESLICE'S (ITS WHITE KEY HELD ON HOME > PERFORM), THE LAST BAR'S "
-                        "16THS SHUFFLED, BACKWARDS, EACH TWICE (STEPS) OR A DIE FOR EACH (DICE). LET GO: AS IT WAS.", C1, 38);
+                        "ECHOES RINGING ON AFTER. LET GO: AS IT WAS.", C1, 38);
         cat(vals[0], THROW_NAME[rcs.throw_to % 3u]);
-        cat(vals[1], ORDER_NAME[rcs.order % 4u]);
     } else {
         uint32_t n = 0;
         say_wrap(4, 30, "THE KEY THE BASS LANES PLAY IN: THEIR STEPS AND PITCH MODULES, EACH NOTE TO THE NEAREST OF ITS SCALE; "
@@ -665,7 +662,7 @@ static void rcs_glo_later(void)                         /* THROWS and RESLICE (G
         while (b[n]) n++;
         if (n <= 19u) glyphs(4, 118, b, C0, 2); else say(4, 122, b, C0);
     }
-    knob_row(KNOB_Y, page == GP_GRAINS ? NT : NK, values);
+    knob_row(KNOB_Y, page == GP_THROWS ? NT : NK, values);
     footer(F, 2);
 }
 

@@ -848,28 +848,23 @@ int main(int argc, char **argv)
     enc(HB_ENC_KNOB1, 2);
     CHECK(rcs.throw_to == 2u, "GLO > THROWS: BOTH");
     M.draw(1); shot("throws");
-    enc(HB_ENC_KNOB2, 1);
-    CHECK(ui_where() == (6u << 8 | 9u) && rcs.order == 1u, "GLO > THROWS: RESLICE's ORDER BACKWARDS, on the same page");
+    {
+        uint8_t fx0[X_N];
+        memcpy(fx0, fxs, sizeof fx0);
+        enc(HB_ENC_KNOB2, 3); enc(HB_ENC_KNOB3, 3); enc(HB_ENC_KNOB4, 3);
+        CHECK(ui_where() == (6u << 8 | 9u) && !memcmp(fx0, fxs, sizeof fx0) && rcs.throw_to == 2u,
+              "GLO > THROWS: its other knobs move nothing (RESLICE's ORDER gone)");
+    }
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 10u), "then GLO > KEY");
     M.draw(1); shot("key");
 
-    /* 23. RESLICE: held on PERFORM, the last bar plays on in slices after the lanes stop */
+    /* 23. PERFORM: nine held keys (RESLICE, the tenth, gone): white key 10 holds nothing */
     while (ui_where() != 1u) btn(HB_BTN_HOME);
-    for (s = 0; s < 16u; s += 2u) lanes[4].note[s] = 48u;
-    seq_preview();
-    {
-        double still, held;
-        btn(HB_BTN_PLAY); run_ms(2500.0); btn(HB_BTN_PLAY);
-        run_ms(1500.0); esum = 0.0; run_ms(500.0); still = esum;
-        btn(HB_BTN_PLAY); run_ms(2500.0);
-        kdown(WK[9], 100); run_ms(30.0);
-        CHECK(perf >> PF_RESLICE & 1u, "white key 10 on PERFORM: RESLICE held");
-        btn(HB_BTN_PLAY); run_ms(1500.0); esum = 0.0; run_ms(500.0); held = esum;
-        kup(WK[9]); run_ms(30.0);
-        CHECK(held > still * 10.0 + 1e6, "stopped, RESLICE held: the kept bar plays on (%.0f against %.0f)", held, still);
-        M.draw(1); shot("perform");
-    }
+    kdown(WK[9], 100); run_ms(30.0);
+    CHECK(PF_N == 9u && !perf, "white key 10 on PERFORM: nothing held (%08X)", (unsigned)perf);
+    kup(WK[9]); run_ms(30.0);
+    M.draw(1); shot("perform");
 
     /* 24. SCENES: kept with a lane's level, faded between */
     while (ui_where() != 3u) btn(HB_BTN_HOME);

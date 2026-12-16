@@ -15,7 +15,7 @@ void rcs_defaults(void)
     uint32_t i;
     rcs.comp = 0; rcs.drive = 0; rcs.attack = 30; rcs.mix = 100;
     rcs.psrc = 0; rcs.pdepth = 0; rcs.prel = 40;
-    rcs.throw_to = 0; rcs.order = 0;
+    rcs.throw_to = 0; rcs.spare0 = 0;
     rcs.mdecay = 0; rcs.mtone = 0; rcs.mspace = 0; rcs.mcrush = 0;
     for (i = 0; i < sizeof rcs.spare; i++) rcs.spare[i] = 0;
     GEN_DEN = 50; GEN_WILD = 20;
@@ -54,72 +54,3 @@ void bus_block(float *l, float *r, uint32_t n)
 }
 #endif
 
-#ifdef RECESS
-/* RESLICE (PERFORM, held): the mix of the last 2 s, kept at 22 kHz in 8 bits; held, the last bar's 16ths (or as many
- * as were kept) play re-ordered by GLO > RESLICE's ORDER: SHUFFLE, BACKWARDS, STEPS (each twice), DICE (any, each
- * time); let go: the mix again, the keeping on. In and out over 3 ms. */
-#define RSLEN 44100u
-static int8_t rsb[RSLEN];
-static uint32_t rs_w, rs_held, rs_base, rs_len, rs_n, rs_k, rs_p, rs_half;
-static uint8_t rs_ord[32];
-static float rs_acc, rs_g, rs_last;
-
-static void rs_start(void)
-{
-    uint32_t i, n;
-    rs_len = 22050u * 15u / (set.tempo ? set.tempo : 120u);   /* a 16th at the tempo, at 22 kHz */
-    if (rs_len < 64u) rs_len = 64u;
-    n = RSLEN / rs_len;
-    rs_n = n < 16u ? n : 16u;
-    rs_base = (rs_w + RSLEN - rs_n * rs_len) % RSLEN;
-    for (i = 0; i < rs_n; i++) rs_ord[i] = (uint8_t)i;
-    switch (rcs.order % 4u) {
-    case 0: for (i = rs_n - 1u; i > 0u; i--) { uint32_t j = rnd() % (i + 1u); uint8_t x = rs_ord[i]; rs_ord[i] = rs_ord[j]; rs_ord[j] = x; } break;
-    case 1: for (i = 0; i < rs_n; i++) rs_ord[i] = (uint8_t)(rs_n - 1u - i); break;
-    case 2: for (i = 0; i < rs_n && 2u * i + 1u < 32u; i++) rs_ord[2u * i] = rs_ord[2u * i + 1u] = (uint8_t)i; rs_n = rs_n * 2u > 32u ? 32u : rs_n * 2u; break;
-    default: break;
-    }
-    rs_k = 0; rs_p = 0;
-}
-
-void reslice_block(float *l, float *r, uint32_t n)
-{
-    uint32_t i, want = perf >> PF_RESLICE & 1u;
-    if (want && !rs_held) rs_start();
-    rs_held = want;
-    if (!want && rs_g < 0.001f) {                       /* (keeping only: the quick way) */
-        for (i = 0; i < n; i++) {
-            rs_acc += 0.5f * (l[i] + r[i]);
-            if ((rs_half ^= 1u) == 0u) {
-                float a = rs_acc * 0.5f * 127.0f;
-                rsb[rs_w] = (int8_t)(a > 127.0f ? 127 : a < -127.0f ? -127 : (int32_t)a);
-                if (++rs_w >= RSLEN) rs_w = 0;
-                rs_acc = 0.0f;
-            }
-        }
-        return;
-    }
-    for (i = 0; i < n; i++) {
-        float m = 0.5f * (l[i] + r[i]), y;
-        rs_g += ((want ? 1.0f : 0.0f) - rs_g) * 0.008f;
-        if (!want && rs_g < 0.001f) {                   /* keeping: 2 of the mix's samples to one, 8 bits */
-            rs_acc += m;
-            if ((rs_half ^= 1u) == 0u) {
-                float a = rs_acc * 0.5f * 127.0f;
-                rsb[rs_w] = (int8_t)(a > 127.0f ? 127 : a < -127.0f ? -127 : (int32_t)a);
-                if (++rs_w >= RSLEN) rs_w = 0;
-                rs_acc = 0.0f;
-            }
-            continue;
-        }
-        if (rs_held || rs_g >= 0.001f) {                /* playing the slices (and the last of them as it fades) */
-            uint32_t sl = rs_ord[rs_k % (rs_n ? rs_n : 1u)];
-            y = (float)rsb[(rs_base + sl * rs_len + rs_p / 2u) % RSLEN] * (1.0f / 127.0f);
-            if (++rs_p >= 2u * rs_len) { rs_p = 0; rs_k++; if ((rcs.order % 4u) == 3u) rs_ord[rs_k % (rs_n ? rs_n : 1u)] = (uint8_t)(rnd() % (rs_n ? rs_n : 1u)); }
-            rs_last += (y - rs_last) * 0.5f;            /* (the 8 bits, a little smoothed) */
-            l[i] += (rs_last - l[i]) * rs_g;
-            r[i] += (rs_last - r[i]) * rs_g;
-        }
-    }
-}
-#endif

@@ -28,8 +28,13 @@
 #define C3 SWAP565(0x9B, 0xBC, 0x0F)                    /* the ground */
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
-enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_GRAINS, GP_GPITCH, GP_STUTTER,
+#ifdef RECESS
+enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_THROWS, GP_RKEY, GP_STUTTER,
+       GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages (RECESS: the drum bus in the KEY's place, PUMP in SHIMMER's; its KEY) */
+#else
+enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_STUTTER,
        GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
+#endif
 #ifdef RECESS
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_DICE, HP_FREE, HP_N };   /* HOME's pages (RECESS: DICE) */
 #else
@@ -770,11 +775,7 @@ static void paint_scenes(void)
 }
 
 static uint32_t song_cur;
-static const char *const PF_NAME[PF_N] = {"STUTTER", "REVERSE", "HALF", "JUMP", "RE-ROLL", "FREEZE", "BURST", "INVERT", "FILL",
-#ifdef RECESS
-                                          "RESLICE",
-#endif
-};
+static const char *const PF_NAME[PF_N] = {"STUTTER", "REVERSE", "HALF", "JUMP", "RE-ROLL", "FREEZE", "BURST", "INVERT", "FILL"};
 
 static void perform_keys(int32_t y)                     /* the white keys' actions, and the black keys' mutes */
 {
@@ -2885,24 +2886,6 @@ static void pic_chorus(void)                            /* the two taps' delay, 
     say(PX + 2, PY + 2, ms < 4.0f && (fxs[X_CFEED] > 65u || fxs[X_CFEED] < 35u) ? "A FLANGER" : "A CHORUS", C1);
     say(PX + PW - width("30 MS"), PY + 2, "30 MS", C1);
 }
-static void pic_cloud(uint32_t pitch)                   /* GRAINS: each a dash, where it comes from (or its pitch) */
-{
-    static const int8_t UP[9] = {-24, -12, -5, 0, 7, 12, 24, 0, 0};
-    uint32_t seed = 777u, k, n = 4u + fxs[X_GDENS] / 3u, pi = fxs[X_GPITCH] % 9u;
-    int32_t len = 2 + (int32_t)fxs[X_GSIZE] / 4, sc = (int32_t)fxs[X_GSCAT];
-    box(PX, PY + PH - 6, PW, 1, C2);
-    for (k = 0; k < n; k++) {
-        int32_t back = (int32_t)(lcg(&seed) % 101u) * sc / 100, x = PX + PW - 8 - len - back * (PW - 16 - len) / 100;
-        int32_t semi = pi == 7u ? 12 * ((int32_t)(lcg(&seed) % 3u) - 1) : pi == 8u ? (int32_t)UP[3u + lcg(&seed) % 4u] : UP[pi];
-        int32_t y = pitch ? PY + PH / 2 - semi * (PH / 2 - 14) / 24 : PY + 14 + (int32_t)(lcg(&seed) % (uint32_t)(PH - 26));
-        int b = lcg(&seed) % 100u < fxs[X_GBACK];
-        box(x, y, len, 2, b ? C1 : C0);
-        if (b) box(x, y - 2, 1, 6, C1);                 /* (backwards: its start at the right) */
-        else box(x + len - 1, y - 2, 1, 6, C0);
-    }
-    say(PX + 2, PY + 2, fxs[X_GFREEZE] ? "HELD: NOTHING NEW COMES IN" : pitch ? "HIGHER, LOWER; DIM: BACKWARDS" : "FROM THE LAST HALF SECOND", C1);
-    say(PX + PW - width("NOW"), PY + PH - 14, "NOW", C1);
-}
 static void pic_stutter(void)                           /* a bar, its beats; the slice, round and round */
 {
     static const uint8_t W[5] = {48, 24, 12, 6, 48};
@@ -2920,28 +2903,30 @@ static void pic_stutter(void)                           /* a bar, its beats; the
     say(PX + 2, PY + 2, "ONE BAR: THE SLICE, AGAIN AND AGAIN", C1);
     say_wrap(PX + 2, PY + 56, TX("HOME > PERFORM: HOLD STUTTER, REVERSE (BACKWARDS) OR HALF (AN OCTAVE DOWN)"), C1, 37);
 }
+static uint32_t fx_g(uint32_t pg)                      /* a GLO effects page: 0 EFFECTS .. 4 CHORUS, 5 STUTTER */
+{
+    return pg == GP_STUTTER ? 5u : pg >= GP_EFFECTS && pg <= GP_CHORUS ? pg - GP_EFFECTS : 0u;
+}
 static uint32_t fx_page_base(uint32_t pg)              /* a GLO effects page's first knob in fxs */
 {
-    static const uint8_t B[8] = {X_DLEVEL, X_DTIME, X_RSIZE, X_SAMOUNT, X_CRATE, X_GLEVEL, X_GPITCH, X_SLICE};
-    return B[pg >= GP_EFFECTS && pg <= GP_STUTTER ? pg - GP_EFFECTS : 0u];
+    static const uint8_t B[6] = {X_DLEVEL, X_DTIME, X_RSIZE, X_SAMOUNT, X_CRATE, X_SLICE};
+    return B[fx_g(pg)];
 }
 static uint32_t fx_page_n(uint32_t pg) { return pg == GP_SHIMMER ? 3u : pg == GP_STUTTER ? 1u : 4u; }
 static void paint_effects(void)
 {
-    static const char *const H[8] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > SHIMMER", "GLO > CHORUS",
-                                     "GLO > GRAINS", "GLO > GRAIN PITCH", "GLO > STUTTER"};
-    static const char *const A[8] = {
+    static const char *const H[6] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > SHIMMER", "GLO > CHORUS",
+                                     "GLO > STUTTER"};
+    static const char *const A[6] = {
         "EVERY TRACK SENDS TO THREE SHARED EFFECTS (ENV > SENDS). THESE KNOBS: HOW MUCH COMES BACK. WASH: THE DELAY INTO THE REVERB",
         "ECHOES AT THE TEMPO. FEEDBACK: HOW MANY. TONE: DARKER OR THINNER EACH TIME. WIDTH: LEFT AND RIGHT TAKE TURNS",
         "A ROOM, A HALL, A CAVE. TONE: DARK OR BRIGHT. MOTION: IT DRIFTS, SO IT DOESN'T RING. DECAY ALL THE WAY: FOREVER",
         "THE REVERB'S TAIL PITCHED UP AND FED BACK IN, EACH PASS HIGHER: THE GLOWING TAIL. TONE: DARK OR BRIGHT",
         "TWO MOVING COPIES, LEFT AND RIGHT: WIDE AND WOBBLY. A SHORT TIME AND FEEDBACK: A FLANGER",
-        "WHAT THE TRACKS SEND IT (ENV > SENDS), IN SHORT PIECES, OVERLAPPING: A CLOUD. SCATTER: FROM FURTHER BACK, MORE APART",
-        "EACH GRAIN'S PITCH, HOW MANY PLAY BACKWARDS, WASH: INTO THE REVERB. FREEZE: IT KEEPS WHAT IT HAS, FOREVER",
         "PERFORM'S HELD KEYS, ON THE SOUND ITSELF: THE SLICE PLAYING AS YOU PRESS, IN TIME. SHRINK: 1/4 DOWN TO 1/32",
     };
     static const char *const F[] = {"GLO", "NEXT PAGE"};
-    uint32_t g = page - GP_EFFECTS, k, base = fx_page_base(page), nk = fx_page_n(page);
+    uint32_t g = fx_g(page), k, base = fx_page_base(page), nk = fx_page_n(page);
     char vals[4][12];
     const char *names[4], *values[4];
     header(H[g]);
@@ -2953,7 +2938,6 @@ static void paint_effects(void)
     case 2: pic_reverb(); break;
     case 3: pic_shimmer(); break;
     case 4: pic_chorus(); break;
-    case 5: case 6: pic_cloud(g == 6u); break;
     default: pic_stutter(); break;
     }
     pic_frame();
@@ -3100,7 +3084,7 @@ static void paint_glo(void)
 #ifdef RECESS
     if (page == GP_KEY) { rcs_glo_bus(); return; }      /* (RECESS: the drum bus and PUMP in the KEY's and SHIMMER's places) */
     if (page == GP_SHIMMER) { rcs_glo_pump(); return; }
-    if (page == GP_GRAINS || page == GP_GPITCH) { rcs_glo_later(); return; }   /* (GRAINS' places: THROWS, RESLICE) */
+    if (page == GP_THROWS || page == GP_RKEY) { rcs_glo_later(); return; }   /* (THROWS, the KEY) */
 #endif
     if (page == 0u) {
         static const char *const F[] = {"GLO", "NEXT PAGE", "SAVE HELD", "SAVE THE SET"};

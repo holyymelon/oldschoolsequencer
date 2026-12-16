@@ -32,7 +32,7 @@ for later.
 | FX | The lane's FX modules |
 | LFO | Modulators |
 | ENV | The drum: model, its knobs, filter, choke, mix, PUMP amount, MACROS ON or OFF |
-| GLO | Settings (PRESETS: START FRESH), effects, drum bus, PUMP, THROW, RESLICE's ORDER, KEY |
+| GLO | Settings (PRESETS: START FRESH), effects, drum bus, PUMP, THROW, KEY |
 | SEL + GLO | HELP: the screen you're on, in full (on EDIT and FX the module's whole text and its knobs; over PICK, the highlighted one's). PRESETS scrolls; a button closes it |
 
 ## Patterns and song
@@ -65,8 +65,8 @@ for later.
 | Layering | One LAYER per lane, under any drum: BODY, NOISE, CLICK or METAL, with LEVEL, TUNE, DECAY |
 | Drum bus | COMPRESS, DRIVE, ATTACK, MIX |
 | PUMP | GLO > BUS: SOURCE (a lane, or a steady quarter pulse), DEPTH, RELEASE; each lane its own PUMP amount |
-| Effects | DELAY, REVERB, CHORUS; PERFORM's held STUTTER, REVERSE, HALF and RESLICE. No GRAINS, no SHIMMER |
-| RESLICE | Its own buffer: 2 s at 22 kHz, 8-bit (44 KB): a whole bar at 120 BPM and up, two beats slower. Held on PERFORM: the slices replay re-ordered in time (GLO > ORDER: SHUFFLE, BACKWARDS, STEPS, DICE); let go, it snaps back. If RAM runs short it shares STUTTER's buffer instead |
+| Effects | DELAY, REVERB, CHORUS; PERFORM's held STUTTER, REVERSE, HALF. No GRAINS, no SHIMMER |
+| RESLICE | Gone (16 December 2026, not used): its 44 KB buffer back as free RAM, PERFORM's white key 10 and GLO > THROWS' ORDER with it. A set's ORDER byte is kept, unread |
 
 ### The drum machines
 

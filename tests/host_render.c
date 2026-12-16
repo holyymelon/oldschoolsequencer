@@ -1288,19 +1288,16 @@ static void fx_test(void)                               /* the shared effects: t
     btn(HB_BTN_GLO); shot("glo-shimmer");
     CHECK(ui_where() == (6u << 8 | 7u), "then SHIMMER (%04X)", ui_where());
     btn(HB_BTN_GLO); shot("glo-chorus");
-    btn(HB_BTN_GLO); shot("glo-grains");
-    CHECK(ui_where() == (6u << 8 | 9u), "then GRAINS (%04X)", ui_where());
-    btn(HB_BTN_GLO); shot("glo-grain-pitch");
     btn(HB_BTN_GLO); shot("glo-stutter");
-    CHECK(ui_where() == (6u << 8 | 11u), "then STUTTER (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 9u), "then STUTTER, GRAINS gone (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 4);
     CHECK(fxs[X_SLICE] == 4, "STUTTER's SLICE: to SHRINK (%u)", fxs[X_SLICE]);
     shot("glo-stutter-shrink");
     enc(HB_ENC_KNOB1, -4);
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 12u), "then SKIN (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 10u), "then SKIN (%04X)", ui_where());
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 13u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 11u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     home();
@@ -4320,8 +4317,8 @@ static void skin_test(void)
     CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "GREEN: the ground as ever (%04X)", row_ground(120));
 
     /* GLO > SKIN */
-    for (k = 0; k < 13u; k++) btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 12u), "GLO, twelve times again: SKIN (%04X)", ui_where());
+    for (k = 0; k < 11u; k++) btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 10u), "GLO, ten times again: SKIN (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 14);                              /* (KNOB 1 by kind, as PICK lists them: SUNSET the 15th) */
     CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
     CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
@@ -6810,8 +6807,8 @@ static void harmony_test(void)
     seq_preview();
 }
 
-/* GRAINS: what a track sends, in pieces; FREEZE keeps it. CHIP: a Game Boy's voice, its chords flickering */
-static void grains_chip_test(void)
+/* CHIP: a Game Boy's voice, its chords flickering */
+static void chip_voice_test(void)
 {
     static track_t was[NTRACK];
     uint8_t *q = tracks[7].snd;
@@ -6860,26 +6857,8 @@ static void grains_chip_test(void)
     n = run_cap(200);
     CHECK(rms(cap_l, 0, n) > 300.0, "CHIP NOISE: it hisses (%.0f)", rms(cap_l, 0, n));
     voice_hush(); run_ms(50, 0);
+    run_ms(3900, 0);                                    /* (where GRAINS' test ran: the tests after it in time as they were) */
 
-    /* GRAINS: a note sent to it; let go, FREEZE: still there a second later; not frozen: gone */
-    q[CP_WAVE] = CW_TRI; q[S_GRAINS] = 127;
-    fxs[X_GLEVEL] = 100; fxs[X_GDENS] = 70; fxs[X_GSIZE] = 45; fxs[X_GSCAT] = 20; fxs[X_GWASH] = 0; fxs[X_GPITCH] = 5; fxs[X_GFREEZE] = 0;
-    fx_setup();
-    voice_note(7, 57, 110, 44100, 0, 0, 0);
-    run_ms(900, 0);
-    fxs[X_GFREEZE] = 1; fx_setup();
-    voice_hush();
-    n = run_cap(1500);
-    a = rms(cap_l, n - 22050u, n);
-    hz = peak_hz(n - 22050u, n);
-    CHECK(a > 100.0, "GRAINS FREEZE: the note, a second after it stopped (%.0f)", a);
-    CHECK(hz > 430.0 && hz < 450.0, "GRAINS OCTAVE UP: at 440 Hz (%.1f)", hz);
-    fxs[X_GFREEZE] = 0; fx_setup();
-    n = run_cap(1500);
-    a = rms(cap_l, n - 22050u, n);
-    CHECK(a < 5.0, "GRAINS, not frozen: gone once it's had only silence (%.1f)", a);
-    shot("glo-grains-playing");
-    q[S_GRAINS] = 0;
     fx_defaults(); fx_setup();
     memcpy(tracks, was, sizeof was);
 }
@@ -7462,7 +7441,7 @@ int main(int argc, char **argv)
     fun_pitch_test();
     fun_fx_test();
     fun_mod_test();
-    grains_chip_test();
+    chip_voice_test();
     steady_key_test();
     shot("home-8");
     set.ntracks = 1; run_ms(100, 0); shot("home-1");

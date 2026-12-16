@@ -38,7 +38,7 @@ enum {
     S_ENGINE, S_LEVEL, S_PAN, S_VELO, S_TUNE, S_FINE, S_GLIDE, S_DRIVE,
     S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_DRIFT, S_TAPE,   /* (PRESET: 1.. a factory sound, 64.. one of yours) */
 };
-#define S_GRAINS 62u                                    /* every engine's: the GRAINS send (no engine uses 48-62) */
+#define S_GRAINS 62u                                    /* (GRAINS' send, gone 16 December 2026: the byte kept, unread) */
 enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_CHIP, E_N };
 #define S_MORPH 63u                                     /* every engine's last knob: how far toward the track's OTHER sound */
 /* SWARM and WAVETABLE are ANALOG with other oscillators: the same filter, envelopes and LFOs, in the same places */
@@ -475,11 +475,11 @@ extern volatile uint8_t mute_req[NLANE], mute_seen[NLANE], fill_req, fill_seen, 
 extern volatile uint8_t rec_skip[NSEQ];                 /* a step just recorded ahead of the playhead: not played again (+ 1) */
 uint32_t seq_rec_step(uint32_t t, uint32_t *ahead);     /* main loop: the step of t nearest now (ahead: not played yet) */
 #define FILLING (fill_on | fill_bar)
-/* RECESS's own settings (kept with the set): the drum bus, PUMP, the throws, RESLICE's order */
+/* RECESS's own settings (kept with the set): the drum bus, PUMP, the throws */
 typedef struct {
     uint8_t comp, drive, attack, mix;                   /* the bus: COMPRESS, DRIVE, ATTACK, MIX (%) */
     uint8_t psrc, pdepth, prel;                         /* PUMP: SOURCE (a lane; NLANE: a steady quarter), DEPTH %, RELEASE */
-    uint8_t throw_to, order, spare[7];                  /* THROW: DELAY, REVERB, BOTH; RESLICE's ORDER; (GENERATE's) */
+    uint8_t throw_to, spare0, spare[7];                 /* THROW: DELAY, REVERB, BOTH; (RESLICE's ORDER, gone); (GENERATE's) */
     int8_t mdecay, mtone;                               /* MACROS: DECAY, TONE (-100..100), SPACE, CRUSH (0..100) */
     uint8_t mspace, mcrush;
 } rcs_set_t;
@@ -498,7 +498,6 @@ extern float pumpg[NSEQ];
 extern volatile uint32_t rcs_tick;                      /* render: 16ths since PLAY */
 extern volatile uint16_t throw_mask;                    /* the lanes thrown now (FX + their white key held) */
 void macro_apply(void);                                 /* render: MACROS on the lanes' sounds this block (oss_voice.c) */
-void reslice_block(float *l, float *r, uint32_t n);     /* render: RESLICE held, or the mix kept (recess/rcs_fx.c) */
 /* a step's condition: as Elektron's machines have them; A:B from CD_AB, B 2-8, A 1-B (1:2, 2:2, 1:3 ... 8:8) */
 enum { CD_NONE, CD_FILL, CD_NOTFILL, CD_FIRST, CD_NOTFIRST, CD_PREV, CD_NOTPREV, CD_NEIGH, CD_NOTNEIGH, CD_AB };
 #define CD_N (CD_AB + 35u)
@@ -713,11 +712,7 @@ extern volatile uint8_t cc_val[128];                   /* MIDI CC in, for MIDI C
 extern volatile uint8_t key_pressure;
 
 /* HOME > PERFORM: what the white keys do while held (the main loop sets, the engine plays) */
-enum { PF_STUTTER, PF_REVERSE, PF_HALF, PF_JUMP, PF_REROLL, PF_FREEZE, PF_BURST, PF_INVERT, PF_FILL,
-#ifdef RECESS
-       PF_RESLICE,                                      /* (RECESS: the last bar, sliced and replayed re-ordered) */
-#endif
-       PF_N };
+enum { PF_STUTTER, PF_REVERSE, PF_HALF, PF_JUMP, PF_REROLL, PF_FREEZE, PF_BURST, PF_INVERT, PF_FILL, PF_N };
 extern volatile uint32_t perf;                          /* bit PF_*: held now */
 extern volatile uint32_t perf_jump;                     /* JUMP: counted presses */
 extern int32_t weather_now;                             /* WEATHER's drift now, -100..100 (render) */
@@ -867,8 +862,8 @@ enum { X_DLEVEL, X_RLEVEL, X_CLEVEL, X_WASH,           /* EFFECTS: what comes ba
        X_RSIZE, X_RDECAY, X_RTONE, X_RMOTION,           /* REVERB */
        X_CRATE, X_CDEPTH, X_CTIME, X_CFEED,             /* CHORUS */
        X_SAMOUNT, X_SINT, X_STONE,                      /* SHIMMER: the reverb's tail pitched up, fed back into it */
-       X_GLEVEL, X_GSIZE, X_GDENS, X_GSCAT,             /* GRAINS: what comes back, their length, how many, from where */
-       X_GPITCH, X_GBACK, X_GFREEZE, X_GWASH,           /*  their pitch, backwards, held, into the reverb */
+       X_GLEVEL, X_GSIZE, X_GDENS, X_GSCAT,             /* (GRAINS', gone: their places kept, so a set's STUTTER slice */
+       X_GPITCH, X_GBACK, X_GFREEZE, X_GWASH,           /*  stays where it was) */
        X_SLICE,                                         /* STUTTER (PERFORM's held keys, on the sound): its slice */
        X_N };
 extern uint8_t fxs[X_N];
