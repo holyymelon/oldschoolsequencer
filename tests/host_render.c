@@ -7312,6 +7312,17 @@ static void bench(void)
 }
 void tx_dump(void (*out)(const char *));
 static void put_line(const char *s) { puts(s); }
+static void guide_shots(void)                           /* (the guide's pictures: HOME playing, a section held, ENV's strip) */
+{
+    btn(HB_BTN_PLAY); run_ms(2600, 0);
+    home(); run_ms(200, 0); shot("guide-home");
+    btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV); run_ms(300, 0); shot("guide-env");
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_ENV, 0); run_ms(500, 0); shot("guide-env-held"); M.ui(HB_EV_BTN_UP | HB_BTN_ENV, 0); run_ms(20, 0);
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0); shot("guide-glo-held"); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); run_ms(100, 0); shot("guide-glo-delay");
+    home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); run_ms(100, 0); shot("guide-perform");
+}
+
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -7340,6 +7351,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
+    if (getenv("OSS_GUIDE_SHOTS")) { seq_demo(); free_keys(); guide_shots(); return 0; }   /* (the guide's pictures) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
     if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); lot12_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
