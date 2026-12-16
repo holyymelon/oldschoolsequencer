@@ -84,6 +84,9 @@ static uint32_t picking, pick_slot;                     /* SAVE held: your own s
                                                          * (its page), a chain's (CHAIN) */
 enum { PKS_SOUND = 1, PKS_MODULE, PKS_CHAIN };
 static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
+static uint32_t pl_btn, pl_ms, pl_keys;                 /* HOME, SEQ, EDIT, ENV or GLO held: which, since when; the keys
+                                                         * pressed on its list (their let go: nothing) */
+static uint8_t pl_on, pl_tap;                           /* its pages listed; let go untouched: on a page (it was in already) */
 static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NSEQ];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
 static uint8_t ros_r = 0xFFu, ros_src = 1u, ros_filter, where_on;   /* LFO's ROSTER: the chosen route (NROUTE: the NEW
@@ -645,6 +648,64 @@ static uint32_t npages(void)
     }
 }
 
+/* the pages by name: the strip under the header, and the list a section's button held shows */
+#ifdef RECESS
+static const char *const HOME_PG[HP_N] = {"GRID", "PERFORM", "PATTERNS", "SCENES", "SONG", "GENERATE", "DICE", "MACROS"};
+static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "BUS", "EFFECTS", "DELAY", "REVERB", "PUMP", "CHORUS",
+                                         "THROWS", "KEY", "STUTTER", "SKIN", "CONTROLS"};
+static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "TRIG", "LANE"};
+#else
+static const char *const HOME_PG[HP_N] = {"TRACKS", "LANES", "PERFORM", "ORACLE", "SCENES", "SONG", "GENERATE", "DICE", "FREE"};
+static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", "EFFECTS", "DELAY", "REVERB", "SHIMMER", "CHORUS",
+                                         "STUTTER", "SKIN", "CONTROLS"};
+static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "LANE"};
+#endif
+static const char *const SEQ_PG[SP_N] = {"STEP", "STEP MORE", "LOCKS", "TRACK", "VIEW"};
+static const char *page_name(uint32_t i, char *b)      /* the section's page i (b: room for 12, if it's made) */
+{
+    switch (sec) {
+    case S_SEQ: return on_kit() ? KIT_PG[i % KP_N] : SEQ_PG[i % SP_N];
+    case S_EDIT: case S_FX: {
+        uint32_t what, kp, w1, k1, kind, idx;
+        slot_pages(i, &what, &kp);
+        if (what == PG_KNOBS) {
+            slot_pages(1, &w1, &k1);
+            if (w1 != PG_KNOBS) return "KNOBS";
+            num(cat(b, "KNOBS "), kp + 1u, 0);
+            return b;
+        }
+        chosen(&kind, &idx);
+        return what == PG_FEEL ? XPAGE[kind % 3u] : what == PG_LINK ? "LINK" : what == PG_WHEN ? "WHEN" : what == PG_HOW ? "HOW" : "EMPTY";
+    }
+    case S_ENV: {
+        uint32_t n, p0 = page;
+        const char *nm;
+        page = i; nm = env_page(&n)->name; page = p0;
+        return nm;
+    }
+    case S_GLO: return GLO_PG[i % GP_N];
+    case S_HOME: return HOME_PG[i % HP_N];
+    default: return "";
+    }
+}
+static void pagestrip(void)                            /* under the header: this page's name, the next one's, where in how many */
+{
+    uint32_t n = npages(), cur = page < n ? page : 0u;
+    char b[16], c[16], *p;
+    const char *nm = page_name(cur, b);
+    int32_t x = 4, w = width(nm) + 6;
+    box(0, 12, 240, 13, C3);
+    box(x, 13, w, 11, C0);
+    say(x + 3, 15, nm, C3);
+    if (n > 1u) {
+        x = say(x + w + 6, 15, "NEXT", C1) + 6;
+        say(x, 15, page_name((cur + 1u) % n, c), C1);
+        p = num(b, cur + 1u, 0); p = cat(p, " OF "); num(p, n, 0);
+        say_r(236, 15, b, C1);
+    }
+    box(0, 24, 240, 1, C2);
+}
+
 /* where a knob on this page goes, for LFO + knob and the modulated marks (0: nowhere) */
 static uint16_t knob_dest(uint32_t k)
 {
@@ -750,8 +811,8 @@ static void paint_scenes(void)
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t i;
     int32_t hx;
-    header("HOME > SCENES");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     for (i = 0; i < NSCENE; i++) {
         int32_t x = 4 + (int32_t)i * 59;
         char nm[3];
@@ -814,8 +875,8 @@ static void paint_perform(void)
     static const char *const N[4] = {"ENERGY", "STEER", "WEATHER", "HEARTBEAT"};
     char vals[4][8];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("HOME > PERFORM");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 28, TX("ENERGY: MORE NOTES OR FEWER. STEER: WILDER OR CALMER. WEATHER: BOTH DRIFT ON THEIR OWN. "
                     "HEARTBEAT: THE TEMPO BREATHES."), C1, 38);
     perform_keys(80);
@@ -842,8 +903,8 @@ static void paint_oracle(void)
     char vals[4][10];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t tp = (int32_t)set.transpose - 64;
-    header("HOME > ORACLE");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 28, TX("ORACLE: EVERY FEW BARS IT DRAWS A CARD: A KNOB TURNED (GENTLE), A TRACK IN OR OUT (BOLD), A NEW FX (WILD). "
                     "TRANSPOSE: EVERY TRACK. KEYS TRANSPOSE: A KEY SETS IT."), C1, 38);
     if (oracle_said[0]) { box(4, 92, 232, 1, C2); say_wrap(4, 98, oracle_said, C0, 38); }
@@ -864,8 +925,8 @@ static void paint_song(void)
     char vals[4][8];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t i, end = 0;
-    header("HOME > SONG");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     for (i = 0; i < NSONG; i++) {
         int32_t x = 4 + (int32_t)(i / 8u) * 118, y = 28 + (int32_t)(i % 8u) * 16;
         char b[24], *p = b;
@@ -895,8 +956,8 @@ static void paint_generate(void)
     char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t t, n = ntr();
-    header("HOME > GENERATE");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 26, TX("TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
                     "EVERY FEW BARS ONE TRACK AGAIN"), C1, 38);
     for (t = 0; t < n; t++) {
@@ -926,8 +987,8 @@ static void paint_free(void)
     char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t t, n = ntr();
-    header("HOME > FREE");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 26, TX("A TRACK FREE OF ITS STEPS. SKIP: IT PLAYS WITHOUT THEM, ITS EMPTY STACKS FILLED IN THE STYLE. WRITE: "
                     "NEW STEPS IN THE KEY, EVERY FEW BARS"), C1, 38);
     for (t = 0; t < n; t++) {
@@ -966,37 +1027,51 @@ static void kit_mini(int32_t x, int32_t y, int32_t w, int32_t h)   /* the drum m
     }
 }
 
-static void paint_tracks(void)
-{
+static void paint_tracks(void)                         /* each track by its sound's name, its bars, what it just played; the */
+{                                                       /* chosen one's chain (how its notes are made) once, under them */
     static const char *const F[] = {"ALGO", "TRACK", "SEQ", "STEPS", "EDIT", "MODULES"};
     uint32_t n = ntr(), t, k, nk;
-    int32_t area = 176, hrow = area / (int32_t)n;
+    int32_t hrow = 144 / (int32_t)n;
     slot_t *sl[4];
     uint32_t kinds[4];
-    char vals[4][12];
+    char vals[4][12], b[48];
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     header("HOME");
+    pagestrip();
     for (t = 0; t < n; t++) {
-        int32_t y = 13 + (int32_t)t * hrow, bh = hrow - (hrow >= 40 ? 24 : 12);
-        char b[48], nm[3];
+        int32_t y = 27 + (int32_t)t * hrow, bh = hrow - (hrow >= 30 ? 23 : 11);
+        uint16_t ink = t == sel ? C0 : C1;
+        const uint8_t *snd = tracks[t].snd;
+        char nm[24], no[4];
         if (t == sel) box(0, y, 3, hrow - 2, C0);
-        num(nm, t + 1u, 0);
-        say(6, y + 1, nm, t == sel ? C0 : C1);
-        if (t != kit_track() && !stack_used(t, KIND_RH)) { say(16, y + 1, "EMPTY: EDIT TO BUILD IT", C1); continue; }
-        sentence(t, b, 30);
-        say(16, y + 1, b, t == sel ? C0 : C1);
+        num(no, t + 1u, 0);
+        say(6, y + 1, no, ink);
+        if (t != kit_track() && !stack_used(t, KIND_RH)) { say(18, y + 1, "EMPTY: EDIT TO BUILD IT", C1); continue; }
+        nm[0] = 0;
+        if (t == kit_track()) cat(nm, "THE LANES");
+        else if (snd[S_PRESET]) preset_label(snd[S_PRESET], nm);
+        if (!nm[0]) sound_value(snd[S_ENGINE] % E_N, S_ENGINE, snd[S_ENGINE] % E_N, nm);
+        say(18, y + 1, nm, tracks[t].mute ? C2 : ink);
         say_r(236, y + 1, tracks[t].mute ? "MUTE" : DEST_NAME[tracks[t].dest & 3u], C1);
         if (bh < 4) bh = 4;
-        if (t == kit_track()) { kit_mini(16, y + 10, 220, bh + (hrow >= 40 ? 10 : 0)); continue; }
+        if (t == kit_track()) { kit_mini(16, y + 10, 220, bh + (hrow >= 30 ? 10 : 0)); continue; }
         bars(t, 16, y + 10, 220, bh, win_start(t, 16), 16, 1);
-        if (hrow >= 40) {
-            char st[20], *p = st;
-            uint32_t ws = win_start(t, 16);
-            p = num(p, ws + 1u, 0); p = cat(p, "-"); p = num(p, ws + 16u < track_len(t) ? ws + 16u : track_len(t), 0);
-            p = cat(p, " OF "); num(p, track_len(t), 0);
-            say(16, y + hrow - 11, st, C1);
-            now_line(t, 236, y + hrow - 11, t == sel ? C0 : C1);
+        if (hrow >= 30) {
+            if (track_len(t) > 16u) {                   /* (longer than the bars: which 16 of how many) */
+                char st[20], *p = st;
+                uint32_t ws = win_start(t, 16);
+                p = num(p, ws + 1u, 0); p = cat(p, "-"); p = num(p, ws + 16u < track_len(t) ? ws + 16u : track_len(t), 0);
+                p = cat(p, " OF "); num(p, track_len(t), 0);
+                say(16, y + hrow - 11, st, C1);
+            }
+            now_line(t, 236, y + hrow - 11, ink);
         }
+    }
+    box(0, 172, 240, 1, C2);
+    if (sel == kit_track() || stack_used(sel, KIND_RH)) {
+        say(4, 176, "MADE BY", C1);
+        sentence(sel, b, 30);
+        say(52, 176, b, C0);
     }
     main_knobs(ed(), sl, kinds, &nk);
     for (k = 0; k < nk; k++) { names[k] = slot_info(kinds[k], sl[k]->type)->name; fmt_slot(kinds[k], sl[k], main_p(kinds[k], sl[k]), vals[k]); }
@@ -1038,8 +1113,8 @@ static void paint_lanes(void)
     uint32_t l, k = kit_track(), blink = (H->ms() / 250u) & 1u;
     char vals[4][16], b[48];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("HOME > LANES");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     if (k >= NTRACK || k >= ntr()) {
         say_wrap(4, 30, TX("NO LANES YET. LANES: 8 LANES ON ONE TRACK, EACH ITS OWN SOUND, STEPS, LENGTH AND "
                         "SPEED: LOOPS DRIFTING IN AND OUT OF PHASE."), C1, 38);
@@ -1051,7 +1126,7 @@ static void paint_lanes(void)
     }
     for (l = 0; l < NLANE; l++) {
         const lane_t *ln = &lanes[l];
-        int32_t y = 22 + (int32_t)l * 21;
+        int32_t y = 26 + (int32_t)l * 20;
         uint32_t q = (uint32_t)(mq_set ^ mq_seen) >> l & 1u;
         uint16_t ink = l == lane ? C0 : C1, name = ln->mute ? C2 : ink;
         char nm[16], d[8], *p;
@@ -1123,8 +1198,8 @@ static void paint_dice(void)
     char vals[4][16], nm[16], b[40];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t l, m = (DICE_WHAT & 2u ? 0u : 1u) | (DICE_WHAT & 4u ? 0u : 2u);
-    header("HOME > DICE");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 26, TX("A BLACK KEY ROLLS ITS LANE BY WHAT PLAYS ON IT: A PAD A FEW LONG NOTES, A BELL OR A PLUCK SPARSE "
                     "ONES, A HOLD LANE A FEW GLIDES, IN THE KEY. THE SOUND STAYS. PRESETS RIGHT: AGAIN; LEFT: BACK. EVERY: "
                     "A LANE ROLLS ITSELF."), C1, 38);
@@ -2675,10 +2750,9 @@ static void paint_env(void)
     if (picking) { paint_slots_mine(); return; }
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
-    p = who(cat(t, "ENV > "));
-    cat(cat(p, " > "), pg->name);
+    who(cat(t, "ENV > "));
     header(t);
-    pagedots(14, n, page < n ? page : 0u);
+    pagestrip();
     y = say_wrap(4, 26, pg->about, C1, 38);
     (void)y;
     switch (pg->pic) {
@@ -2915,8 +2989,6 @@ static uint32_t fx_page_base(uint32_t pg)              /* a GLO effects page's f
 static uint32_t fx_page_n(uint32_t pg) { return pg == GP_SHIMMER ? 3u : pg == GP_STUTTER ? 1u : 4u; }
 static void paint_effects(void)
 {
-    static const char *const H[6] = {"GLO > EFFECTS", "GLO > DELAY", "GLO > REVERB", "GLO > SHIMMER", "GLO > CHORUS",
-                                     "GLO > STUTTER"};
     static const char *const A[6] = {
         "EVERY TRACK SENDS TO THREE SHARED EFFECTS (ENV > SENDS). THESE KNOBS: HOW MUCH COMES BACK. WASH: THE DELAY INTO THE REVERB",
         "ECHOES AT THE TEMPO. FEEDBACK: HOW MANY. TONE: DARKER OR THINNER EACH TIME. WIDTH: LEFT AND RIGHT TAKE TURNS",
@@ -2929,8 +3001,8 @@ static void paint_effects(void)
     uint32_t g = fx_g(page), k, base = fx_page_base(page), nk = fx_page_n(page);
     char vals[4][12];
     const char *names[4], *values[4];
-    header(H[g]);
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
     say_wrap(4, 26, A[g], C1, 38);
     switch (g) {
     case 0: pic_returns(); break;
@@ -2973,14 +3045,14 @@ static void paint_skin(void)
     const char *values[4] = {SKINS[skin % NSKIN].name, "", "", PN[pulse % PULSE_N]};
     uint32_t i, g0, g1;
     char b[40];
-    header("GLO > SKIN");
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
     b[0] = 0;
     cat(cat(b, skin_group(skin, &g0, &g1)), " (PRESETS: ALL 32)");
-    say(4, 14, b, C1);
+    say(4, 29, b, C1);
     for (i = g0; i < g1 && i < g0 + 8u; i++) {
         uint32_t s = skin_at(i);
-        int32_t x = 4 + (int32_t)((i - g0) % 4u) * 59, y = 26 + (int32_t)((i - g0) / 4u) * 40;
+        int32_t x = 4 + (int32_t)((i - g0) % 4u) * 59, y = 42 + (int32_t)((i - g0) / 4u) * 40;
         if (s == skin) { box(x - 2, y - 2, 59, 28, C0); box(x - 1, y - 1, 57, 26, C3); }
         skin_swatch(x, y, 55, 24, s);
         say(x, y + 27, SKINS[s].name, s == skin ? C0 : C1);
@@ -3001,8 +3073,8 @@ static void paint_midi(void)
     char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t t, n = ntr(), kit = kit_track();
-    header("GLO > MIDI");
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
 #ifdef RECESS
     say_wrap(4, 30, TX("OUTPUT: THE VOICE, MIDI OUT OR BOTH. THE DRUMS AS GENERAL MIDI DRUMS; BASS AND VOX ON NOTES' CHANNEL."), C1, 38);
 #else
@@ -3043,8 +3115,8 @@ static void paint_link(void)
     char vals[4][12], l[48], *p;
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t s = link_state();
-    header("GLO > LINK");
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
     say_wrap(4, 30, TX("TWO FM-1S AS ONE: THE LEADER'S TEMPO, HEARTBEAT, PLAY AND STOP; THE FOLLOWER KEEPS TIME WITH IT, "
                     "ITS PLAY AND STOP ASK THE LEADER. BLUETOOTH ON IN BOTH (HOME HELD, OPTIONS, BLUETOOTH); ON ONE, "
                     "THE OTHER PICKED BELOW IT."), C1, 38);
@@ -3091,15 +3163,15 @@ static void paint_glo(void)
         static const char *const N[4] = {"TEMPO", "CLOCK", "TRACKS", "SWING"};
         char vals[4][10];
         const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-        header("GLO > SETTINGS");
-        pagedots(14, GP_N, page);
+        header("GLO");
+        pagestrip();
         num(vals[0], set.tempo, 0);
         vals[1][0] = 0; cat(vals[1], set.clock ? "USB" : "INTERNAL");
         num(vals[2], ntr(), 0);
         cat(num(vals[3], set.swing, 0), "%");
         say_wrap(4, 30, TX("TEMPO AND SWING: THE INTERNAL CLOCK; THE WHITE KEYS TAPPED IN TIME SET THE TEMPO. CLOCK USB: FOLLOW "
                         "MIDI CLOCK, START AND STOP FROM THE COMPUTER. TRACKS: HOW MANY PLAY AND SHOW (1-8)."), C1, 38);
-        say_wrap(4, 100, TX("GLO AGAIN: MIDI, LINK, THE KEY, THE EFFECTS, THE SKIN, THEN EVERY CONTROL ON ONE PAGE."), C1, 38);
+        say_wrap(4, 100, TX("GLO AGAIN: THE NEXT PAGE. GLO HELD: EVERY PAGE, A WHITE KEY EACH."), C1, 38);
         if (glo_pick) {                                 /* PRESETS: a new set to start from */
             box(2, 126, 236, 26, C0);
 #ifdef RECESS
@@ -3143,8 +3215,8 @@ static void paint_glo(void)
         static const char *const WALK[5] = {"STILL", "EVERY BAR", "2 BARS", "4 BARS", "8 BARS"};
         char vals[4][20], b[40];
         const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-        header("GLO > THE KEY");
-        pagedots(14, GP_N, page);
+        header("GLO");
+        pagestrip();
         vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
         cat(vals[0], ROOT_NAME[set.key_root % 12u]);
         cat(vals[1], SCALE_NAME[set.mood % NSCALE]);
@@ -3164,19 +3236,21 @@ static void paint_glo(void)
         static const char *const R[] = {
             "HOME", "ALL TRACKS", "SEQ", "STEPS, ON THE WHITE KEYS", "EDIT", "THE CHAIN; AGAIN: A MODULE",
             "FX", "THE FX CHAIN", "LFO", "MODULATION", "ENV", "THE VOICE", "GLO", "SETTINGS, AND THIS PAGE",
-            "AGAIN", "A BUTTON AGAIN: NEXT PAGE", "SELECT", "THE PAGE", "ALGO", "THE TRACK",
+            "AGAIN", "A BUTTON AGAIN: NEXT PAGE", "HELD", "ITS PAGES: A WHITE KEY GOES",
+            "SELECT", "THE PAGE", "ALGO", "THE TRACK",
             "PRESETS", "WHAT GOES HERE (EMPTY TOO)", "KNOBS", "THE ROW AT THE BOTTOM",
             "BLACK KEYS", "TRACKS, SLOTS, MODULATORS", "WHITE KEYS", "SEQ: TAP A STEP. ELSE: PLAY",
             "OCT", "STEP PAGES, OR OCTAVE", "REC", "STEP RECORD IN SEQ",
             "SAVE HELD", "SAVE THE SET", "SEL HELD", "MORE: THE SCREEN SAYS WHAT", "LFO+KNOB", "ROUTE THE MODULATOR SHOWN",
         };
         uint32_t i;
-        header("GLO > CONTROLS");
+        header("GLO");
+        pagestrip();
         for (i = 0; i + 1u < sizeof R / sizeof R[0]; i += 2u) {
-            int32_t y = 14 + (int32_t)(i / 2u) * 11, bw = width(R[i]) + 4;
-            box(4, y, bw, 10, C0);
-            say(6, y + 2, R[i], C3);
-            say(76, y + 2, R[i + 1u], C0);
+            int32_t y = 27 + (int32_t)(i / 2u) * 10, bw = width(R[i]) + 4;
+            box(4, y, bw, 9, C0);
+            say(6, y + 1, R[i], C3);
+            say(76, y + 1, R[i + 1u], C0);
         }
         footer(F, 2);
     }
@@ -3254,6 +3328,29 @@ static void paint_sel(void)
 #include "oss_help.inc"                                 /* (HELP: SEL + GLO) */
 #include "oss_pick.inc"                                 /* (PICK: PRESETS where it chooses a module, a type, a sound, a style) */
 
+static void paint_plist(void)                          /* a section's button held: its pages, a white key each */
+{
+    static const char *const F[] = {"WHITE KEY", "GO THERE", "LET GO", "STAY HERE"};
+    static const char *const SN[] = {"HOME", "SEQ", "EDIT", "FX", "LFO", "ENV", "GLO", "EDIT"};
+    uint32_t n = npages(), i, half = (n + 1u) / 2u, cur = page < n ? page : 0u;
+    int32_t h = 22 + (int32_t)half * 17;
+    char t[32];
+    box(6, 30, 228, h, C3);
+    frame(6, 30, 228, h, C0);
+    box(6, 30, 228, 12, C0);
+    t[0] = 0;
+    cat(cat(t, SN[sec % 8u]), " HELD: ITS PAGES");
+    say(10, 33, t, C3);
+    for (i = 0; i < n; i++) {
+        int32_t col = i >= half, x = 12 + col * 112, y = 48 + (int32_t)(col ? i - half : i) * 17;
+        char b[24], nb[16];
+        cat(cat(num(b, i + 1u, 0), " "), page_name(i, nb));
+        if (i == cur) { box(x - 3, y - 3, 106, 13, C0); say(x, y, b, C3); }
+        else say(x, y, b, C0);
+    }
+    footer(F, 4);
+}
+
 static void paint(void)
 {
     nzone = 0;
@@ -3280,6 +3377,7 @@ static void paint(void)
         say(4, 2, b, C3);
     }
     if (sel_held) paint_sel();
+    if (pl_on) paint_plist();
 }
 
 /* ---- the lights: the button you're in; the keys' steps, tracks, slots ---- */
@@ -3515,6 +3613,9 @@ void ui_draw(uint32_t full)
 #endif
     }
     if (clr_held && !sel_held) clr_held = 0;
+    if (pl_btn && !pl_on && now - pl_ms >= 400u && npages() > 1u && !(sec == S_EDIT || sec == S_FX ? keystage() : 0)) {
+        pl_on = 1u; dirty = 1u;                         /* (held: its pages) */
+    }
 #ifdef RECESS
     rcs_poll();
 #endif
@@ -3777,6 +3878,18 @@ static void edit_button(void)                           /* EDIT: CHAIN; again: t
     glo_pick = 0;
     held_steps = 0;
     dirty = 1u;
+}
+
+static int in_sec(uint32_t s) { return s == S_EDIT ? sec == S_EDIT || (sec == S_FX && via_chain) : sec == s; }
+static void sec_down(uint32_t id, uint32_t s)           /* HOME, SEQ, EDIT, ENV, GLO pressed: going in, at once; in already, its */
+{                                                       /* next page at let go; held, its pages listed (a white key: there) */
+    pl_btn = 0; pl_on = 0;
+    if (picking || sel_held || lfo_held || !in_sec(s)) {
+        if (s == S_EDIT) edit_button(); else go(s);
+        if (picking || sel_held || lfo_held || !in_sec(s)) return;
+        pl_tap = 0;
+    } else pl_tap = 1u;
+    pl_btn = id; pl_ms = H->ms();
 }
 
 static void choose_track(uint32_t t)
@@ -4865,6 +4978,11 @@ static void button(uint32_t id, int down)
             }
         }
         else if (id == HB_BTN_LFO && lfo_held) { lfo_held = 0; if (!lfo_used) go(S_LFO); }
+        else if (pl_btn && id == pl_btn) {              /* a section's button let go: a tap, its next page; its list, shut */
+            pl_btn = 0;
+            if (pl_on) pl_on = 0;
+            else if (pl_tap) { if (id == HB_BTN_EDIT) edit_button(); else go(id == HB_BTN_HOME ? S_HOME : id == HB_BTN_SEQ ? S_SEQ : id == HB_BTN_ENV ? S_ENV : S_GLO); }
+        }
         else if (id == HB_BTN_SAVE && save_held) { save_held = 0; if (!save_done) toast("HOLD SAVE TO SAVE THE SET"); }
         else if (id == HB_BTN_OCT_DOWN && clr_held) { clr_held = 0; if (!clr_stage) toast("HOLD LONGER: 1 S THE STEPS, 2 S THE TRACK"); }
         else if (id == HB_BTN_ARP && arp_fill) { arp_fill = 0; fill_on = 0; }
@@ -4925,12 +5043,12 @@ static void button(uint32_t id, int down)
             else if (rec_on && on_kit()) toast("REC: KEYS 1-8 RECORD WHERE THEY PLAY");
         }
         break;
-    case HB_BTN_HOME: go(S_HOME); break;
-    case HB_BTN_SEQ: go(S_SEQ); break;
-    case HB_BTN_EDIT: edit_button(); break;
+    case HB_BTN_HOME: sec_down(id, S_HOME); break;
+    case HB_BTN_SEQ: sec_down(id, S_SEQ); break;
+    case HB_BTN_EDIT: sec_down(id, S_EDIT); break;
     case HB_BTN_FX: via_chain = 0; go(S_FX); break;
-    case HB_BTN_ENV: if (sel_held && sec == S_ENV && env_is_morph()) { take_other(); sel_used = 1u; } else go(S_ENV); break;
-    case HB_BTN_GLO: go(S_GLO); break;
+    case HB_BTN_ENV: if (sel_held && sec == S_ENV && env_is_morph()) { take_other(); sel_used = 1u; } else sec_down(id, S_ENV); break;
+    case HB_BTN_GLO: sec_down(id, S_GLO); break;
     case HB_BTN_LFO: lfo_held = 1u; lfo_used = 0; break;   /* let go untouched: a tap */
     case HB_BTN_SEL: sel_held = 1u; sel_used = 0; clip_has = 0; dice_kept = 0; break;   /* (let go untouched in step record: a rest) */
     case HB_BTN_SAVE:
@@ -4988,11 +5106,31 @@ static void button(uint32_t id, int down)
 #include "rcs_ui.inc"                                   /* (recess/: RECESS's own screens and keys) */
 #endif
 
+static int plist_event(uint32_t kind, uint32_t id)
+{
+    int w;
+    if (kind == HB_EV_KEY_UP && id < 27u && (pl_keys >> id & 1u)) { pl_keys &= ~(1u << id); return 1; }
+    if (!pl_on) return 0;
+    if (kind == HB_EV_KEY_DOWN && id < 27u) {
+        w = WHITE_OF[id];
+        pl_keys |= 1u << id;
+        if (w >= 0 && (uint32_t)w < npages()) {         /* (there, and the list shut; let go then: nothing more) */
+            page = (uint32_t)w; pl_on = 0; pl_tap = 0;
+            glo_pick = 0; held_steps = 0;
+            if (sec == S_SEQ && rec_on) rec_on = 0;
+            dirty = 1u;
+        }
+        return 1;
+    }
+    return kind == HB_EV_ENC;                           /* (the knobs: nothing while it's open) */
+}
+
 void ui_event(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
     if (help_event(HB_EV_KIND(ev), id, arg)) return;    /* (HELP open: PRESETS scrolls, the rest closes it) */
     if (pick_event(HB_EV_KIND(ev), id, arg)) return;    /* (PICK open: PRESETS and the keys choose) */
+    if (plist_event(HB_EV_KIND(ev), id)) return;        /* (a section's pages listed: a white key goes there) */
 #ifdef RECESS
     lane_ctx();
     if (rcs_event(ev, arg)) { lane_ctx(); return; }

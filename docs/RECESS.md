@@ -33,6 +33,7 @@ for later.
 | LFO | Modulators |
 | ENV | The drum: model, its knobs, filter, choke, mix, PUMP amount, MACROS ON or OFF |
 | GLO | Settings (PRESETS: START FRESH), effects, drum bus, PUMP, THROW, KEY |
+| HOME, SEQ, EDIT, ENV, GLO held | Its pages as a list, a white key each: straight there (let go untouched: stay). Under the header: the page's name, the next one's, which of how many |
 | SEL + GLO | HELP: the screen you're on, in full (on EDIT and FX the module's whole text and its knobs; over PICK, the highlighted one's). PRESETS scrolls; a button closes it |
 
 ## Patterns and song

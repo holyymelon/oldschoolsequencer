@@ -75,13 +75,11 @@ static void rcs_grid(void)
     char b[40], vals[4][16];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     const track_t *ch = TR(ed());
-    header("HOME > GRID");
-    pagedots(14, HP_N, page);
-    cat(who(b), rpads ? "  PADS" : "");
-    say(4, 13, b, C0);
+    header(rpads ? "HOME > PADS ON" : "HOME");
+    pagestrip();
     for (l = 0; l < NLANE; l++) {
         uint32_t t = NTRACK + l, len = track_len(t), pg = rcs_page(l), n = (len + 15u) / 16u, muted = lanes[l].mute;
-        int32_t y = 23 + (int32_t)l * 10;
+        int32_t y = 26 + (int32_t)l * 10;
         uint16_t ink = l == lane ? C0 : C1, name = muted ? C2 : ink;
         char nm[16];
         if (rcs_queued(l)) name = blink ? C0 : C2;      /* (a mute waiting for the bar) */
@@ -350,8 +348,8 @@ static void rcs_patterns(void)
     uint32_t p, q = pat_queued(), blink = (H->ms() / 250u) & 1u, l, len = track_len(NTRACK), same = 1u;
     char b[40], vals[4][16];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("HOME > PATTERNS");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     cat(num(cat(b, "SET "), rset_pick + 1u, 0), rset_pick == rset_cur ? "" : set_used(rset_pick) ? ": SEL LOADS IT" : ": EMPTY, SEL STARTS IT");
     say(4, 13, b, C0);
     for (p = 0; p < NPAT; p++) {
@@ -381,13 +379,13 @@ static void rcs_song(void)
     uint32_t i, first = rsong_cur > 8u ? rsong_cur - 8u : 0u;
     char b[40], vals[4][16], *p;
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("HOME > SONG");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     p = cat(b, set.song_on ? "SONG ON: " : "SONG OFF: ");
     cat(num(p, rsong_n, 0), rsong_n == 1u ? " ENTRY" : " ENTRIES");
-    say(4, 13, b, C0);
+    say(4, 28, b, C0);
     for (i = first; i <= rsong_n && i < first + 10u && i < RSONG; i++) {
-        int32_t y = 25 + (int32_t)(i - first) * 16;
+        int32_t y = 41 + (int32_t)(i - first) * 15;
         uint16_t ink = i == rsong_cur ? C3 : C0;
         if (i == rsong_cur) box(2, y - 2, 236, 13, C0);
         if (i == rsong_n) { say(8, y + 1, "+ A NEW ENTRY: TURN PATTERN", i == rsong_cur ? C3 : C1); continue; }
@@ -594,8 +592,8 @@ static void rcs_glo_bus(void)
     static const char *const N[4] = {"COMPRESS", "DRIVE", "ATTACK", "MIX"};
     char vals[4][16];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("GLO > BUS");
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
     say_wrap(4, 30, "THE DRUM BUS: EVERY LANE TOGETHER, BEFORE THE DELAY AND REVERB COME BACK. COMPRESS: LOUD HITS PRESSED "
                     "DOWN, THE REST BROUGHT UP. DRIVE: A SOFT CLIP AFTER IT. ATTACK: HOW QUICKLY IT CATCHES A HIT (UP: THE "
                     "CLICK GETS THROUGH). MIX: THE BUS AGAINST THE DRY LANES (BELOW 100: PARALLEL).", C1, 38);
@@ -610,8 +608,8 @@ static void rcs_glo_pump(void)
     static const char *const N[4] = {"SOURCE", "DEPTH", "RELEASE", ""};
     char vals[4][16], nm[16];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("GLO > PUMP");
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
     say_wrap(4, 30, "PUMP: THE SOURCE'S HITS (A LANE, OR A STEADY QUARTER) DUCK EVERY OTHER LANE, DEPTH DEEP, BACK OVER "
                     "RELEASE. HOW MUCH EACH LANE DUCKS: ENV > GROUP > PUMP (THE SNARE AT 0: UNTOUCHED).", C1, 38);
     if (rcs.psrc < NLANE) cat(cat(num(vals[0], rcs.psrc + 1u, 0), " "), drum_of(rcs.psrc, nm)); else cat(vals[0], "QUARTERS");
@@ -644,8 +642,8 @@ static void rcs_glo_later(void)                         /* THROWS, the KEY */
     static const char *const NT[4] = {"THROW TO", "", "", ""}, *const NK[4] = {"ROOT", "SCALE", "", ""};
     char vals[4][24], b[40];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header(page == GP_THROWS ? "GLO > THROWS" : "GLO > KEY");
-    pagedots(14, GP_N, page);
+    header("GLO");
+    pagestrip();
     vals[0][0] = vals[1][0] = vals[2][0] = vals[3][0] = 0;
     if (page == GP_THROWS) {
         say_wrap(4, 30, "THROW TO: FX HELD AND A WHITE KEY HELD, THAT LANE GOES WHOLLY TO THE DELAY (OR THE REVERB, OR BOTH), ITS "
@@ -674,8 +672,8 @@ static void rcs_macros(void)
     static const char *const N[4] = {"DECAY", "TONE", "SPACE", "CRUSH"};
     char vals[4][16];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("HOME > MACROS");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 30, "EVERY LANE AT ONCE (ITS MACROS ON, ENV > GROUP): DECAY SHORTER OR LONGER; TONE DARKER OR BRIGHTER; "
                     "SPACE: MORE TO THE DELAY AND REVERB; CRUSH: FEWER BITS. THE LANES' OWN KNOBS STAY AS SET. REC ON, "
                     "PLAYING: THE MOVES ARE WRITTEN AS LOCKS ON THE STEPS THEY PASS.", C1, 38);
@@ -732,8 +730,8 @@ static void rcs_dice_page(void)
     char vals[4][24], nm[16];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t l, s, k;
-    header("HOME > DICE");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 30, "A BLACK KEY ROLLS ITS LANE (SEL: LANES 9-16) BY WHAT PLAYS ON IT: A KICK ON THE BEATS, HATS ON THE 8THS, "
                     "BASS AND VOX IN GLO > KEY. THE SOUND STAYS. PRESETS RIGHT: THE LANE AGAIN; LEFT: BACK.", C1, 38);
     l = lane % NLANE;
@@ -763,8 +761,8 @@ static void rcs_gen_page(void)
     static const char *const N[4] = {"STYLE", "DENSITY", "WILD", ""};
     char vals[4][24];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    header("HOME > GENERATE");
-    pagedots(14, HP_N, page);
+    header("HOME");
+    pagestrip();
     say_wrap(4, 30, "SEL WRITES THE PLAYING PATTERN ANEW, ALL 16 LANES, IN A STYLE; THE SOUNDS, MODULES AND OTHER PATTERNS "
                     "STAY. DENSITY: HOW MANY OF THE HITS THE STYLE MAY HAVE. WILD: FURTHER FROM ITS HABITS (IDM: RETRIGS, "
                     "CONDITIONS, LOCKS, LANES OF OTHER LENGTHS). SEL AGAIN: ANOTHER.", C1, 38);

@@ -96,7 +96,7 @@ static void shot(const char *name)
 static uint32_t marked(void)                            /* the row with the lane mark (x 0-2): its lane, or 99 */
 {
     uint32_t l;
-    for (l = 0; l < 16u; l++) if (screen[(23 + l * 10 + 4) * 240 + 1] != screen[(23 + l * 10 + 4) * 240 + 4]) return l;
+    for (l = 0; l < 16u; l++) if (screen[(26 + l * 10 + 4) * 240 + 1] != screen[(26 + l * 10 + 4) * 240 + 4]) return l;
     return 99u;
 }
 
@@ -182,7 +182,7 @@ int main(int argc, char **argv)
     CHECK(ok, "the keys wrote: a kick on the beats, a snare on 2 and 4, eighth hats");
     M.draw(1);
     shot("beat");
-    CHECK(screen[(23 + 1 + 2) * 240 + 84] != screen[(23 + 1 + 2) * 240 + 92], "the grid shows lane 1's step 1 (a hit), not step 2's (none)");
+    CHECK(screen[(26 + 1 + 2) * 240 + 84] != screen[(26 + 1 + 2) * 240 + 92], "the grid shows lane 1's step 1 (a hit), not step 2's (none)");
     enc(HB_ENC_ALGORITHM, -4);
 
     /* 4. playing: each lane on its voice */
@@ -844,7 +844,10 @@ int main(int argc, char **argv)
         esum = 0.0; voice_lane_hit(1, 48, 120); run_ms(150.0); kup(WK[1]); bup(HB_BTN_FX); esum = 0.0; run_ms(900.0); thrown = esum;
         CHECK(thrown > dry * 2.0, "a snare thrown: its echoes ring on (%.1f x)", thrown / (dry + 1.0));
     }
-    btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 9u)) btn(HB_BTN_GLO);
+    bdown(HB_BTN_GLO); run_ms(500.0);                  /* GLO held: its fourteen pages; white key 10: THROWS */
+    M.draw(1); shot("glo-held");
+    kdown(WK[9], 100); run_ms(10.0); kup(WK[9]); bup(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 9u), "GLO held, white key 10: THROWS (%x)", ui_where());
     enc(HB_ENC_KNOB1, 2);
     CHECK(rcs.throw_to == 2u, "GLO > THROWS: BOTH");
     M.draw(1); shot("throws");

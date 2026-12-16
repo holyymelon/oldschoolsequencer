@@ -1300,6 +1300,28 @@ static void fx_test(void)                               /* the shared effects: t
     CHECK(ui_where() == (6u << 8 | 11u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
+    {                                                   /* a section's button held: its pages; a white key goes there */
+        uint32_t tempo = set.tempo;
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0);
+        shot("glo-held");
+        CHECK(ui_where() == (6u << 8 | 0u), "GLO held: still SETTINGS, its pages listed");
+        key(9, 1); run_ms(10, 0); key(9, 0); run_ms(10, 0);
+        M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
+        CHECK(ui_where() == (6u << 8 | 5u), "white key 6: DELAY; let go: still there (%04X)", ui_where());
+        CHECK(set.tempo == tempo, "the white key on the list: no tempo tapped");
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
+        CHECK(ui_where() == (6u << 8 | 5u), "held, let go untouched: it stays (%04X)", ui_where());
+        btn(HB_BTN_GLO);
+        CHECK(ui_where() == (6u << 8 | 6u), "a tap: on to REVERB, as before (%04X)", ui_where());
+        home();
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_ENV, 0); run_ms(500, 0);
+        CHECK(ui_where() == (5u << 8 | 0u), "ENV held from HOME: in at once, its pages listed (%04X)", ui_where());
+        shot("env-held");
+        key(4, 1); run_ms(10, 0); key(4, 0); run_ms(10, 0);
+        M.ui(HB_EV_BTN_UP | HB_BTN_ENV, 0); run_ms(20, 0);
+        CHECK(ui_where() == (5u << 8 | 2u), "white key 3: ENV's third page (%04X)", ui_where());
+        shot("env-strip");
+    }
     home();
     tracks[0].snd[S_DELAY] = 0; tracks[1].snd[S_REVERB] = 0; tracks[2].snd[S_CHORUS] = 0;
     memcpy(fxs, keep, sizeof keep);
@@ -1355,6 +1377,13 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     CHECK((int8_t)tracks[6].xtra[1][XR_VELO] == 20 && tracks[6].xtra[1][XR_LENGTH] == 5 && tracks[6].xtra[1][XR_MISS] == 25,
           "FEEL: VELOCITY +20, LENGTH 200%%, CHANCE 75%%");
     shot("edit-feel");
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_EDIT, 0); run_ms(500, 0);   /* EDIT held: the module's pages; white key 1: its first */
+    shot("edit-held");
+    key(0, 1); run_ms(10, 0); key(0, 0); M.ui(HB_EV_BTN_UP | HB_BTN_EDIT, 0); run_ms(20, 0);
+    CHECK(ui_where() == (2u << 8 | 0u), "EDIT held, white key 1: EUCLID's first page (%04X)", ui_where());
+    M.ui(HB_EV_BTN_DOWN | HB_BTN_EDIT, 0); run_ms(500, 0); key(4, 1); run_ms(10, 0); key(4, 0);
+    M.ui(HB_EV_BTN_UP | HB_BTN_EDIT, 0); run_ms(20, 0);
+    CHECK(ui_where() == (2u << 8 | 2u), "white key 3: FEEL again (%04X)", ui_where());
     for (k = 0; k < 9 && ui_where() != (7u << 8); k++) btn(HB_BTN_EDIT);
     CHECK(k == 3, "EDIT on, past its last page (LINK, HOW): the CHAIN again (%u)", k);
     home();
@@ -4325,7 +4354,7 @@ static void skin_test(void)
           && skin_shade(9, 3, 20, 240, 0) != skin_shade(9, 3, 220, 240, 0),
           "the screen in SUNSET: its header, its ground fading to the bottom");
     for (k = 0; k < 4u; k++) {                          /* its kind, SYNTHWAVE: each swatch in its own colours */
-        int32_t x = 4 + (int32_t)k * 59, y = 26;
+        int32_t x = 4 + (int32_t)k * 59, y = 42;
         s = (uint32_t[]){8, 9, 10, 11}[k];
         if (screen[(y + 1) * 240 + x + 50] != skin_shade(s, 0, 1, 24, 0) || screen[(y + 20) * 240 + x + 52] != skin_shade(s, 3, 20, 24, 0)) break;
     }
@@ -7586,7 +7615,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_GLO); shot("glo-midi");
     btn(HB_BTN_GLO); shot("glo-link");
     btn(HB_BTN_GLO); shot("glo-key");
-    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
     btn(HB_BTN_GLO); shot("glo-skin");
     btn(HB_BTN_GLO); shot("glo-controls");
     down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
