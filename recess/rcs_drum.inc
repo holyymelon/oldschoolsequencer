@@ -433,7 +433,7 @@ static inline __attribute__((always_inline)) void snare_loop(voice_t *v, uint32_
         if (ext && xs & XS_CHIP) body = (p0 < 0.5f ? 0.55f : -0.55f) * ae;   /* (CHIP: a square) */
         else body = sine_i(p0) * ae + sine_i(p1) * rw * md;
         if (rg > 0.05f) { p2 += f * s2r; WRAP(p2); body += sine_i(p2) * r3 * md; }
-        if (ext && xs & XS_RIM) {                       /* (RIMSHOT: the rim's two tones) */
+        if (ext && xs & XS_RIM && re > 0.0003f) {       /* (RIMSHOT: the rim's two tones, till they've gone) */
             p6 += f * rr1; WRAP(p6); p7 += f * rr2; WRAP(p7);
             body += (sine_i(p6) + sine_i(p7) * 0.6f) * re * rrg;
             re -= re * rrd;
@@ -512,8 +512,9 @@ static __attribute__((noinline)) int m_snare(voice_t *v, uint32_t n, const uint8
         a0 = 0.35f; P.rw *= 0.35f; P.r3 *= 0.35f; P.sg *= 0.25f; lo = 60.0f; hi = 92.0f;
     } else if (mdl == 7u) {                             /* RIMSHOT: the rim's ringing crack on the skin; CHARACTER: toward */
         P.xs = XS_RIM; P.rr1 = 7.3f - ch * 3.3f; P.rr2 = 11.7f - ch * 5.0f;   /* a cross-stick: the rim alone, woodier, */
-        P.rrd = OSS_DECAY[dk_at(30.0f - ch * 18.0f)]; P.rrg = 0.45f;   /* shorter */
-        a0 = 1.0f - 0.7f * ch; P.rw *= 1.0f - 0.7f * ch; P.r3 *= 1.0f - 0.7f * ch; P.wg *= 1.0f - 0.9f * ch; P.sg *= 1.3f;
+        P.rrd = OSS_DECAY[dk_at(30.0f - ch * 18.0f + P.rg * 20.0f)]; P.rrg = 0.45f;   /* shorter; RING: the rim's ring */
+        a0 = 1.0f - 0.7f * ch; P.rw *= 1.0f - 0.7f * ch; P.wg *= 1.0f - 0.9f * ch; P.sg *= 1.3f;   /* longer (its two tones */
+        P.rg = 0.0f;                                    /*  in the third overtone's place: as heavy as the others) */
     }
     if (v->clock == 0.0f) {                             /* (a hit's start: the skin; the rim's ring; REVERSE's swell) */
         v->aenv = a0; v->ms[7] = 1.0f; v->penv = 0.0067379f; v->fenv = 0.0f;   /* (penv: e to the -5) */
