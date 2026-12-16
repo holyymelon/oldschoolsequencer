@@ -1328,14 +1328,64 @@ static void view_grid(uint32_t ws)
     }
 }
 
+/* the bars, rebuilt (16 steps on screen): a column a step. On top its note as it plays (inverted: a module changed it
+ * or added it; struck through: written but not played); the pitch as a bar; under it how the step plays: velocity
+ * as a bar (dotted: CHANCE below 100%), length as a line, a dot for a lock (CUTOFF, DECAY) */
+static void view_cols(uint32_t ws)
+{
+    const track_t *tr = TR(ed());
+    uint32_t r, s, len = track_len(ed()), lo = 127u, hi = 0u;
+    const int32_t X = 8, CW = 14, PT = 48, PH = 58, w = CW - 1;
+    for (s = 0; s < len; s++) {                         /* (the pitches it plays, as the bars) */
+        const disp_t *d = &disp[ed()][s];
+        uint32_t p = d->kind == K_NONE ? tr->note[s] : d->kind == K_DROPPED ? d->written : d->played;
+        if (p <= 127u) { if (p < lo) lo = p; if (p > hi) hi = p; }
+    }
+    if (lo > hi) { lo = 48u; hi = 60u; }
+    if (lo > 2u) lo -= 2u; else lo = 0;
+    if (hi - lo < 12u) hi = lo + 12u;
+    for (r = 0; r < 16u; r++) {
+        uint32_t st = ws + r, p;
+        const disp_t *d = &disp[ed()][st % MAXSTEP];
+        int32_t x = X + (int32_t)r * CW, hp, k = d->kind, wrote = tr->note[st % MAXSTEP] <= 127u;
+        int changed = k == K_CHANGED || k == K_ADDED, silent = k == K_DROPPED || (k == K_NONE && wrote);
+        char n1[6], a[4], o[4], *q;
+        if (st % 4u == 0u) box(x - 1, 25, 1, PT + PH - 25, C2);   /* (the beats) */
+        if (st >= len) { box(x + w / 2, PT + PH - 1, 1, 1, C2); continue; }
+        p = k == K_NONE ? tr->note[st] : k == K_DROPPED ? d->written : d->played;
+        if (p > 127u) { say(x + w / 2 - 2, 31, "-", C2); }   /* (a rest) */
+        else {
+            note_name(p, n1);                           /* "C#3": "C#" over "3" */
+            q = n1; a[0] = *q++; a[1] = 0;
+            if (*q == '#') { a[1] = '#'; a[2] = 0; q++; }
+            cat(o, q);
+            if (changed) box(x, 25, w, 19, C0);
+            say(x + (w - width(a) + 1) / 2, 27, a, changed ? C3 : silent ? C1 : C0);
+            say(x + (w - width(o) + 1) / 2, 36, o, changed ? C3 : silent ? C1 : C0);
+            if (silent) box(x, 34, w, 1, C1);           /* (struck through: it doesn't play) */
+            hp = 2 + (int32_t)((p - lo) * (uint32_t)(PH - 3) / (hi - lo + 1u));
+            if (silent) frame(x + 2, PT + PH - hp, w - 4, hp, C1);
+            else if (k == K_ADDED) box(x + 4, PT + PH - hp, w - 8, hp, C0);
+            else box(x + 2, PT + PH - hp, w - 4, hp, C0);
+        }
+        if (running && pos[ed()] == st) box(x, PT + PH + 2, w, 2, C0);   /* (playing) */
+        if (wrote && k != K_ADDED) {                     /* how it plays: velocity, length, CHANCE, a lock */
+            int32_t vh = 1 + (int32_t)tr->vel[st] * 29 / 127, yy, gw = (int32_t)tr->gate[st] * w / 16;
+            for (yy = 0; yy < vh; yy++) if (!tr->miss[st] || !(yy & 1)) box(x + 2, 146 - yy, w - 4, 1, C1);
+            box(x, 149, gw < 1 ? 1 : gw > w ? w : gw, 2, C0);
+            if (tr->lockc[st] || tr->lockd[st]) box(x + w - 4, 112, 4, 4, C0);
+        }
+    }
+}
+
 static void step_info(uint32_t st, char *b)             /* "STEP 5: C3 > G3 BY SHIFT" */
 {
     const disp_t *d = &disp[ed()][st % MAXSTEP];
-    char n1[5], *p = num(cat(b, "STEP "), st + 1u, 0);
+    char n1[5], n2[5], *p = num(cat(b, "STEP "), st + 1u, 0);
     p = cat(p, ": ");
     switch (d->kind) {
     case K_WRITTEN: cat(p, note_name(d->played, n1)); break;
-    case K_CHANGED: p = cat(cat(cat(p, note_name(d->written, n1)), " > "), note_name(d->played, n1)); cat(cat(p, " BY "), by_name(d->by)); break;
+    case K_CHANGED: p = cat(cat(cat(p, note_name(d->written, n1)), " > "), note_name(d->played, n2)); cat(cat(p, " BY "), by_name(d->by)); break;
     case K_DROPPED: p = cat(cat(p, note_name(d->written, n1)), " DROPPED"); if (d->by) cat(cat(p, " BY "), by_name(d->by)); break;
     case K_ADDED: p = cat(cat(p, note_name(d->played, n1)), " ADDED"); if (d->by) cat(cat(p, " BY "), by_name(d->by)); break;
     default: cat(p, TR(ed())->note[st % MAXSTEP] <= 127u ? note_name(TR(ed())->note[st % MAXSTEP], n1) : "A REST"); break;
@@ -1381,10 +1431,8 @@ static void view_roll(uint32_t ws, uint32_t span)
         if (st == cursor) frame(x, top - 1, cw, rows * rh + 2, C0);   /* the selected step */
         switch (d->kind) {
         case K_WRITTEN: if (yp >= 0) box(x + 1, yp + 1, w, rh - 2, C0); break;
-        case K_CHANGED:
-            if (yw >= 0 && w > 2) frame(x + 1, yw + 1, w, rh - 2, C1);
-            if (yw >= 0 && yp >= 0) { int32_t a2 = yw < yp ? yw : yp, b2 = yw < yp ? yp : yw; box(x + 1 + w / 2, a2 + rh / 2, 1, b2 - a2, C1); }
-            if (yp >= 0) box(x + 1, yp + 1, w, rh - 2, C0);
+        case K_CHANGED:                                 /* (as it plays, marked: a line through it, as in the bars' names) */
+            if (yp >= 0) { box(x + 1, yp + 1, w, rh - 2, C0); if (w > 4) box(x + 2, yp + rh / 2, w - 2, 1, C3); }
             break;
         case K_DROPPED: if (yw >= 0) { if (w > 2) frame(x + 1, yw + 1, w, rh - 2, C1); else box(x + 1, yw + 4, w, 1, C1); } break;
         case K_ADDED: if (yp >= 0) box(x + 1 + w / 4, yp + 2, w - w / 2 > 0 ? w - w / 2 : 1, rh - 4, C0); break;
@@ -1569,17 +1617,24 @@ static void paint_seq(void)
     case VIEW_ROLL: view_roll(ws, span); break;
     default: {
         uint32_t s;
-        bars(ed(), 22, 26, 214, 146, ws, span, 0);
+        int32_t bx = 22, bw = 214, ny = 178;
+        if (span == 16u) {                              /* (16 on screen: a column a step, its note named) */
+            char si[48];
+            view_cols(ws);
+            bx = 8; bw = 224; ny = 164;
+            step_info(st, si);
+            say(4, 180, si, C0);
+        } else bars(ed(), 22, 26, 214, 146, ws, span, 0);   /* (zoomed out: the bars, too narrow for names) */
         for (s = 0; s < span && ws + s < len; s++) {    /* the numbers of the beats, and the cursor's */
             char b[4];
             uint32_t q = ws + s;
-            int32_t x = 22 + (int32_t)(s * 214u / span), cx;
+            int32_t x = bx + (int32_t)(s * (uint32_t)bw / span), cx;
             if (q % (span / 4u) != 0u && q != cursor) continue;
             num(b, q + 1u, 0);
-            cx = x + (int32_t)(107u / span) - width(b) / 2;
+            cx = x + (int32_t)((uint32_t)bw / 2u / span) - width(b) / 2;
             if (cx < 4) cx = 4;
-            if (q == cursor) { box(cx - 2, 176, width(b) + 4, 11, C1); say(cx, 178, b, C3); }
-            else say(cx, 178, b, running && pos[ed()] == q ? C0 : C1);
+            if (q == cursor) { box(cx - 2, ny - 2, width(b) + 4, 11, C1); say(cx, ny, b, C3); }
+            else say(cx, ny, b, running && pos[ed()] == q ? C0 : C1);
         }
         break;
     }

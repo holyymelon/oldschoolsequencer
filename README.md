@@ -251,7 +251,10 @@ its keys anyway and says so once, but elsewhere (the black keys' slots, modulato
 The screens show what happened to every note: solid = played as written; the written note dim and the played one
 solid = a module changed it; an outline = dropped; small = added. The step playing is spelled out: "7: C3 > G3 BY
 SHIFT". The notes come in four views (PRESETS on SEQ): LIST, GRID, BARS, ROLL; BARS and ROLL zoom out to 32, 64 or
-128 steps (SEQ's second page). The clock is internal (tempo, swing; **tap it** on GLO's first page: four taps on
+128 steps (SEQ's second page). BARS, 16 steps on screen, is a column a step: on top the note as it plays (inverted: a
+module changed or added it; struck through: written but not played), its pitch as a bar, then how it plays: velocity
+as a lighter bar (striped: CHANCE under 100%), length as a line, a square for a lock; under them the chosen step
+spelled out. ROLL draws a changed note where it plays, a line through it. The clock is internal (tempo, swing; **tap it** on GLO's first page: four taps on
 any white key, unless KEYS is TRANSPOSE) or MIDI clock (USB, Bluetooth or the jack).
 Following it, a flywheel: fm1-dock stamps each pulse as it comes in (to 0.5 ms, even while a render runs), and the
 steps run on a line through the last 4 beats' stamps, 12 ms behind the pulses (and NUDGE): even the first one, so two

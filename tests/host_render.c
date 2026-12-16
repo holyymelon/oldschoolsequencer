@@ -7321,6 +7321,17 @@ static void guide_shots(void)                           /* (the guide's pictures
     M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0); shot("guide-glo-held"); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); run_ms(100, 0); shot("guide-glo-delay");
     home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); run_ms(100, 0); shot("guide-perform");
+    {                                                   /* (SEQ: track 1, steps with their own velocity, length, chance, locks) */
+        track_t *tr = &tracks[0];
+        uint32_t i;
+        home();
+        for (i = 0; i < 16u; i++) { tr->vel[i] = (uint8_t)(40u + (i * 37u) % 88u); tr->gate[i] = (uint8_t)(2u + (i * 5u) % 15u); }
+        tr->miss[2] = 50; tr->miss[9] = 25; tr->lockc[5] = 61; tr->lockd[12] = 31;
+        seq_preview();
+        set.view = VIEW_BARS; btn(HB_BTN_SEQ); run_ms(400, 0); shot("guide-seq");
+        set.view = VIEW_ROLL; tap(6); run_ms(100, 0); shot("guide-seq-roll");
+        set.view = VIEW_BARS;
+    }
 }
 
 int main(int argc, char **argv)
@@ -7548,6 +7559,15 @@ int main(int argc, char **argv)
     run_ms(700, 0);
     CHECK(LK(WK[pos[0] % 16u]) == 1, "playing: the playhead's key bright");
     shot("seq");
+    if (set.view == VIEW_BARS && track_len(0) == 16u) {   /* the bars: each step's note on top, inverted where a module changed it */
+        uint32_t c, ok = 1;
+        for (c = 0; c < 16u; c++) {
+            uint8_t k = disp[0][c].kind;
+            int inv = screen[26 * 240 + 8 + (int)c * 14] != screen[26 * 240 + 0];
+            if ((k == K_CHANGED || k == K_ADDED) != inv) ok = 0;
+        }
+        CHECK(ok, "SEQ's bars: a changed or added note's name inverted, the rest not");
+    }
     btn(HB_BTN_PLAY);
     enc(HB_ENC_ALGORITHM, 3);                           /* track 4: 32 steps */
     CHECK(leds[HB_BTN_OCT_UP] == 1 && leds[HB_BTN_OCT_DOWN] == 0, "OCT+ lit: more steps that way");
