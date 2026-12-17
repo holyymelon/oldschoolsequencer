@@ -151,11 +151,11 @@ static inline uint32_t preset_code(uint32_t i) { return i < 63u ? i + 1u : 112u 
 static inline uint32_t preset_idx(uint32_t v) { return v >= 1u && v <= 63u ? v - 1u : v >= 112u && v <= 127u ? v - 49u : 0xFFu; }   /* its
                                                          * factory sound (0xFF: none) */
 #else
-#define NPRESET_MAX 143u                                /* (OLDSCHOOL: and 128..191 the factory's 80th on) */
+#define NPRESET_MAX 207u                                /* (OLDSCHOOL: and 128..255 the factory's 80th on) */
 static inline uint32_t preset_code(uint32_t i) { return i < 63u ? i + 1u : i < 79u ? 112u + (i - 63u) : 128u + (i - 79u); }
 static inline uint32_t preset_idx(uint32_t v)
 {
-    return v >= 1u && v <= 63u ? v - 1u : v >= 112u && v <= 127u ? v - 49u : v >= 128u && v < 192u ? v - 49u : 0xFFu;
+    return v >= 1u && v <= 63u ? v - 1u : v >= 112u && v <= 255u ? v - 49u : 0xFFu;
 }
 #endif
 #define NMINE 48u

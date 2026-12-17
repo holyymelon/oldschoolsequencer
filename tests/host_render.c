@@ -3593,7 +3593,7 @@ static void kit_test(void)                              /* LANES (no drums: RECE
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 4);
     CHECK(ui_track() == 4, "ALGO: track 5");
     btn(HB_BTN_ENV);
-    for (i = 0; i < 80u && kit_track() != 4u; i++) turn(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 300u && kit_track() != 4u; i++) turn(HB_ENC_PRESETS, 1);
     btn(HB_BTN_EDIT);                                   /* (kept) */
     trk_lock[4] = KY_FREE;                              /* (the notes as written, for the checks below) */
     for (l = 0, n = 0; l < NLANE; l++) n += lanes[l].snd[S_ENGINE] == E_DRUMS;
@@ -3770,6 +3770,10 @@ static void kit_test(void)                              /* LANES (no drums: RECE
     btn(HB_BTN_PLAY);
     CHECK(lanes[7].note[0] <= 127u && lanes[7].note[0] != 48u, "REC, playing: lane 8's key, its note recorded at its step (%u)", lanes[7].note[0]);
 
+    {
+        uint32_t kit_names_bad(void);
+        CHECK(kit_names_bad() == 0 && kit_count() == 7u, "the 7 sets: each lane a factory sound by its name (%u not)", kit_names_bad());
+    }
     /* every lane of each set sounds */
     for (k = 0; k < kit_count(); k++) {
         kit_load(4, k);
@@ -4708,7 +4712,7 @@ static void ambient_test(void)
     CHECK(!(ui_where() & 0x10000u) && mine_used(s0 + 2u) && q[S_PRESET] == 64u + s0 + 2u && mine_from(s0 + 2u) == sound_preset_of("BOWL") + 1u,
           "PRESETS twice, SAVE: in slot %u, named after BOWL", s0 + 3u);
     sound_preset(q, sound_preset_of("BASS"));
-    for (i = 0; i < 120u && q[S_PRESET] != 64u + s0 + 2u; i++) turn(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 300u && q[S_PRESET] != 64u + s0 + 2u; i++) turn(HB_ENC_PRESETS, 1);
     CHECK(q[S_PRESET] == 64u + s0 + 2u && q[R_DECAY] == 77 && q[S_LEVEL] == 99 && q[S_ENGINE] == E_RESON,
           "PRESETS: past the factory sounds, yours, as saved");
     btn(HB_BTN_EDIT);                                   /* (kept: SAVE in the list would star it) */
@@ -5589,7 +5593,7 @@ static void qol_test(void)
         btn(HB_BTN_HOME);
         CHECK(!ui_pick() && !memcmp(sw, tracks[7].snd, NS), "HOME: the sound back as it was, the tweak too");
         enc(HB_ENC_PRESETS, 1);
-        for (k = 0; k < 120u && kit_track() != 7u; k++) turn(HB_ENC_PRESETS, 1);
+        for (k = 0; k < 300u && kit_track() != 7u; k++) turn(HB_ENC_PRESETS, 1);
         CHECK(kit_track() == 7u, "past the sounds: a set of 8 tried, LANES on track 8");
         btn(HB_BTN_HOME);
         for (l = 0, k = 0; l < NLANE; l++) k |= (uint32_t)memcmp(lw[l], lanes[l].snd, NS);
@@ -7245,6 +7249,13 @@ static void engines_test(void)                          /* the new engines, filt
     sound_preset(q, k);
     CHECK(k >= 79u && q[S_PRESET] >= 128u && preset_idx(q[S_PRESET]) == k && sound_valid(q[S_PRESET]) && q[S_ENGINE] == E_ORGAN,
           "TONEWHEEL: the factory's %uth, its PRESET %u, found again", k + 1u, q[S_PRESET]);
+    {                                                   /* (a PRESET past 127: a set keeps it, and a slot of yours takes it) */
+        uint32_t s0 = 0, pv = q[S_PRESET];
+        CHECK(seq_save() == 0 && seq_load() == 0 && tracks[7].snd[S_PRESET] == pv, "a set with it saved and loaded, PRESET %u kept", pv);
+        while (s0 < NMINE && mine_used(s0)) s0++;
+        CHECK(s0 < NMINE && mine_save(s0, q, 0, 0) == 0 && mine_used(s0) && mine_from(s0) == k + 1u, "and saved as one of yours, from TONEWHEEL");
+        if (s0 < NMINE) mine_clear(s0);
+    }
 #undef ESET
     hush();
     memcpy(tracks, was, sizeof was);
@@ -7362,7 +7373,7 @@ static void dice_morph_test(void)
     other_how[7] = OH_NONE;
     sound_preset(q, sound_preset_of("BASS"));
     btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_PRESETS, 1);
-    for (i = 0; i < 140u && q[S_PRESET] != 64u + s0; i++) turn(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 300u && q[S_PRESET] != 64u + s0; i++) turn(HB_ENC_PRESETS, 1);
     btn(HB_BTN_EDIT);
     CHECK(q[S_PRESET] == 64u + s0 && other_how[7] == OH_ROLLED && !differ(other_snd[7], before, 0), "PRESETS to it: its OTHER comes too");
     mine_clear(s0);
@@ -7482,6 +7493,7 @@ static void guard_test(void)                            /* the guard: nothing he
           20.0 * log10(r / 32767.0), 20.0 * log10(p / 32767.0));
     voice_hush(); fx_clear(); run_ms(1500, 0);
     for (t = 0; t < NTRACK; t++) sound_preset(tracks[t].snd, sound_preset_of("PAD"));
+    for (i = 0; i < NROUTE; i++) route_remove(i);       /* (the set's LFOs off track 1's CUTOFF: the sound as it is, whenever) */
     voice_note(0, 60, 100, 44100, 0, 0, 0);
     m = run_cap(1000); r = rms(cap_l, 11025, m);
     CHECK(r > 32767.0 * 0.01, "after it, a quiet sound as loud as ever: the guard let go (%.1f dB)", 20.0 * log10(r / 32767.0));
@@ -7490,7 +7502,7 @@ static void guard_test(void)                            /* the guard: nothing he
 
 
 /* (OSS_SYNTH=dir: the new engines, filters, RING and FM heard: a phrase each, as WAVs; how loud; what a voice costs here) */
-static float sp_l[44100 * 60], sp_r[44100 * 60];
+static float sp_l[44100 * 240], sp_r[44100 * 240];
 static uint32_t sp_n;
 static void sp_run(double ms)
 {
@@ -7500,7 +7512,7 @@ static void sp_run(double ms)
         uint32_t i;
         memset(buf, 0, sizeof buf);
         M.render(buf, FRAMES);
-        for (i = 0; i < FRAMES && sp_n < 44100u * 60u; i++, sp_n++) { sp_l[sp_n] = (float)buf[2u * i]; sp_r[sp_n] = (float)buf[2u * i + 1u]; }
+        for (i = 0; i < FRAMES && sp_n < 44100u * 240u; i++, sp_n++) { sp_l[sp_n] = (float)buf[2u * i]; sp_r[sp_n] = (float)buf[2u * i + 1u]; }
         sim_ms += FRAMES * 1000.0 / FS;
     }
 }
@@ -7520,13 +7532,14 @@ static void sp_wav(const char *path)
     }
     fclose(f);
 }
-static void sp_phrase(uint32_t sustained)               /* a line, then a chord held */
+static void sp_phrase(uint32_t sustained)               /* a line, then a chord held (OSS_SYNTH_SHORT: half the line, shorter) */
 {
     static const uint8_t LINE[8] = {48, 55, 60, 63, 67, 63, 60, 55};
-    uint32_t k;
-    for (k = 0; k < 8u; k++) { voice_note(0, LINE[k], 70u + (k % 3u) * 25u, 44100 / 6, N_POLY, 0, 0); sp_run(250); }
-    for (k = 0; k < 4u; k++) voice_note(0, (uint32_t)(k == 0 ? 48 : k == 1 ? 55 : k == 2 ? 63 : 70), 100, sustained ? 44100 * 2 : 44100 / 4, N_POLY, 0, 0);
-    sp_run(sustained ? 3200 : 1600);
+    uint32_t k, sh = getenv("OSS_SYNTH_SHORT") != 0, nl = sh ? 4u : 8u;
+    for (k = 0; k < nl; k++) { voice_note(0, LINE[k], 70u + (k % 3u) * 25u, 44100 / 6, N_POLY, 0, 0); sp_run(250); }
+    for (k = 0; k < 4u; k++) voice_note(0, (uint32_t)(k == 0 ? 48 : k == 1 ? 55 : k == 2 ? 63 : 70), 100,
+                                        sustained ? (sh ? 44100 : 44100 * 2) : 44100 / 4, N_POLY, 0, 0);
+    sp_run(sustained ? (sh ? 1800 : 3200) : (sh ? 1100 : 1600));
 }
 static void synth_probe(void)
 {
@@ -7567,11 +7580,12 @@ static void synth_probe(void)
     fx_defaults(); hush();
     if (getenv("OSS_SYNTH_PRESETS")) {                  /* (the factory's 80th sound on, one after another, as one WAV) */
         sp_n = 0;
-        for (i = 79u; i < sound_npresets() + 8u && i < 200u; i++) {
+        uint32_t from = getenv("OSS_SYNTH_FROM") ? (uint32_t)atoi(getenv("OSS_SYNTH_FROM")) : 79u;
+        for (i = from; i < sound_npresets() + 8u && i < 250u; i++) {
             if (sound_engine_of(i) == E_DRUMS || !sound_preset_name(i)[0]) continue;
             sound_preset(tracks[0].snd, i);
-            if (i > 79u && !strcmp(sound_preset_name(i), sound_preset_name(79u))) break;
-            printf("%u %s\n", i, sound_preset_name(i));
+            if (i > from && !strcmp(sound_preset_name(i), sound_preset_name(from))) break;
+            printf("%u:%02u %s\n", sp_n / 44100u / 60u, sp_n / 44100u % 60u, sound_preset_name(i));
             sp_phrase(tracks[0].snd[A_AS] > 60u || sound_kind(i) == PK_PAD || sound_kind(i) == PK_AMBIENT);
             voice_all_off(); sp_run(400);
         }

@@ -312,7 +312,9 @@ One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each w
 
 - **Make one**: ENV on a track, PRESETS past the last sound: the sets of 8, **AIRPORT** (bowls, chimes, swarm pads,
   a bowed string, a kalimba), **GLASS** (glass, bells, an electric piano, a marimba, an organ), **PLUCKS** (plucks,
-  a bass, a lead, pads, brass) and **CHIP** (the Game Boy's). A set on another track moves LANES there (its lanes and
+  a bass, a lead, pads, brass), **CHIP** (the Game Boy's), **WEST COAST** (pings, bongos, struck metal, droplets: a
+  percussion orchestra), **CZ** (PHASE DISTORTION's plucks, keys, chimes, basses, a pad) and **TAPE** (worn pianos and
+  keys, a tape bass and lead, a tape loop). A set on another track moves LANES there (its lanes and
   all); on LANES, SEL + PRESETS changes the set (the lanes keep their steps), and past the last set the track plays
   its own sound and steps again (the lanes are kept for later). The first time, each lane gets its STEPS and a few
   notes, rolled by its sound (as HOME > DICE does).
@@ -567,19 +569,20 @@ for LANES:
 
 | Kind | Factory sounds |
 | --- | --- |
-| BASS | BASS, ACID, SUB, WOBBLE, FM BASS, REESE, SUB PLUCK, ORGAN BASS, WARM BASS, LOG DRUM, SAW PULSE, LADDER BASS, FM GROWL, CZ BASS, WEST BASS |
-| LEAD | LEAD, BRASS, DUB SIREN, HOOVER, SYNC LEAD, TUBE FLUTE, CZ BRASS, CZ LEAD, FOLD LEAD |
-| KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS, DUB CHORD, DUB STAB, HOUSE PIANO, HOUSE ORGAN, LO-FI KEYS, RAVE STAB, BELL WAVE, CLANG, PLUCKED, HAND DRUM, COMB PLUCK, RING BELL, CZ PLUCK, CZ CHIME, WEST PING, BONGO, STRUCK METAL, TONEWHEEL, JAZZ ORGAN, ROCK ORGAN, GOSPEL |
-| PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD, DUSTY PAD, JUNGLE PAD, PWM STRINGS, CZ STRINGS, CHURCH, SOFT FLUTES |
-| AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE, VINYL, WANDER PAD, GLASS RAIN, COMB DRONE, WEST DRONE |
-| CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT, NES LEAD, NES BASS, GB WAVE, CHIP CHORD |
+| BASS | BASS, ACID, SUB, WOBBLE, FM BASS, REESE, SUB PLUCK, ORGAN BASS, WARM BASS, LOG DRUM, SAW PULSE, LADDER BASS, FM GROWL, CZ BASS, WEST BASS, ROUND BASS, SQUELCH, BOOM BASS, FM SLAP, PULSE BASS, TAPE BASS, COMB BASS, RING BASS, CZ RESO BASS, FOLD BASS, BOUNCE BASS |
+| LEAD | LEAD, BRASS, DUB SIREN, HOOVER, SYNC LEAD, TUBE FLUTE, CZ BRASS, CZ LEAD, FOLD LEAD, SQUARE LEAD, FAT LEAD, WHISTLE, GLIDE LEAD, FM LEAD, TAPE LEAD, CZ SYNC, RING LEAD, WEST LEAD, SAW LEAD, BITS LEAD, FIDDLE, ORGAN LEAD, CZ FLUTE |
+| KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS, DUB CHORD, DUB STAB, HOUSE PIANO, HOUSE ORGAN, LO-FI KEYS, RAVE STAB, BELL WAVE, CLANG, PLUCKED, HAND DRUM, COMB PLUCK, RING BELL, CZ PLUCK, CZ CHIME, WEST PING, BONGO, STRUCK METAL, TONEWHEEL, JAZZ ORGAN, ROCK ORGAN, GOSPEL, TINE KEYS, TAPE PIANO, MUSIC BOX, CELESTE, HARP, STEEL DRUM, GLITCH KEYS, FM BLIP, CZ KEYS, WOOD PING, WORN PIANO, SOFT MALLET, COMBO ORGAN |
+| PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD, DUSTY PAD, JUNGLE PAD, PWM STRINGS, CZ STRINGS, CHURCH, SOFT FLUTES, WARM PAD, ENSEMBLE, SQUARE PAD, CHOIR, TAPE STRINGS, VHS PAD, CZ PAD, FM PAD, ORGAN PAD, PHASER PAD, DARK PAD, BRASS PAD, WEST PAD, SLOW SWEEP |
+| AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE, VINYL, WANDER PAD, GLASS RAIN, COMB DRONE, WEST DRONE, DEEP SPACE, BELL FIELD, TEMPLE, RADIO, UNDERWATER, COMB CLOUD, DROPLETS, CZ HAZE, FM DRIFT, NIGHT AIR, GLASS DRONE, TAPE LOOP |
+| CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT, NES LEAD, NES BASS, GB WAVE, CHIP CHORD, CHIP BELL, CHIP PAD, CHIP PLUCK, CHIP SAW |
 
 (The newer ones: the newer GENERATE styles' (DUB CHORD and DUB STAB drowned in echo, REESE, HOUSE PIANO and ORGAN,
 ORGAN BASS, LO-FI KEYS and DUSTY PAD on worn tape, RAVE STAB, HOOVER, JUNGLE PAD, LOG DRUM, VINYL's crackle), the
 newer tables' (SYNC LEAD, PWM STRINGS, SAW PULSE, BELL WAVE, CLANG, NES LEAD and BASS, GB WAVE), and ones that move on
 their own or wait for a route (WANDER PAD, PLUCKED, GLASS RAIN, TUBE FLUTE, HAND DRUM); the new engines' and filters'
-(LADDER BASS to WEST DRONE, the CZ ones, TONEWHEEL to SOFT FLUTES). A sound's PRESET keeps the first 63 as 1-63, yours
-as 64-111, the 64th factory sound on as 112-127, the 80th on as 128-191.)
+(LADDER BASS to WEST DRONE, the CZ ones, TONEWHEEL to SOFT FLUTES); and 68 more, IDM and ambient, the classic staples
+and worn tape (SQUARE LEAD on: from the 103rd). A sound's PRESET keeps the first 63 as 1-63, yours as 64-111, the 64th
+factory sound on as 112-127, the 80th on as 128-255: 207 in all, room for 45 more.)
 
 **Your own sounds**: SAVE held on ENV (with PICK closed: SAVE in a list stars) shows 48 slots; PRESETS picks one (empty, or one to replace), SAVE puts the
 track's sound there, named after the sound it came from and its slot ("BOWL 7"); SEL + SAVE empties the slot picked.

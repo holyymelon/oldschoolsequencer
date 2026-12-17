@@ -1900,10 +1900,16 @@ int seq_save(void)
     return 0;
 }
 
+static int snd_bytes_ok(const uint8_t *snd)            /* every knob 0-127; PRESET to 255 (the factory's 80th sound on: 128-255) */
+{
+    uint32_t i;
+    for (i = 0; i < NS; i++) if (snd[i] > 127u && i != S_PRESET) return 0;
+    return 1;
+}
 static int track_ok(const track_t *tr)
 {
     uint32_t i;
-    for (i = 0; i < NS; i++) if (tr->snd[i] > 127u) return 0;
+    if (!snd_bytes_ok(tr->snd)) return 0;
     if (tr->snd[S_ENGINE] >= E_N) return 0;
     for (i = 0; i < NRH; i++) if (tr->rh[i].type >= R_NTYPES) return 0;
     for (i = 0; i < NPI; i++) if (tr->pi[i].type >= P_NTYPES) return 0;
@@ -1913,7 +1919,7 @@ static int track_ok(const track_t *tr)
 static int kit_ok(const kitpart_t *kp)
 {
     uint32_t i;
-    for (i = 0; i < NS; i++) if (kp->lane.snd[i] > 127u) return 0;
+    if (!snd_bytes_ok(kp->lane.snd)) return 0;
     for (i = 0; i < NSLOT; i++) if (kp->map[i] > NKIT) return 0;
     for (i = 0; i < KPER; i++)                          /* (its kind is its owner's: checked as it's taken; any kind's types: an
                                                          * FX past the 32nd, ACCENTS, SPEED..., a set once refused) */
@@ -2114,12 +2120,7 @@ int seq_load(void)
 
 /* ---- your own sounds (main loop): their slots read from the banks once, each one read or written when it's used ---- */
 static uint8_t mine_on[NMINE], mine_of[NMINE], mine_en[NMINE];   /* used; the factory sound it came from + 1; its engine */
-static int sound_ok(const uint8_t *snd)
-{
-    uint32_t i;
-    for (i = 0; i < NS; i++) if (snd[i] > 127u) return 0;
-    return snd[S_ENGINE] < E_N;
-}
+static int sound_ok(const uint8_t *snd) { return snd_bytes_ok(snd) && snd[S_ENGINE] < E_N; }
 #ifndef RECESS
 static void own_read(uint32_t b, int n);
 #endif
@@ -2205,11 +2206,11 @@ static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from, const uint8_t
     uint32_t b = s / MPER, i, k;
     if (s >= NMINE || bank_ready(b) < 0) return -1;
     k = s % MPER;
-    if (snd) { for (i = 0; i < NS; i++) tb.m9.mine.snd[k][i] = snd[i] > 127u ? 127u : snd[i]; tb.m9.mine.used[k] = MINE_USED; }
+    if (snd) { for (i = 0; i < NS; i++) tb.m9.mine.snd[k][i] = snd[i] > 127u && i != S_PRESET ? 127u : snd[i]; tb.m9.mine.used[k] = MINE_USED; }
     else tb.m9.mine.used[k] = 0;
     tb.m9.mine.from[k] = (uint8_t)from;
     tb.m10.mo.ohow[k] = (uint8_t)(snd && oth && how && how < 4u && oth[S_ENGINE] == snd[S_ENGINE] ? how : 0u);
-    if (tb.m10.mo.ohow[k]) for (i = 0; i < NS; i++) tb.m10.mo.osnd[k][i] = oth[i] > 127u ? 127u : oth[i];
+    if (tb.m10.mo.ohow[k]) for (i = 0; i < NS; i++) tb.m10.mo.osnd[k][i] = oth[i] > 127u && i != S_PRESET ? 127u : oth[i];
     if (H->bank_save_n(b + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
     mine_on[s] = snd != 0; mine_of[s] = (uint8_t)from; mine_en[s] = snd ? snd[S_ENGINE] : 0u;
     return 0;
