@@ -797,6 +797,9 @@ void mod_hit(uint32_t t, uint32_t vel, uint32_t pitch);   /* render: track t (RE
                                                          * BOUNCE, SPRING, FOLLOW) */
 uint32_t mod_bip(uint32_t m);                           /* modulator m goes both ways (-1..1), not 0..1 */
 float voice_level(uint32_t t);                          /* (LOUDNESS) track t's voices (RECESS: lane t's): how loud now, 0..1 */
+extern volatile uint8_t meter_on;                       /* GLO > MIXER on show: the meters measure */
+void voice_meters(float *pk, float *out, float *guard); /* its meters: each track's (and lane's, NSEQ) peak and the mix's since
+                                                         * last asked, 0..1+; the guard's gain now (1: not turning down) */
 uint32_t voice_gate(uint32_t t);                        /* (FOLLOW's GATE) a note of track t's sounding, held */
 void mod_defaults(void);                                /* main loop: the first set's modulators and routes */
 int32_t mod_get(uint32_t m, uint32_t i);                /* a modulator's knob as set */

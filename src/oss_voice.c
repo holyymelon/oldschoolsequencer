@@ -1509,6 +1509,50 @@ static float guard_gain(float sum, uint32_t n)          /* the gain this block e
     return guard_ms > GUARD_MS ? sqrt_f(GUARD_MS / guard_ms) : 1.0f;
 }
 
+/* GLO > MIXER's meters, measured only while it's on show: each track's (and lane's) peak, after its LEVEL, before its
+ * pan; the mix's, as it goes out (after the guard). Every other sample: enough for a meter */
+volatile uint8_t meter_on;
+static float meter_pk[NSEQ], meter_o;
+static void meter_block(uint32_t n)
+{
+    uint32_t t, i;
+    for (t = 0; t < NSEQ; t++) {
+        const float *a, *b;
+        float p = meter_pk[t];
+        if (!q_ok[t]) continue;
+#ifdef RECESS
+        if (!(wrote[1][t] | wrote[2][t])) continue;
+        a = bus0[t]; b = 0;
+#else
+        a = wrote[2][t] ? bus0[t] : 0; b = wrote[1][t] ? bus1[t] : 0;
+#endif
+        for (i = 0; i < n; i += 2u) {
+            float x = (a ? a[i] : 0.0f) + (b ? b[i] : 0.0f);
+            if (x < 0.0f) x = -x;
+            if (x > p) p = x;
+        }
+        meter_pk[t] = p;
+    }
+}
+static void meter_out(uint32_t n)
+{
+    uint32_t i;
+    float p = meter_o;
+    for (i = 0; i < n; i += 2u) {
+        float x = mixl[i] < 0.0f ? -mixl[i] : mixl[i], y = mixr[i] < 0.0f ? -mixr[i] : mixr[i];
+        if (x > p) p = x;
+        if (y > p) p = y;
+    }
+    meter_o = p;
+}
+void voice_meters(float *pk, float *out, float *guard)  /* the peaks since last asked (then from 0), the guard's gain now */
+{
+    uint32_t t;
+    for (t = 0; t < NSEQ; t++) { pk[t] = meter_pk[t]; meter_pk[t] = 0.0f; }
+    *out = meter_o; meter_o = 0.0f;
+    *guard = guard_g;
+}
+
 RAMCODE void voice_block(int32_t *out, uint32_t n)
 {
     uint32_t i, t, on1 = 0, swarms = 0;
@@ -1685,6 +1729,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         own_mix(t, n, mo, bus0[t], bus1[t]);
 #endif
     }
+    if (meter_on) FAR(meter_block)(n);                  /* (GLO > MIXER on show) */
 #ifdef RECESS
     FAR(bus_block)(mixl, mixr, n);                      /* the drum bus: the lanes' sum, before the effects come back */
 #endif
@@ -1704,6 +1749,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         for (i = 0; i < n; i++) { g += dg; mixl[i] *= g; mixr[i] *= g; }
         guard_g = tg;
     }
+    if (meter_on) FAR(meter_out)(n);
     for (i = 0; i < n; i++) {                           /* at most -1 dB */
         float a = mixl[i] * 29205.0f, b = mixr[i] * 29205.0f;   /* (Q15, rounded: truncating */
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */

@@ -83,14 +83,16 @@ SHOTS = [
     ("GLO, MIDI", RUN + ["800:e1:1"] + press(900, GLO) + press(1100, GLO) + ["1300:e3:1"]),
     ("GLO, LINK", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO)),
     ("GLO, THE KEY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + ["1500:e4:2", "1700:e5:5"]),
-    ("GLO, EFFECTS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + press(1500, GLO)),
-    ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + press(1500, GLO) + press(1700, GLO)),
+    ("GLO, MIXER", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + press(1500, GLO)),
+    ("GLO, EFFECTS", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + press(1500, GLO) + press(1600, GLO)),
+    ("GLO, DELAY", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + press(1500, GLO) + press(1600, GLO)
+     + press(1700, GLO)),
     ("GLO, REVERB", RUN + press(900, GLO) + press(1100, GLO) + press(1300, GLO) + press(1400, GLO) + press(1500, GLO)
-     + press(1700, GLO) + press(1900, GLO)),
-    ("GLO, SHIMMER", RUN + [x for t in range(900, 2400, 200) for x in press(t, GLO)] + ["2500:e2:60"]),
-    ("GLO, SKIN", RUN + [x for t in range(900, 3000, 200) for x in press(t, GLO)] + ["3100:e2:9"]),   # (11 presses: page 10)
-    ("A SKIN: NEON, SEQ", RUN + [x for t in range(900, 3000, 200) for x in press(t, GLO)] + ["3100:e2:8"] + press(3300, SEQ)),
-    ("GLO, CONTROLS", RUN + [x for t in range(900, 3200, 200) for x in press(t, GLO)]),
+     + press(1600, GLO) + press(1700, GLO) + press(1900, GLO)),
+    ("GLO, SHIMMER", RUN + [x for t in range(900, 2600, 200) for x in press(t, GLO)] + ["2700:e2:60"]),
+    ("GLO, SKIN", RUN + [x for t in range(900, 3200, 200) for x in press(t, GLO)] + ["3300:e2:9"]),   # (12 presses: page 11)
+    ("A SKIN: NEON, SEQ", RUN + [x for t in range(900, 3200, 200) for x in press(t, GLO)] + ["3300:e2:8"] + press(3500, SEQ)),
+    ("GLO, CONTROLS", RUN + [x for t in range(900, 3400, 200) for x in press(t, GLO)]),
     ("SEL HELD", RUN + press(900, SEQ) + hold(1100, SEL)),
     ("ONE TRACK", RUN + press(900, GLO) + ["1100:e4:-3"] + press(1300, HOME)),
     ("A LONG TRACK, ZOOMED", RUN + press(900, SEQ) + ["1000:e0:3", "1100:e2:40"] + press(1300, SEQ) + ["1500:e3:3"]),
@@ -204,15 +206,16 @@ R_SHOTS = [
     ("GLO, MIDI", R_BUILT + r_sec(1850, GLO, 2)),
     ("GLO, LINK", R_BUILT + r_sec(1850, GLO, 3)),
     ("GLO, BUS", R_BUILT + r_sec(1850, GLO, 4)),
-    ("GLO, EFFECTS", R_BUILT + r_sec(1850, GLO, 5)),
-    ("GLO, DELAY", R_BUILT + r_sec(1850, GLO, 6)),
-    ("GLO, REVERB", R_BUILT + r_sec(1850, GLO, 7)),
-    ("GLO, PUMP", R_BUILT + r_sec(1850, GLO, 8)),
-    ("GLO, THROWS", R_BUILT + r_sec(1850, GLO, 10)),
-    ("GLO, KEY", R_BUILT + r_sec(1850, GLO, 11)),
-    ("GLO, STUTTER", R_BUILT + r_sec(1850, GLO, 12), 5500),   # (past 3.5 s: these take longer to reach)
-    ("GLO, SKIN", R_BUILT + r_sec(1850, GLO, 13), 5500),
-    ("GLO, CONTROLS", R_BUILT + r_sec(1850, GLO, 14), 5500),
+    ("GLO, MIXER", R_BUILT + r_sec(1850, GLO, 5)),
+    ("GLO, EFFECTS", R_BUILT + r_sec(1850, GLO, 6)),
+    ("GLO, DELAY", R_BUILT + r_sec(1850, GLO, 7)),
+    ("GLO, REVERB", R_BUILT + r_sec(1850, GLO, 8)),
+    ("GLO, PUMP", R_BUILT + r_sec(1850, GLO, 9)),
+    ("GLO, THROWS", R_BUILT + r_sec(1850, GLO, 11)),
+    ("GLO, KEY", R_BUILT + r_sec(1850, GLO, 12), 5500),
+    ("GLO, STUTTER", R_BUILT + r_sec(1850, GLO, 13), 5500),   # (past 3.5 s: these take longer to reach)
+    ("GLO, SKIN", R_BUILT + r_sec(1850, GLO, 14), 5500),
+    ("GLO, CONTROLS", R_BUILT + r_sec(1850, GLO, 15), 5500),
 ]
 
 

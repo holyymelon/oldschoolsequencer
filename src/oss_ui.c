@@ -29,10 +29,10 @@
 
 enum { S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO, S_CHAIN };   /* (CHAIN: EDIT's first page, every slot) */
 #ifdef RECESS
-enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_THROWS, GP_RKEY, GP_STUTTER,
-       GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages (RECESS: the drum bus in the KEY's place, PUMP in SHIMMER's; its KEY) */
+enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_MIXER, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_THROWS,
+       GP_RKEY, GP_STUTTER, GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages (RECESS: the drum bus in the KEY's place, PUMP in SHIMMER's; its KEY) */
 #else
-enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_STUTTER,
+enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_MIXER, GP_EFFECTS, GP_DELAY, GP_REVERB, GP_SHIMMER, GP_CHORUS, GP_STUTTER,
        GP_SKIN, GP_CONTROLS, GP_N };   /* GLO's pages */
 #endif
 #ifdef RECESS
@@ -55,6 +55,8 @@ static int rcs_key_down(uint32_t k, uint32_t vel);
 static int rcs_key_up(uint32_t k);
 static uint32_t rcs_led(uint32_t k);
 static void rcs_solo(void);
+static uint32_t rcs_soon(uint32_t l);
+static void rcs_set(uint32_t l, uint32_t m, uint32_t now);
 static void rcs_knob(uint32_t k, int32_t arg);
 static uint32_t rcs_maxlen(void);
 static void rcs_patterns(void);
@@ -651,12 +653,12 @@ static uint32_t npages(void)
 /* the pages by name: the strip under the header, and the list a section's button held shows */
 #ifdef RECESS
 static const char *const HOME_PG[HP_N] = {"GRID", "PERFORM", "PATTERNS", "SCENES", "SONG", "GENERATE", "DICE", "MACROS"};
-static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "BUS", "EFFECTS", "DELAY", "REVERB", "PUMP", "CHORUS",
+static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "BUS", "MIXER", "EFFECTS", "DELAY", "REVERB", "PUMP", "CHORUS",
                                          "THROWS", "KEY", "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "TRIG", "LANE"};
 #else
 static const char *const HOME_PG[HP_N] = {"TRACKS", "LANES", "PERFORM", "ORACLE", "SCENES", "SONG", "GENERATE", "DICE", "FREE"};
-static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", "EFFECTS", "DELAY", "REVERB", "SHIMMER", "CHORUS",
+static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", "MIXER", "EFFECTS", "DELAY", "REVERB", "SHIMMER", "CHORUS",
                                          "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "LANE"};
 #endif
@@ -3206,8 +3208,194 @@ static void paint_link(void)
     footer(F, 2);
 }
 
+/* ---- GLO > MIXER: every track (and LANES' lanes; RECESS: its 16 lanes) a strip: its meter, its LEVEL (or PAN or a
+ * send: PRESETS picks the row), four at once on the knobs (ALGORITHM: which four; past the last, the returns); the
+ * returns, the mix going out and the guard. A white key mutes a strip (held a second: SOLO, again: all back) ---- */
+#define MX_MAX 16u
+static uint8_t mx_row, mx_bank, mx_k = 0xFFu, mx_s, mx_pre, mx_solo_on;
+static uint32_t mx_ms, mx_was;
+static float mx_m[NSEQ], mx_o, mx_g = 1.0f;
+static const uint8_t MX_ROW[5] = {S_LEVEL, S_PAN, S_DELAY, S_REVERB, S_CHORUS};
+static const char *const MX_RN[5] = {"LEVEL", "PAN", "DELAY", "REVERB", "CHORUS"};
+static const float MX_SEG[16] = {0.708f, 0.501f, 0.355f, 0.251f, 0.178f, 0.126f, 0.089f, 0.063f,   /* (-3 dB a segment, */
+                                 0.045f, 0.032f, 0.022f, 0.016f, 0.011f, 0.008f, 0.0056f, 0.004f};   /*  from -3 to -48) */
+static uint32_t mx_strips(uint8_t *who)                 /* the strips, in order: tracks (not LANES), then LANES' lanes */
+{
+    uint32_t n = 0, l;
+#ifdef RECESS
+    for (l = 0; l < NLANE && n < MX_MAX; l++) who[n++] = (uint8_t)(NTRACK + l);
+#else
+    uint32_t t;
+    for (t = 0; t < ntr(); t++) if (t != kit_track()) who[n++] = (uint8_t)t;
+    if (kit_track() < ntr()) for (l = 0; l < NLANE && n < MX_MAX; l++) who[n++] = (uint8_t)(NTRACK + l);
+#endif
+    return n;
+}
+static uint8_t *mx_snd(uint32_t w) { return w < NTRACK ? tracks[w].snd : lanes[(w - NTRACK) % NLANE].snd; }
+static uint32_t mx_muted(uint32_t w)
+{
+#ifdef RECESS
+    if (w >= NTRACK) return rcs_soon((w - NTRACK) % NLANE);
+#endif
+    return w < NTRACK ? tracks[w].mute != 0 : lanes[(w - NTRACK) % NLANE].mute != 0;
+}
+static void mx_mute(uint32_t w, uint32_t m)             /* (at once) */
+{
+#ifdef RECESS
+    if (w >= NTRACK) { rcs_set((w - NTRACK) % NLANE, m, 1u); return; }
+#endif
+    if (w < NTRACK) tracks[w].mute = (uint8_t)m; else lanes[(w - NTRACK) % NLANE].mute = (uint8_t)m;
+}
+static const char *mx_name(uint32_t w, char *b)         /* a strip's sound: its name, or its engine's */
+{
+    const uint8_t *snd = mx_snd(w);
+    if (w >= NTRACK) return drum_of((w - NTRACK) % NLANE, b);
+    b[0] = 0;
+    if (snd[S_PRESET]) preset_label(snd[S_PRESET], b);
+    if (!b[0]) sound_value(snd[S_ENGINE] % E_N, S_ENGINE, snd[S_ENGINE] % E_N, b);
+    return b;
+}
+static void mx_knob_name(uint32_t s, uint32_t w, char *b)   /* "5 KICK": its number, its name (too long: its last word) */
+{
+    char nm[24], *p = num(b, s + 1u, 0), *last, *q;
+    uint32_t room, len = 0;
+    mx_name(w, nm);
+    *p++ = ' ';
+    room = 9u - (uint32_t)(p - b);
+    last = nm;
+    for (q = nm; *q; q++) { len++; if (*q == ' ') last = q + 1; }
+    if (len <= room) last = nm;
+    for (; *last && room; room--) *p++ = *last++;
+    *p = 0;
+}
+static uint32_t mx_nbank(uint32_t n) { return (n + 3u) / 4u + 1u; }   /* (the strips by four, then the returns) */
+static void mx_knob(uint32_t k, int32_t arg)
+{
+    uint8_t who[MX_MAX];
+    uint32_t n = mx_strips(who), b = mx_bank % mx_nbank(n), s = b * 4u + k;
+    if (b == mx_nbank(n) - 1u) {                        /* (the returns: EFFECTS' four) */
+        uint32_t i = X_DLEVEL + k;
+        fxs[i] = (uint8_t)clampi((int32_t)fxs[i] + arg, 0, (int32_t)fx_hi(i));
+        return;
+    }
+    if (s < n) {
+        uint8_t *snd = mx_snd(who[s]);
+        uint32_t p = MX_ROW[mx_row % 5u];
+        snd[p] = (uint8_t)clampi((int32_t)snd[p] + arg, 0, sound_param(snd[S_ENGINE] % E_N, p)->hi);
+    }
+}
+static void mx_key(uint32_t k, uint32_t w)              /* a white key: its strip muted or back (held a second: SOLO) */
+
+{
+    uint8_t who[MX_MAX];
+    uint32_t n = mx_strips(who);
+    char b[40], nm[24], *p;
+    if (w >= n) return;
+    mx_pre = (uint8_t)mx_muted(who[w]);
+    mx_mute(who[w], !mx_pre);
+    mx_k = (uint8_t)k; mx_s = (uint8_t)w; mx_ms = H->ms();
+    p = cat(cat(num(b, w + 1u, 0), " "), mx_name(who[w], nm));
+    cat(p, mx_pre ? ": PLAYS" : ": MUTED");
+    toast(b);
+}
+static void mx_solo(void)                               /* the key held a second: only its strip plays; again: all back */
+{
+    uint8_t who[MX_MAX];
+    uint32_t n = mx_strips(who), i, s = mx_s;
+    char b[40], nm[24];
+    if (s >= n) return;
+    mx_mute(who[s], mx_pre);                            /* (the press's own toggle, undone) */
+    if (mx_solo_on == s + 1u) {
+        for (i = 0; i < n; i++) mx_mute(who[i], mx_was >> i & 1u);
+        mx_solo_on = 0;
+        toast("SOLO OFF: EVERY STRIP AS IT WAS");
+        return;
+    }
+    if (!mx_solo_on) for (mx_was = 0, i = 0; i < n; i++) mx_was |= mx_muted(who[i]) << i;
+    for (i = 0; i < n; i++) mx_mute(who[i], i != s);
+    mx_solo_on = (uint8_t)(s + 1u);
+    cat(cat(num(cat(b, "SOLO: "), s + 1u, 0), " "), mx_name(who[s], nm));
+    toast(b);
+}
+static void mx_meter_h(int32_t x, int32_t y, int32_t w, float v, uint32_t nseg)   /* (across: a row of segments) */
+{
+    uint32_t i, lit = 0;
+    for (i = 0; i < nseg; i++) if (v >= MX_SEG[nseg - 1u - i]) lit = i + 1u;
+    for (i = 0; i < nseg; i++) box(x + (int32_t)i * w / (int32_t)nseg, y, w / (int32_t)nseg - 1, 5, i < lit ? (i >= nseg - 2u ? C0 : C1) : C2);
+}
+static void paint_mixer(void)
+{
+    static const char *const F[] = {"WHITE KEY", "MUTE", "PRESETS", "ROW", "ALGO", "FOUR"};
+    uint8_t who[MX_MAX];
+    uint32_t n = mx_strips(who), nb = mx_nbank(n), b = mx_bank % nb, ret = b == nb - 1u, s, r, k, gdb = 0;
+    int32_t sw = n <= 8u ? 26 : n <= 12u ? 18 : 14, x;
+    float pk[NSEQ], out, g;
+    char vals[4][12], nms[4][12], t[24];
+    const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    voice_meters(pk, &out, &g);
+    for (s = 0; s < NSEQ; s++) mx_m[s] = pk[s] > mx_m[s] * 0.8f ? pk[s] : mx_m[s] * 0.8f;   /* (up at once, down slowly) */
+    mx_o = out > mx_o * 0.8f ? out : mx_o * 0.8f;
+    mx_g = g;
+    header("GLO");
+    pagestrip();
+    for (x = 4, r = 0; r < 5u; r++) {                   /* the rows: what the knobs set */
+        int32_t w = width(MX_RN[r]) + 6;
+        if (r == mx_row % 5u && !ret) { box(x, 26, w, 10, C0); say(x + 3, 28, MX_RN[r], C3); }
+        else say(x + 3, 28, MX_RN[r], ret ? C2 : C1);
+        x += w + 4;
+    }
+    for (s = 0; s < n; s++) {                           /* the strips */
+        uint32_t w = who[s], m = mx_muted(w), on = !ret && s / 4u == b, v, i, lit = 0;
+        const uint8_t *snd = mx_snd(w);
+        int32_t xs = 4 + (int32_t)s * sw, bw = sw - 8, vh, px;
+        char nb2[4];
+        for (i = 0; i < 16u; i++) if (mx_m[w] >= MX_SEG[15u - i]) lit = i + 1u;   /* its meter: 16 segments */
+        for (i = 0; i < 16u; i++) box(xs + 1, 148 - (int32_t)i * 6, 3, 5, i < lit ? (i >= 14u ? C0 : C1) : C2);
+        px = xs + 5 + (int32_t)snd[S_PAN] * (bw - 2) / 127;   /* its pan: a mark on a line */
+        box(xs + 5, 45, bw, 1, C2);
+        box(px, 43, 2, 5, mx_row % 5u == 1u && on ? C0 : C1);
+        v = mx_row % 5u == 1u ? snd[S_LEVEL] : snd[MX_ROW[mx_row % 5u]];   /* its bar: the row's (PAN's row: LEVEL) */
+        vh = 1 + (int32_t)v * 92 / 127;
+        if (m) frame(xs + 5, 153 - vh, bw, vh, C1);
+        else box(xs + 5, 153 - vh, bw, vh, on ? C0 : C1);
+        num(nb2, s + 1u, 0);
+        if (mx_solo_on == s + 1u) { box(xs + (sw - width(nb2)) / 2 - 2, 155, width(nb2) + 4, 10, C0); say(xs + (sw - width(nb2)) / 2, 157, nb2, C3); }
+        else say(xs + (sw - width(nb2)) / 2, 157, nb2, m ? C2 : on ? C0 : C1);
+    }
+    if (!ret) box(4 + (int32_t)(b * 4u) * sw, 167, (int32_t)((n - b * 4u < 4u ? n - b * 4u : 4u)) * sw - 2, 2, C0);   /* (the four on the knobs) */
+    for (x = 4, k = 0; k < 3u; k++) {                   /* the returns */
+        static const char *const RN[3] = {"DELAY", "REVERB", "CHORUS"};
+        int32_t w = width(RN[k]);
+        say(x, 172, RN[k], ret ? C0 : C1);
+        box(x + w + 3, 173, 24, 5, C2);
+        box(x + w + 3, 173, 1 + (int32_t)fxs[X_DLEVEL + k] * 23 / (int32_t)(fx_hi(X_DLEVEL + k) ? fx_hi(X_DLEVEL + k) : 1u), 5, ret ? C0 : C1);
+        x += w + 3 + 24 + 8;
+    }
+    if (ret) box(4, 181, x - 12, 2, C0);
+    say(4, 185, "MIX", C1);                             /* the mix going out, and the guard */
+    mx_meter_h(26, 186, 120, mx_o, 16u);
+    {
+        float th = 0.891f;
+        for (gdb = 0; gdb < 40u && mx_g < th; gdb++) th *= 0.891f;   /* (how far the guard turns it down, in dB) */
+    }
+    if (gdb) { char *p = cat(t, "GUARD -"); cat(num(p, gdb, 0), " DB"); say_r(236, 185, t, C0); }
+    else say_r(236, 185, "GUARD AT REST", C2);
+    if (ret) {
+        for (k = 0; k < 4u; k++) { names[k] = fx_name(X_DLEVEL + k); values[k] = fx_value(X_DLEVEL + k, fxs[X_DLEVEL + k], vals[k]); }
+    } else for (k = 0; k < 4u; k++) {
+        s = b * 4u + k;
+        if (s >= n) { vals[k][0] = 0; continue; }
+        mx_knob_name(s, who[s], nms[k]);
+        names[k] = nms[k];
+        sound_value(mx_snd(who[s])[S_ENGINE] % E_N, MX_ROW[mx_row % 5u], mx_snd(who[s])[MX_ROW[mx_row % 5u]], vals[k]);
+    }
+    knob_row(KNOB_Y, names, values);
+    footer(F, 6);
+}
+
 static void paint_glo(void)
 {
+    if (page == GP_MIXER) { paint_mixer(); return; }
 #ifdef RECESS
     if (page == GP_KEY) { rcs_glo_bus(); return; }      /* (RECESS: the drum bus and PUMP in the KEY's and SHIMMER's places) */
     if (page == GP_SHIMMER) { rcs_glo_pump(); return; }
@@ -3408,6 +3596,7 @@ static void paint_plist(void)                          /* a section's button hel
 
 static void paint(void)
 {
+    meter_on = (uint8_t)(sec == S_GLO && page == GP_MIXER);   /* (the meters measure only while on show) */
     nzone = 0;
     if (help_on) { paint_help(); return; }
     if (pk_on) { paint_pick(); return; }
@@ -3635,7 +3824,8 @@ void ui_draw(uint32_t full)
         scope_ms = now;
         for (m = 0; m < NMOD; m++) scope[m][scope_n % 128u] = (int8_t)(mod_out[m] >> 8);
         scope_n++;
-        if (sec == S_LFO || sec == S_CHAIN || sec == S_EDIT || sec == S_FX) dirty = 1u;   /* (the pictures move) */
+        if (sec == S_LFO || sec == S_CHAIN || sec == S_EDIT || sec == S_FX || (sec == S_GLO && page == GP_MIXER)) dirty = 1u;   /* (the
+                                                         * pictures move; the MIXER's meters) */
     }
     {
         static uint32_t said, gsaid;
@@ -3687,6 +3877,7 @@ void ui_draw(uint32_t full)
     if (clr_held) dirty = 1u;
     if (pv_note[16] <= 127u && now - note_ms > 300u) pv_off(16);   /* (a step heard by a knob: let go) */
     if (solo_k <= 127u && now - solo_ms >= 1000u) { solo_k = 0xFFu; solo_now(); dirty = 1u; }   /* a black key held: SOLO */
+    if (mx_k <= 127u && now - mx_ms >= 1000u) { mx_k = 0xFFu; mx_solo(); dirty = 1u; }   /* MIXER: a white key held: SOLO */
     if (running && !rec_on && !held_steps && track_len(ed()) > 16u && now - page_ms > 4000u && step_page != pos[ed()] / 16u) {
         step_page = pos[ed()] / 16u;                     /* left alone, the step page follows the playhead */
         dirty = 1u;
@@ -4023,6 +4214,13 @@ static void key_down(uint32_t k, uint32_t vel)
     uint32_t role = KR_PLAY, i;
 #ifdef RECESS
     if (rcs_key_down(k, vel)) return;
+#endif
+    if (sec == S_GLO && page == GP_MIXER && w >= 0) {   /* GLO > MIXER: a white key mutes its strip (held: SOLO) */
+        mx_key(k, (uint32_t)w);
+        key_role[k] = KR_PICK; dirty = 1u;
+        return;
+    }
+#ifdef RECESS
     if (0) {                                            /* (RECESS: the white keys hit lanes with PADS only) */
 #else
     if (on_kit() && w >= 0 && w < (int)NLANE && (rec_on || sec != S_SEQ) && !(sec == S_HOME && (page == HP_PERFORM || page == HP_ORACLE))
@@ -4145,6 +4343,7 @@ static void key_down(uint32_t k, uint32_t vel)
 static void key_up(uint32_t k)
 {
     if (k == solo_k) solo_k = 0xFFu;
+    if (k == mx_k) mx_k = 0xFFu;
 #ifdef RECESS
     if (rcs_key_up(k)) return;
 #endif
@@ -4495,6 +4694,7 @@ static void knob(uint32_t k, int32_t arg)
         break;
     }
     case S_GLO:
+        if (page == GP_MIXER) { mx_knob(k, arg); break; }   /* (four strips, or the returns) */
         if (page == 0u) {
             if ((k == 0u || k == 1u) && link_following()) { toast("LINKED: THE LEADER SETS THE TEMPO"); break; }
             if (k == 0u) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);
@@ -4743,6 +4943,7 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
         else set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);   /* SEL: the view */
         break;
     case S_GLO:
+        if (page == GP_MIXER) { mx_row = (uint8_t)wrap((int32_t)mx_row + arg, 5); break; }   /* (MIXER: what the knobs set) */
 #ifdef RECESS
         if (page == 0u) glo_pick = (uint32_t)clampi((int32_t)glo_pick + arg, 0, 1);   /* (RECESS: START FRESH) */
 #else
@@ -4978,6 +5179,10 @@ static void encoder(uint32_t id, int32_t arg)
         else toast("NOTHING TO GO BACK TO");
     }
 #endif
+    else if (id == HB_ENC_ALGORITHM && sec == S_GLO && page == GP_MIXER) {   /* MIXER: which four strips on the knobs (then the returns) */
+        uint8_t who[MX_MAX];
+        mx_bank = (uint8_t)clampi((int32_t)mx_bank + arg, 0, (int32_t)mx_nbank(mx_strips(who)) - 1);
+    }
     else if (id == HB_ENC_ALGORITHM) { uint32_t t = (uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1); if (t != sel) choose_track(t); }
     else if (id == HB_ENC_PRESETS) browse(arg);
     dirty = 1u;

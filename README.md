@@ -485,7 +485,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | FX | its FX chain, then its KEY |
 | LFO | modulation: the ROSTER, every route / again: the chosen route's modulator (STEP: its values after) / again: the ROSTER |
 | ENV | the chosen track's sound, a section a page with a picture / again: its next page |
-| GLO | settings (PRESETS: a plain set or the demo) / again: MIDI / again: THE KEY / again: EFFECTS, DELAY, REVERB, SHIMMER, CHORUS, STUTTER / again: SKIN / again: every control |
+| GLO | settings (PRESETS: a plain set or the demo) / again: MIDI, LINK / again: THE KEY / again: the MIXER / again: EFFECTS, DELAY, REVERB, SHIMMER, CHORUS, STUTTER / again: SKIN / again: every control |
 | SEL + GLO | HELP: the screen you're on, in full, on the screen (HOME's and GLO's page, SEQ's, the CHAIN, the KEY; on EDIT and FX the module's whole text, its knobs and their ranges, and what its kind does; on LFO the modulator's, or the ROSTER; on ENV the page's; over PICK, the highlighted one's). PRESETS scrolls; any other knob or a button closes it, and does nothing else |
 | PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set (on ENV: the track's sound into one of your 48 slots; on a module's page: the module into one of your 16; on the CHAIN: the chain into one of your 8); in a list (PICK): SAVE stars the highlighted one, a favourite |
@@ -582,7 +582,10 @@ They're kept beside the set, in the spare room of its banks: a set's save keeps 
 demo doesn't touch them (saving one stalls the sound for a tenth of a second, like a set's save).
 
 Every track also has **DRIVE, CRUSH (16 bits down to 3), LO-FI (a lower sample rate), PAN**, and **SENDS** to the
-shared effects, set on **GLO > EFFECTS** (a picture of what each track sends and what comes back; WASH sends
+shared effects (**GLO > MIXER**: every track, and the LANES track's lanes, a strip: a meter, its LEVEL, PAN and
+sends; the knobs move four strips at once, PRESETS picks LEVEL, PAN, DELAY, REVERB or CHORUS, ALGORITHM which four,
+past the last the returns; a white key mutes its strip, held a second SOLO; under them the returns, the mix going out
+and how far the guard turns it down), set on **GLO > EFFECTS** (a picture of what each track sends and what comes back; WASH sends
 the delay into the reverb) and the pages after it:
 
 | Effect | Knobs |

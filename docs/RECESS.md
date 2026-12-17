@@ -32,7 +32,7 @@ for later.
 | FX | The lane's FX modules |
 | LFO | Modulators |
 | ENV | The drum: model, its knobs, filter, choke, mix, PUMP amount, MACROS ON or OFF |
-| GLO | Settings (PRESETS: START FRESH), effects, drum bus, PUMP, THROW, KEY |
+| GLO | Settings (PRESETS: START FRESH), drum bus, MIXER, effects, PUMP, THROW, KEY |
 | HOME, SEQ, EDIT, ENV, GLO held | Its pages as a list, a white key each: straight there (let go untouched: stay). Under the header: the page's name, the next one's, which of how many |
 | SEL + GLO | HELP: the screen you're on, in full (on EDIT and FX the module's whole text and its knobs; over PICK, the highlighted one's). PRESETS scrolls; a button closes it |
 
@@ -58,6 +58,7 @@ for later.
 
 | | |
 | --- | --- |
+| GLO > MIXER | The 16 lanes as strips: a meter, LEVEL (or PAN or a send); the knobs move four lanes at once: PRESETS picks LEVEL, PAN, DELAY, REVERB or CHORUS, ALGORITHM which four (past the last: the returns). A white key mutes its lane at once (held a second: SOLO, again: all back). Under them the returns, the mix going out and the guard |
 | The guard | Always on: the whole mix held louder than -9 dB (over a third of a second) is turned down to -9 dB, its sound as it was; no peak past -1 dB (as OLDSCHOOL) |
 | Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 48 units at once; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
 | Drum machines | 14 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made; the two MUTANTs and GLITCH a new sound every hit; BASS and VOX play notes) and 172 sounds between them (below) |

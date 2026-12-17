@@ -178,6 +178,7 @@ static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
 static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 #define LK(k) leds[14 + (k)]
 static void tap(uint32_t k) { key(k, 1); run_ms(10, 0); key(k, 0); run_ms(10, 0); }
+static void mixer_test(void);
 static float cap_l[44100 * 40], cap_r[44100 * 40];   /* (up to 40 s: AMBIENT's WAV) */
 static uint32_t run_cap(double ms);
 extern volatile uint8_t oss_split;
@@ -1271,7 +1272,10 @@ static void fx_test(void)                               /* the shared effects: t
     voice_all_off(); run_ms(3000, 0);
     fx_defaults();
     home(); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 4u), "GLO, again (MIDI), again (LINK), again (the key), again: EFFECTS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 4u), "GLO, again (MIDI), again (LINK), again (the key), again: MIXER (%04X)", ui_where());
+    mixer_test();
+    btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 5u), "again: EFFECTS (%04X)", ui_where());
     tracks[0].snd[S_DELAY] = 90; tracks[1].snd[S_REVERB] = 127; tracks[2].snd[S_CHORUS] = 60;
     shot("glo-effects");
     enc(HB_ENC_KNOB4, 30);
@@ -1286,18 +1290,18 @@ static void fx_test(void)                               /* the shared effects: t
     CHECK(fxs[X_RDECAY] == 100, "REVERB's DECAY: up to FOREVER");
     shot("glo-reverb-forever");
     btn(HB_BTN_GLO); shot("glo-shimmer");
-    CHECK(ui_where() == (6u << 8 | 7u), "then SHIMMER (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 8u), "then SHIMMER (%04X)", ui_where());
     btn(HB_BTN_GLO); shot("glo-chorus");
     btn(HB_BTN_GLO); shot("glo-stutter");
-    CHECK(ui_where() == (6u << 8 | 9u), "then STUTTER, GRAINS gone (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 10u), "then STUTTER, GRAINS gone (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 4);
     CHECK(fxs[X_SLICE] == 4, "STUTTER's SLICE: to SHRINK (%u)", fxs[X_SLICE]);
     shot("glo-stutter-shrink");
     enc(HB_ENC_KNOB1, -4);
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 10u), "then SKIN (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 11u), "then SKIN (%04X)", ui_where());
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 11u), "then CONTROLS (%04X)", ui_where());
+    CHECK(ui_where() == (6u << 8 | 12u), "then CONTROLS (%04X)", ui_where());
     btn(HB_BTN_GLO);
     CHECK(ui_where() == (6u << 8 | 0u), "and round to SETTINGS");
     {                                                   /* a section's button held: its pages; a white key goes there */
@@ -1305,14 +1309,14 @@ static void fx_test(void)                               /* the shared effects: t
         M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0);
         shot("glo-held");
         CHECK(ui_where() == (6u << 8 | 0u), "GLO held: still SETTINGS, its pages listed");
-        key(9, 1); run_ms(10, 0); key(9, 0); run_ms(10, 0);
+        key(11, 1); run_ms(10, 0); key(11, 0); run_ms(10, 0);
         M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
-        CHECK(ui_where() == (6u << 8 | 5u), "white key 6: DELAY; let go: still there (%04X)", ui_where());
+        CHECK(ui_where() == (6u << 8 | 6u), "white key 7: DELAY; let go: still there (%04X)", ui_where());
         CHECK(set.tempo == tempo, "the white key on the list: no tempo tapped");
         M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
-        CHECK(ui_where() == (6u << 8 | 5u), "held, let go untouched: it stays (%04X)", ui_where());
+        CHECK(ui_where() == (6u << 8 | 6u), "held, let go untouched: it stays (%04X)", ui_where());
         btn(HB_BTN_GLO);
-        CHECK(ui_where() == (6u << 8 | 6u), "a tap: on to REVERB, as before (%04X)", ui_where());
+        CHECK(ui_where() == (6u << 8 | 7u), "a tap: on to REVERB, as before (%04X)", ui_where());
         home();
         M.ui(HB_EV_BTN_DOWN | HB_BTN_ENV, 0); run_ms(500, 0);
         CHECK(ui_where() == (5u << 8 | 0u), "ENV held from HOME: in at once, its pages listed (%04X)", ui_where());
@@ -4347,8 +4351,8 @@ static void skin_test(void)
     CHECK(row_ground(120) == skin_shade(0, 3, 120, 240, 0), "GREEN: the ground as ever (%04X)", row_ground(120));
 
     /* GLO > SKIN */
-    for (k = 0; k < 11u; k++) btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 10u), "GLO, ten times again: SKIN (%04X)", ui_where());
+    for (k = 0; k < 12u; k++) btn(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 11u), "GLO, eleven times again: SKIN (%04X)", ui_where());
     enc(HB_ENC_KNOB1, 14);                              /* (KNOB 1 by kind, as PICK lists them: SUNSET the 15th) */
     CHECK(ui_skin() == 9 && !strcmp(SKINS[9].name, "SUNSET"), "KNOB 1: SUNSET (%u)", ui_skin());
     CHECK(row_ground(4) == skin_shade(9, 0, 4, 240, 0) && row_ground(200) == skin_shade(9, 3, 200, 240, 0)
@@ -7417,6 +7421,41 @@ static void loud_probe(void)                            /* (OSS_LOUD2: how loud 
     }
 }
 
+static void mixer_test(void)                            /* GLO > MIXER: the strips on the knobs, four at once; mute, solo; the
+                                                         * returns; the meters */
+{
+    uint32_t t0 = kit_track() == 0u ? 1u : 0u, t1 = t0 + 1u == kit_track() ? t0 + 2u : t0 + 1u, lv = tracks[t0].snd[S_LEVEL];
+    uint32_t dl = tracks[t1].snd[S_DELAY], i, other = 0, rl = fxs[X_DLEVEL], was = 0;
+    float pk[NSEQ], o, g;
+    for (i = 0; i < NTRACK; i++) { was |= (tracks[i].mute ? 1u : 0u) << i; tracks[i].mute = 0; }   /* (every track playing) */
+    shot("glo-mixer");
+    enc(HB_ENC_KNOB1, -10);
+    CHECK(tracks[t0].snd[S_LEVEL] == lv - 10u, "MIXER: KNOB 1, the first strip's LEVEL (%u)", tracks[t0].snd[S_LEVEL]);
+    enc(HB_ENC_PRESETS, 2); enc(HB_ENC_KNOB2, 5);
+    CHECK(tracks[t1].snd[S_DELAY] == dl + 5u, "PRESETS twice: the DELAY row; KNOB 2, the second strip's send (%u)", tracks[t1].snd[S_DELAY]);
+    tap(0);
+    CHECK(tracks[t0].mute, "white key 1: the first strip muted");
+    tap(0);
+    CHECK(!tracks[t0].mute, "again: back");
+    key(0, 1); run_ms(1100, 0); key(0, 0); run_ms(20, 0);
+    for (i = 0; i < set.ntracks; i++) if (i != t0 && i != kit_track() && !tracks[i].mute) other++;
+    CHECK(!tracks[t0].mute && !other, "held a second: SOLO, only it plays");
+    key(0, 1); run_ms(1100, 0); key(0, 0); run_ms(20, 0);
+    for (other = 0, i = 0; i < set.ntracks; i++) if (tracks[i].mute) other++;
+    CHECK(!other, "held again: every strip back");
+    enc(HB_ENC_ALGORITHM, 9); enc(HB_ENC_KNOB1, -10);
+    CHECK(fxs[X_DLEVEL] == rl - 10u, "ALGORITHM past the strips: the returns; KNOB 1, the delay's (%u)", fxs[X_DLEVEL]);
+    CHECK(meter_on, "on show: the meters measure");
+    if (!running) btn(HB_BTN_PLAY);
+    voice_meters(pk, &o, &g); run_ms(1500, 0); voice_meters(pk, &o, &g);
+    for (other = 0, i = 0; i < NSEQ; i++) if (pk[i] > 0.01f) other++;
+    CHECK(o > 0.01f && other && g > 0.99f, "playing: the mix's meter moves (%.2f), %u tracks' too, the guard at rest (%.2f)", o, other, g);
+    shot("glo-mixer-returns");
+    tracks[t0].snd[S_LEVEL] = (uint8_t)lv; tracks[t1].snd[S_DELAY] = (uint8_t)dl; fxs[X_DLEVEL] = (uint8_t)rl;
+    for (i = 0; i < NTRACK; i++) tracks[i].mute = (uint8_t)(was >> i & 1u);
+    enc(HB_ENC_ALGORITHM, -9); enc(HB_ENC_PRESETS, -2);
+}
+
 static void guide_shots(void)                           /* (the guide's pictures: HOME playing, a section held, ENV's strip) */
 {
     btn(HB_BTN_PLAY); run_ms(2600, 0);
@@ -7424,7 +7463,7 @@ static void guide_shots(void)                           /* (the guide's pictures
     btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV); btn(HB_BTN_ENV); run_ms(300, 0); shot("guide-env");
     M.ui(HB_EV_BTN_DOWN | HB_BTN_ENV, 0); run_ms(500, 0); shot("guide-env-held"); M.ui(HB_EV_BTN_UP | HB_BTN_ENV, 0); run_ms(20, 0);
     M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0); shot("guide-glo-held"); M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
-    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); run_ms(100, 0); shot("guide-glo-delay");
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); run_ms(100, 0); shot("guide-glo-delay");
     home(); btn(HB_BTN_HOME); btn(HB_BTN_HOME); run_ms(100, 0); shot("guide-perform");
     {                                                   /* (SEQ: track 1, steps with their own velocity, length, chance, locks) */
         track_t *tr = &tracks[0];
@@ -7436,6 +7475,13 @@ static void guide_shots(void)                           /* (the guide's pictures
         set.view = VIEW_BARS; btn(HB_BTN_SEQ); run_ms(400, 0); shot("guide-seq");
         set.view = VIEW_ROLL; tap(6); run_ms(100, 0); shot("guide-seq-roll");
         set.view = VIEW_BARS;
+    }
+    {                                                   /* (GLO > MIXER: the demo playing; then DELAY's row, the returns) */
+        uint32_t i;
+        home(); btn(HB_BTN_GLO); for (i = 0; i < 4u; i++) btn(HB_BTN_GLO);
+        run_ms(600, 0); shot("guide-mixer");
+        enc(HB_ENC_PRESETS, 2); enc(HB_ENC_ALGORITHM, 1); run_ms(300, 0); shot("guide-mixer-delay");
+        gen.style = GS_AMBIENT; gen_build_all(); enc(HB_ENC_PRESETS, -2); enc(HB_ENC_ALGORITHM, -1); run_ms(2500, 0); shot("guide-mixer-lanes");
     }
 }
 
@@ -7754,7 +7800,7 @@ int main(int argc, char **argv)
     btn(HB_BTN_GLO); shot("glo-link");
     btn(HB_BTN_GLO); shot("glo-key");
     btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);
-    btn(HB_BTN_GLO); shot("glo-skin");
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); shot("glo-skin");
     btn(HB_BTN_GLO); shot("glo-controls");
     down(HB_BTN_SEL); shot("sel"); up(HB_BTN_SEL);
 

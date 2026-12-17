@@ -248,6 +248,7 @@ static int rcs_key_down(uint32_t k, uint32_t vel)       /* 1: RECESS took it */
         key_role[k] = KR_PICK; dirty = 1u;
         return 1;
     }
+    if (w >= 0 && sec == S_GLO && page == GP_MIXER && !rfx_held) return 0;   /* (GLO > MIXER: the white keys mute its strips) */
     if (rcs_key3(k, w)) return 1;
     if (w >= 0 && rfx_held) {                           /* FX + a white key: that lane thrown, while held */
         rfx_used = 1u; key_role[k] = KR_PICK;

@@ -539,8 +539,8 @@ int main(int argc, char **argv)
         CHECK(ebus < edry * 0.6, "compressed: the loudness down (%.0f%% of it; the peak %d from %d)", ebus * 100.0 / edry, bus, dry);
         rcs.comp = 0; rcs.attack = 30;
     }
-    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);   /* (GLO > PUMP: the SHIMMER's place) */
-    CHECK(ui_where() == (6u << 8 | 7u), "GLO > PUMP (%x)", ui_where());
+    btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO); btn(HB_BTN_GLO);   /* (GLO > PUMP: the SHIMMER's place) */
+    CHECK(ui_where() == (6u << 8 | 8u), "GLO > PUMP (%x)", ui_where());
     enc(HB_ENC_KNOB2, 100);
     M.draw(1); shot("pump");
     run_ms(2000.0);
@@ -844,10 +844,10 @@ int main(int argc, char **argv)
         esum = 0.0; voice_lane_hit(1, 48, 120); run_ms(150.0); kup(WK[1]); bup(HB_BTN_FX); esum = 0.0; run_ms(900.0); thrown = esum;
         CHECK(thrown > dry * 2.0, "a snare thrown: its echoes ring on (%.1f x)", thrown / (dry + 1.0));
     }
-    bdown(HB_BTN_GLO); run_ms(500.0);                  /* GLO held: its fourteen pages; white key 10: THROWS */
+    bdown(HB_BTN_GLO); run_ms(500.0);                  /* GLO held: its fifteen pages; white key 11: THROWS */
     M.draw(1); shot("glo-held");
-    kdown(WK[9], 100); run_ms(10.0); kup(WK[9]); bup(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 9u), "GLO held, white key 10: THROWS (%x)", ui_where());
+    kdown(WK[10], 100); run_ms(10.0); kup(WK[10]); bup(HB_BTN_GLO);
+    CHECK(ui_where() == (6u << 8 | 10u), "GLO held, white key 11: THROWS (%x)", ui_where());
     enc(HB_ENC_KNOB1, 2);
     CHECK(rcs.throw_to == 2u, "GLO > THROWS: BOTH");
     M.draw(1); shot("throws");
@@ -855,13 +855,25 @@ int main(int argc, char **argv)
         uint8_t fx0[X_N];
         memcpy(fx0, fxs, sizeof fx0);
         enc(HB_ENC_KNOB2, 3); enc(HB_ENC_KNOB3, 3); enc(HB_ENC_KNOB4, 3);
-        CHECK(ui_where() == (6u << 8 | 9u) && !memcmp(fx0, fxs, sizeof fx0) && rcs.throw_to == 2u,
+        CHECK(ui_where() == (6u << 8 | 10u) && !memcmp(fx0, fxs, sizeof fx0) && rcs.throw_to == 2u,
               "GLO > THROWS: its other knobs move nothing (RESLICE's ORDER gone)");
     }
     btn(HB_BTN_GLO);
-    CHECK(ui_where() == (6u << 8 | 10u), "then GLO > KEY");
+    CHECK(ui_where() == (6u << 8 | 11u), "then GLO > KEY");
     M.draw(1); shot("key");
 
+    {                                                   /* GLO > MIXER: 16 strips, a lane each; a white key mutes its lane at once */
+        uint32_t lv = lanes[0].snd[S_LEVEL], m3 = lanes[2].mute;
+        btn(HB_BTN_GLO); while (ui_where() != (6u << 8 | 4u)) btn(HB_BTN_GLO);
+        M.draw(1); shot("glo-mixer");
+        enc(HB_ENC_KNOB1, -8);
+        CHECK(lanes[0].snd[S_LEVEL] == lv - 8u, "MIXER: KNOB 1, lane 1's LEVEL (%u)", lanes[0].snd[S_LEVEL]);
+        kdown(WK[2], 100); run_ms(10.0); kup(WK[2]);
+        CHECK(lanes[2].mute == !m3, "white key 3: lane 3 muted at once, not at the bar");
+        kdown(WK[2], 100); run_ms(10.0); kup(WK[2]);
+        CHECK(lanes[2].mute == m3, "again: back");
+        lanes[0].snd[S_LEVEL] = (uint8_t)lv;
+    }
     /* 23. PERFORM: nine held keys (RESLICE, the tenth, gone): white key 10 holds nothing */
     while (ui_where() != 1u) btn(HB_BTN_HOME);
     kdown(WK[9], 100); run_ms(30.0);
