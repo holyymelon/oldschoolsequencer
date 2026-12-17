@@ -105,7 +105,7 @@ static const uint8_t WK[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23,
 static const uint8_t BK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 static void bdown(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); run_ms(10.0); }
 static void bup(uint32_t id) { M.ui(HB_EV_BTN_UP | id, 0); run_ms(10.0); }
-static void btn(uint32_t id) { bdown(id); bup(id); }
+static void btn(uint32_t id) { ui_forget(); bdown(id); bup(id); }   /* (a section on its first page, as written) */
 static void enc(uint32_t id, int32_t n) { M.ui(HB_EV_ENC | id, n); run_ms(10.0); }
 static void kdown(uint32_t k, uint32_t vel) { M.ui(HB_EV_KEY_DOWN | k, (int32_t)vel); }
 static void kup(uint32_t k) { M.ui(HB_EV_KEY_UP | k, 0); }

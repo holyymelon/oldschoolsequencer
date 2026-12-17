@@ -133,7 +133,12 @@ static void run_lr(double ms, double *el, double *er, uint32_t *uniq)   /* rende
         M.draw(0);
     }
 }
-static void btn(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); M.ui(HB_EV_BTN_UP | id, 0); run_ms(20, 0); }
+static void btn(uint32_t id)                            /* (a press; a section on its first page, as the tests were written:
+                                                         * press() keeps where it was left) */
+{
+    ui_forget(); M.ui(HB_EV_BTN_DOWN | id, 0); M.ui(HB_EV_BTN_UP | id, 0); run_ms(20, 0);
+}
+static void press(uint32_t id) { M.ui(HB_EV_BTN_DOWN | id, 0); M.ui(HB_EV_BTN_UP | id, 0); run_ms(20, 0); }
 static void home(void) { btn(HB_BTN_SEQ); btn(HB_BTN_HOME); }
 static void hush(void) { voice_hush(); fx_clear(); run_ms(30, 0); }   /* (long tails from before: gone) */   /* HOME's first page (HOME again: its next) */
 static void enc(uint32_t id, int32_t clicks) { M.ui(HB_EV_ENC | id, clicks); run_ms(20, 0); }
@@ -1325,6 +1330,27 @@ static void fx_test(void)                               /* the shared effects: t
         M.ui(HB_EV_BTN_UP | HB_BTN_ENV, 0); run_ms(20, 0);
         CHECK(ui_where() == (5u << 8 | 2u), "white key 3: ENV's third page (%04X)", ui_where());
         shot("env-strip");
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_ENV, 0); run_ms(500, 0);   /* held: a black key lists another section's pages */
+        key(BK[6], 1); run_ms(10, 0); key(BK[6], 0); run_ms(10, 0);
+        shot("list-glo-from-env");
+        key(WK[6], 1); run_ms(10, 0); key(WK[6], 0); run_ms(10, 0);
+        M.ui(HB_EV_BTN_UP | HB_BTN_ENV, 0); run_ms(20, 0);
+        CHECK(ui_where() == (6u << 8 | 6u), "ENV held, black key 7 (GLO), white key 7: GLO > DELAY, from ENV (%04X)", ui_where());
+        M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0);
+        key(BK[0], 1); run_ms(10, 0); key(BK[0], 0); run_ms(10, 0);
+        key(WK[4], 1); run_ms(10, 0); key(WK[4], 0); run_ms(10, 0);
+        M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
+        CHECK(ui_where() == (0u << 8 | 4u), "GLO held, black key 1 (HOME), white key 5: HOME > SCENES (%04X)", ui_where());
+        press(HB_BTN_GLO);
+        CHECK(ui_where() == (6u << 8 | 6u), "GLO again, from HOME: where it was left, DELAY (%04X)", ui_where());
+        press(HB_BTN_ENV);
+        CHECK(ui_where() == (5u << 8 | 2u), "ENV: its third page, where it was left (%04X)", ui_where());
+        press(HB_BTN_ENV);
+        CHECK(ui_where() == (5u << 8 | 3u), "a tap there: on, as ever (%04X)", ui_where());
+        press(HB_BTN_HOME); enc(HB_ENC_ALGORITHM, 1); press(HB_BTN_ENV);
+        CHECK(ui_where() == (5u << 8 | 0u), "another track's ENV: its own, first page (%04X)", ui_where());
+        press(HB_BTN_HOME); enc(HB_ENC_ALGORITHM, -1); press(HB_BTN_ENV);
+        CHECK(ui_where() == (5u << 8 | 3u), "the first track's again: where it was left (%04X)", ui_where());
     }
     home();
     tracks[0].snd[S_DELAY] = 0; tracks[1].snd[S_REVERB] = 0; tracks[2].snd[S_CHORUS] = 0;

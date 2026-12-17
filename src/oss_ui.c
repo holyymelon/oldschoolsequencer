@@ -88,7 +88,8 @@ enum { PKS_SOUND = 1, PKS_MODULE, PKS_CHAIN };
 static uint32_t clr_held, clr_ms, clr_stage;            /* SEL + OCT- held: 1 s the steps, 2 s the track */
 static uint32_t pl_btn, pl_ms, pl_keys;                 /* HOME, SEQ, EDIT, ENV or GLO held: which, since when; the keys
                                                          * pressed on its list (their let go: nothing) */
-static uint8_t pl_on, pl_tap;                           /* its pages listed; let go untouched: on a page (it was in already) */
+static uint8_t pl_on, pl_tap, pl_sec;                   /* its pages listed (pl_sec's: a black key lists another's); let go
+                                                         * untouched: on a page (it was in already) */
 static uint8_t clip_note, clip_vel, clip_gate, clip_has, last_note[NSEQ];
 static uint16_t where_new;                              /* LFO's WHERE page, a route still to be made: where it'd go */
 static uint8_t ros_r = 0xFFu, ros_src = 1u, ros_filter, where_on;   /* LFO's ROSTER: the chosen route (NROUTE: the NEW
@@ -687,6 +688,12 @@ static const char *page_name(uint32_t i, char *b)      /* the section's page i (
     }
     case S_GLO: return GLO_PG[i % GP_N];
     case S_HOME: return HOME_PG[i % HP_N];
+    case S_LFO: {
+        char *p;
+        if (i < 2u) return i ? "KNOBS" : "ROSTER";
+        p = num(cat(b, "STEPS "), (i - 2u) * 4u + 1u, 0); p = cat(p, "-"); num(p, (i - 2u) * 4u + 4u, 0);
+        return b;
+    }
     default: return "";
     }
 }
@@ -1231,6 +1238,13 @@ static void dice_knob(uint32_t k, int32_t arg)
 #endif
 
 uint32_t ui_where(void) { return sec << 8 | page | (picking ? 1u << 16 : 0u); }   /* (picking: ENV's slots) */
+static uint8_t sec_mem[S_CHAIN + 1u], env_mem[NSEQ];
+void ui_forget(void)                                    /* (the tests: every section opens on its first page again) */
+{
+    uint32_t i;
+    for (i = 0; i <= S_CHAIN; i++) sec_mem[i] = 0;
+    for (i = 0; i < NSEQ; i++) env_mem[i] = 0;
+}
 
 static void paint_home(void)
 {
@@ -3571,26 +3585,36 @@ static void paint_sel(void)
 #include "oss_help.inc"                                 /* (HELP: SEL + GLO) */
 #include "oss_pick.inc"                                 /* (PICK: PRESETS where it chooses a module, a type, a sound, a style) */
 
-static void paint_plist(void)                          /* a section's button held: its pages, a white key each */
-{
-    static const char *const F[] = {"WHITE KEY", "GO THERE", "LET GO", "STAY HERE"};
-    static const char *const SN[] = {"HOME", "SEQ", "EDIT", "FX", "LFO", "ENV", "GLO", "EDIT"};
-    uint32_t n = npages(), i, half = (n + 1u) / 2u, cur = page < n ? page : 0u;
-    int32_t h = 22 + (int32_t)half * 17;
-    char t[32];
-    box(6, 30, 228, h, C3);
-    frame(6, 30, 228, h, C0);
-    box(6, 30, 228, 12, C0);
-    t[0] = 0;
-    cat(cat(t, SN[sec % 8u]), " HELD: ITS PAGES");
-    say(10, 33, t, C3);
+static const uint8_t PL_SECS[7] = {S_HOME, S_SEQ, S_EDIT, S_FX, S_LFO, S_ENV, S_GLO};   /* (the list's sections: black keys 1-7) */
+static const char *const PL_SN[7] = {"HOME", "SEQ", "EDIT", "FX", "LFO", "ENV", "GLO"};
+static uint32_t pl_npages(uint32_t s) { uint32_t s0 = sec, n; sec = s; n = npages(); sec = s0; return n; }
+static void paint_plist(void)                          /* a section's button held: its pages, a white key each; a black key */
+{                                                       /* lists another section's */
+    static const char *const F[] = {"WHITE KEY", "GO THERE", "BLACK KEY", "SECTION"};
+    uint32_t s0 = sec, n, i, half, cur, k;
+    int32_t h, x;
+    sec = pl_sec == S_CHAIN ? S_EDIT : pl_sec;          /* (its pages' names, as if there) */
+    n = npages(); half = (n + 1u) / 2u;
+    cur = sec == s0 || (sec == S_EDIT && s0 == S_FX && via_chain) ? (page < n ? page : 0u) : 0xFFu;
+    h = 36 + (int32_t)half * 17;
+    box(6, 28, 228, h, C3);
+    frame(6, 28, 228, h, C0);
+    box(6, 28, 228, 12, C0);
+    for (x = 10, k = 0; k < 7u; k++) {                  /* the sections, the listed one inverted (black keys 1-7) */
+        int32_t w = width(PL_SN[k]) + 6;
+        if (PL_SECS[k] == sec) { box(x - 3, 29, w, 10, C3); say(x, 31, PL_SN[k], C0); }
+        else say(x, 31, PL_SN[k], C3);
+        x += w + 4;
+    }
+    say(10, 44, sec == s0 ? "ITS PAGES" : "ITS PAGES: A WHITE KEY GOES THERE", C1);
     for (i = 0; i < n; i++) {
-        int32_t col = i >= half, x = 12 + col * 112, y = 48 + (int32_t)(col ? i - half : i) * 17;
+        int32_t col = i >= half, xx = 12 + col * 112, y = 60 + (int32_t)(col ? i - half : i) * 17;
         char b[24], nb[16];
         cat(cat(num(b, i + 1u, 0), " "), page_name(i, nb));
-        if (i == cur) { box(x - 3, y - 3, 106, 13, C0); say(x, y, b, C3); }
-        else say(x, y, b, C0);
+        if (i == cur) { box(xx - 3, y - 3, 106, 13, C0); say(xx, y, b, C3); }
+        else say(xx, y, b, C0);
     }
+    sec = s0;
     footer(F, 4);
 }
 
@@ -4050,6 +4074,18 @@ void ui_key(uint32_t key, uint32_t vel)                 /* a note, from the keys
     dirty = 1u;
 }
 
+/* each section opens where you left it (ENV: each track's own); a tap there still goes on. EDIT opens on the CHAIN */
+static void mem_page(void)                              /* (leaving a section: its page kept) */
+{
+    if (sec == S_ENV) env_mem[ed() % NSEQ] = (uint8_t)page;
+    else if (sec <= S_CHAIN) sec_mem[sec] = (uint8_t)page;
+}
+static uint32_t mem_recall(uint32_t s)                  /* (just in: its kept page, if it's still there) */
+{
+    uint32_t p = s == S_ENV ? env_mem[ed() % NSEQ] : s <= S_CHAIN ? sec_mem[s] : 0u;
+    return p < npages() ? p : 0u;
+}
+
 static void go(uint32_t s)                              /* a section's button: in, or its next page */
 {
     if (picking) { picking = 0; dirty = 1u; if (sec == s) return; }   /* (the slots: away, as they were) */
@@ -4062,7 +4098,12 @@ static void go(uint32_t s)                              /* a section's button: i
         }
         page = (page + 1u) % npages();                  /* (LFO: the ROSTER, the chosen route's modulator, STEP's values) */
     }
-    else { if (sec == S_SEQ && rec_on) rec_on = 0; sec = s; page = 0; where_on = 0; }   /* (leaving SEQ: step record done) */
+    else {                                              /* (leaving SEQ: step record done) */
+        if (sec == S_SEQ && rec_on) rec_on = 0;
+        mem_page();
+        sec = s; page = 0; where_on = 0;
+        page = mem_recall(s);
+    }
     glo_pick = 0;
     held_steps = 0;
     dirty = 1u;
@@ -4119,6 +4160,7 @@ static void edit_button(void)                           /* EDIT: CHAIN; again: t
         }
     } else {
         if (sec == S_SEQ && rec_on) rec_on = 0;
+        mem_page();
         sec = S_CHAIN; page = 0; via_chain = 0;
     }
     glo_pick = 0;
@@ -4135,7 +4177,7 @@ static void sec_down(uint32_t id, uint32_t s)           /* HOME, SEQ, EDIT, ENV,
         if (picking || sel_held || lfo_held || !in_sec(s)) return;
         pl_tap = 0;
     } else pl_tap = 1u;
-    pl_btn = id; pl_ms = H->ms();
+    pl_btn = id; pl_ms = H->ms(); pl_sec = (uint8_t)sec;
 }
 
 static void choose_track(uint32_t t)
@@ -5198,6 +5240,7 @@ static void arp_here(void)                              /* ARP: the track's arpe
         toast("ARP ADDED");
     }
     f_slot = (uint32_t)k;
+    mem_page();
     sec = S_FX;
     page = 0;
     held_steps = 0;
@@ -5366,19 +5409,40 @@ static void button(uint32_t id, int down)
 #include "rcs_ui.inc"                                   /* (recess/: RECESS's own screens and keys) */
 #endif
 
+static void plist_go(uint32_t s, uint32_t w)            /* the list: another section's page w, from here */
+{
+    if (s == S_EDIT) {                                  /* (EDIT: the chosen slot's module, as from the CHAIN) */
+        if (sec != S_CHAIN) {
+            if (sec == S_SEQ && rec_on) rec_on = 0;
+            mem_page();
+            sec = S_CHAIN; via_chain = 0;
+        }
+        page = 0;
+        edit_button();
+    } else if (sec != s) { if (s == S_FX) via_chain = 0; go(s); }
+    if (w < npages()) page = w;
+    pl_on = 0; pl_tap = 0;
+    glo_pick = 0; held_steps = 0;
+    dirty = 1u;
+}
+
 static int plist_event(uint32_t kind, uint32_t id)
 {
-    int w;
+    int w, b;
     if (kind == HB_EV_KEY_UP && id < 27u && (pl_keys >> id & 1u)) { pl_keys &= ~(1u << id); return 1; }
     if (!pl_on) return 0;
     if (kind == HB_EV_KEY_DOWN && id < 27u) {
-        w = WHITE_OF[id];
+        uint32_t ls = pl_sec == S_CHAIN ? S_EDIT : pl_sec;
+        w = WHITE_OF[id]; b = BLACK_OF[id];
         pl_keys |= 1u << id;
-        if (w >= 0 && (uint32_t)w < npages()) {         /* (there, and the list shut; let go then: nothing more) */
-            page = (uint32_t)w; pl_on = 0; pl_tap = 0;
-            glo_pick = 0; held_steps = 0;
-            if (sec == S_SEQ && rec_on) rec_on = 0;
-            dirty = 1u;
+        if (b >= 0 && b < 7) { pl_sec = PL_SECS[b]; dirty = 1u; return 1; }   /* (a black key: another section's pages) */
+        if (w >= 0 && (uint32_t)w < pl_npages(ls)) {   /* (there, and the list shut; let go then: nothing more) */
+            if (ls == sec || (ls == S_EDIT && sec == S_FX && via_chain)) {
+                page = (uint32_t)w; pl_on = 0; pl_tap = 0;
+                glo_pick = 0; held_steps = 0;
+                if (sec == S_SEQ && rec_on) rec_on = 0;
+                dirty = 1u;
+            } else plist_go(ls, (uint32_t)w);
         }
         return 1;
     }
