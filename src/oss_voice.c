@@ -291,6 +291,21 @@ static float sqrt_f(float x)                            /* (no libm on the chip)
     return 0.5f * (y + x / y);
 }
 
+/* LADDER: four one-poles, the last fed back round (RESONANCE: 0 .. 3.9), its answer solved, then the input rounded.
+ * (The new parts are calls, out of the old ones' way: the flash cache holds what the old sounds run, as before) */
+#define COLD __attribute__((noinline))
+static COLD float ladder(float x, float g, float k, float *st)
+{
+    float G = g / (1.0f + g), G2 = G * G, B = 1.0f - G, kl = (2.0f - k) * 2.0f, u, s4, vv, y;
+    s4 = (G2 * G2 * x + B * (G2 * G * st[0] + G2 * st[1] + G * st[2] + st[3])) / (1.0f + kl * G2 * G2);
+    u = softclip(x - kl * s4);
+    vv = (u - st[0]) * G; y = vv + st[0]; st[0] = y + vv;
+    vv = (y - st[1]) * G; y = vv + st[1]; st[1] = y + vv;
+    vv = (y - st[2]) * G; y = vv + st[2]; st[2] = y + vv;
+    vv = (y - st[3]) * G; y = vv + st[3]; st[3] = y + vv;
+    return y * (1.0f + kl * 0.3f);                      /* (the low end it loses as it rings: some of it back) */
+}
+
 __attribute__((always_inline)) static inline float filt(uint32_t type, float x, float g, float k, float *st)   /* the filter */
 {
     float bp, y;
@@ -299,17 +314,7 @@ __attribute__((always_inline)) static inline float filt(uint32_t type, float x, 
     case FT_HIGH: { float lp = svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp - lp; break; }
     case FT_BAND: svf(x, g, k, &st[0], &st[1], &bp); y = bp * k; break;
     case FT_NOTCH: svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp; break;
-    case FT_LADDER: {                                   /* four one-poles, the last fed back round (RESONANCE: 0 .. 3.9), its */
-        float G = g / (1.0f + g), G2 = G * G, B = 1.0f - G, kl = (2.0f - k) * 2.0f, u, s4, vv;   /* answer solved, then the */
-        s4 = (G2 * G2 * x + B * (G2 * G * st[0] + G2 * st[1] + G * st[2] + st[3])) / (1.0f + kl * G2 * G2);   /* input rounded */
-        u = softclip(x - kl * s4);
-        vv = (u - st[0]) * G; y = vv + st[0]; st[0] = y + vv;
-        vv = (y - st[1]) * G; y = vv + st[1]; st[1] = y + vv;
-        vv = (y - st[2]) * G; y = vv + st[2]; st[2] = y + vv;
-        vv = (y - st[3]) * G; y = vv + st[3]; st[3] = y + vv;
-        y *= 1.0f + kl * 0.3f;                          /* (the low end it loses as it rings: some of it back) */
-        break;
-    }
+    case FT_LADDER: y = ladder(x, g, k, st); break;
     default: y = svf(svf(x, g, 1.41421356f, &st[0], &st[1], &bp), g, k, &st[2], &st[3], &bp); break;
     }
     return y;
@@ -321,7 +326,7 @@ __attribute__((always_inline)) static inline float filt(uint32_t type, float x, 
 static int16_t vbuf[NVO][VB_LEN];
 static uint32_t vb_key[NVO];                            /* what it holds: 0 nothing, 1 a COMB's echo, 2.. an ORGAN's drawbars */
 static uint16_t vb_w[NVO];                              /* (COMB: where it writes) */
-static inline __attribute__((always_inline)) float comb_tap(int16_t *cb, uint32_t w, uint32_t mask, float d, float fb, float x, float *lp)
+static COLD float comb_tap(int16_t *cb, uint32_t w, uint32_t mask, float d, float fb, float x, float *lp)
 {                                                       /* COMB: what it heard d samples ago, a little darker, fed back; the new one kept */
     float rp = (float)w - d, f, y;
     int32_t i0 = (int32_t)rp;
@@ -339,7 +344,7 @@ static inline __attribute__((always_inline)) float comb_tap(int16_t *cb, uint32_
 
 /* PHASE DISTORTION: a sine read through a bent phase (Casio's CZ): how far bent this block, then each sample */
 typedef struct { uint32_t w; float m, im, in, r; } pdo_t;
-static void pd_pick(pdo_t *o, uint32_t w, float d, float inc)
+static COLD void pd_pick(pdo_t *o, uint32_t w, float d, float inc)
 {
     float lim = inc * 2.5f;                             /* (the steep part: two and a half samples at least, not to alias) */
     d = d < 0.0f ? 0.0f : d > 1.0f ? 1.0f : d;
@@ -357,7 +362,7 @@ static void pd_pick(pdo_t *o, uint32_t w, float d, float inc)
     o->im = 0.5f / o->m; o->in = 0.5f / (1.0f - o->m + 1e-6f);
     if (o->w == PW_SAWPULSE) { float w2 = 1.0f - 0.97f * d; o->r = 1.0f / (w2 < lim * 4.0f ? lim * 4.0f : w2); }
 }
-static float pd_run(const pdo_t *o, float t)
+static COLD float pd_run(const pdo_t *o, float t)
 {
     float ph, tt;
     switch (o->w) {
@@ -572,8 +577,9 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
         }
         v->sub += sub_dt;
         if (v->sub >= 1.0f) v->sub -= 1.0f;
-        if (ring > 0.0f) x = ((o1 * (1.0f - mix) + o2 * mix) * (1.0f - ring) + o1 * o2 * ring * 1.5f + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
-        else x = (o1 * (1.0f - mix) + o2 * mix + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
+        x = o1 * (1.0f - mix) + o2 * mix;
+        if (ring > 0.0f) x = x * (1.0f - ring) + o1 * o2 * ring * 1.5f;
+        x = (x + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
         if (fdrive > 1.01f) x = softclip(x * fdrive);
 #ifndef RECESS
         if (comb) {
@@ -859,7 +865,7 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
 
 #ifndef RECESS
 /* ---- WEST COAST: a modulator moving a sine's pitch, a wavefolder, a low pass gate (a vactrol: struck, or held) ---- */
-static void run_west(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus)
+static COLD void run_west(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus)
 {
     uint32_t i, mw = q[WC_WAVE] & 3u, held = q[WC_MODE] % WM_N == WM_HELD, lp = q[WC_COLOR] > 0u;
     float p, l1, incc, incm, fm, fme, fo, foe, sym, col, level, dk, gmax, gg = 0.0f;
@@ -928,7 +934,7 @@ static void run_west(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, fl
 static const uint8_t OR_HARM[9] = {1, 3, 2, 4, 6, 8, 10, 12, 16};   /* each drawbar's harmonic of the table's note */
 static const float OR_LV[9] = {0.0f, 0.0891f, 0.1259f, 0.1778f, 0.2512f, 0.3548f, 0.5012f, 0.7079f, 1.0f};   /* 3 dB a step */
 static float rot_ang[NSEQ][2], rot_spd[NSEQ][2];       /* each track's rotary, the horn and the drum: where, how fast */
-static void organ_tables(int16_t *tb, const uint8_t *q)
+static COLD void organ_tables(int16_t *tb, const uint8_t *q)
 {
     uint32_t i, k;
     float a[9];
@@ -949,7 +955,7 @@ static inline __attribute__((always_inline)) float otab(const int16_t *tb, float
     f = x - (float)i; a = (uint32_t)i & 255u; b = (a + 1u) & 255u;
     return (float)tb[a] + (float)(tb[b] - tb[a]) * f;
 }
-static void run_organ(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side)
+static COLD void run_organ(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side)
 {
     static const float SPD[OS_N][2] = {{0.0f, 0.0f}, {0.83f, 0.67f}, {6.7f, 5.8f}};   /* the horn's and the drum's turns a second */
     static const float SCAN_D[4] = {0.0f, 9.0f, 18.0f, 30.0f};   /* the scanner's sweep, samples (1 to 3) */
@@ -1927,8 +1933,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         tf[t] += 6.3f * (float)n * (1.0f / 44100.0f); if (tf[t] >= 1.0f) tf[t] -= 1.0f;
         tape_p[t] = q_ok[t] && Q[t][S_TAPE] ? (float)Q[t][S_TAPE] * (1.0f / 127.0f)
                     * (0.11f * sine_i(tw[t]) + 0.035f * sine_i(tf[t]) * (0.7f + 0.3f * sine_i(tw[t] * 3.0f))) : 0.0f;
-        side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE || (e == E_ORGAN && Q[t][OR_SPEED] % OS_N
-                                                                                                     && Q[t][OR_WIDTH])));
+        side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE || e == E_ORGAN));
         if (side_on[t]) swarms |= e == E_SWARM;
     }
 #define NSWV (NPOOL + 1u)                               /* (a HOLD lane's swarm, on its own voice: never thinned) */

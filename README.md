@@ -316,8 +316,8 @@ One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each w
   all); on LANES, SEL + PRESETS changes the set (the lanes keep their steps), and past the last set the track plays
   its own sound and steps again (the lanes are kept for later). The first time, each lane gets its STEPS and a few
   notes, rolled by its sound (as HOME > DICE does).
-- **A lane**: ENV shows the chosen lane's sound, ENGINE first: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE or
-  CHIP, with that engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind.
+- **A lane**: ENV shows the chosen lane's sound, ENGINE first: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE,
+  CHIP, WEST COAST, PHASE DISTORTION or ORGAN, with that engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind.
   Its steps are notes (NOTE, and a LENGTH of up to 5 steps on the second page). Each note takes a voice of its own
   from the tracks' ten, so a long release rings on under the next (five at most for the lanes, fewer when the FM-1
   is short of time: one more takes the oldest, so the tracks keep theirs and the FM-1 its time). Its notes are pulled
@@ -508,7 +508,7 @@ The button you're in is lit.
 
 ## The voices
 
-Every track has its own sound (saved with the set), on one of seven **engines** (no drums: RECESS plays them). Ten voices play the tracks' notes,
+Every track has its own sound (saved with the set), on one of ten **engines** (no drums: RECESS plays them). Ten voices play the tracks' notes,
 shared between the FM-1's two cores block by block by what each costs, each with its note's track's sound, and one
 more plays the keys. **The load**: each block's sound is timed against the time it has; getting short (70%), the
 quietest tail goes at once (the next step's notes land on fewer); nearly over (95%) in one block, the swarms thin;
@@ -516,22 +516,26 @@ short (78%) four blocks running, they thin (21 oscillators, then 14), then at mo
 back. A tail too quiet to hear (54 dB down) ends by itself. **The guard** (always on, RECESS too): the whole mix held
 louder than -9 dB (over a third of a second) is turned down to -9 dB, its sound as it was; no peak past -1 dB.
 Mixes as they're made stay under it. SWARM sits 4 dB down, TEXTURE 6 dB, a bowed or breathed RESONATOR 9 dB, so a
-held sound on them is as loud as on the rest. GLO's first page shows the load, the most of late, the
+held sound on them is as loud as on the rest; WEST COAST, PHASE DISTORTION and ORGAN are set as loud as ANALOG. GLO's first page shows the load, the most of late, the
 voices sounding and how far it has eased; while it's busy the screen draws fewer frames, leaving the main loop more
 time for MIDI. **ENV** edits
 the chosen track's sound one section a page, each with a picture of what it does (a wave, a filter's curve, an
-envelope, an FM algorithm, a swarm's spread, a body's modes, a texture's bands, a wavetable's frames, a chip's steps);
+envelope, an FM algorithm, a swarm's spread, a body's modes, a texture's bands, a wavetable's frames, a chip's steps,
+the drawbars, the rotary's wobble, a low pass gate's ping);
 ENV again or SELECT turns the page. ENGINE (the first knob) changes the engine.
 
 | Engine | Pages |
 | --- | --- |
-| ANALOG | two oscillators (saw, square, triangle, sine; SHAPE: a square's width, the others folded; TUNE, DETUNE, SYNC), a sub an octave down and noise, a filter (low 12 or 24 dB, high, band) with DRIVE and KEYBOARD, a filter and an amp envelope, LFO 1 to the pitch and cutoff, LFO 2 to the loudness, the shapes and the mix |
+| ANALOG | two oscillators (saw, square, triangle, sine; SHAPE: a square's width, the others folded; TUNE, DETUNE, SYNC), a sub an octave down and noise, RING + FM (RING: OSC 1 times OSC 2 in place of the mix; FM: OSC 2 moving OSC 1's pitch; FM ENV: the filter's envelope opening it; all at 0 as before), a filter (low 12 or 24 dB, high, band; LADDER: a round 24 dB that sings as RESONANCE rises; COMB: an echo at the cutoff's pitch, fed back by RESONANCE, a string or a tube on noise with KEYBOARD all the way; NOTCH) with DRIVE and KEYBOARD, a filter and an amp envelope, LFO 1 to the pitch and cutoff, LFO 2 to the loudness, the shapes and the mix |
 | FM | four sine operators in 8 algorithms (drawn as a diagram), FEEDBACK, BRIGHT and TOUCH (how hard they modulate, and with velocity), each operator's ratio, fine tune, level and decay, an amp envelope, vibrato, SWEEP (the brightness moving) and BLOOM (it comes in slowly) |
-| SWARM | OSC 1 up to 7 times (VOICES 3, 5, 7; or CHORD: a chord's notes on one voice, the first the centre, each other a pair around its own pitch: a whole chord for one voice's time), DETUNE apart, WIDTH spread left and right (each side its own filter), MOTION: the spread breathing; then ANALOG's filter, envelopes and LFOs (LFO 2 moves the spread). 28 oscillators in all: when many swarm notes sound, the quietest drop to 5, then 3, faded, so it never breaks up |
+| SWARM | OSC 1 up to 7 times (VOICES 3, 5, 7; or CHORD: a chord's notes on one voice, the first the centre, each other a pair around its own pitch: a whole chord for one voice's time), DETUNE apart, WIDTH spread left and right (each side its own filter), MOTION: the spread breathing; then ANALOG's filter (its seven types), envelopes and LFOs (LFO 2 moves the spread). 28 oscillators in all: when many swarm notes sound, the quietest drop to 5, then 3, faded, so it never breaks up |
 | RESONATOR | a body of six modes: STRING, BAR, BELL, BOWL, GLASS, MEMBRANE, TUBE, CHORD; struck by a MALLET, PLUCKed, BOWed or BREATHed into; DECAY to 30 s, BRIGHT, DAMPING (the higher modes go first), HARDNESS, POSITION, NOISE (the strike heard), STRETCH, WIDTH. Struck, it rings on after the key; RELEASE damps it |
 | TEXTURE | noise (WHITE, PINK, RUMBLE, DUST: drops, by DENSITY) through three resonant bands on the note, or a CHORD on it (octaves, fifths, major, minor, sus, cluster, open); RESONANCE (high: they whistle), WIDTH; each band WANDERs as fast as MOTION; GUSTS: the whole rising and falling; TONE, AIR |
-| WAVETABLE | two oscillators reading one of 14 tables (CLASSIC, GLASS, VOICE, ORGAN, PULSE, DIGITAL, SPECTRAL, FOLD; SYNC: a triangle hard-synced higher and higher; PWM: a saw with a narrowing pulse in it; BELL and METAL: a bell's and a clang's harmonics, brighter frame by frame; NES: pulses of an eighth, a quarter, a half, its stepped triangle; GAME BOY: its 4-bit sine, saw, organ and half sine) of 4 frames each, POSITION between them, OSC 2 at its own place (OFFSET), tune and level; LFO 2's SCAN moves the position; then ANALOG's filter, envelopes and LFOs |
+| WAVETABLE | two oscillators reading one of 14 tables (CLASSIC, GLASS, VOICE, ORGAN, PULSE, DIGITAL, SPECTRAL, FOLD; SYNC: a triangle hard-synced higher and higher; PWM: a saw with a narrowing pulse in it; BELL and METAL: a bell's and a clang's harmonics, brighter frame by frame; NES: pulses of an eighth, a quarter, a half, its stepped triangle; GAME BOY: its 4-bit sine, saw, organ and half sine) of 4 frames each, POSITION between them, OSC 2 at its own place (OFFSET), tune and level; LFO 2's SCAN moves the position; RING + FM; then ANALOG's filter, envelopes and LFOs |
 | CHIP | a Game Boy's channel: WAVE (PULSE 12 or 25 %, SQUARE; TRIANGLE, SAW, ORGAN: a 4-bit wave of 32 steps; NOISE, METAL: a 15- or 7-bit shift register), its loudness in 16 steps (FADE: down or up while held; RELEASE), SWEEP (the pitch running off, up or down), VIBRATO; ARP: a chord on the one voice, flickering through its notes 10 to 60 times a second (THE CHORD: the notes it's given; OCTAVE, FIFTH, MAJOR, MINOR, SUSPENDED: on a single note), as trackers did. With ARP on, the track is one voice, like the Game Boy's |
+| WEST COAST | a sine whose pitch a MODULATOR moves (its WAVE, RATIO to the note, FINE; FM: how far), a wavefolder (FOLD: folded back on itself again and again; SYMMETRY: one side more; FOLD ENV and FM ENV: how far the gate opens them), and a low pass GATE, a vactrol: PING (struck, it rings out over DECAY, slower as it closes) or HELD (the AMP ENV opens it); LOW PASS: how much it darkens as it closes, not only quieter. LFO 1 to the pitch and the fold |
+| PHASE DISTORTION | (PHASE on the ENGINE knob) Casio's CZ way: each oscillator a sine read through a bent phase, AMOUNT how far: SAW, SQUARE, PULSE, DOUBLE SINE, SAW PULSE, and RESONANT 1-3 (a high sine started each cycle, under a saw, a triangle, a trapezoid); SWEEP: the filter's envelope bends both, the CZ's own sweep; LFO 2 bends them too. Then RING + FM and ANALOG's filter, envelopes and LFOs, as ANALOG |
+| ORGAN | a tonewheel organ: nine DRAWBARS (16', 5 1/3', 8', 4', 2 2/3', 2', 1 3/5', 1 1/3', 1'; 0-8, 3 dB a step); PERCUSSION (the SECOND or THIRD harmonic struck as a note begins, its DECAY and LEVEL) and the keys' CLICK; the scanner's VIBRATO 1-3 and CHORUS 1-3; OVERDRIVE and TONE; a ROTARY speaker (SLOW or FAST, the horn and the drum getting there as slowly as INERTIA; DEPTH, WIDTH: its two microphones left and right); an AMP ENV for swells |
 
 Envelopes run from 1 ms to **30 seconds** (shown as times; up to 1.2 s as they always were, a set saved before keeps
 its times). Every sound also has **DRIFT** (each note a little out of tune and wandering, like an old polysynth) and
@@ -563,18 +567,19 @@ for LANES:
 
 | Kind | Factory sounds |
 | --- | --- |
-| BASS | BASS, ACID, SUB, WOBBLE, FM BASS, REESE, SUB PLUCK, ORGAN BASS, WARM BASS, LOG DRUM, SAW PULSE |
-| LEAD | LEAD, BRASS, DUB SIREN, HOOVER, SYNC LEAD, TUBE FLUTE |
-| KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS, DUB CHORD, DUB STAB, HOUSE PIANO, HOUSE ORGAN, LO-FI KEYS, RAVE STAB, BELL WAVE, CLANG, PLUCKED, HAND DRUM |
-| PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD, DUSTY PAD, JUNGLE PAD, PWM STRINGS |
-| AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE, VINYL, WANDER PAD, GLASS RAIN |
+| BASS | BASS, ACID, SUB, WOBBLE, FM BASS, REESE, SUB PLUCK, ORGAN BASS, WARM BASS, LOG DRUM, SAW PULSE, LADDER BASS, FM GROWL, CZ BASS, WEST BASS |
+| LEAD | LEAD, BRASS, DUB SIREN, HOOVER, SYNC LEAD, TUBE FLUTE, CZ BRASS, CZ LEAD, FOLD LEAD |
+| KEYS | PLUCK, E.PIANO, BELL, MARIMBA, ORGAN, METAL, GLASS, CLAV, KALIMBA, VIBES, DRIFT KEYS, DUB CHORD, DUB STAB, HOUSE PIANO, HOUSE ORGAN, LO-FI KEYS, RAVE STAB, BELL WAVE, CLANG, PLUCKED, HAND DRUM, COMB PLUCK, RING BELL, CZ PLUCK, CZ CHIME, WEST PING, BONGO, STRUCK METAL, TONEWHEEL, JAZZ ORGAN, ROCK ORGAN, GOSPEL |
+| PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD, DUSTY PAD, JUNGLE PAD, PWM STRINGS, CZ STRINGS, CHURCH, SOFT FLUTES |
+| AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE, VINYL, WANDER PAD, GLASS RAIN, COMB DRONE, WEST DRONE |
 | CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT, NES LEAD, NES BASS, GB WAVE, CHIP CHORD |
 
 (The newer ones: the newer GENERATE styles' (DUB CHORD and DUB STAB drowned in echo, REESE, HOUSE PIANO and ORGAN,
 ORGAN BASS, LO-FI KEYS and DUSTY PAD on worn tape, RAVE STAB, HOOVER, JUNGLE PAD, LOG DRUM, VINYL's crackle), the
 newer tables' (SYNC LEAD, PWM STRINGS, SAW PULSE, BELL WAVE, CLANG, NES LEAD and BASS, GB WAVE), and ones that move on
-their own or wait for a route (WANDER PAD, PLUCKED, GLASS RAIN, TUBE FLUTE, HAND DRUM). A sound's PRESET keeps the
-first 63 as 1-63, yours as 64-111, the 64th factory sound on as 112-127.)
+their own or wait for a route (WANDER PAD, PLUCKED, GLASS RAIN, TUBE FLUTE, HAND DRUM); the new engines' and filters'
+(LADDER BASS to WEST DRONE, the CZ ones, TONEWHEEL to SOFT FLUTES). A sound's PRESET keeps the first 63 as 1-63, yours
+as 64-111, the 64th factory sound on as 112-127, the 80th on as 128-191.)
 
 **Your own sounds**: SAVE held on ENV (with PICK closed: SAVE in a list stars) shows 48 slots; PRESETS picks one (empty, or one to replace), SAVE puts the
 track's sound there, named after the sound it came from and its slot ("BOWL 7"); SEL + SAVE empties the slot picked.
