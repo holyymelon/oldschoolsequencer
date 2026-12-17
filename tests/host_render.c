@@ -3812,8 +3812,9 @@ static void sound_test(void)                            /* the engines: every fa
         el = sqrt(el / (44100.0 * 1.0));
         if (el < worst) worst = el;
         if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(ix), el);
-        if (el < (tracks[7].snd[A_AA] >= 100u ? 100.0 : 200.0) || el > 30000.0) {   /* (TAPE PAD: a little quieter or louder by
-                                                         * where its wow is; HALO's attack: a second in, by its dice, 130-230) */
+        if (el < (tracks[7].snd[A_AA] >= 100u ? 60.0 : 200.0) || el > 8000.0) {   /* (TAPE PAD: a little quieter or louder by
+                                                         * where its wow is; HALO's attack, SWARM 4 dB down: a second in,
+                                                         * by its dice, 65-150. None past -12 dB) */
             bad++; snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(ix), el);
         }
     }
@@ -7312,6 +7313,110 @@ static void bench(void)
 }
 void tx_dump(void (*out)(const char *));
 static void put_line(const char *s) { puts(s); }
+static void guard_test(void)                            /* the guard: nothing held past -9 dB, no peak past -1 dB; the ambient
+                                                         * sounds held no louder than the rest (BOWED, OCEAN, WIND were 15-20 dB past a PAD) */
+{
+    static const uint8_t CH[4] = {48, 55, 60, 64};
+    uint32_t t, k, i, m, c, n = sound_npresets(), bad = 0;
+    double r, p = 0.0, worst = 0.0;
+    char why[48] = "";
+    if (running) btn(HB_BTN_PLAY);
+    for (t = 0; t < NTRACK; t++) { clear_track(t); tracks[t].mute = 1; }
+    fx_defaults(); voice_hush(); fx_clear(); run_ms(500, 0);
+    for (i = 0; i < n; i++) {                           /* the ambient sounds, a chord held: none past -10 dB */
+        if (sound_kind(i) != PK_AMBIENT) continue;
+        sound_preset(tracks[0].snd, i);
+        tracks[0].snd[S_DELAY] = tracks[0].snd[S_REVERB] = tracks[0].snd[S_CHORUS] = 0;
+        for (k = 0; k < 4u; k++) voice_note(0, CH[k], 110, 44100 * 3, N_POLY, 0, 0);
+        m = run_cap(3000); r = rms(cap_l, 22050, m);
+        voice_hush(); fx_clear(); run_ms(300, 0);
+        if (r > worst) { worst = r; snprintf(why, sizeof why, "%s", sound_preset_name(i)); }
+        if (r > 32767.0 * 0.3162) bad++;                /* (-10 dB: before, BOWED -4) */
+    }
+    CHECK(!bad, "the ambient sounds, a chord held: none past -10 dB (the loudest %s, %.1f dB)", why, 20.0 * log10(worst / 32767.0));
+    for (t = 0; t < NTRACK; t++) {                      /* every track BOWED, as loud as it goes, a chord each */
+        sound_preset(tracks[t].snd, sound_preset_of("BOWED"));
+        tracks[t].snd[S_LEVEL] = 127; tracks[t].snd[S_REVERB] = 127; tracks[t].snd[S_DELAY] = 127;
+        for (k = 0; k < 4u; k++) voice_note(t, (uint32_t)CH[k] + t, 127, 44100 * 4, N_POLY, 0, 0);
+    }
+    m = run_cap(4000); r = rms(cap_l, 44100, m);
+    for (c = 0; c < m; c++) if (fabs(cap_l[c]) > p) p = fabs(cap_l[c]);
+    CHECK(r < 32767.0 * 0.3388 && p <= 29206.0, "the guard: eight tracks of BOWED held, no louder than -9 dB (%.1f), no peak past -1 dB (%.1f)",
+          20.0 * log10(r / 32767.0), 20.0 * log10(p / 32767.0));
+    voice_hush(); fx_clear(); run_ms(1500, 0);
+    for (t = 0; t < NTRACK; t++) sound_preset(tracks[t].snd, sound_preset_of("PAD"));
+    voice_note(0, 60, 100, 44100, 0, 0, 0);
+    m = run_cap(1000); r = rms(cap_l, 11025, m);
+    CHECK(r > 32767.0 * 0.01, "after it, a quiet sound as loud as ever: the guard let go (%.1f dB)", 20.0 * log10(r / 32767.0));
+    voice_hush(); fx_clear(); run_ms(300, 0);
+}
+
+static uint32_t lp_x = 0x12345678u;
+static uint32_t lp_rnd(void) { lp_x ^= lp_x << 13; lp_x ^= lp_x >> 17; lp_x ^= lp_x << 5; return lp_x; }
+static void loud_probe(void)                            /* (OSS_LOUD2: how loud each sound can get, held chords, random knobs, the effects) */
+{
+    uint32_t e, i, k, n = sound_npresets(), t;
+    static const uint8_t CH[4] = {48, 55, 60, 64};
+    for (t = 0; t < NTRACK; t++) { tracks[t].mute = 1; clear_track(t); }
+    if (running) btn(HB_BTN_PLAY);
+    fx_defaults(); hush();
+    for (i = 0; i < n; i++) {                           /* each factory sound: one note, then a chord, held */
+        double r1, r4, p1 = 0, p4 = 0;
+        uint32_t m, c;
+        if (sound_engine_of(i) == E_DRUMS) continue;
+        sound_preset(tracks[0].snd, i);
+        tracks[0].snd[S_DELAY] = tracks[0].snd[S_REVERB] = tracks[0].snd[S_CHORUS] = 0;
+        voice_note(0, 60, 110, 44100 * 3, N_POLY, 0, 0);
+        m = run_cap(3000); r1 = rms(cap_l, 22050, m);
+        for (c = 0; c < m; c++) if (fabsf(cap_l[c]) > p1) p1 = fabsf(cap_l[c]);
+        voice_hush(); fx_clear(); run_ms(300, 0);
+        for (k = 0; k < 4u; k++) voice_note(0, CH[k], 110, 44100 * 3, N_POLY, 0, 0);
+        m = run_cap(3000); r4 = rms(cap_l, 22050, m);
+        for (c = 0; c < m; c++) if (fabsf(cap_l[c]) > p4) p4 = fabsf(cap_l[c]);
+        voice_hush(); fx_clear(); run_ms(300, 0);
+        printf("preset %-12s e%u kind%u  note rms %6.0f peak %6.0f   chord rms %6.0f peak %6.0f\n", sound_preset_name(i), sound_engine_of(i),
+               sound_kind(i), r1, p1, r4, p4);
+    }
+    {                                                   /* the demo set, and GENERATE's styles, as a mix: how loud */
+        uint32_t g, m;
+        for (g = 0; g < 10u; g++) {
+            double r, p = 0; uint32_t c;
+            seq_demo(); free_keys();
+            if (g) { gen.style = (uint8_t)(g - 1u); gen_build_all(); }
+            btn(HB_BTN_PLAY); run_ms(2000, 0);
+            m = run_cap(8000); r = rms(cap_l, 0, m);
+            for (c = 0; c < m; c++) if (fabsf(cap_l[c]) > p) p = fabsf(cap_l[c]);
+            btn(HB_BTN_PLAY); voice_hush(); fx_clear(); run_ms(500, 0);
+            printf("mix %-10s rms %.1f dB peak %.1f dB\n", g ? STYLE_NAME[g - 1u] : "DEMO", 20 * log10(r / 32767), 20 * log10(p / 32767));
+        }
+        for (t = 0; t < NTRACK; t++) { tracks[t].mute = 1; clear_track(t); }
+    }
+    for (e = 0; e < E_N; e++) {                         /* each engine: random knobs, anywhere they turn */
+        double worst = 0, wp = 0;
+        uint8_t ws[NS];
+        uint32_t trial;
+        if (e == E_DRUMS) continue;
+        for (trial = 0; trial < 150u; trial++) {
+            double r, p = 0;
+            uint32_t m, c;
+            sound_engine(tracks[0].snd, e);
+            for (k = 0; k < NS; k++) {
+                const sp_t *sp = sound_param(e, k);
+                if (k == S_ENGINE || k == S_LEVEL || k == S_PAN || k == S_PRESET || k == S_DELAY || k == S_REVERB || k == S_CHORUS || k == S_MORPH || !sp || !sp->name) continue;
+                tracks[0].snd[k] = (uint8_t)(lp_rnd() % ((uint32_t)sp->hi + 1u));
+            }
+            voice_note(0, 48 + lp_rnd() % 24u, 127, 44100 * 2, N_POLY, 0, 0);
+            m = run_cap(2000); r = rms(cap_l, 11025, m);
+            for (c = 0; c < m; c++) if (fabsf(cap_l[c]) > p) p = fabsf(cap_l[c]);
+            voice_hush(); fx_clear(); run_ms(200, 0);
+            if (r > worst) { worst = r; wp = p; memcpy(ws, tracks[0].snd, NS); }
+        }
+        printf("engine %u random: loudest rms %6.0f peak %6.0f; level %u; knobs:", e, worst, wp, ws[S_LEVEL]);
+        for (k = 0; k < NS; k++) if (sound_param(e, k) && sound_param(e, k)->name && k != S_ENGINE) printf(" %s=%u", sound_param(e, k)->name, ws[k]);
+        printf("\n");
+    }
+}
+
 static void guide_shots(void)                           /* (the guide's pictures: HOME playing, a section held, ENV's strip) */
 {
     btn(HB_BTN_PLAY); run_ms(2600, 0);
@@ -7362,6 +7467,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
+    if (getenv("OSS_LOUD2")) { seq_demo(); free_keys(); loud_probe(); return 0; }   /* (how loud the sounds can get) */
     if (getenv("OSS_GUIDE_SHOTS")) { seq_demo(); free_keys(); guide_shots(); return 0; }   /* (the guide's pictures) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
     if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); lot12_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
@@ -7980,6 +8086,7 @@ int main(int argc, char **argv)
     drift_test();
     written_test();
     modsrc_test();
+    guard_test();                                       /* (last: it leaves the tracks as BOWED and PAD) */
     snprintf(wavpath, sizeof wavpath, "%s/oldschool.wav", outdir);
     f = fopen(wavpath, "wb");
     if (f) {

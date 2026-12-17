@@ -58,6 +58,7 @@ for later.
 
 | | |
 | --- | --- |
+| The guard | Always on: the whole mix held louder than -9 dB (over a third of a second) is turned down to -9 dB, its sound as it was; no peak past -1 dB (as OLDSCHOOL) |
 | Voices | Weighed by what each costs (measured in fm1-emu's strict mode): room for 48 units at once; KICK, SHAKER, CLAP, PERC 3; HATS 4; SNARE, TOM 5; CYMBALS 6; a LAYER 1 more. 16 kicks fit, 9 snares. Past that, the quietest tails are cut, then softer fresh hits |
 | Drum machines | 14 synthesised machines, each with 12 or 13 knobs of its own (most a MODEL that changes how it's made; the two MUTANTs and GLITCH a new sound every hit; BASS and VOX play notes) and 172 sounds between them (below) |
 | Classics | Gone: the 24 older drums (OLDSCHOOL's kit and the 13 added for RECESS) clipped. A set kept with them loads each as the machines' nearest sound, its mix and steps kept (KICK: ROUND KICK, COWBELL: COWBELL, CONGA: LOG DRUM ...: recess/rcs_mach.c UNCLASSIC) |

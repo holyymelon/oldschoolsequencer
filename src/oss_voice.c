@@ -410,7 +410,7 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
     g = lerp_tab(OSS_G, 143u, cut);
     k2 = 2.0f - (float)q[A_RES] * (1.94f / 127.0f);
     fdrive = 1.0f + (float)q[A_FDRIVE] * (4.0f / 127.0f);
-    level = level_of(v, q) * 0.45f;
+    level = level_of(v, q) * 0.45f * (e == E_SWARM ? 0.63f : 1.0f);   /* (SWARM: 4 dB down, as loud as the rest held) */
     trem = 1.0f - (float)q[A_L2AMP] * (1.0f / 127.0f) * (0.5f + 0.5f * l2);
     for (i = 0; i < n; i++) {
         float t1 = v->ph[0], t2 = v->ph[1], o1, o2 = 0.0f, sb, x, y, xs = 0.0f, ys = 0.0f;
@@ -502,7 +502,7 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
     float c1[6], c2[6], gi[6], sg[6], p, base, T, rel, l1, level, bright = (float)q[R_BRIGHT] * (1.0f / 127.0f);
     float damp = (float)q[R_DAMP] * (1.0f / 127.0f), hard = (float)q[R_HARD] * (1.0f / 127.0f);
     float pos = 0.02f + (float)q[R_POS] * (0.48f / 127.0f), stretch = (float)((int32_t)q[R_STRETCH] - 64) * (0.15f / 64.0f);
-    float nmix = (float)q[R_NOISE] * (1.0f / 127.0f), width = (float)q[R_WIDTH] * (1.0f / 127.0f), W, cpl, lpc, mal, plk, bc, bn, peak = 0.0f;
+    float nmix = (float)q[R_NOISE] * (1.0f / 127.0f), width = (float)q[R_WIDTH] * (1.0f / 127.0f), W, cpl, lpc, mal, plk, bc, bn, peak = 0.0f, trim;
     float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
     float vel = v == &VO[KEYV] ? 0.8f : v->vel;
     if (v->fresh) { v->astage = v->fstage = 1u; v->exc = 0.0f; v->penv = 1.0f; v->fresh = 0; }   /* (the modes ring on: struck again) */
@@ -544,6 +544,7 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
     bc = ex == RX_BOW ? lpc * 0.3f : lpc;
     bn = 0.17f / sqrt_f(bc / (2.0f - bc));             /* (a one-pole's noise: its spread, as BOWED's always was) */
     level = level_of(v, q) * 0.35f;
+    trim = imp ? 1.0f : 0.355f;                         /* (BOW, BREATH: sounding all along, 9 dB down: as loud as the rest held) */
     for (i = 0; i < n; i++) {
         float x, y = 0.0f, ys = 0.0f, nz = rnd_f(v);
         switch (ex) {
@@ -570,8 +571,8 @@ static void run_reson(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, f
         }
         y += x * nmix * 0.5f;
         y = softclip(y * level * 0.8f) * 1.25f;          /* (a body rung too hard: round, not broken) */
-        bus[i] += y;
-        if (side && width > 0.0f) side[i] += ys * level;
+        bus[i] += y * trim;
+        if (side && width > 0.0f) side[i] += ys * level * trim;
         peak = peak > (y < 0.0f ? -y : y) ? peak : (y < 0.0f ? -y : y);
     }
     if (v->exc > 4.0e6f) v->exc = 4.0e6f;
@@ -637,8 +638,8 @@ static void run_texture(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate,
         v->tl[0] += tone * (y - v->tl[0]); v->tl[1] += tone * (ys - v->tl[1]);
         adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
         y = softclip(v->tl[0] * v->aenv * level * gust * 0.8f) * 1.25f;   /* (bands rung too hard: round, not broken) */
-        bus[i] += y;
-        if (side && nb == 3u) side[i] += v->tl[1] * v->aenv * level * gust;
+        bus[i] += y * 0.5f;                             /* (6 dB down: as loud as the rest held) */
+        if (side && nb == 3u) side[i] += v->tl[1] * v->aenv * level * gust * 0.5f;
     }
     for (b = 0; b < 3u; b++) if (!(v->m1[b] < 50.0f && v->m1[b] > -50.0f) || !(v->m2[b] < 50.0f && v->m2[b] > -50.0f)) { v->m1[b] = v->m2[b] = 0.0f; }
 }
@@ -1493,6 +1494,21 @@ RAMCODE static void share(void)                         /* (before the second co
     }
 }
 
+/* the guard, on the whole mix as it comes out, always: held louder than -9 dB (its mean square, rising in a third
+ * of a second, falling in a second) it is turned down to -9 dB, its sound as it was (after the soft clip: only
+ * quieter); no peak past -1 dB. Mixes as they're made stay under it (ACID's loudest bars: under 1 dB down) */
+static float guard_ms, guard_g = 1.0f;
+#define GUARD_MS 0.1259f                                /* (-9 dB, as a mean square: 10^(-0.9)) */
+static float guard_gain(float sum, uint32_t n)          /* the gain this block ends on, from its sum of squares */
+{
+    float ms, a;
+    ms = sum * 0.5f / (float)(n ? n : 1u);
+    a = (float)n / ((ms > guard_ms ? 0.3f : 1.0f) * 44100.0f);
+    guard_ms += (ms - guard_ms) * (a < 1.0f ? a : 1.0f);
+    if (!(guard_ms < 1.0e6f)) guard_ms = 1.0e6f;       /* (never NaN, never infinite) */
+    return guard_ms > GUARD_MS ? sqrt_f(GUARD_MS / guard_ms) : 1.0f;
+}
+
 RAMCODE void voice_block(int32_t *out, uint32_t n)
 {
     uint32_t i, t, on1 = 0, swarms = 0;
@@ -1676,8 +1692,20 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; }
     fx_n = n;
     FAR(stutter_block)(mixl, mixr, n);                       /* PERFORM's STUTTER, REVERSE, HALF: the mix, held */
-    for (i = 0; i < n; i++) {                           /* the mix: one voice as it was, more bend together */
-        float a = softclip(mixl[i]) * 32767.0f, b = softclip(mixr[i]) * 32767.0f;   /* (Q15, rounded: truncating */
+    {
+        float sum = 0.0f, g = guard_g, tg, dg;
+        for (i = 0; i < n; i++) {                       /* the mix: one voice as it was, more bend together */
+            float a = softclip(mixl[i]), b = softclip(mixr[i]);
+            mixl[i] = a; mixr[i] = b;
+            sum += a * a + b * b;
+        }
+        tg = FAR(guard_gain)(sum, n);                   /* (the guard: held too loud, turned down) */
+        dg = (tg - g) / (float)(n ? n : 1u);
+        for (i = 0; i < n; i++) { g += dg; mixl[i] *= g; mixr[i] *= g; }
+        guard_g = tg;
+    }
+    for (i = 0; i < n; i++) {                           /* at most -1 dB */
+        float a = mixl[i] * 29205.0f, b = mixr[i] * 29205.0f;   /* (Q15, rounded: truncating */
         out[2u * i] += (int32_t)(a + (a < 0.0f ? -0.5f : 0.5f));                        /*  roughened quiet tails) */
         out[2u * i + 1u] += (int32_t)(b + (b < 0.0f ? -0.5f : 0.5f));
     }
@@ -2037,6 +2065,7 @@ uint32_t env_old(uint32_t v)                            /* before: 1 ms * 8000 ^
 void voice_init(void)
 {
     uint32_t i, k;
+    guard_ms = 0.0f; guard_g = 1.0f;                    /* (the guard: at rest) */
     for (i = 0; i < NVO; i++) {
         voice_t *v = &VO[i];
         v->k_note = v->note = 60u; v->pitch = 60.0f;

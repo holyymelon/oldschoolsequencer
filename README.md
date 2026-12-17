@@ -513,7 +513,10 @@ shared between the FM-1's two cores block by block by what each costs, each with
 more plays the keys. **The load**: each block's sound is timed against the time it has; getting short (70%), the
 quietest tail goes at once (the next step's notes land on fewer); nearly over (95%) in one block, the swarms thin;
 short (78%) four blocks running, they thin (21 oscillators, then 14), then at most 8 voices sound, then 6; two seconds at ease and it steps
-back. A tail too quiet to hear (54 dB down) ends by itself. GLO's first page shows the load, the most of late, the
+back. A tail too quiet to hear (54 dB down) ends by itself. **The guard** (always on, RECESS too): the whole mix held
+louder than -9 dB (over a third of a second) is turned down to -9 dB, its sound as it was; no peak past -1 dB.
+Mixes as they're made stay under it. SWARM sits 4 dB down, TEXTURE 6 dB, a bowed or breathed RESONATOR 9 dB, so a
+held sound on them is as loud as on the rest. GLO's first page shows the load, the most of late, the
 voices sounding and how far it has eased; while it's busy the screen draws fewer frames, leaving the main loop more
 time for MIDI. **ENV** edits
 the chosen track's sound one section a page, each with a picture of what it does (a wave, a filter's curve, an
