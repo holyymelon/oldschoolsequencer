@@ -306,15 +306,20 @@ static COLD float ladder(float x, float g, float k, float *st)
     return y * (1.0f + kl * 0.3f);                      /* (the low end it loses as it rings: some of it back) */
 }
 
+static COLD float notch(float x, float g, float k, float *st)
+{
+    float bp;
+    svf(x, g, k, &st[0], &st[1], &bp);
+    return x - k * bp;
+}
 __attribute__((always_inline)) static inline float filt(uint32_t type, float x, float g, float k, float *st)   /* the filter */
 {
     float bp, y;
+    if (type >= FT_LADDER) return type == FT_LADDER ? ladder(x, g, k, st) : notch(x, g, k, st);   /* (the new ones: calls) */
     switch (type) {
     case FT_LOW12: y = svf(x, g, k, &st[0], &st[1], &bp); break;
     case FT_HIGH: { float lp = svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp - lp; break; }
     case FT_BAND: svf(x, g, k, &st[0], &st[1], &bp); y = bp * k; break;
-    case FT_NOTCH: svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp; break;
-    case FT_LADDER: y = ladder(x, g, k, st); break;
     default: y = svf(svf(x, g, 1.41421356f, &st[0], &st[1], &bp), g, k, &st[2], &st[3], &bp); break;
     }
     return y;
