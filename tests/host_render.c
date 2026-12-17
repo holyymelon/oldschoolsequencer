@@ -3872,10 +3872,10 @@ static void sound_test(void)                            /* the engines: every fa
     home(); enc(HB_ENC_ALGORITHM, 7);
     btn(HB_BTN_ENV);
     CHECK(ui_where() == (5u << 8 | 0u), "ENV: the SOUND page");
-    enc(HB_ENC_SELECT, 4);
+    enc(HB_ENC_SELECT, 5);
     shot("env-filter");
     enc(HB_ENC_SELECT, 30);
-    CHECK(ui_where() == (5u << 8 | 12u), "ANALOG: 13 pages (%u)", ui_where() & 255u);
+    CHECK(ui_where() == (5u << 8 | 13u), "ANALOG: 14 pages (%u)", ui_where() & 255u);
     enc(HB_ENC_SELECT, -40);
     k = tracks[7].snd[S_PRESET];
     enc(HB_ENC_PRESETS, 1);
@@ -7144,6 +7144,113 @@ static void chord_test(void)
     seq_preview();
 }
 
+
+static double hf_ratio(uint32_t a, uint32_t b)          /* how bright: the slope's loudness against the sound's */
+{
+    double d = 0.0, e = 0.0;
+    uint32_t i;
+    for (i = a + 1u; i < b; i++) { double x = (double)cap_l[i] - cap_l[i - 1u]; d += x * x; e += (double)cap_l[i] * cap_l[i]; }
+    return e > 0.0 ? sqrt(d / e) : 0.0;
+}
+static double acorr(uint32_t a, uint32_t b, uint32_t lag)
+{
+    double c = 0.0, e = 0.0;
+    uint32_t i;
+    for (i = a; i + lag < b; i++) { c += (double)cap_l[i] * cap_l[i + lag]; e += (double)cap_l[i] * cap_l[i]; }
+    return e > 0.0 ? c / e : 0.0;
+}
+static int cap_ok(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) if (cap_l[i] != cap_l[i] || fabsf(cap_l[i]) >= 32767.0f) return 0; return 1; }
+static void engines_test(void)                          /* the new engines, filters, RING and FM */
+{
+    static track_t was[NTRACK];
+    uint8_t *q = tracks[7].snd;
+    uint32_t k, n, bad, best = 0;
+    double a0, a1, b0, b1, c;
+    memcpy(was, tracks, sizeof was);
+    if (running) btn(HB_BTN_PLAY);
+    for (k = 0; k < NTRACK; k++) tracks[k].mute = k != 7u;
+#define ESET(e) do { sound_engine(q, e); q[S_PRESET] = 0; q[S_REVERB] = q[S_DELAY] = q[S_CHORUS] = 0; q[S_LEVEL] = 100; q[S_PAN] = 64; \
+                     q[S_DRIFT] = q[S_TAPE] = 0; hush(); } while (0)
+
+    /* RING and FM: at 0 the pair as ever; up, OSC 2 on OSC 1 */
+    ESET(E_ANALOG); q[A_WAVE1] = 3; q[A_WAVE2] = 3; q[A_TUNE2] = 71; q[A_MIX] = 0; q[A_CUTOFF] = 127; q[A_FENV] = 64;
+    n = note_cap(57, 700, 600); a0 = freq_est(cap_l, 4410, n); b0 = hf_ratio(4410, n);
+    hush(); q[A_RING] = 127; n = note_cap(57, 700, 600); a1 = freq_est(cap_l, 4410, n);
+    CHECK(fabs(a0 - 220.0) < 4.0 && fabs(a1 - a0) > 20.0 && cap_ok(n), "RING: OSC 1 times OSC 2, not OSC 1 (%.0f Hz, then %.0f)", a0, a1);
+    hush(); q[A_RING] = 0; q[A_FM] = 90; n = note_cap(57, 700, 600); b1 = hf_ratio(4410, n);
+    CHECK(b1 > b0 * 1.8 && cap_ok(n), "FM: OSC 2 moves OSC 1, brighter (%.3f, then %.3f)", b0, b1);
+    hush(); q[A_FM] = 0; q[A_FMENV] = 127; q[A_FS] = 127; n = note_cap(57, 700, 600); b1 = hf_ratio(4410, n);
+    CHECK(b1 > b0 * 1.8, "FM ENV: the filter's envelope opens it (%.3f)", b1);
+
+    /* the filters: LADDER, COMB, NOTCH play; COMB rings at the cutoff's pitch */
+    ESET(E_ANALOG); q[A_MIX] = 0; q[A_FENV] = 64; q[A_KEY] = 0; q[A_CUTOFF] = 70; q[A_RES] = 90;
+    for (k = FT_LADDER, bad = 0; k < FT_N; k++) {
+        q[A_FTYPE] = (uint8_t)k; hush(); n = note_cap(45, 700, 600);
+        if (!cap_ok(n) || rms(cap_l, 4410, n) < 300.0) { bad++; printf("  filter %u: %.0f\n", k, rms(cap_l, 4410, n)); }
+    }
+    CHECK(!bad, "LADDER, COMB, NOTCH: each plays, none breaks");
+    q[A_FTYPE] = FT_COMB; q[A_WAVE1] = 3; q[A_NOISE] = 127; q[A_CUTOFF] = 65; q[A_RES] = 127;   /* (444 Hz: 99 samples) */
+    hush(); n = note_cap(24, 900, 800);
+    for (k = n - 1u; k > 8820u; k--) cap_l[k] -= cap_l[k - 1u];   /* (its slope: the low OSC 1 out of the way) */
+    for (k = 90, c = -1.0; k < 110u; k++) if (acorr(8820, n, k) > c) { c = acorr(8820, n, k); best = k; }
+    CHECK(best >= 97u && best <= 101u && c > 0.3 && acorr(8820, n, best / 2u) < c * 0.5, "COMB: noise rings at the cutoff (every %u samples, %.2f; %.2f half way)", best, c,
+          acorr(8820, n, best / 2u));
+
+    /* PHASE DISTORTION: AMOUNT 0 a sine, bent brighter; every wave plays; SWEEP bends it with the filter's envelope */
+    ESET(E_PHASE); q[A_MIX] = 0; q[P_SWEEP] = 0; q[P_AMT1] = 0; q[A_CUTOFF] = 127; q[A_FENV] = 64; q[A_SUB] = 0; q[A_NOISE] = 0; q[A_FS] = 127;
+    n = note_cap(57, 700, 600); b0 = hf_ratio(4410, n); a0 = freq_est(cap_l, 4410, n);
+    hush(); q[P_AMT1] = 127; n = note_cap(57, 700, 600); b1 = hf_ratio(4410, n);
+    CHECK(fabs(a0 - 220.0) < 4.0 && b1 > b0 * 2.5, "PHASE: a sine (%.0f Hz), bent all the way brighter (%.3f, then %.3f)", a0, b0, b1);
+    for (k = 0, bad = 0; k < PW_N; k++) {
+        q[P_WAVE1] = (uint8_t)k; q[P_AMT1] = 64; hush(); n = note_cap(57, 500, 400);
+        if (!cap_ok(n) || rms(cap_l, 2205, n) < 300.0) bad++;
+    }
+    CHECK(!bad, "PHASE: its eight waves each play");
+    q[P_WAVE1] = PW_SAW; q[P_AMT1] = 0; q[P_SWEEP] = 127; hush(); n = note_cap(57, 700, 600); b1 = hf_ratio(4410, n);
+    CHECK(b1 > b0 * 2.5, "SWEEP: the filter's envelope bends it (%.3f)", b1);
+
+    /* WEST COAST: struck it rings out, the voice free; held it holds; FOLD brighter */
+    ESET(E_WEST);
+    n = note_cap(57, 100, 4000); a0 = rms(cap_l, 2205, 13230); a1 = rms(cap_l, n - 22050, n);
+    CHECK(a0 > 300.0 && a1 < a0 * 0.01 && voice_n_sounding(0) == 0 && cap_ok(n), "WEST COAST PING: struck, rings out, the voice free (%.0f, then %.0f)", a0, a1);
+    q[WC_MODE] = WM_HELD; q[A_AS] = 127; q[A_AD] = 40; hush();
+    n = note_cap(57, 1600, 1500); a0 = rms(cap_l, 13230, 30870); a1 = rms(cap_l, 44100, 61740);
+    CHECK(a1 > a0 * 0.7 && a1 < a0 * 1.4, "HELD: it holds while the key does (%.0f, %.0f)", a0, a1);
+    q[WC_FOLD] = 0; q[WC_FOLDENV] = 0; q[WC_FM] = 0; q[WC_FMENV] = 0; hush(); n = note_cap(57, 700, 600); b0 = hf_ratio(4410, n);
+    q[WC_FOLD] = 127; hush(); n = note_cap(57, 700, 600); b1 = hf_ratio(4410, n);
+    CHECK(b1 > b0 * 2.0, "FOLD: folded, brighter (%.3f, then %.3f)", b0, b1);
+
+    /* ORGAN: the drawbars' pitches; the rotary's stereo; percussion; a drawbar never past 8 */
+    ESET(E_ORGAN); q[OR_SPEED] = OS_OFF; q[OR_VIB] = OV_OFF; q[OR_CLICK] = 0;
+    for (k = 0; k < 9u; k++) q[OR_BAR + k] = 0;
+    q[OR_BAR + 2] = 8; n = note_cap(57, 700, 600); a0 = freq_est(cap_l, 4410, n); b0 = side_ratio(4410, n);
+    q[OR_BAR + 2] = 0; q[OR_BAR + 0] = 8; hush(); n = note_cap(57, 700, 600); a1 = freq_est(cap_l, 4410, n);
+    CHECK(fabs(a0 - 220.0) < 4.0 && fabs(a1 - 110.0) < 3.0, "ORGAN: 8' the note (%.1f Hz), 16' an octave down (%.1f)", a0, a1);
+    q[OR_BAR + 2] = 8; q[OR_SPEED] = OS_FAST; q[OR_WIDTH] = 127; q[OR_DEPTH] = 127; hush(); n = note_cap(57, 1500, 1400); b1 = side_ratio(22050, n);
+    CHECK(b0 < 0.01 && b1 > 0.05, "ROTARY: off, the middle; FAST, left and right (%.3f, then %.3f)", b0, b1);
+    q[OR_SPEED] = OS_OFF; q[OR_PERC] = OP_OFF; hush(); n = note_cap(57, 700, 600); a0 = rms(cap_l, 0, 2205);
+    q[OR_PERC] = OP_THIRD; q[OR_PLEVEL] = 127; hush(); n = note_cap(57, 700, 600); a1 = rms(cap_l, 0, 2205);
+    CHECK(a1 > a0 * 1.2, "PERCUSSION: struck at the start (%.0f, then %.0f)", a0, a1);
+    q[OR_PERC] = OP_OFF; q[OR_BAR + 2] = 127; hush(); n = note_cap(57, 700, 600); a1 = rms(cap_l, 4410, n);
+    q[OR_BAR + 2] = 8; hush(); n = note_cap(57, 700, 600); a0 = rms(cap_l, 4410, n);
+    CHECK(fabs(a1 - a0) < a0 * 0.02, "a drawbar at 127 (a CC): as at 8 (%.0f, %.0f)", a0, a1);
+
+    /* ENV: their pages; the factory's 80th sound on: PRESET 128 and up */
+    home(); enc(HB_ENC_ALGORITHM, 7); sound_engine(q, E_ORGAN); ui_forget(); btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 40);
+    CHECK(ui_where() == (5u << 8 | 11u), "ORGAN: 12 pages (%u)", ui_where() & 255u);
+    sound_engine(q, E_PHASE); ui_forget(); btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 40);
+    CHECK(ui_where() == (5u << 8 | 13u), "PHASE DISTORTION: 14 pages (%u)", ui_where() & 255u);
+    enc(HB_ENC_ALGORITHM, -7); home();
+    k = sound_preset_of("TONEWHEEL");
+    sound_preset(q, k);
+    CHECK(k >= 79u && q[S_PRESET] >= 128u && preset_idx(q[S_PRESET]) == k && sound_valid(q[S_PRESET]) && q[S_ENGINE] == E_ORGAN,
+          "TONEWHEEL: the factory's %uth, its PRESET %u, found again", k + 1u, q[S_PRESET]);
+#undef ESET
+    hush();
+    memcpy(tracks, was, sizeof was);
+    seq_preview();
+}
+
 static void dice_morph_test(void)
 {
     static track_t was[NTRACK];
@@ -7157,7 +7264,7 @@ static void dice_morph_test(void)
     sound_preset(q, sound_preset_of("PAD")); q[S_REVERB] = q[S_DELAY] = q[S_CHORUS] = 0;
     other_how[7] = OH_NONE;
     home(); enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, 7);
-    btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 4);             /* FILTER */
+    btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 5);             /* FILTER */
     down(HB_BTN_SEL); run_ms(300, 0); shot("env-sel-dice"); up(HB_BTN_SEL);
     memcpy(before, q, NS);
     roll(1);
@@ -7200,7 +7307,7 @@ static void dice_morph_test(void)
     /* MORPH: an OTHER picked, taken, rolled; the knob blends (a list halfway); kept with the set and in your slots */
     sound_preset(q, sound_preset_of("PAD")); q[S_REVERB] = q[S_DELAY] = q[S_CHORUS] = 0;
     btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_SELECT, 30);
-    CHECK(ui_where() == (5u << 8 | 12u), "ENV, the last page: MORPH (%u)", ui_where() & 255u);
+    CHECK(ui_where() == (5u << 8 | 13u), "ENV, the last page: MORPH (%u)", ui_where() & 255u);
     enc(HB_ENC_PRESETS, 1);
     CHECK(other_how[7] == OH_PICKED && other_snd[7][S_ENGINE] == E_ANALOG && q[S_PRESET] == sound_preset_of("PAD") + 1u,
           "PRESETS on MORPH: an OTHER of the same engine, the sound as it was (%s)", sound_preset_name(preset_idx(other_snd[7][S_PRESET])));
@@ -7234,7 +7341,7 @@ static void dice_morph_test(void)
     enc(HB_ENC_KNOB1, -127); enc(HB_ENC_KNOB1, 80);
     shot("env-morph");
     down(HB_BTN_SEL); btn(HB_BTN_ENV); up(HB_BTN_SEL);
-    CHECK(other_how[7] == OH_TAKEN && other_snd[7][A_CUTOFF] == q[A_CUTOFF] && other_snd[7][S_MORPH] == 0 && (ui_where() & 255u) == 12u,
+    CHECK(other_how[7] == OH_TAKEN && other_snd[7][A_CUTOFF] == q[A_CUTOFF] && other_snd[7][S_MORPH] == 0 && (ui_where() & 255u) == 13u,
           "SEL + ENV on MORPH: the OTHER is this sound, taken (still on MORPH)");
     memcpy(before, other_snd[7], NS);
     roll(1);
@@ -7255,7 +7362,7 @@ static void dice_morph_test(void)
     other_how[7] = OH_NONE;
     sound_preset(q, sound_preset_of("BASS"));
     btn(HB_BTN_SEQ); btn(HB_BTN_ENV); enc(HB_ENC_PRESETS, 1);
-    for (i = 0; i < 80u && q[S_PRESET] != 64u + s0; i++) turn(HB_ENC_PRESETS, 1);
+    for (i = 0; i < 140u && q[S_PRESET] != 64u + s0; i++) turn(HB_ENC_PRESETS, 1);
     btn(HB_BTN_EDIT);
     CHECK(q[S_PRESET] == 64u + s0 && other_how[7] == OH_ROLLED && !differ(other_snd[7], before, 0), "PRESETS to it: its OTHER comes too");
     mine_clear(s0);
@@ -7381,6 +7488,124 @@ static void guard_test(void)                            /* the guard: nothing he
     voice_hush(); fx_clear(); run_ms(300, 0);
 }
 
+
+/* (OSS_SYNTH=dir: the new engines, filters, RING and FM heard: a phrase each, as WAVs; how loud; what a voice costs here) */
+static float sp_l[44100 * 60], sp_r[44100 * 60];
+static uint32_t sp_n;
+static void sp_run(double ms)
+{
+    double end = sim_ms + ms;
+    while (sim_ms < end) {
+        int32_t buf[FRAMES * 2u];
+        uint32_t i;
+        memset(buf, 0, sizeof buf);
+        M.render(buf, FRAMES);
+        for (i = 0; i < FRAMES && sp_n < 44100u * 60u; i++, sp_n++) { sp_l[sp_n] = (float)buf[2u * i]; sp_r[sp_n] = (float)buf[2u * i + 1u]; }
+        sim_ms += FRAMES * 1000.0 / FS;
+    }
+}
+static void sp_wav(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    uint32_t i, v;
+    if (!f) return;
+    fwrite("RIFF", 1, 4, f); v = 36u + sp_n * 4u; fwrite(&v, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f);
+    v = 16; fwrite(&v, 4, 1, f); v = 1u | 2u << 16; fwrite(&v, 4, 1, f); v = 44100; fwrite(&v, 4, 1, f);
+    v = 44100u * 4u; fwrite(&v, 4, 1, f); v = 4u | 16u << 16; fwrite(&v, 4, 1, f);
+    fwrite("data", 1, 4, f); v = sp_n * 4u; fwrite(&v, 4, 1, f);
+    for (i = 0; i < sp_n; i++) {
+        int16_t a = (int16_t)(sp_l[i] > 32767.0f ? 32767 : sp_l[i] < -32768.0f ? -32768 : sp_l[i]);
+        int16_t b = (int16_t)(sp_r[i] > 32767.0f ? 32767 : sp_r[i] < -32768.0f ? -32768 : sp_r[i]);
+        fwrite(&a, 2, 1, f); fwrite(&b, 2, 1, f);
+    }
+    fclose(f);
+}
+static void sp_phrase(uint32_t sustained)               /* a line, then a chord held */
+{
+    static const uint8_t LINE[8] = {48, 55, 60, 63, 67, 63, 60, 55};
+    uint32_t k;
+    for (k = 0; k < 8u; k++) { voice_note(0, LINE[k], 70u + (k % 3u) * 25u, 44100 / 6, N_POLY, 0, 0); sp_run(250); }
+    for (k = 0; k < 4u; k++) voice_note(0, (uint32_t)(k == 0 ? 48 : k == 1 ? 55 : k == 2 ? 63 : 70), 100, sustained ? 44100 * 2 : 44100 / 4, N_POLY, 0, 0);
+    sp_run(sustained ? 3200 : 1600);
+}
+static void synth_probe(void)
+{
+    typedef struct { const char *name; uint8_t e, held; uint8_t set[30]; } sp_snd_t;
+    static const sp_snd_t S[] = {
+        {"analog-ladder", E_ANALOG, 0, {A_FTYPE, FT_LADDER, A_CUTOFF, 50, A_RES, 110, A_FENV, 110, A_FD, 50, A_FS, 20, 0}},
+        {"analog-comb", E_ANALOG, 0, {A_FTYPE, FT_COMB, A_CUTOFF, 64, A_KEY, 127, A_RES, 115, A_FENV, 64, A_NOISE, 60, A_MIX, 0, 0}},
+        {"analog-notch", E_ANALOG, 1, {A_FTYPE, FT_NOTCH, A_CUTOFF, 60, A_RES, 40, A_FENV, 64, A_L1RATE, 40, A_L1CUT, 80, 0}},
+        {"analog-ring", E_ANALOG, 0, {A_RING, 127, A_TUNE2, 71, A_WAVE1, 3, A_WAVE2, 3, A_CUTOFF, 110, 0}},
+        {"analog-fm", E_ANALOG, 0, {A_FM, 60, A_FMENV, 70, A_WAVE1, 3, A_WAVE2, 3, A_TUNE2, 76, A_CUTOFF, 110, A_FD, 50, A_FS, 0, 0}},
+        {"wave-fm", E_WAVE, 0, {A_FM, 50, A_FMENV, 40, A_TUNE2, 64, A_MIX, 30, 0}},
+        {"swarm-comb", E_SWARM, 1, {A_FTYPE, FT_COMB, A_CUTOFF, 70, A_KEY, 127, A_RES, 100, A_FENV, 64, 0}},
+        {"phase-saw", E_PHASE, 0, {P_WAVE1, PW_SAW, P_AMT1, 30, A_MIX, 0, P_SWEEP, 90, A_FD, 60, A_FS, 10, A_CUTOFF, 127, 0}},
+        {"phase-square", E_PHASE, 0, {P_WAVE1, PW_SQUARE, P_AMT1, 80, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 0, 0}},
+        {"phase-pulse", E_PHASE, 0, {P_WAVE1, PW_PULSE, P_AMT1, 70, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 0, 0}},
+        {"phase-dsine", E_PHASE, 0, {P_WAVE1, PW_DSINE, P_AMT1, 127, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 0, 0}},
+        {"phase-sawpulse", E_PHASE, 0, {P_WAVE1, PW_SAWPULSE, P_AMT1, 90, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 0, 0}},
+        {"phase-res1", E_PHASE, 0, {P_WAVE1, PW_RES1, P_AMT1, 20, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 100, A_FD, 70, A_FS, 0, 0}},
+        {"phase-res2", E_PHASE, 0, {P_WAVE1, PW_RES2, P_AMT1, 40, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 80, A_FD, 60, A_FS, 0, 0}},
+        {"phase-res3", E_PHASE, 0, {P_WAVE1, PW_RES3, P_AMT1, 60, A_MIX, 0, A_CUTOFF, 127, P_SWEEP, 60, A_FD, 60, A_FS, 0, 0}},
+        {"phase-default", E_PHASE, 0, {0}},
+        {"west-default", E_WEST, 0, {0}},
+        {"west-bongo", E_WEST, 0, {WC_RATIO, 5, WC_FM, 20, WC_FMENV, 90, WC_FOLD, 10, WC_FOLDENV, 80, WC_DECAY, 45, WC_COLOR, 127, 0}},
+        {"west-fold", E_WEST, 1, {WC_FM, 0, WC_FOLD, 90, WC_SYMM, 80, WC_FOLDENV, 30, WC_MODE, WM_HELD, A_AA, 30, A_AR, 70, A_L1RATE, 50, A_L1CUT, 60, 0}},
+        {"west-metal", E_WEST, 0, {WC_RATIO, 4, WC_FM, 90, WC_FMENV, 60, WC_FOLD, 50, WC_DECAY, 80, 0}},
+        {"organ-default", E_ORGAN, 1, {0}},
+        {"organ-full-fast", E_ORGAN, 1, {OR_BAR + 3, 8, OR_BAR + 4, 6, OR_BAR + 5, 8, OR_BAR + 8, 8, OR_SPEED, OS_FAST, OR_OVER, 70, OR_VIB, OV_OFF, 0}},
+        {"organ-jazz-perc", E_ORGAN, 1, {OR_BAR + 0, 8, OR_BAR + 1, 8, OR_BAR + 2, 8, OR_PERC, OP_THIRD, OR_PLEVEL, 100, OR_CLICK, 60, OR_SPEED, OS_OFF, 0}},
+        {"organ-flute", E_ORGAN, 1, {OR_BAR + 0, 0, OR_BAR + 1, 0, OR_BAR + 2, 8, OR_BAR + 3, 4, OR_VIB, OV_V2, OR_SPEED, OS_SLOW, 0}},
+        {"analog-default", E_ANALOG, 0, {0}},
+    };
+    static const uint8_t COST_E[5] = {E_ANALOG, E_SWARM, E_WEST, E_PHASE, E_ORGAN};
+    const char *dir = getenv("OSS_SYNTH");
+    char path[300];
+    uint32_t i, k, t;
+    for (t = 0; t < NTRACK; t++) { tracks[t].mute = 1; clear_track(t); }
+    if (running) btn(HB_BTN_PLAY);
+    fx_defaults(); hush();
+    if (getenv("OSS_SYNTH_PRESETS")) {                  /* (the factory's 80th sound on, one after another, as one WAV) */
+        sp_n = 0;
+        for (i = 79u; i < sound_npresets() + 8u && i < 200u; i++) {
+            if (sound_engine_of(i) == E_DRUMS || !sound_preset_name(i)[0]) continue;
+            sound_preset(tracks[0].snd, i);
+            if (i > 79u && !strcmp(sound_preset_name(i), sound_preset_name(79u))) break;
+            printf("%u %s\n", i, sound_preset_name(i));
+            sp_phrase(tracks[0].snd[A_AS] > 60u || sound_kind(i) == PK_PAD || sound_kind(i) == PK_AMBIENT);
+            voice_all_off(); sp_run(400);
+        }
+        if (dir) { snprintf(path, sizeof path, "%s/new-sounds.wav", dir); sp_wav(path); }
+        return;
+    }
+    for (i = 0; i < sizeof S / sizeof S[0]; i++) {
+        double r, pk = 0.0;
+        uint8_t *q = tracks[0].snd;
+        sound_engine(q, S[i].e);
+        q[S_LEVEL] = 100; q[S_PAN] = 64; q[S_VELO] = 60; q[S_REVERB] = 35; q[S_DELAY] = 0; q[S_CHORUS] = 0;
+        for (k = 0; k + 1u < sizeof S[i].set && S[i].set[k]; k += 2u) q[S[i].set[k]] = S[i].set[k + 1u];
+        sp_n = 0;
+        sp_phrase(S[i].held);
+        r = 0.0; for (k = 0; k < sp_n; k++) { r += (double)sp_l[k] * sp_l[k]; if (fabs(sp_l[k]) > pk) pk = fabs(sp_l[k]); }
+        r = sqrt(r / sp_n);
+        printf("%-16s rms %5.1f dB  peak %5.1f dB\n", S[i].name, 20 * log10(r / 32767 + 1e-9), 20 * log10(pk / 32767 + 1e-9));
+        if (dir) { snprintf(path, sizeof path, "%s/%s.wav", dir, S[i].name); sp_wav(path); }
+        voice_hush(); fx_clear(); run_ms(300, 0);
+    }
+    for (i = 0; i < 5u; i++) {                          /* what eight voices of it cost, here (against ANALOG's) */
+        clock_t c0;
+        double sec;
+        sound_engine(tracks[0].snd, COST_E[i]);
+        tracks[0].snd[S_REVERB] = tracks[0].snd[S_DELAY] = tracks[0].snd[S_CHORUS] = 0;
+        if (COST_E[i] == E_WEST) tracks[0].snd[WC_MODE] = WM_HELD;
+        for (k = 0; k < 8u; k++) voice_note(0, 48u + k * 3u, 100, 44100 * 4, N_POLY, 0, 0);
+        run_ms(100, 0);
+        c0 = clock(); sp_n = 0; sp_run(3000); sec = (double)(clock() - c0) / CLOCKS_PER_SEC;
+        printf("cost: engine %u, 8 voices, 3 s: %.3f s\n", COST_E[i], sec);
+        voice_hush(); fx_clear(); run_ms(300, 0);
+    }
+}
+
 static uint32_t lp_x = 0x12345678u;
 static uint32_t lp_rnd(void) { lp_x ^= lp_x << 13; lp_x ^= lp_x >> 17; lp_x ^= lp_x << 5; return lp_x; }
 static void loud_probe(void)                            /* (OSS_LOUD2: how loud each sound can get, held chords, random knobs, the effects) */
@@ -7482,6 +7707,49 @@ static void mixer_test(void)                            /* GLO > MIXER: the stri
     enc(HB_ENC_ALGORITHM, -9); enc(HB_ENC_PRESETS, -2);
 }
 
+
+static void eng_shot(uint32_t e, const uint8_t *set, uint32_t page, const char *name)   /* (a sound on track 1, ENV at a page) */
+{
+    uint8_t *q = tracks[0].snd;
+    uint32_t k;
+    home();
+    sound_engine(q, e); q[S_PRESET] = 0;
+    for (k = 0; set[k]; k += 2u) q[set[k]] = set[k + 1u];
+    ui_forget(); btn(HB_BTN_ENV);
+    if (page) enc(HB_ENC_SELECT, (int32_t)page);
+    run_ms(100, 0);
+    shot(name);
+}
+static void engine_shots(void)                          /* (OSS_ENGINE_SHOTS: the new engines' and filters' pages) */
+{
+    static const uint8_t NONE[1] = {0};
+    static const uint8_t LAD[] = {A_FTYPE, FT_LADDER, A_CUTOFF, 70, A_RES, 100, 0}, COMB[] = {A_FTYPE, FT_COMB, A_CUTOFF, 60, A_RES, 110, 0};
+    static const uint8_t NOTCH[] = {A_FTYPE, FT_NOTCH, A_CUTOFF, 70, A_RES, 40, 0};
+    static const uint8_t RING[] = {A_RING, 90, A_FM, 50, A_FMENV, 30, A_TUNE2, 71, A_WAVE1, 3, A_WAVE2, 0, 0};
+    static const uint8_t PD[] = {P_WAVE1, PW_SAW, P_AMT1, 100, P_WAVE2, PW_RES2, P_AMT2, 60, 0};
+    static const uint8_t WH[] = {WC_MODE, WM_HELD, WC_FOLD, 70, 0}, OR[] = {OR_BAR + 3, 6, OR_BAR + 5, 4, OR_PERC, OP_THIRD, OR_SPEED, OS_FAST, 0};
+    for (uint32_t t = 0; t < NTRACK; t++) tracks[t].mute = 1;
+    eng_shot(E_ANALOG, LAD, 5, "eng-ladder");
+    eng_shot(E_ANALOG, COMB, 5, "eng-comb");
+    eng_shot(E_ANALOG, NOTCH, 5, "eng-notch");
+    eng_shot(E_ANALOG, RING, 4, "eng-ring-fm");
+    eng_shot(E_PHASE, PD, 0, "eng-phase-sound");
+    eng_shot(E_PHASE, PD, 1, "eng-phase-osc1");
+    eng_shot(E_PHASE, PD, 2, "eng-phase-osc2");
+    eng_shot(E_PHASE, PD, 3, "eng-phase-mix");
+    eng_shot(E_WEST, NONE, 0, "eng-west-sound");
+    eng_shot(E_WEST, NONE, 1, "eng-west-modulator");
+    eng_shot(E_WEST, NONE, 2, "eng-west-folder");
+    eng_shot(E_WEST, NONE, 3, "eng-west-gate");
+    eng_shot(E_WEST, WH, 3, "eng-west-gate-held");
+    eng_shot(E_ORGAN, OR, 0, "eng-organ-sound");
+    eng_shot(E_ORGAN, OR, 1, "eng-organ-bars1");
+    eng_shot(E_ORGAN, OR, 2, "eng-organ-bars2");
+    eng_shot(E_ORGAN, OR, 4, "eng-organ-perc");
+    eng_shot(E_ORGAN, OR, 5, "eng-organ-tone");
+    eng_shot(E_ORGAN, OR, 6, "eng-organ-rotary");
+}
+
 static void guide_shots(void)                           /* (the guide's pictures: HOME playing, a section held, ENV's strip) */
 {
     btn(HB_BTN_PLAY); run_ms(2600, 0);
@@ -7540,7 +7808,9 @@ int main(int argc, char **argv)
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_LOUD2")) { seq_demo(); free_keys(); loud_probe(); return 0; }   /* (how loud the sounds can get) */
+    if (getenv("OSS_SYNTH")) { seq_demo(); free_keys(); synth_probe(); return 0; }   /* (the new engines, heard) */
     if (getenv("OSS_GUIDE_SHOTS")) { seq_demo(); free_keys(); guide_shots(); return 0; }   /* (the guide's pictures) */
+    if (getenv("OSS_ENGINE_SHOTS")) { seq_demo(); free_keys(); engine_shots(); return 0; }   /* (the new engines' pages) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
     if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); lot12_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
     seq_demo(); free_keys();                            /* (the tests: the demo set, its notes as the modules give them) */
@@ -7659,6 +7929,7 @@ int main(int argc, char **argv)
     skin_test();
     ambient_test();
     dice_morph_test();
+    engines_test();
     chord_test();
     qol_test();
     stuck_test();

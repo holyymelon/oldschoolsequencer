@@ -371,9 +371,9 @@ enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, F
 enum { FB_RH = 0, FB_PI = FB_RH + 64, FB_FX = FB_PI + 48, FB_LFO = FB_FX + 48, FB_SND = FB_LFO + 24, FB_MINE = FB_SND + 80,
        FB_KIT = FB_MINE + 48, FB_STYLE = FB_KIT + 16, FB_BRK = FB_STYLE + 16, FB_TUNE = FB_BRK + 64, FB_WORD = FB_TUNE + 40,
        FB_MOOD = FB_WORD + 40, FB_SKEY = FB_MOOD + 24, FB_OWNM = FB_SKEY + 8, FB_OWNC = FB_OWNM + 16,
-       FB_SKIN = FB_OWNC + 8, FB_N = FB_SKIN + 64 };
+       FB_SKIN = FB_OWNC + 8, FB_SND2 = FB_SKIN + 64, FB_N = FB_SND2 + 64 };   /* (SND2: the factory's 81st sound on) */
 #define FAV_OLD2 65u                                    /* (OSK2's: as it was before your modules; new ones only after it) */
-_Static_assert(NPRESET_MAX <= 80u && NMINE <= 48u && GS_N <= 16u && NTUNE <= 40u, "FAVOURITES: a list outgrew its room");
+_Static_assert(NPRESET_MAX <= 80u + 64u && NMINE <= 48u && GS_N <= 16u && NTUNE <= 40u, "FAVOURITES: a list outgrew its room");
 #endif
 _Static_assert(NSKIN <= 64u && R_NTYPES <= 64 && P_NTYPES <= 48 && F_NTYPES <= 48 && M_NTYPES <= 24 && NBREAK <= 64u && NMORSE <= 40u && NSCALE <= 24u,
                "FAVOURITES: a list outgrew its room");
@@ -420,8 +420,8 @@ static int32_t u_fav_bit(uint32_t i)                    /* item i's star (-1: no
 #else
         uint32_t np = sound_npresets(), mi[NMINE], nm = pk_mine(mi);
         if (pk_src == PS_KITS) { if (i >= kit_count()) return -1; v = i; b = FB_KIT + (int32_t)v; lim = 16u; }
-        else if (pk_src == PS_SYNTH) { v = sound_order(pk_synth_at(i)); b = FB_SND + (int32_t)v; lim = 80u; }
-        else if (i < np) { v = sound_order(i); b = FB_SND + (int32_t)v; lim = 80u; }
+        else if (pk_src == PS_SYNTH) { v = sound_order(pk_synth_at(i)); b = v < 80u ? FB_SND + (int32_t)v : FB_SND2 + (int32_t)(v - 80u); lim = 144u; }
+        else if (i < np) { v = sound_order(i); b = v < 80u ? FB_SND + (int32_t)v : FB_SND2 + (int32_t)(v - 80u); lim = 144u; }
         else if (i < np + nm) { v = mi[i - np]; b = FB_MINE + (int32_t)v; lim = 48u; }
         else { v = i - np - nm; b = FB_KIT + (int32_t)v; lim = 16u; }
 #endif
@@ -703,7 +703,9 @@ static void pk_pic(int32_t x, int32_t y, int32_t w, int32_t h)   /* what's in pl
         uint32_t e = snd[S_ENGINE] % E_N, aa, ad, as, ar, i;
         int32_t ys[232], n = 0, bot = y + h - 3, top = y + 4, wa, wd, wr, ws, sy;
         aa = e == E_FM ? snd[F_AA] : snd[A_AA]; ad = e == E_FM ? snd[F_AD] : snd[A_AD]; as = e == E_FM ? snd[F_AS] : snd[A_AS]; ar = e == E_FM ? snd[F_AR] : snd[A_AR];
-        if (e == E_DRUMS || e == E_CHIP) { aa = 0; ad = e == E_DRUMS ? snd[D_DECAY] : 60u; as = 0; ar = 0; }
+        if (e == E_DRUMS || e == E_CHIP || (e == E_WEST && snd[WC_MODE] % WM_N == WM_PING)) {
+            aa = 0; ad = e == E_DRUMS ? snd[D_DECAY] : e == E_WEST ? snd[WC_DECAY] : 60u; as = 0; ar = 0;
+        }
         if (w > 232) w = 232;
         wa = 2 + (int32_t)aa * (w / 4) / 127; wd = 2 + (int32_t)ad * (w / 4) / 127; wr = 2 + (int32_t)ar * (w / 4) / 127;
         ws = w - wa - wd - wr; sy = bot - (int32_t)as * (bot - top) / 127;

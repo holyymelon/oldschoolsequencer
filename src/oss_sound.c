@@ -9,7 +9,9 @@
  * and the drum machine's kits: each of its 8 lanes a DRUMS sound, with its own mix */
 #include "oss_eng.h"
 
-static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS", "SWARM", "RESONATOR", "TEXTURE", "WAVETABLE", "CHIP"};
+static const char *const ENGINE_NAME[E_N] = {"ANALOG", "FM", "DRUMS", "SWARM", "RESONATOR", "TEXTURE", "WAVETABLE", "CHIP",
+                                             "WEST COAST", "PHASE", "ORGAN"};   /* (PHASE: PHASE DISTORTION, on the knob) */
+const char *engine_name(uint32_t e) { return e % E_N == E_PHASE ? "PHASE DISTORTION" : ENGINE_NAME[e % E_N]; }
 static const char *const CWAVE_NAME[CW_N] = {"PULSE 12", "PULSE 25", "SQUARE", "TRIANGLE", "SAW", "ORGAN", "NOISE", "METAL"};
 static const char *const CARP_NAME[7] = {"OFF", "THE CHORD", "OCTAVE", "FIFTH", "MAJOR", "MINOR", "SUSPENDED"};
 static const char *const CHZ_NAME[8] = {"60 HZ", "50 HZ", "30 HZ", "25 HZ", "20 HZ", "15 HZ", "12 HZ", "10 HZ"};
@@ -21,7 +23,13 @@ static const char *const CHORD_NAME[TB_N] = {"ONE", "OCTAVES", "FIFTHS", "MAJOR"
 static const char *const TABLE_NAME[NWT] = {"CLASSIC", "GLASS", "VOICE", "ORGAN", "PULSE", "DIGITAL", "SPECTRAL", "FOLD",
                                             "SYNC", "PWM", "BELL", "METAL", "NES", "GAME BOY"};
 static const char *const WAVE_NAME[4] = {"SAW", "SQUARE", "TRIANGLE", "SINE"};
-static const char *const FTYPE_NAME[4] = {"LOW 12", "LOW 24", "HIGH", "BAND"};
+static const char *const FTYPE_NAME[FT_N] = {"LOW 12", "LOW 24", "HIGH", "BAND", "LADDER", "COMB", "NOTCH"};
+static const char *const PWAVE_NAME[PW_N] = {"SAW", "SQUARE", "PULSE", "DOUBLE SINE", "SAW PULSE", "RESONANT 1",
+                                             "RESONANT 2", "RESONANT 3"};   /* (a value: 11 characters at most) */
+static const char *const WMODE_NAME[WM_N] = {"PING", "HELD"};
+static const char *const PERC_NAME[OP_N] = {"OFF", "SECOND", "THIRD"};
+static const char *const SCAN_NAME[OV_N] = {"OFF", "VIBRATO 1", "VIBRATO 2", "VIBRATO 3", "CHORUS 1", "CHORUS 2", "CHORUS 3"};
+static const char *const SPEED_NAME[OS_N] = {"OFF", "SLOW", "FAST"};
 static const char *const LFOW_NAME[4] = {"TRIANGLE", "SQUARE", "SAW", "RANDOM"};
 static const char *const ALGO_NAME[8] = {"1 STACK", "2 PAIR", "3 FORK", "4 TWO", "5 SPREAD", "6 ONE", "7 THREE", "8 ORGAN"};
 static const char *const RATIO_NAME[18] = {"0.5", "1", "1.41", "2", "2.76", "3", "3.5", "4", "5", "6", "7", "8", "9", "10",
@@ -59,17 +67,18 @@ static const sp_t SP_COMMON[16] = {
 static const sp_t SP_ANALOG[48] = {
     L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
     L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("TUNE", SF_SEMI), P("DETUNE", SF_CENTS),
-    P("MIX", SF_PCT), {"SYNC", SF_ONOFF, 1, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
+    P("MIX", SF_PCT), {"SYNC", SF_ONOFF, 1, 0}, L("TYPE", FTYPE_NAME, FT_N), P("DRIVE", SF_PCT),
     P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("CUTOFF", SF_PCT),
     P("RATE", SF_NUM), P("AMP", SF_PCT), P("SHAPE", SF_PCT), P("MIX", SF_PCT),
+    P("RING", SF_PCT), P("FM", SF_PCT), P("FM ENV", SF_PCT),
 };
 static const sp_t SP_SWARM[48] = {
     L("WAVE", WAVE_NAME, 4), P("SHAPE", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
     L("VOICES", VOICES_NAME, 4), P("DETUNE", SF_PCT), P("WIDTH", SF_PCT), P("MOTION", SF_PCT),
-    {0, 0, 0, 0}, {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
+    {0, 0, 0, 0}, {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, FT_N), P("DRIVE", SF_PCT),
     P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
@@ -79,12 +88,41 @@ static const sp_t SP_SWARM[48] = {
 static const sp_t SP_WAVE[48] = {
     L("TABLE", TABLE_NAME, NWT), P("POSITION", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
     {0, 0, 0, 0}, P("OFFSET", SF_BI), P("TUNE", SF_SEMI), P("DETUNE", SF_CENTS),
-    P("MIX", SF_PCT), {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, 4), P("DRIVE", SF_PCT),
+    P("MIX", SF_PCT), {0, 0, 0, 0}, L("TYPE", FTYPE_NAME, FT_N), P("DRIVE", SF_PCT),
     P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
     P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("CUTOFF", SF_PCT),
     P("RATE", SF_NUM), P("AMP", SF_PCT), P("SCAN", SF_PCT), P("MIX", SF_PCT),
+    P("RING", SF_PCT), P("FM", SF_PCT), P("FM ENV", SF_PCT),
+};
+static const sp_t SP_PHASE[48] = {
+    L("WAVE", PWAVE_NAME, PW_N), P("AMOUNT", SF_PCT), P("SUB", SF_PCT), P("NOISE", SF_PCT),
+    L("WAVE", PWAVE_NAME, PW_N), P("AMOUNT", SF_PCT), P("TUNE", SF_SEMI), P("DETUNE", SF_CENTS),
+    P("MIX", SF_PCT), P("SWEEP", SF_PCT), L("TYPE", FTYPE_NAME, FT_N), P("DRIVE", SF_PCT),
+    P("CUTOFF", SF_NUM), P("RESONANCE", SF_NUM), P("AMOUNT", SF_BI), P("KEYBOARD", SF_PCT),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("CUTOFF", SF_PCT),
+    P("RATE", SF_NUM), P("AMP", SF_PCT), P("AMOUNT", SF_PCT), P("MIX", SF_PCT),
+    P("RING", SF_PCT), P("FM", SF_PCT), P("FM ENV", SF_PCT),
+};
+static const sp_t SP_WEST[48] = {
+    L("WAVE", WAVE_NAME, 4), L("RATIO", RATIO_NAME, 18), P("FINE", SF_CENTS), P("FM", SF_PCT),
+    P("FOLD", SF_PCT), P("SYMMETRY", SF_BI), P("FOLD ENV", SF_PCT), P("FM ENV", SF_PCT),
+    L("GATE", WMODE_NAME, WM_N), P("DECAY", SF_NUM), P("LOW PASS", SF_PCT), {0, 0, 0, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
+    P("RATE", SF_NUM), L("WAVE", LFOW_NAME, 4), P("PITCH", SF_PCT), P("FOLD", SF_PCT),
+};
+#define BAR(n) {n, SF_NUM, 8, 0}
+static const sp_t SP_ORGAN[48] = {
+    BAR("16'"), BAR("5 1/3'"), BAR("8'"), BAR("4'"), BAR("2 2/3'"), BAR("2'"), BAR("1 3/5'"), BAR("1 1/3'"),
+    BAR("1'"), L("HARMONIC", PERC_NAME, OP_N), P("DECAY", SF_NUM), P("LEVEL", SF_PCT),
+    P("CLICK", SF_PCT), L("VIBRATO", SCAN_NAME, OV_N), P("OVERDRIVE", SF_PCT), P("TONE", SF_PCT),
+    L("SPEED", SPEED_NAME, OS_N), P("INERTIA", SF_PCT), P("DEPTH", SF_PCT), P("WIDTH", SF_PCT),
+    T("ATTACK"), T("DECAY"), P("SUSTAIN", SF_NUM), T("RELEASE"),
 };
 static const sp_t SP_RESON[48] = {
     L("MODEL", MODEL_NAME, RM_N), L("EXCITER", EXCITER_NAME, RX_N), P("DECAY", SF_NUM), P("BRIGHT", SF_PCT),
@@ -135,7 +173,7 @@ static const uint8_t DICE_LIM[E_N][48][2] = {
         {0, 100}, {0, 1}, {0, 1}, {0, 60}, {50, 115}, {0, 95}, {40, 110}, {30, 100},
         {0, 80}, {20, 100}, {0, 127}, {20, 100}, {0, 95}, {30, 100}, {40, 127}, {20, 110},
         {10, 90}, {0, 3}, {0, 12}, {0, 60}, {10, 90}, {0, 30}, {0, 80}, {0, 60},
-        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {0, 70}, {0, 60}, {0, 70}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
     },
     {   /* FM */
@@ -183,13 +221,37 @@ static const uint8_t DICE_LIM[E_N][48][2] = {
         {0, 100}, {255, 0}, {0, 1}, {0, 60}, {50, 115}, {0, 95}, {40, 110}, {30, 100},
         {0, 80}, {20, 100}, {0, 127}, {20, 100}, {0, 95}, {30, 100}, {40, 127}, {20, 110},
         {10, 90}, {0, 3}, {0, 12}, {0, 60}, {10, 90}, {0, 30}, {0, 100}, {0, 60},
-        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {0, 70}, {0, 60}, {0, 70}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
     },
     {   /* CHIP */
         {0, 5}, {0, 6}, {0, 7}, {50, 78}, {0, 70}, {20, 100}, {0, 90}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* WEST COAST */
+        {0, 3}, {0, 13}, {54, 74}, {0, 90}, {0, 100}, {34, 94}, {0, 100}, {0, 90},
+        {0, 1}, {20, 110}, {40, 127}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {0, 60}, {20, 100}, {0, 127}, {20, 100},
+        {10, 90}, {0, 3}, {0, 12}, {0, 60}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* PHASE DISTORTION */
+        {0, 7}, {0, 127}, {0, 80}, {0, 25}, {0, 7}, {0, 127}, {254, 0}, {54, 74},
+        {0, 100}, {0, 100}, {0, 1}, {0, 60}, {50, 115}, {0, 95}, {40, 110}, {30, 100},
+        {0, 80}, {20, 100}, {0, 127}, {20, 100}, {0, 95}, {30, 100}, {40, 127}, {20, 110},
+        {10, 90}, {0, 3}, {0, 12}, {0, 60}, {10, 90}, {0, 30}, {0, 80}, {0, 60},
+        {0, 70}, {0, 60}, {0, 70}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+        {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
+    },
+    {   /* ORGAN */
+        {0, 8}, {0, 8}, {0, 8}, {0, 8}, {0, 8}, {0, 8}, {0, 8}, {0, 8},
+        {0, 8}, {0, 2}, {10, 100}, {30, 110}, {0, 80}, {0, 6}, {0, 70}, {60, 127},
+        {0, 2}, {20, 100}, {50, 127}, {40, 127}, {0, 20}, {20, 100}, {80, 127}, {0, 60},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
@@ -210,7 +272,8 @@ uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t kee
         if (lo == 255u || (keep && rnd() % 100u < keep)) continue;
         r = rnd();
         if (lo == 254u) snd[i] = (uint8_t)(64 + DICE_IV[r % 8u]);
-        else if (sound_param(e, i)->fmt == SF_TIME || i == S_CRUSH || i == S_LOFI || i == S_DRIFT || i == S_TAPE) {
+        else if (sound_param(e, i)->fmt == SF_TIME || i == S_CRUSH || i == S_LOFI || i == S_DRIFT || i == S_TAPE
+                 || ((e == E_ANALOG || e == E_WAVE || e == E_PHASE) && i >= A_RING && i <= A_FMENV)) {
             uint32_t a = r % 1000u, b = (r >> 10) % 1000u;    /* (times and the rough ones: more often low) */
             snd[i] = (uint8_t)(lo + (hi - lo) * (a < b ? a : b) / 999u);
         } else snd[i] = (uint8_t)(lo + r % (hi - lo + 1u));
@@ -255,6 +318,9 @@ const sp_t *sound_param(uint32_t engine, uint32_t i)
     case E_TEXTURE: p = &SP_TEXTURE[i - 16u]; break;
     case E_WAVE: p = &SP_WAVE[i - 16u]; break;
     case E_CHIP: p = &SP_CHIP[i - 16u]; break;
+    case E_WEST: p = &SP_WEST[i - 16u]; break;
+    case E_PHASE: p = &SP_PHASE[i - 16u]; break;
+    case E_ORGAN: p = &SP_ORGAN[i - 16u]; break;
     default: p = &SP_ANALOG[i - 16u]; break;
     }
     return p->name ? p : &NONE;
@@ -269,8 +335,10 @@ static const spage_t PG_ANALOG[] = {
     {"OSC 2", TX("TUNE AND DETUNE AGAINST OSC 1"), {A_WAVE2, A_SHAPE2, A_TUNE2, A_DETUNE2}, PIC_WAVE2},
     {"MIX", TX("MIX: OSC 1 TO OSC 2. SYNC: OSC 2 STARTS AGAIN WITH OSC 1. PITCH AND GLIDE: THE VOICE'S"),
      {A_MIX, A_SYNC, S_TUNE, S_GLIDE}, PIC_MIX},
-    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND. AMOUNT: HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV},
-     PIC_FILTER},
+    {"RING + FM", TX("RING: OSC 1 TIMES OSC 2, IN PLACE OF THE MIX. FM: OSC 2 MOVES OSC 1'S PITCH (BELLS, GROWLS). FM ENV: THE "
+                     "FILTER'S ENVELOPE OPENS IT"), {A_RING, A_FM, A_FMENV, N_}, PIC_CROSS},
+    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND, LADDER (A ROUND 24), COMB (RINGING AT THE CUTOFF'S PITCH), NOTCH. AMOUNT: "
+                  "HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
     {"FILTER ENV", TX("THE FILTER'S OWN ENVELOPE"), {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
     {"AMP ENV", TX("THE LOUDNESS'S ENVELOPE"), {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
     {"LFO 1", TX("TO THE PITCH (VIBRATO) AND THE CUTOFF"), {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
@@ -324,7 +392,8 @@ static const spage_t PG_SWARM[] = {
     {"OSC", TX("SHAPE: A SQUARE'S WIDTH, THE OTHERS FOLDED. SUB: A SQUARE AN OCTAVE DOWN"), {A_WAVE1, A_SHAPE1, A_SUB, A_NOISE}, PIC_WAVE1},
     {"SWARM", TX("VOICES: HOW MANY, OR CHORD: A CHORD ON ONE. DETUNE: HOW FAR APART. WIDTH: LEFT AND RIGHT. MOTION: BREATHING"),
      {W_VOICES, W_DETUNE, W_WIDTH, W_MOTION}, PIC_SWARM},
-    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND. AMOUNT: HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
+    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND, LADDER (A ROUND 24), COMB (RINGING AT THE CUTOFF'S PITCH), NOTCH. AMOUNT: "
+                  "HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
     {"FILTER ENV", TX("THE FILTER'S OWN ENVELOPE"), {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
     {"AMP ENV", TX("THE LOUDNESS'S ENVELOPE (UP TO 30 SECONDS)"), {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
     {"LFO 1", TX("TO THE PITCH (VIBRATO) AND THE CUTOFF"), {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
@@ -344,7 +413,10 @@ static const spage_t PG_WAVE[] = {
      PIC_TABLE},
     {"OSC 2", TX("THE SECOND: ITS PLACE IN THE TABLE AGAINST THE FIRST'S, ITS TUNE, AND HOW MUCH OF IT"), {T_OFFSET, A_TUNE2, A_DETUNE2, A_MIX},
      PIC_TABLE},
-    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND. AMOUNT: HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
+    {"RING + FM", TX("RING: OSC 1 TIMES OSC 2, IN PLACE OF THE MIX. FM: OSC 2 MOVES OSC 1'S PITCH (BELLS, GROWLS). FM ENV: THE "
+                     "FILTER'S ENVELOPE OPENS IT"), {A_RING, A_FM, A_FMENV, N_}, PIC_CROSS},
+    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND, LADDER (A ROUND 24), COMB (RINGING AT THE CUTOFF'S PITCH), NOTCH. AMOUNT: "
+                  "HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
     {"FILTER ENV", TX("THE FILTER'S OWN ENVELOPE"), {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
     {"AMP ENV", TX("THE LOUDNESS'S ENVELOPE (UP TO 30 SECONDS)"), {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
     {"LFO 1", TX("TO THE PITCH (VIBRATO) AND THE CUTOFF"), {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
@@ -410,6 +482,72 @@ static const spage_t PG_CHIP[] = {
      {S_MORPH, N_, N_, N_}, PIC_MORPH},
 };
 
+
+static const spage_t PG_PHASE[] = {
+    {"SOUND", TX("CASIO'S CZ WAY: A SINE BENT INTO SAWS, SQUARES, PULSES, RESONANT WAVES; THEN ANALOG'S FILTER AND "
+              "ENVELOPES. PRESETS: A FACTORY SOUND"), {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"OSC 1", TX("AMOUNT: HOW FAR THE SINE IS BENT. RESONANT 1-3: A HIGH SINE UNDER A SAW, A TRIANGLE, A TRAPEZOID"),
+     {P_WAVE1, P_AMT1, A_SUB, A_NOISE}, PIC_PD},
+    {"OSC 2", TX("THE SECOND, BENT ITS OWN WAY. TUNE AND DETUNE AGAINST OSC 1"), {P_WAVE2, P_AMT2, A_TUNE2, A_DETUNE2}, PIC_PD},
+    {"MIX", TX("MIX: OSC 1 TO OSC 2. SWEEP: THE FILTER'S ENVELOPE BENDS BOTH TOO (THE CZ'S OWN SWEEP). PITCH AND GLIDE"),
+     {A_MIX, P_SWEEP, S_TUNE, S_GLIDE}, PIC_PD},
+    {"RING + FM", TX("RING: OSC 1 TIMES OSC 2, IN PLACE OF THE MIX. FM: OSC 2 MOVES OSC 1'S PITCH (BELLS, GROWLS). FM ENV: THE "
+                     "FILTER'S ENVELOPE OPENS IT"), {A_RING, A_FM, A_FMENV, N_}, PIC_CROSS},
+    {"FILTER", TX("LOW 12 OR 24 DB, HIGH, BAND, LADDER (A ROUND 24), COMB (RINGING AT THE CUTOFF'S PITCH), NOTCH. AMOUNT: "
+                  "HOW FAR ITS ENVELOPE MOVES IT"), {A_FTYPE, A_CUTOFF, A_RES, A_FENV}, PIC_FILTER},
+    {"FILTER ENV", TX("THE FILTER'S OWN ENVELOPE (SWEEP: THE BENDING'S TOO)"), {A_FA, A_FD, A_FS, A_FR}, PIC_FENV},
+    {"AMP ENV", TX("THE LOUDNESS'S ENVELOPE"), {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
+    {"LFO 1", TX("TO THE PITCH (VIBRATO) AND THE CUTOFF"), {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
+    {"LFO 2", TX("A TRIANGLE TO THE LOUDNESS, THE BENDING AND THE MIX"), {A_L2RATE, A_L2AMP, A_L2SHAPE, A_L2MIX}, PIC_LFO2},
+    {"MORE", TX("KEYBOARD: THE CUTOFF FOLLOWS THE NOTE. DRIVE: INTO THE FILTER. DRIFT: EACH NOTE A LITTLE OUT, WANDERING"),
+     {A_KEY, A_FDRIVE, S_FINE, S_DRIFT}, PIC_PLAY},
+    {"FX", TX("THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)"), {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", TX("HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)"), {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+    {"MORPH", TX("TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW"),
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
+};
+static const spage_t PG_WEST[] = {
+    {"SOUND", TX("ONE OSCILLATOR MOVING ANOTHER'S PITCH, A WAVEFOLDER, A LOW PASS GATE THAT PINGS LIKE A STRUCK THING. "
+              "PRESETS: A FACTORY SOUND"), {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"MODULATOR", TX("THE SECOND OSCILLATOR: ITS WAVE, ITS RATIO TO THE NOTE, FINE. FM: HOW FAR IT MOVES THE FIRST'S PITCH"),
+     {WC_WAVE, WC_RATIO, WC_FINE, WC_FM}, PIC_WEST},
+    {"FOLDER", TX("FOLD: THE WAVE FOLDED BACK ON ITSELF, AGAIN AND AGAIN. SYMMETRY: ONE SIDE MORE. THE ENVS: HOW FAR THE "
+               "GATE OPENS THE FOLD AND THE FM"), {WC_FOLD, WC_SYMM, WC_FOLDENV, WC_FMENV}, PIC_WEST},
+    {"GATE", TX("PING: STRUCK, IT RINGS OUT (DECAY). HELD: THE AMP ENV OPENS IT. LOW PASS: HOW MUCH IT DARKENS AS IT CLOSES, "
+             "NOT ONLY QUIETER"), {WC_MODE, WC_DECAY, WC_COLOR, N_}, PIC_GATE},
+    {"AMP ENV", TX("HELD: THE GATE'S ENVELOPE (PING: DECAY)"), {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
+    {"LFO", TX("TO THE PITCH (VIBRATO) AND THE FOLD"), {A_L1RATE, A_L1WAVE, A_L1PITCH, A_L1CUT}, PIC_LFO1},
+    {"PLAY", TX("THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING"), {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+    {"FX", TX("THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)"), {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", TX("HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)"), {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+    {"MORPH", TX("TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW"),
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
+};
+static const spage_t PG_ORGAN[] = {
+    {"SOUND", TX("A TONEWHEEL ORGAN: NINE DRAWBARS, PERCUSSION, KEY CLICK, VIBRATO AND CHORUS, A ROTARY SPEAKER. "
+              "PRESETS: A FACTORY SOUND"), {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+    {"BARS 1-3", TX("THE DRAWBARS, 0 TO 8: 16' AN OCTAVE UNDER THE NOTE, 5 1/3' A FIFTH ABOVE THAT, 8' THE NOTE"),
+     {OR_BAR + 0, OR_BAR + 1, OR_BAR + 2, N_}, PIC_BARS},
+    {"BARS 4-6", TX("4' AN OCTAVE UP, 2 2/3' AN OCTAVE AND A FIFTH, 2' TWO OCTAVES"), {OR_BAR + 3, OR_BAR + 4, OR_BAR + 5, N_}, PIC_BARS},
+    {"BARS 7-9", TX("1 3/5' TWO OCTAVES AND A THIRD, 1 1/3' AND A FIFTH, 1' THREE OCTAVES UP"), {OR_BAR + 6, OR_BAR + 7, OR_BAR + 8, N_},
+     PIC_BARS},
+    {"PERCUSSION", TX("HARMONIC: A SECOND OR THIRD HARMONIC STRUCK AS A NOTE BEGINS, FADING (DECAY, LEVEL). CLICK: THE KEY'S "
+                   "CONTACTS"), {OR_PERC, OR_PDECAY, OR_PLEVEL, OR_CLICK}, PIC_BARS},
+    {"TONE", TX("VIBRATO: THE SCANNER, 1 TO 3 DEEPER; CHORUS: IT WITH THE DRY. OVERDRIVE: THE AMP PUSHED. TONE: DARKER"),
+     {OR_VIB, OR_OVER, OR_TONE, N_}, PIC_BARS},
+    {"ROTARY", TX("THE SPINNING SPEAKER: SLOW OR FAST, THE HORN AND THE DRUM GETTING THERE AS SLOWLY AS INERTIA. DEPTH: ITS "
+               "WOBBLE. WIDTH: LEFT AND RIGHT"), {OR_SPEED, OR_INERTIA, OR_DEPTH, OR_WIDTH}, PIC_ROTARY},
+    {"AMP ENV", TX("THE LOUDNESS'S ENVELOPE: NONE (A KEY), OR A SWELL"), {A_AA, A_AD, A_AS, A_AR}, PIC_AENV},
+    {"PLAY", TX("THE VOICE'S PITCH AND GLIDE. DRIFT: EACH NOTE A LITTLE OUT, WANDERING"), {S_TUNE, S_FINE, S_GLIDE, S_DRIFT}, PIC_PLAY},
+    {"FX", TX("THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)"), {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
+    {"SENDS", TX("HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)"), {S_DELAY, S_REVERB, S_CHORUS, N_},
+     PIC_SENDS},
+    {"MORPH", TX("TOWARD AN OTHER SOUND. PRESETS: PICK IT. SEL + PRESETS: ROLL ONE. SEL + ENV: THIS SOUND, AS IT IS NOW"),
+     {S_MORPH, N_, N_, N_}, PIC_MORPH},
+};
+
 static const spage_t PG_LANE[] = {
 #ifdef RECESS
     {"DRUM", TX("THE LANE'S DRUM. TUNE: SEMITONES (A STEP CAN HAVE ITS OWN). DECAY: HOW LONG IT RINGS. TONE: DARKER OR "
@@ -464,6 +602,9 @@ const spage_t *sound_pages(uint32_t engine, uint32_t *n)
     if (engine == E_RESON) { *n = sizeof PG_RESON / sizeof PG_RESON[0]; return PG_RESON; }
     if (engine == E_TEXTURE) { *n = sizeof PG_TEXTURE / sizeof PG_TEXTURE[0]; return PG_TEXTURE; }
     if (engine == E_CHIP) { *n = sizeof PG_CHIP / sizeof PG_CHIP[0]; return PG_CHIP; }
+    if (engine == E_PHASE) { *n = sizeof PG_PHASE / sizeof PG_PHASE[0]; return PG_PHASE; }
+    if (engine == E_WEST) { *n = sizeof PG_WEST / sizeof PG_WEST[0]; return PG_WEST; }
+    if (engine == E_ORGAN) { *n = sizeof PG_ORGAN / sizeof PG_ORGAN[0]; return PG_ORGAN; }
     *n = sizeof PG_ANALOG / sizeof PG_ANALOG[0];
     return PG_ANALOG;
 }
@@ -516,18 +657,21 @@ static char *sl_val(char *d, uint32_t engine, uint32_t i, const uint8_t *snd)
 char *sound_line(const uint8_t *snd, char *b)           /* about 120 characters at most */
 {
     uint32_t e = snd[S_ENGINE] % E_N, aa = 0, ad = 0, as = 0, ar = 0, env = 1;
-    char *d = put(b, ENGINE_NAME[e]);
+    char *d = put(b, engine_name(e));
     d = put(d, ": ");
     switch (e) {
-    case E_ANALOG: case E_SWARM: case E_WAVE:
+    case E_ANALOG: case E_SWARM: case E_WAVE: case E_PHASE:
         if (e == E_WAVE) d = sl_val(put(d, "THE "), e, T_TABLE, snd), d = put(d, " TABLE");
         else d = sl_val(d, e, A_WAVE1, snd);
         if (e == E_SWARM) d = put(sl_val(put(d, ", "), e, W_VOICES, snd), " VOICES");
-        else if (snd[A_MIX] > 15u && e == E_ANALOG) d = sl_val(put(d, " + "), e, A_WAVE2, snd);
+        else if (snd[A_MIX] > 15u && (e == E_ANALOG || e == E_PHASE)) d = sl_val(put(d, " + "), e, A_WAVE2, snd);
+        if (e != E_SWARM && snd[A_RING] > 30u) d = put(d, ", RINGING");
+        if (e != E_SWARM && snd[A_FM] > 20u) d = put(d, ", FM");
         if (snd[A_SUB] > 20u) d = put(d, ", SUB");
         if (snd[A_NOISE] > 20u) d = put(d, ", NOISE");
         d = put(d, ". ");
         d = put(d, snd[A_CUTOFF] < 45u ? "DARK" : snd[A_CUTOFF] < 85u ? "WARM" : "BRIGHT");
+        if (snd[A_FTYPE] >= FT_LADDER && snd[A_FTYPE] < FT_N) d = sl_val(put(d, ", "), e, A_FTYPE, snd);
         if (snd[A_RES] > 70u) d = put(d, ", RESONANT");
         if (snd[A_FENV] > 85u || snd[A_FENV] < 43u) d = put(d, ", THE FILTER SWEEPING");
         aa = snd[A_AA]; ad = snd[A_AD]; as = snd[A_AS]; ar = snd[A_AR];
@@ -557,6 +701,24 @@ char *sound_line(const uint8_t *snd, char *b)           /* about 120 characters 
         if (snd[TX_CHORD]) d = sl_val(put(d, ", CHORD: "), e, TX_CHORD, snd);
         aa = snd[A_AA]; ad = snd[A_AD]; as = snd[A_AS]; ar = snd[A_AR];
         break;
+    case E_WEST:
+        d = put(d, snd[WC_FM] > 30u ? "FM" : "A SINE");
+        if (snd[WC_FOLD] > 30u) d = put(d, ", FOLDED");
+        d = put(d, snd[WC_MODE] ? ". THE GATE HELD" : ". THE GATE PINGED");
+        if (snd[WC_COLOR] > 60u) d = put(d, ", DARKENING");
+        if (snd[WC_MODE]) { aa = snd[A_AA]; ad = snd[A_AD]; as = snd[A_AS]; ar = snd[A_AR]; } else env = 0;
+        break;
+    case E_ORGAN: {
+        uint32_t k;
+        d = put(d, "DRAWBARS ");
+        for (k = 0; k < 9u; k++) { char c[2] = {(char)('0' + (snd[OR_BAR + k] > 8u ? 8u : snd[OR_BAR + k])), 0}; d = put(d, c); }
+        if (snd[OR_PERC] % OP_N) d = sl_val(put(d, ", PERCUSSION "), e, OR_PERC, snd);
+        if (snd[OR_VIB] % OV_N) d = sl_val(put(d, ", "), e, OR_VIB, snd);
+        if (snd[OR_SPEED] % OS_N) d = put(sl_val(put(d, ", THE ROTARY "), e, OR_SPEED, snd), "");
+        if (snd[OR_OVER] > 30u) d = put(d, ", OVERDRIVEN");
+        env = 0;
+        break;
+    }
     default:                                            /* CHIP */
         d = sl_val(d, e, CP_WAVE, snd);
         if (snd[CP_ARP]) d = put(d, ", AN ARPEGGIO");
@@ -619,6 +781,18 @@ static const uint8_t DEF_RESON[48] = {
     0, 0, 0, 0,   40, 80, 100, 90,   40, 0, 0, 0,
 };
 static const uint8_t DEF_CHIP[48] = {CW_SQUARE, 1, 0, 64, 0, 64, 30};
+static const uint8_t DEF_PHASE[48] = {
+    PW_SAW, 70, 0, 0,   PW_SQUARE, 40, 64, 70,   30, 40, FT_LOW12, 0,   80, 25, 84, 64,
+    0, 60, 40, 40,   0, 60, 100, 30,   60, 0, 0, 0,   40, 0, 0, 0,
+};
+static const uint8_t DEF_WEST[48] = {
+    3, 3, 64, 40,   35, 64, 50, 40,   WM_PING, 70, 90, 0,   0, 0, 0, 0,
+    0, 0, 0, 0,   0, 60, 100, 50,   40, 0, 0, 0,
+};
+static const uint8_t DEF_ORGAN[48] = {
+    8, 8, 8, 0, 0, 0, 0, 0,   0, OP_OFF, 40, 70,   30, OV_C3, 0, 110,   OS_SLOW, 60, 90, 90,
+    0, 40, 127, 10,
+};
 static const uint8_t DEF_TEXTURE[48] = {
     TC_PINK, 0, 70, 20,   TB_FIFTHS, 90, 80, 40,   40, 40, 0, 0,   0, 0, 0, 0,
     0, 0, 0, 0,   80, 80, 110, 95,   20, 0, 0, 0,
@@ -627,7 +801,8 @@ static const uint8_t DEF_TEXTURE[48] = {
 void sound_engine(uint8_t *snd, uint32_t engine)
 {
     const uint8_t *d = engine == E_FM ? DEF_FM : engine == E_DRUMS ? DEF_DRUMS : engine == E_SWARM ? DEF_SWARM : engine == E_WAVE ? DEF_WAVE
-                     : engine == E_RESON ? DEF_RESON : engine == E_TEXTURE ? DEF_TEXTURE : engine == E_CHIP ? DEF_CHIP : DEF_ANALOG;
+                     : engine == E_RESON ? DEF_RESON : engine == E_TEXTURE ? DEF_TEXTURE : engine == E_CHIP ? DEF_CHIP
+                     : engine == E_PHASE ? DEF_PHASE : engine == E_WEST ? DEF_WEST : engine == E_ORGAN ? DEF_ORGAN : DEF_ANALOG;
     uint32_t i;
     for (i = 0; i < 16u; i++) if (i == S_ENGINE || i == S_PRESET || i == S_TUNE || i == S_FINE || i == S_GLIDE) snd[i] = DEF_COMMON[i];
     snd[S_ENGINE] = (uint8_t)(engine < E_N ? engine : 0u);
@@ -797,9 +972,63 @@ static const preset_t PRESETS[] = {
                                       A_AS, 110, A_AR, 50, A_L1RATE, 60, A_L1PITCH, 10, S_REVERB, 60, END}},
     {"HAND DRUM", E_RESON, PK_KEYS, {R_MODEL, RM_MEMBRANE, R_EXCITER, RX_MALLET, R_DECAY, 60, R_BRIGHT, 40, R_HARD, 60, A_AR, 50,
                                      S_REVERB, 30, END}},
+#ifndef RECESS                                          /* (OLDSCHOOL: its 80th on, PRESET 128 and up) */
+    /* the new filters, RING and FM */
+    {"LADDER BASS", E_ANALOG, PK_BASS, {A_FTYPE, FT_LADDER, A_MIX, 0, A_SUB, 40, A_CUTOFF, 40, A_RES, 95, A_FENV, 106, A_FD, 40,
+                                        A_FS, 10, A_AD, 60, A_AS, 100, A_AR, 15, A_FDRIVE, 30, END}},
+    {"COMB PLUCK", E_ANALOG, PK_KEYS, {A_FTYPE, FT_COMB, A_MIX, 0, A_NOISE, 90, A_CUTOFF, 56, A_KEY, 127, A_RES, 118, A_FENV, 64,
+                                       A_AA, 0, A_AD, 55, A_AS, 0, A_AR, 45, S_REVERB, 35, S_DELAY, 25, END}},
+    {"RING BELL", E_ANALOG, PK_KEYS, {A_WAVE1, 3, A_WAVE2, 3, A_TUNE2, 82, A_DETUNE2, 70, A_RING, 110, A_CUTOFF, 115, A_FENV, 64,
+                                      A_AD, 80, A_AS, 0, A_AR, 80, S_REVERB, 50, END}},
+    {"FM GROWL", E_ANALOG, PK_BASS, {A_WAVE2, 3, A_TUNE2, 64, A_MIX, 0, A_FM, 60, A_FMENV, 55, A_CUTOFF, 60, A_RES, 50, A_FENV, 100,
+                                     A_FD, 50, A_FS, 30, A_AD, 70, A_AS, 100, A_AR, 15, END}},
+    {"COMB DRONE", E_SWARM, PK_AMBIENT, {W_VOICES, 1, W_DETUNE, 30, W_WIDTH, 110, W_MOTION, 60, A_FTYPE, FT_COMB, A_CUTOFF, 56,
+                                         A_KEY, 127, A_RES, 100, A_FENV, 64, A_AA, 105, A_AS, 120, A_AR, 112, S_DRIFT, 50,
+                                         S_REVERB, 90, END}},
+    /* PHASE DISTORTION */
+    {"CZ BRASS", E_PHASE, PK_LEAD, {P_WAVE1, PW_SAW, P_AMT1, 20, P_WAVE2, PW_SAW, P_AMT2, 20, A_DETUNE2, 70, A_MIX, 40, P_SWEEP, 95,
+                                    A_CUTOFF, 127, A_FENV, 64, A_FA, 45, A_FD, 70, A_FS, 60, A_AA, 30, A_AD, 80, A_AS, 100, END}},
+    {"CZ BASS", E_PHASE, PK_BASS, {P_WAVE1, PW_SQUARE, P_AMT1, 35, A_MIX, 0, A_SUB, 40, P_SWEEP, 100, A_CUTOFF, 110, A_FENV, 64,
+                                   A_FD, 40, A_FS, 0, A_AD, 60, A_AS, 90, A_AR, 15, END}},
+    {"CZ PLUCK", E_PHASE, PK_KEYS, {P_WAVE1, PW_RES1, P_AMT1, 10, A_MIX, 0, P_SWEEP, 110, A_CUTOFF, 127, A_FENV, 64, A_FD, 50,
+                                    A_FS, 0, A_AD, 55, A_AS, 0, A_AR, 45, S_DELAY, 30, S_REVERB, 35, END}},
+    {"CZ STRINGS", E_PHASE, PK_PAD, {P_WAVE1, PW_SAW, P_AMT1, 50, P_WAVE2, PW_SAW, P_AMT2, 45, A_DETUNE2, 74, A_MIX, 50, P_SWEEP, 20,
+                                     A_CUTOFF, 100, A_FENV, 64, A_AA, 80, A_AS, 110, A_AR, 90, A_L2RATE, 20, A_L2SHAPE, 40,
+                                     S_CHORUS, 70, S_REVERB, 60, END}},
+    {"CZ CHIME", E_PHASE, PK_KEYS, {P_WAVE1, PW_DSINE, P_AMT1, 100, P_WAVE2, PW_RES3, P_AMT2, 40, A_TUNE2, 76, A_MIX, 40, P_SWEEP, 0,
+                                    A_CUTOFF, 127, A_AD, 85, A_AS, 0, A_AR, 85, S_REVERB, 60, S_DELAY, 30, END}},
+    {"CZ LEAD", E_PHASE, PK_LEAD, {P_WAVE1, PW_SAWPULSE, P_AMT1, 70, A_MIX, 0, P_SWEEP, 30, A_CUTOFF, 110, A_FENV, 64, A_AD, 70,
+                                   A_AS, 100, A_L1RATE, 70, A_L1PITCH, 8, S_GLIDE, 20, S_DELAY, 35, END}},
+    /* WEST COAST */
+    {"WEST PING", E_WEST, PK_KEYS, {WC_RATIO, 3, WC_FM, 40, WC_FMENV, 50, WC_FOLD, 25, WC_FOLDENV, 50, WC_DECAY, 65, WC_COLOR, 100,
+                                    S_DELAY, 30, S_REVERB, 40, END}},
+    {"BONGO", E_WEST, PK_KEYS, {WC_RATIO, 4, WC_FM, 20, WC_FMENV, 90, WC_FOLD, 10, WC_FOLDENV, 80, WC_DECAY, 40, WC_COLOR, 127,
+                                S_REVERB, 25, END}},
+    {"WEST BASS", E_WEST, PK_BASS, {WC_MODE, WM_HELD, WC_RATIO, 1, WC_FM, 30, WC_FMENV, 20, WC_FOLD, 40, WC_FOLDENV, 60, WC_COLOR, 90,
+                                    A_AA, 0, A_AD, 50, A_AS, 80, A_AR, 20, END}},
+    {"FOLD LEAD", E_WEST, PK_LEAD, {WC_MODE, WM_HELD, WC_RATIO, 1, WC_FM, 10, WC_FOLD, 60, WC_SYMM, 80, WC_FOLDENV, 40, WC_COLOR, 70,
+                                    A_AA, 10, A_AD, 60, A_AS, 110, A_AR, 40, A_L1RATE, 70, A_L1PITCH, 8, S_DELAY, 35, END}},
+    {"WEST DRONE", E_WEST, PK_AMBIENT, {WC_MODE, WM_HELD, WC_RATIO, 2, WC_FM, 50, WC_FOLD, 50, WC_COLOR, 60, A_AA, 100, A_AS, 120,
+                                        A_AR, 110, A_L1RATE, 10, A_L1CUT, 60, S_DRIFT, 60, S_REVERB, 100, END}},
+    {"STRUCK METAL", E_WEST, PK_KEYS, {WC_RATIO, 6, WC_FM, 80, WC_FMENV, 70, WC_FOLD, 30, WC_DECAY, 85, WC_COLOR, 80, S_REVERB, 60,
+                                       END}},
+    /* ORGAN */
+    {"TONEWHEEL", E_ORGAN, PK_KEYS, {OR_BAR + 0, 8, OR_BAR + 1, 8, OR_BAR + 2, 8, OR_CLICK, 30, OR_VIB, OV_C3, OR_SPEED, OS_SLOW,
+                                     S_VELO, 0, S_REVERB, 30, END}},
+    {"JAZZ ORGAN", E_ORGAN, PK_KEYS, {OR_BAR + 0, 8, OR_BAR + 1, 8, OR_BAR + 2, 8, OR_PERC, OP_THIRD, OR_PDECAY, 25, OR_PLEVEL, 90,
+                                      OR_CLICK, 50, OR_VIB, OV_C3, OR_SPEED, OS_SLOW, S_VELO, 0, S_REVERB, 25, END}},
+    {"ROCK ORGAN", E_ORGAN, PK_KEYS, {OR_BAR + 0, 8, OR_BAR + 1, 8, OR_BAR + 2, 8, OR_BAR + 3, 6, OR_CLICK, 50, OR_VIB, OV_OFF,
+                                      OR_OVER, 75, OR_SPEED, OS_FAST, S_VELO, 0, END}},
+    {"GOSPEL", E_ORGAN, PK_KEYS, {OR_BAR + 0, 8, OR_BAR + 1, 8, OR_BAR + 2, 8, OR_BAR + 3, 8, OR_BAR + 8, 8, OR_PERC, OP_SECOND,
+                                  OR_PLEVEL, 60, OR_OVER, 30, OR_SPEED, OS_FAST, S_VELO, 0, S_REVERB, 40, END}},
+    {"CHURCH", E_ORGAN, PK_PAD, {OR_BAR + 0, 8, OR_BAR + 1, 8, OR_BAR + 2, 8, OR_BAR + 3, 8, OR_BAR + 4, 6, OR_BAR + 5, 8, OR_BAR + 8, 8,
+                                 OR_CLICK, 0, OR_VIB, OV_OFF, OR_SPEED, OS_OFF, A_AA, 30, A_AR, 60, S_VELO, 0, S_REVERB, 90, END}},
+    {"SOFT FLUTES", E_ORGAN, PK_PAD, {OR_BAR + 0, 0, OR_BAR + 1, 0, OR_BAR + 2, 8, OR_BAR + 3, 4, OR_CLICK, 10, OR_VIB, OV_V2,
+                                      OR_SPEED, OS_SLOW, A_AA, 20, A_AR, 40, S_VELO, 0, S_REVERB, 60, END}},
+#endif
 };
 #define NPRESET (sizeof PRESETS / sizeof PRESETS[0])
-typedef char npreset_fits[NPRESET <= NPRESET_MAX ? 1 : -1];   /* (S_PRESET's room: 63 + 16) */
+typedef char npreset_fits[NPRESET <= NPRESET_MAX ? 1 : -1];   /* (S_PRESET's room: 63 + 16, OLDSCHOOL + 64) */
 uint32_t sound_kind(uint32_t i) { return PRESETS[i % NPRESET].kind; }
 #ifdef RECESS
 #define NO_KIND PK_N

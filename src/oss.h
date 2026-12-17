@@ -39,11 +39,24 @@ enum {
     S_CRUSH, S_LOFI, S_DELAY, S_REVERB, S_CHORUS, S_PRESET, S_DRIFT, S_TAPE,   /* (PRESET: 1.. a factory sound, 64.. one of yours) */
 };
 #define S_GRAINS 62u                                    /* (GRAINS' send, gone 16 December 2026: the byte kept, unread) */
-enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_CHIP, E_N };
+enum { E_ANALOG, E_FM, E_DRUMS, E_SWARM, E_RESON, E_TEXTURE, E_WAVE, E_CHIP, E_WEST, E_PHASE, E_ORGAN, E_N };
 #define S_MORPH 63u                                     /* every engine's last knob: how far toward the track's OTHER sound */
 /* SWARM and WAVETABLE are ANALOG with other oscillators: the same filter, envelopes and LFOs, in the same places */
 enum { W_VOICES = 20, W_DETUNE, W_WIDTH, W_MOTION };    /* SWARM: OSC 1's knobs (16-19), then the swarm's */
 enum { T_TABLE = 16, T_POS, T_OFFSET = 21 };            /* WAVETABLE: A_SUB, A_NOISE, A_TUNE2, A_DETUNE2, A_MIX as ANALOG's */
+enum { P_WAVE1 = 16, P_AMT1, P_WAVE2 = 20, P_AMT2, P_SWEEP = 25 };   /* PHASE DISTORTION: ANALOG's, its oscillators Casio's;
+                                                         * SWEEP: the filter's envelope on both AMOUNTs (A_SYNC's place) */
+enum { PW_SAW, PW_SQUARE, PW_PULSE, PW_DSINE, PW_SAWPULSE, PW_RES1, PW_RES2, PW_RES3, PW_N };
+enum { A_RING = 48, A_FM, A_FMENV };                    /* ANALOG, WAVETABLE, PHASE: OSC 2 on OSC 1 (0: none, as before) */
+enum { FT_LOW12, FT_LOW24, FT_HIGH, FT_BAND, FT_LADDER, FT_COMB, FT_NOTCH, FT_N };   /* (A_FTYPE: the first four as ever) */
+enum { WC_WAVE = 16, WC_RATIO, WC_FINE, WC_FM, WC_FOLD, WC_SYMM, WC_FOLDENV, WC_FMENV, WC_MODE, WC_DECAY, WC_COLOR };   /* WEST
+                                                         * COAST; A_AA-A_AR the gate's held envelope, LFO 1 as ANALOG's */
+enum { WM_PING, WM_HELD, WM_N };
+enum { OR_BAR = 16, OR_PERC = 25, OR_PDECAY, OR_PLEVEL, OR_CLICK, OR_VIB, OR_OVER, OR_TONE, OR_SPEED, OR_INERTIA, OR_DEPTH,
+       OR_WIDTH };                                       /* ORGAN: nine drawbars (16' .. 1', 0-8); A_AA-A_AR its envelope */
+enum { OP_OFF, OP_SECOND, OP_THIRD, OP_N };
+enum { OV_OFF, OV_V1, OV_V2, OV_V3, OV_C1, OV_C2, OV_C3, OV_N };
+enum { OS_OFF, OS_SLOW, OS_FAST, OS_N };
 enum { R_MODEL = 16, R_EXCITER, R_DECAY, R_BRIGHT, R_DAMP, R_HARD, R_POS, R_NOISE, R_STRETCH, R_WIDTH };   /* RESONATOR */
 enum { CP_WAVE = 16, CP_ARP, CP_SPEED, CP_SWEEP, CP_VIB, CP_FADE, CP_RELEASE };   /* CHIP: a Game Boy's channel */
 enum { CW_P12, CW_P25, CW_SQUARE, CW_TRI, CW_SAW, CW_ORGAN, CW_NOISE, CW_METAL, CW_N };
@@ -107,11 +120,13 @@ enum { SF_NUM, SF_PCT, SF_BI, SF_SEMI, SF_CENTS, SF_LIST, SF_ONOFF, SF_PAN, SF_T
 typedef struct { const char *name; uint8_t fmt, hi; const char *const *list; } sp_t;   /* a sound knob: 0..hi */
 typedef struct { const char *name, *about; uint8_t p[4], pic; } spage_t;   /* a page: 4 knobs (255: none), a picture */
 enum { PIC_SOUND, PIC_WAVE1, PIC_WAVE2, PIC_MIX, PIC_FILTER, PIC_FENV, PIC_AENV, PIC_LFO1, PIC_LFO2, PIC_PLAY,
-       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE, PIC_MORPH, PIC_CHIP };
+       PIC_ALGO, PIC_OP, PIC_DRUM, PIC_HIT, PIC_FX, PIC_SENDS, PIC_SWARM, PIC_MODES, PIC_BANDS, PIC_TABLE, PIC_MORPH, PIC_CHIP,
+       PIC_CROSS, PIC_PD, PIC_WEST, PIC_GATE, PIC_BARS, PIC_ROTARY };
 const sp_t *sound_param(uint32_t engine, uint32_t i);
 const spage_t *sound_pages(uint32_t engine, uint32_t *n);
 const spage_t *lane_pages(uint32_t *n);                 /* a drum lane's sound, on ENV */
 const char *sound_value(uint32_t engine, uint32_t i, uint32_t v, char *buf);
+const char *engine_name(uint32_t e);                    /* an engine's name in full (the knob's: PHASE) */
 void sound_engine(uint8_t *snd, uint32_t engine);       /* the engine's first sound, its sends and level kept */
 uint32_t sound_npresets(void);
 uint32_t sound_valid(uint32_t pv);                      /* a sound's PRESET one of the factory sounds PRESETS goes through */
@@ -129,11 +144,20 @@ extern const char *const KIND_NAME[PK_N];
 uint32_t sound_kind(uint32_t i);
 uint32_t sound_order(uint32_t pos);                     /* the factory sound at PRESETS' place pos (kind by kind) */
 uint32_t sound_pos(uint32_t i);                         /* and its place */
+#ifdef RECESS
 #define NPRESET_MAX 79u                                 /* (a sound's PRESET: 1..63 a factory sound, 64.. one of yours, 112..127
-                                                         * the factory's 64th on) */
+                                                         * the factory's 64th on; RECESS: 128.. a drum machine's) */
 static inline uint32_t preset_code(uint32_t i) { return i < 63u ? i + 1u : 112u + (i - 63u); }   /* factory sound i's PRESET */
 static inline uint32_t preset_idx(uint32_t v) { return v >= 1u && v <= 63u ? v - 1u : v >= 112u && v <= 127u ? v - 49u : 0xFFu; }   /* its
                                                          * factory sound (0xFF: none) */
+#else
+#define NPRESET_MAX 143u                                /* (OLDSCHOOL: and 128..191 the factory's 80th on) */
+static inline uint32_t preset_code(uint32_t i) { return i < 63u ? i + 1u : i < 79u ? 112u + (i - 63u) : 128u + (i - 79u); }
+static inline uint32_t preset_idx(uint32_t v)
+{
+    return v >= 1u && v <= 63u ? v - 1u : v >= 112u && v <= 127u ? v - 49u : v >= 128u && v < 192u ? v - 49u : 0xFFu;
+}
+#endif
 #define NMINE 48u
 void mine_scan(void);                                   /* main loop: your own sounds' slots, from the banks */
 uint32_t mine_used(uint32_t s);
@@ -193,6 +217,7 @@ extern volatile uint8_t load_pct, load_top, guard_lvl;  /* (for GLO: now, the mo
 float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
 uint32_t env_old(uint32_t v);                           /* an envelope knob saved before 30 s: its place now */
 float wt_sample(uint32_t table, float pos, float ph);   /* WAVETABLE: table at position 0..1, phase 0..1 (the drawings) */
+float pd_sample(uint32_t w, float d, float t);          /* PHASE DISTORTION: wave w bent d (0..1), phase t (the drawings) */
 float reson_mode(const uint8_t *snd, uint32_t k, float *st);   /* RESONATOR's mode k: semitones up, its level (drawings) */
 #define NWT 14u
 

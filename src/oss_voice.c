@@ -295,13 +295,97 @@ __attribute__((always_inline)) static inline float filt(uint32_t type, float x, 
 {
     float bp, y;
     switch (type) {
-    case 0: y = svf(x, g, k, &st[0], &st[1], &bp); break;
-    case 2: { float lp = svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp - lp; break; }
-    case 3: svf(x, g, k, &st[0], &st[1], &bp); y = bp * k; break;
+    case FT_LOW12: y = svf(x, g, k, &st[0], &st[1], &bp); break;
+    case FT_HIGH: { float lp = svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp - lp; break; }
+    case FT_BAND: svf(x, g, k, &st[0], &st[1], &bp); y = bp * k; break;
+    case FT_NOTCH: svf(x, g, k, &st[0], &st[1], &bp); y = x - k * bp; break;
+    case FT_LADDER: {                                   /* four one-poles, the last fed back round (RESONANCE: 0 .. 3.9), its */
+        float G = g / (1.0f + g), G2 = G * G, B = 1.0f - G, kl = (2.0f - k) * 2.0f, u, s4, vv;   /* answer solved, then the */
+        s4 = (G2 * G2 * x + B * (G2 * G * st[0] + G2 * st[1] + G * st[2] + st[3])) / (1.0f + kl * G2 * G2);   /* input rounded */
+        u = softclip(x - kl * s4);
+        vv = (u - st[0]) * G; y = vv + st[0]; st[0] = y + vv;
+        vv = (y - st[1]) * G; y = vv + st[1]; st[1] = y + vv;
+        vv = (y - st[2]) * G; y = vv + st[2]; st[2] = y + vv;
+        vv = (y - st[3]) * G; y = vv + st[3]; st[3] = y + vv;
+        y *= 1.0f + kl * 0.3f;                          /* (the low end it loses as it rings: some of it back) */
+        break;
+    }
     default: y = svf(svf(x, g, 1.41421356f, &st[0], &st[1], &bp), g, k, &st[2], &st[3], &bp); break;
     }
     return y;
 }
+
+#ifndef RECESS
+/* each voice's own 512 samples: a COMB's echo, or an ORGAN's two tables (OLDSCHOOL) */
+#define VB_LEN 512u
+static int16_t vbuf[NVO][VB_LEN];
+static uint32_t vb_key[NVO];                            /* what it holds: 0 nothing, 1 a COMB's echo, 2.. an ORGAN's drawbars */
+static uint16_t vb_w[NVO];                              /* (COMB: where it writes) */
+static inline __attribute__((always_inline)) float comb_tap(int16_t *cb, uint32_t w, uint32_t mask, float d, float fb, float x, float *lp)
+{                                                       /* COMB: what it heard d samples ago, a little darker, fed back; the new one kept */
+    float rp = (float)w - d, f, y;
+    int32_t i0 = (int32_t)rp;
+    uint32_t a, b;
+    if (rp < (float)i0) i0--;
+    f = rp - (float)i0;
+    a = (uint32_t)i0 & mask; b = (a + 1u) & mask;
+    *lp += 0.65f * (((float)cb[a] + (float)(cb[b] - cb[a]) * f) * (1.0f / 4096.0f) - *lp);
+    y = x + fb * *lp;
+    y = y > 7.9f ? 7.9f : y < -7.9f ? -7.9f : y;
+    cb[w & mask] = (int16_t)(y * 4096.0f);
+    return y;
+}
+#endif
+
+/* PHASE DISTORTION: a sine read through a bent phase (Casio's CZ): how far bent this block, then each sample */
+typedef struct { uint32_t w; float m, im, in, r; } pdo_t;
+static void pd_pick(pdo_t *o, uint32_t w, float d, float inc)
+{
+    float lim = inc * 2.5f;                             /* (the steep part: two and a half samples at least, not to alias) */
+    d = d < 0.0f ? 0.0f : d > 1.0f ? 1.0f : d;
+    o->w = w % PW_N; o->r = 1.0f;
+    switch (o->w) {
+    case PW_SAW: case PW_SQUARE: case PW_SAWPULSE: o->m = 0.5f - 0.49f * d; if (o->m < lim) o->m = lim; break;
+    case PW_PULSE: o->m = 1.0f - 0.97f * d; if (o->m < lim * 2.0f) o->m = lim * 2.0f; if (o->m > 1.0f) o->m = 1.0f; o->r = 1.0f / o->m; break;
+    case PW_DSINE: o->m = 0.9f * d * (1.0f / 12.566371f); break;
+    default: {                                          /* the resonant three: a sine up to 15 times the note, never past 0.45 fs */
+        float r = 1.0f + d * 14.0f, rmax = 0.45f / (inc > 1e-5f ? inc : 1e-5f);
+        o->r = r < rmax ? r : rmax; o->m = 0.5f;
+        break;
+    }
+    }
+    o->im = 0.5f / o->m; o->in = 0.5f / (1.0f - o->m + 1e-6f);
+    if (o->w == PW_SAWPULSE) { float w2 = 1.0f - 0.97f * d; o->r = 1.0f / (w2 < lim * 4.0f ? lim * 4.0f : w2); }
+}
+static float pd_run(const pdo_t *o, float t)
+{
+    float ph, tt;
+    switch (o->w) {
+    case PW_SAW: ph = t < o->m ? t * o->im : 0.5f + (t - o->m) * o->in; break;   /* up fast, down slow */
+    case PW_SQUARE:                                     /* each half: up fast, then held */
+        tt = t < 0.5f ? t : t - 0.5f;
+        ph = (t < 0.5f ? 0.0f : 0.5f) + (tt < o->m ? tt * o->im : 0.5f);
+        break;
+    case PW_PULSE: ph = t < o->m ? t * o->r : 1.0f; break;   /* a whole cycle fast, then held */
+    case PW_DSINE: ph = t + o->m * sine(2.0f * t); break;   /* twice a cycle faster, then slower */
+    case PW_SAWPULSE:                                   /* a saw's half, then a pulse's */
+        if (t < 0.5f) { float u = t * 2.0f; ph = 0.5f * (u < o->m ? u * o->im : 0.5f + (u - o->m) * o->in); }
+        else { tt = (t - 0.5f) * 2.0f * o->r; ph = 0.5f + 0.5f * (tt < 1.0f ? tt : 1.0f); }
+        break;
+    default: {                                          /* RESONANT: the high sine started each cycle, under a window */
+        float wnd = o->w == PW_RES1 ? 1.0f - t : o->w == PW_RES2 ? (t < 0.5f ? 2.0f * t : 2.0f - 2.0f * t) : (t < 0.5f ? 1.0f : 2.0f - 2.0f * t);
+        return wnd * (1.0f - sine(t * o->r + 0.25f)) - (o->w == PW_RES3 ? 0.75f : 0.5f);
+    }
+    }
+    return sine(ph + 0.75f);                            /* (-cos: from the bottom, as the CZ) */
+}
+float pd_sample(uint32_t w, float d, float t)           /* (the drawings) */
+{
+    pdo_t o;
+    pd_pick(&o, w, d, 0.002f);
+    return pd_run(&o, t - (float)(int32_t)t);
+}
+static inline __attribute__((always_inline)) float wrap1(float t) { t -= (float)(int32_t)t; return t < 0.0f ? t + 1.0f : t; }
 
 /* WAVETABLE: a table's position, between two of its frames; above ~600 Hz its 8-harmonic copy takes over */
 typedef struct { const int16_t *a, *b, *ha, *hb; float ff, mb; } wtsel_t;
@@ -345,12 +429,23 @@ float wt_sample(uint32_t table, float pos, float ph)
 static const float SW_OFF[3] = {0.22f, 0.55f, 1.0f};   /* the pairs' detune, of DETUNE's (the outer ones farthest) */
 static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side, uint32_t e)
 {
-    uint32_t i, k, w1 = q[A_WAVE1] & 3u, w2 = q[A_WAVE2] & 3u, type = q[A_FTYPE] & 3u, sync = q[A_SYNC] & 1u, wide = 0;
+    uint32_t i, k, w1 = q[A_WAVE1] & 3u, w2 = q[A_WAVE2] & 3u, type = q[A_FTYPE] < FT_N ? q[A_FTYPE] : FT_LOW12, sync = q[A_SYNC] & 1u, wide = 0;
     float l1, l2, p, inc1, inc2, sub_dt, sh1, sh2, mix, cut, g, k2, fdrive, level, trem, inc_s[7], ug[7], norm = 1.0f, width = 0.0f;
     float m_sub = (float)q[A_SUB] * (1.0f / 127.0f), m_noise = (float)q[A_NOISE] * (1.0f / 127.0f);
     float fa = OSS_ENV[q[A_FA]], fd = OSS_ENV[q[A_FD]], fs = (float)q[A_FS] * (1.0f / 127.0f), fr = OSS_ENV[q[A_FR]];
     float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
+    float ring = 0.0f, xfm = 0.0f;                      /* RING + FM: OSC 2 on OSC 1 (not SWARM's: it has no OSC 2) */
     wtsel_t ws1, ws2;
+    pdo_t pd1, pd2;
+#ifndef RECESS
+    uint32_t vi = (uint32_t)(v - VO), comb = type == FT_COMB, cw = 0;
+    float cfb = 0.0f, cnorm = 1.0f, cd = 2.0f;
+    int16_t *cb = vbuf[vi];
+    if (comb && (vb_key[vi] != 1u || (v->fresh && (!v->slide || v->fresh == 2u)))) {   /* (a new note: no echo of the last) */
+        for (i = 0; i < VB_LEN; i++) cb[i] = 0;
+        vb_key[vi] = 1u; vb_w[vi] = 0;
+    }
+#endif
     if (v->fresh) { if (!v->slide || v->fresh == 2u) { v->astage = v->fstage = 1u; } v->fresh = 0; }
     if (!v->astage && !gate) { v->pitch = target; return; }
     glide(v, q, target);
@@ -401,6 +496,16 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
         float pos = (float)q[T_POS] * (1.0f / 127.0f) + l2 * (float)q[A_L2SHAPE] * (0.5f / 127.0f);
         wt_pick(&ws1, q[T_TABLE], pos, inc1);
         wt_pick(&ws2, q[T_TABLE], pos + (float)((int32_t)q[T_OFFSET] - 64) * (0.5f / 64.0f), inc2);
+    } else if (e == E_PHASE) {                          /* SWEEP: the filter's envelope bends them too */
+        float sw = (float)q[P_SWEEP] * (1.0f / 127.0f) * v->fenv;
+        pd_pick(&pd1, q[P_WAVE1], sh1 + sw, inc1);
+        pd_pick(&pd2, q[P_WAVE2], sh2 + sw, inc2);
+    }
+    if (e != E_SWARM) {
+        ring = (float)q[A_RING] * (1.0f / 127.0f);
+        xfm = (float)q[A_FM] * (1.0f / 127.0f) + v->fenv * (float)q[A_FMENV] * (1.0f / 127.0f);
+        xfm = xfm > 1.2f ? 1.2f : xfm;
+        xfm *= xfm * 0.8f;                              /* (cycles OSC 1 is pushed at most: 1.15) */
     }
     /* the cutoff in semitones (0 = 8 Hz): the knob, its envelope (as it stood at the block's start), the key, LFO 1 */
     cut = (float)q[A_CUTOFF] * (135.0f / 127.0f)
@@ -412,6 +517,16 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
     fdrive = 1.0f + (float)q[A_FDRIVE] * (4.0f / 127.0f);
     level = level_of(v, q) * 0.45f * (e == E_SWARM ? 0.63f : 1.0f);   /* (SWARM: 4 dB down, as loud as the rest held) */
     trem = 1.0f - (float)q[A_L2AMP] * (1.0f / 127.0f) * (0.5f + 0.5f * l2);
+#ifndef RECESS
+    if (comb) {                                         /* COMB: an echo at the cutoff's pitch, fed back by RESONANCE */
+        float ci = inc_of(cut), lim = wide ? 254.0f : 510.0f;
+        cd = 1.0f / (ci > 1e-5f ? ci : 1e-5f) - 0.54f;  /* (the darkening's own half sample) */
+        cd = cd > lim ? lim : cd < 2.0f ? 2.0f : cd;
+        cfb = (float)q[A_RES] * (0.98f / 127.0f);
+        cnorm = sqrt_f(1.0f - cfb * cfb * 0.8f);
+        cw = vb_w[vi];
+    }
+#endif
     for (i = 0; i < n; i++) {
         float t1 = v->ph[0], t2 = v->ph[1], o1, o2 = 0.0f, sb, x, y, xs = 0.0f, ys = 0.0f;
         if (e == E_SWARM) {
@@ -428,13 +543,20 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
             }
             o1 = tot * norm; xs = dif * norm;
         } else if (e == E_WAVE) {
-            o1 = wt_osc(&ws1, t1); o2 = wt_osc(&ws2, t2);
+            o2 = wt_osc(&ws2, t2);
+            o1 = wt_osc(&ws1, xfm > 0.0f ? wrap1(t1 + xfm * o2) : t1);
+            v->ph[0] = t1 + inc1; v->ph[1] = t2 + inc2;
+            if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+            if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+        } else if (e == E_PHASE) {
+            o2 = pd_run(&pd2, t2);
+            o1 = pd_run(&pd1, xfm > 0.0f ? wrap1(t1 + xfm * o2) : t1);
             v->ph[0] = t1 + inc1; v->ph[1] = t2 + inc2;
             if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
             if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
         } else {
-            o1 = wave(w1, t1, inc1, sh1);
             o2 = wave(w2, t2, inc2, sh2);
+            o1 = wave(w1, xfm > 0.0f ? wrap1(t1 + xfm * o2) : t1, inc1, sh1);
             v->ph[0] = t1 + inc1;
             v->ph[1] = t2 + inc2;
             if (v->ph[0] >= 1.0f) {
@@ -450,8 +572,19 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
         }
         v->sub += sub_dt;
         if (v->sub >= 1.0f) v->sub -= 1.0f;
-        x = (o1 * (1.0f - mix) + o2 * mix + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
+        if (ring > 0.0f) x = ((o1 * (1.0f - mix) + o2 * mix) * (1.0f - ring) + o1 * o2 * ring * 1.5f + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
+        else x = (o1 * (1.0f - mix) + o2 * mix + sb * m_sub + rnd_f(v) * m_noise) * 0.6f;
         if (fdrive > 1.01f) x = softclip(x * fdrive);
+#ifndef RECESS
+        if (comb) {
+            if (wide) {
+                float xa = (x + xs * 0.6f) * 0.5f, xb = (x - xs * 0.6f) * 0.5f;
+                float ya = comb_tap(cb, cw, 255u, cd, cfb, xa, &v->f[0]) * cnorm, yb = comb_tap(cb + 256, cw, 255u, cd, cfb, xb, &v->m1[0]) * cnorm;
+                y = ya + yb; ys = (ya - yb) * width;
+            } else y = comb_tap(cb, cw, 511u, cd, cfb, x, &v->f[0]) * cnorm;
+            cw++;
+        } else
+#endif
         if (wide) {                                     /* two halves, each filtered: left and right */
             float xa = (x + xs * 0.6f) * 0.5f, xb = (x - xs * 0.6f) * 0.5f, ya = filt(type, xa, g, k2, v->f), yb = filt(type, xb, g, k2, v->m1);
             y = ya + yb; ys = (ya - yb) * width;
@@ -469,6 +602,9 @@ static void run_sub(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, flo
         bus[i] += y;
         if (wide) side[i] += ys * v->aenv * level * trem;
     }
+#ifndef RECESS
+    if (comb) vb_w[vi] = (uint16_t)(cw & 511u);
+#endif
     for (k = 0; k < 4u; k++)                            /* never run away */
         if (!(v->f[k] < 50.0f && v->f[k] > -50.0f) || !(v->m1[k] < 50.0f && v->m1[k] > -50.0f)) {
             for (i = 0; i < 4u; i++) v->f[i] = v->m1[i] = 0.0f;
@@ -720,6 +856,171 @@ static void run_fm(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, floa
         bus[i] += y * v->aenv * level;
     }
 }
+
+#ifndef RECESS
+/* ---- WEST COAST: a modulator moving a sine's pitch, a wavefolder, a low pass gate (a vactrol: struck, or held) ---- */
+static void run_west(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus)
+{
+    uint32_t i, mw = q[WC_WAVE] & 3u, held = q[WC_MODE] % WM_N == WM_HELD, lp = q[WC_COLOR] > 0u;
+    float p, l1, incc, incm, fm, fme, fo, foe, sym, col, level, dk, gmax, gg = 0.0f;
+    float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
+    if (v->fresh) {
+        if (!v->slide || v->fresh == 2u) { v->astage = v->fstage = 1u; v->exc = 0.55f + 0.45f * (v == &VO[KEYV] ? 0.8f : v->vel); }
+        v->fresh = 0;
+    }
+    if (!v->astage && !gate) { v->pitch = target; return; }
+    glide(v, q, target);
+    v->lfo1 += OSS_LFO[q[A_L1RATE]] * (float)n;
+    if (v->lfo1 >= 1.0f) { v->lfo1 -= 1.0f; v->lfo_r = rnd_f(v); }
+    l1 = lfo_wave(q[A_L1WAVE] & 3u, v->lfo1, v->lfo_r);
+    p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + l1 * (float)q[A_L1PITCH] * (12.0f / 127.0f) + v->pofs;
+    incc = inc_of(p);
+    incm = inc_of(p + cents(q[WC_FINE])) * FM_RATIO[q[WC_RATIO] % 18u];
+    incm = incm > 0.45f ? 0.45f : incm;
+    fm = (float)q[WC_FM] * (1.0f / 127.0f); fme = (float)q[WC_FMENV] * (1.0f / 127.0f);
+    fo = (float)q[WC_FOLD] * (1.0f / 127.0f) + l1 * (float)q[A_L1CUT] * (0.5f / 127.0f); foe = (float)q[WC_FOLDENV] * (1.0f / 127.0f);
+    sym = (float)((int32_t)q[WC_SYMM] - 64) * (1.0f / 64.0f);
+    col = (float)q[WC_COLOR] * (1.0f / 127.0f);
+    dk = OSS_DECAY[q[WC_DECAY]];
+    gmax = (0.45f / (incc > 1e-4f ? incc : 1e-4f) - 1.0f) * 0.64f;   /* (folded no further than stays under 0.45 fs) */
+    gmax = gmax < 1.0f ? 1.0f : gmax > 9.0f ? 9.0f : gmax;
+    level = level_of(v, q) * (held ? 0.3f : 0.36f);      /* (as loud as ANALOG's, held or struck) */
+    for (i = 0; i < n; i++) {
+        float e, om, oc, idx, fg, y;
+        if (held) {                                     /* HELD: the envelope through the vactrol: quick up, slow down */
+            adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
+            v->fenv += (v->aenv - v->fenv) * (v->aenv > v->fenv ? 0.03f : 0.004f);
+        } else if (v->fstage == 1u) {                   /* PING: struck, up in a millisecond */
+            v->fenv += (v->exc - v->fenv) * 0.03f;
+            if (v->fenv >= v->exc * 0.97f) v->fstage = 2u;
+        } else v->fenv -= v->fenv * dk * (0.4f + 0.6f * v->fenv);   /* (and down slower as it closes, as a vactrol) */
+        e = v->fenv;
+        om = wave(mw, v->ph[1], incm, 0.0f);
+        v->ph[1] += incm; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
+        idx = fm + fme * e; idx = idx > 1.2f ? 1.2f : idx;
+        oc = sine(v->ph[0] + idx * idx * 0.9f * om);
+        v->ph[0] += incc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
+        fg = 1.0f + (fo + foe * e) * 6.0f; fg = fg < 1.0f ? 1.0f : fg > gmax ? gmax : fg;
+        y = sine((oc * fg + sym) * 0.25f);               /* the folder: a sine of it, round and round */
+        if (lp) {                                       /* the gate's low pass: as far open as it is loud, by LOW PASS */
+            float vv;
+            if (!(i & 7u)) { gg = lerp_tab(OSS_G, 143u, 135.0f - col * (1.0f - e) * 105.0f); gg = gg / (1.0f + gg); }
+            vv = (y - v->f[0]) * gg; y = vv + v->f[0]; v->f[0] = y + vv;
+            vv = (y - v->f[1]) * gg; y = vv + v->f[1]; v->f[1] = y + vv;
+        }
+        y *= e * level;
+        {                                               /* DC blocker (SYMMETRY's offset) */
+            float d = y - v->dc_x + 0.9986f * v->dc_y;
+            v->dc_x = y; v->dc_y = d; y = d;
+        }
+        bus[i] += y;
+    }
+    if (!held) {
+        v->aenv = v->fenv;                              /* (how loud: for the screen, and the voice taking) */
+        if (v->fstage == 2u && v->fenv * v->exc < 0.002f) { v->astage = v->fstage = 0; v->fenv = v->aenv = 0.0f; }   /* (54 dB down) */
+    }
+    if (!(v->f[0] < 50.0f && v->f[0] > -50.0f) || !(v->f[1] < 50.0f && v->f[1] > -50.0f)) v->f[0] = v->f[1] = 0.0f;
+}
+
+/* ---- ORGAN: nine drawbars as two tables a voice (16'-4' the rotary's drum, the rest its horn), read at the note an
+ * octave down; percussion and click; the scanner (a delay swept 6.9 times a second); the rotary (each a delay and a
+ * loudness turning, two microphones) ---- */
+static const uint8_t OR_HARM[9] = {1, 3, 2, 4, 6, 8, 10, 12, 16};   /* each drawbar's harmonic of the table's note */
+static const float OR_LV[9] = {0.0f, 0.0891f, 0.1259f, 0.1778f, 0.2512f, 0.3548f, 0.5012f, 0.7079f, 1.0f};   /* 3 dB a step */
+static float rot_ang[NSEQ][2], rot_spd[NSEQ][2];       /* each track's rotary, the horn and the drum: where, how fast */
+static void organ_tables(int16_t *tb, const uint8_t *q)
+{
+    uint32_t i, k;
+    float a[9];
+    for (k = 0; k < 9u; k++) a[k] = OR_LV[q[OR_BAR + k] > 8u ? 8u : q[OR_BAR + k]] * (8192.0f * 0.3f);
+    for (i = 0; i < 256u; i++) {
+        float lo = 0.0f, hi = 0.0f;
+        for (k = 0; k < 4u; k++) if (a[k] > 0.0f) lo += a[k] * sin_at((i * OR_HARM[k] * 8u) & 2047u);
+        for (; k < 9u; k++) if (a[k] > 0.0f) hi += a[k] * sin_at((i * OR_HARM[k] * 8u) & 2047u);
+        tb[i] = (int16_t)lo; tb[256u + i] = (int16_t)hi;
+    }
+}
+static inline __attribute__((always_inline)) float otab(const int16_t *tb, float ph)
+{
+    float x = ph * 256.0f, f;
+    int32_t i = (int32_t)x;
+    uint32_t a, b;
+    if (x < (float)i) i--;
+    f = x - (float)i; a = (uint32_t)i & 255u; b = (a + 1u) & 255u;
+    return (float)tb[a] + (float)(tb[b] - tb[a]) * f;
+}
+static void run_organ(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, float target, float *bus, float *side)
+{
+    static const float SPD[OS_N][2] = {{0.0f, 0.0f}, {0.83f, 0.67f}, {6.7f, 5.8f}};   /* the horn's and the drum's turns a second */
+    static const float SCAN_D[4] = {0.0f, 9.0f, 18.0f, 30.0f};   /* the scanner's sweep, samples (1 to 3) */
+    uint32_t i, k, vi = (uint32_t)(v - VO), t = v->trk % NSEQ, key = 2u, sc = q[OR_VIB] % OV_N, spd = q[OR_SPEED] % OS_N;
+    uint32_t perc = q[OR_PERC] % OP_N, cho = sc >= OV_C1, rot = spd != OS_OFF, drv = q[OR_OVER] > 0u, tone = q[OR_TONE] < 127u;
+    int16_t *tb = vbuf[vi];
+    float p, inc, rn = 1.0f / (float)n, level, dep = (float)q[OR_DEPTH] * (1.0f / 127.0f), wid = (float)q[OR_WIDTH] * (1.0f / 127.0f);
+    float c0[2] = {0.0f, 0.0f}, c1[2] = {0.0f, 0.0f}, s0[2] = {0.0f, 0.0f}, s1[2] = {0.0f, 0.0f}, sv0 = 0.0f, sv1 = 0.0f, sd;
+    float pdk = 1.0f - 6.9f / ((0.15f + (float)q[OR_PDECAY] * (float)q[OR_PDECAY] * (2.35f / 16129.0f)) * 44100.0f);   /* (to 60 dB down:
+                                                         * 0.15 .. 2.5 s) */
+    float plv = (float)q[OR_PLEVEL] * (0.5f / 127.0f), clk = (float)q[OR_CLICK] * (0.4f / 127.0f), pm = perc == OP_THIRD ? 6.0f : 4.0f;
+    float dg = 1.0f + (float)q[OR_OVER] * (7.0f / 127.0f), dn = 1.0f / (1.0f + (float)q[OR_OVER] * (1.2f / 127.0f));
+    float tc = 0.04f + (float)q[OR_TONE] * (float)q[OR_TONE] * (0.96f / 16129.0f);
+    float aa = OSS_ENV[q[A_AA]], ad = OSS_ENV[q[A_AD]], as = (float)q[A_AS] * (1.0f / 127.0f), ar = OSS_ENV[q[A_AR]];
+    for (k = 9u; k-- > 0u;) key = key * 9u + (q[OR_BAR + k] > 8u ? 8u : q[OR_BAR + k]);
+    if (vb_key[vi] != key) { organ_tables(tb, q); vb_key[vi] = key; }   /* (the drawbars moved, or it held something else) */
+    if (v->fresh) {
+        if (!v->slide || v->fresh == 2u) { v->astage = 1u; v->penv = perc ? 1.0f : 0.0f; v->nenv = 1.0f; }
+        v->fresh = 0;
+        for (k = 0; k < 2u; k++) { v->wd[k] = rot_ang[t][k]; v->wt[k] = rot_spd[t][k]; }   /* (the track's rotary, as it turns) */
+    }
+    if (!v->astage && !gate) { v->pitch = target; return; }
+    glide(v, q, target);
+    p = v->pitch + semis(q[S_TUNE]) + cents(q[S_FINE]) + v->pofs - 12.0f;
+    inc = inc_of(p);
+    if (rot) {                                          /* the rotary: toward its speed (INERTIA: the horn ~1 s, the drum ~5 s) */
+        float in = (float)q[OR_INERTIA] * (1.0f / 127.0f), sec = (float)n * (1.0f / 44100.0f);
+        for (k = 0; k < 2u; k++) {
+            float tau = k ? 0.5f + 6.0f * in : 0.12f + 1.4f * in;
+            v->wt[k] += (SPD[spd][k] - v->wt[k]) * (sec / tau > 1.0f ? 1.0f : sec / tau);
+            c0[k] = sine(v->wd[k] + 0.25f); s0[k] = sine(v->wd[k]);
+            v->wd[k] += v->wt[k] * sec; if (v->wd[k] >= 1.0f) v->wd[k] -= 1.0f;
+            c1[k] = sine(v->wd[k] + 0.25f); s1[k] = sine(v->wd[k]);
+            rot_ang[t][k] = v->wd[k]; rot_spd[t][k] = v->wt[k];
+        }
+    }
+    if (sc) {                                           /* the scanner: 6.9 Hz */
+        float d = SCAN_D[cho ? sc - 3u : sc];
+        sv0 = d * (0.5f + 0.5f * sine(v->lfo2));
+        v->lfo2 += 6.9f * (float)n * (1.0f / 44100.0f); if (v->lfo2 >= 1.0f) v->lfo2 -= 1.0f;
+        sv1 = d * (0.5f + 0.5f * sine(v->lfo2));
+    }
+    level = level_of(v, q) * 0.38f * (1.0f / 8192.0f);
+    sd = dep * 16.0f; dep *= 0.7071f;                  /* (the horn's swing, samples; its loudness's, to each microphone) */
+    for (i = 0; i < n; i++) {
+        float fr = (float)i * rn, tp = v->ph[0], dv = (sv0 + (sv1 - sv0) * fr) * inc, lo, hi, mid, sid, g;
+        float ch = c0[0] + (c1[0] - c0[0]) * fr, cdr = c0[1] + (c1[1] - c0[1]) * fr;
+        float dh = -sd * ch * inc, dd = -sd * 0.3f * cdr * inc;
+        lo = otab(tb, tp - dv + dd); hi = otab(tb + 256, tp - dv + dh);
+        if (cho) { lo = (lo + otab(tb, tp + dd)) * 0.6f; hi = (hi + otab(tb + 256, tp + dh)) * 0.6f; }
+        if (v->penv > 0.0001f) { hi += sine((tp - dv + dh) * pm) * v->penv * plv * 8192.0f; v->penv *= pdk; }
+        if (v->nenv > 0.001f) { v->pk[0] += 0.5f * (rnd_f(v) - v->pk[0]); hi += v->pk[0] * v->nenv * clk * 8192.0f; v->nenv *= 0.985f; }
+        if (rot) {
+            float sh = s0[0] + (s1[0] - s0[0]) * fr, sdr = s0[1] + (s1[1] - s0[1]) * fr;
+            mid = lo * (1.0f + dep * 0.35f * cdr) + hi * (1.0f + dep * 0.6f * ch);
+            sid = (lo * dep * 0.35f * sdr + hi * dep * 0.6f * sh) * wid;
+        } else { mid = lo + hi; sid = 0.0f; }
+        if (drv) {                                      /* OVERDRIVE: each side pushed into the round */
+            float l = softclip((mid + sid) * dg * (1.0f / 8192.0f)) * dn * 8192.0f, r = softclip((mid - sid) * dg * (1.0f / 8192.0f)) * dn * 8192.0f;
+            mid = 0.5f * (l + r); sid = 0.5f * (l - r);
+        }
+        if (tone) { v->f[0] += tc * (mid - v->f[0]); v->f[1] += tc * (sid - v->f[1]); mid = v->f[0]; sid = v->f[1]; }
+        adsr(&v->aenv, &v->astage, gate, aa, ad, as, ar);
+        g = v->aenv * level;
+        bus[i] += mid * g;
+        if (side) side[i] += sid * g;
+        tp += inc; if (tp >= 1.0f) tp -= 1.0f;
+        v->ph[0] = tp;
+    }
+}
+#endif
 
 /* ---- CHIP ---- */
 static const uint8_t ORGAN4[32] = {8, 10, 12, 13, 14, 15, 15, 14, 13, 12, 11, 10, 9, 8, 8, 8, 8, 7, 7, 7, 6, 5, 4, 3, 2, 1, 0, 0, 1, 2, 3, 5};
@@ -1137,12 +1438,15 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     }
     if (vi != KEYV && (v->lockc || v->lockd)) {          /* a step's locks, for this note */
         uint8_t c = (uint8_t)(v->lockc - 1u > 127u ? 127u : v->lockc - 1u), d = (uint8_t)(v->lockd - 1u > 127u ? 127u : v->lockd - 1u);
-        if (v->lockc) q[engine == E_FM ? F_BRIGHT : engine == E_DRUMS ? D_TONE : engine == E_RESON ? R_BRIGHT : engine == E_TEXTURE ? TX_TONE : A_CUTOFF] = c;
+        if (v->lockc) q[engine == E_FM ? F_BRIGHT : engine == E_DRUMS ? D_TONE : engine == E_RESON ? R_BRIGHT : engine == E_TEXTURE ? TX_TONE
+                        : engine == E_WEST ? WC_FOLD : engine == E_ORGAN ? OR_TONE : A_CUTOFF] = c;
         if (v->lockd) {
             if (engine == E_FM) q[F_AD] = d;
             else if (engine == E_DRUMS) q[D_DECAY] = d;
             else if (engine == E_RESON) q[R_DECAY] = d;
             else if (engine == E_CHIP) q[CP_RELEASE] = d;
+            else if (engine == E_WEST) q[WC_DECAY] = d;
+            else if (engine == E_ORGAN) q[OR_PDECAY] = d;
             else q[A_AD] = q[A_FD] = d;
         }
     }
@@ -1168,6 +1472,8 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
     case E_RESON: run_reson(v, n, q, gate, target, bus[t], sd); break;
     case E_TEXTURE: run_texture(v, n, q, gate, target, bus[t], sd); break;
     case E_CHIP: run_chip(v, n, q, gate, target, bus[t]); break;
+    case E_WEST: run_west(v, n, q, gate, target, bus[t]); break;
+    case E_ORGAN: run_organ(v, n, q, gate, target, bus[t], sd); break;
     default: run_sub(v, n, q, gate, target, bus[t], sd, engine); break;
     }
 #endif
@@ -1621,7 +1927,8 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
         tf[t] += 6.3f * (float)n * (1.0f / 44100.0f); if (tf[t] >= 1.0f) tf[t] -= 1.0f;
         tape_p[t] = q_ok[t] && Q[t][S_TAPE] ? (float)Q[t][S_TAPE] * (1.0f / 127.0f)
                     * (0.11f * sine_i(tw[t]) + 0.035f * sine_i(tf[t]) * (0.7f + 0.3f * sine_i(tw[t] * 3.0f))) : 0.0f;
-        side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE));
+        side_on[t] = (uint8_t)(q_ok[t] && (e == E_SWARM || e == E_RESON || e == E_TEXTURE || (e == E_ORGAN && Q[t][OR_SPEED] % OS_N
+                                                                                                     && Q[t][OR_WIDTH])));
         if (side_on[t]) swarms |= e == E_SWARM;
     }
 #define NSWV (NPOOL + 1u)                               /* (a HOLD lane's swarm, on its own voice: never thinned) */

@@ -2175,7 +2175,8 @@ static uint16_t where_default(void)
         if (slot_info(kind, slot_of(ed(), kind, idx)->type)->np) return dest_slot(ed(), slot_index(kind, idx), 0);
     {
         uint32_t e = env_engine();
-        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : e == E_RESON ? R_BRIGHT : e == E_TEXTURE ? TX_TONE : e == E_CHIP ? CP_VIB : A_CUTOFF));
+        return (uint16_t)(0x4000u | ed() << 6 | (e == E_FM ? F_BRIGHT : e == E_DRUMS ? D_TONE : e == E_RESON ? R_BRIGHT : e == E_TEXTURE ? TX_TONE
+                                                 : e == E_CHIP ? CP_VIB : e == E_WEST ? WC_FOLD : e == E_ORGAN ? OR_TONE : A_CUTOFF));
     }
 }
 
@@ -2417,9 +2418,20 @@ static void pic_filter(uint32_t type, uint8_t cut, uint8_t res, int32_t envamt) 
         float s2 = (float)i * (135.0f / (float)PW), x = exp2_ui((s2 - fc) / 12.0f), x2 = x * x;
         float den = (1.0f - x2) * (1.0f - x2) + x2 / (Q * Q), m2, db;
         switch (type) {
-        case 0: m2 = 1.0f / den; break;
-        case 2: m2 = x2 * x2 / den; break;
-        case 3: m2 = x2 / (Q * Q) / den / (Q > 1.0f ? Q * Q : 1.0f); break;
+        case FT_LOW12: m2 = 1.0f / den; break;
+        case FT_HIGH: m2 = x2 * x2 / den; break;
+        case FT_BAND: m2 = x2 / (Q * Q) / den / (Q > 1.0f ? Q * Q : 1.0f); break;
+        case FT_NOTCH: m2 = (1.0f - x2) * (1.0f - x2) / den; break;
+        case FT_LADDER: {                               /* 1 / ((1 + jx)^4 + k), the low end made up a little */
+            float kl = (float)res * (3.88f / 127.0f), re = (1.0f - x2) * (1.0f - x2) - 4.0f * x2 + kl, im = 4.0f * x * (1.0f - x2);
+            m2 = (1.0f + kl * 0.3f) * (1.0f + kl * 0.3f) / (re * re + im * im + 1e-9f);
+            break;
+        }
+        case FT_COMB: {                                 /* peaks at the cutoff and each multiple of it */
+            float fb = (float)res * (0.98f / 127.0f), c = osc_shape(3u, x + 0.25f - (float)(int32_t)(x + 0.25f), 0.0f);
+            m2 = (1.0f - 0.8f * fb * fb) / (1.0f - 2.0f * fb * c + fb * fb);
+            break;
+        }
         default: { float d1 = (1.0f - x2) * (1.0f - x2) + 2.0f * x2; m2 = 1.0f / den / d1; break; }
         }
         db = 3.0103f * log2_ui(m2 > 1e-8f ? m2 : 1e-8f);   /* 10 log10 |H|^2 */
@@ -2809,6 +2821,149 @@ static void pic_chip(const uint8_t *snd)                /* CHIP: two cycles of i
     say(PX + 100, PY + 86, a ? (a == 1u ? "THE CHORD, FLICKERING" : "FLICKERING") : "ARP OFF", C1);
 }
 
+#ifndef RECESS
+static float fr_ui(float t) { t -= (float)(int32_t)t; return t < 0.0f ? t + 1.0f : t; }
+static float sin2pi(float t) { return osc_shape(3u, fr_ui(t), 0.0f); }   /* (a sine, near enough to draw) */
+static float osc_of(uint32_t e, const uint8_t *snd, uint32_t k, float t)   /* OSC k of ANALOG, WAVETABLE or PHASE, to draw */
+{
+    t = fr_ui(t);
+    if (e == E_WAVE) return wt_sample(snd[T_TABLE], (float)snd[T_POS] / 127.0f + (k ? (float)((int32_t)snd[T_OFFSET] - 64) * (0.5f / 64.0f) : 0.0f), t);
+    if (e == E_PHASE) return pd_sample(snd[k ? P_WAVE2 : P_WAVE1], (float)snd[k ? P_AMT2 : P_AMT1] / 127.0f, t);
+    return osc_shape(snd[k ? A_WAVE2 : A_WAVE1] & 3u, t, (float)snd[k ? A_SHAPE2 : A_SHAPE1] / 127.0f);
+}
+static float tune2_ratio(const uint8_t *snd)
+{
+    int32_t s2 = (int32_t)snd[A_TUNE2] - 64;
+    return exp2_ui((float)(s2 < -24 ? -24 : s2 > 24 ? 24 : s2) / 12.0f);
+}
+static void wave_line(const float *y, uint16_t c)       /* two cycles across: -1 .. 1 */
+{
+    int32_t ys[PW];
+    uint32_t i;
+    for (i = 0; i < PW; i++) {
+        float v = y[i] > 1.2f ? 1.2f : y[i] < -1.2f ? -1.2f : y[i];
+        ys[i] = PY + PH / 2 - (int32_t)(v * (float)(PH / 2 - 8));
+    }
+    polyline(PX, ys, PW, c);
+}
+static void pic_cross(uint32_t e, const uint8_t *snd)   /* RING + FM: the pair as it sounds (the FM as far as its envelope
+                                                         * opens it); OSC 1 alone under it */
+{
+    float a[PW], b[PW], r = tune2_ratio(snd), ring = (float)snd[A_RING] / 127.0f, mix = (float)snd[A_MIX] / 127.0f;
+    float fm = (float)snd[A_FM] / 127.0f + (float)snd[A_FMENV] / 127.0f;
+    uint32_t i;
+    fm = fm > 1.2f ? 1.2f : fm;
+    fm *= fm * 0.8f;
+    for (i = 0; i < PW; i++) {
+        float t = (float)i * (2.0f / (float)PW), o2 = osc_of(e, snd, 1u, t * r), o1 = osc_of(e, snd, 0u, t + fm * o2);
+        a[i] = (o1 * (1.0f - mix) + o2 * mix) * (1.0f - ring) + o1 * o2 * ring * 1.5f;
+        b[i] = osc_of(e, snd, 0u, t);
+    }
+    box(PX, PY + PH / 2, PW, 1, C2);
+    wave_line(b, C2);
+    wave_line(a, C0);
+}
+static void pic_pd(const uint8_t *snd, uint32_t which)  /* PHASE: OSC 1, OSC 2 or the mix, bent; the plain sine under it */
+{
+    float a[PW], b[PW], r = tune2_ratio(snd), mix = (float)snd[A_MIX] / 127.0f;
+    uint32_t i;
+    for (i = 0; i < PW; i++) {
+        float t = (float)i * (2.0f / (float)PW);
+        a[i] = which == 0u ? osc_of(E_PHASE, snd, 0u, t) : which == 1u ? osc_of(E_PHASE, snd, 1u, t)
+             : osc_of(E_PHASE, snd, 0u, t) * (1.0f - mix) + osc_of(E_PHASE, snd, 1u, t * r) * mix;
+        b[i] = -sin2pi(t + 0.25f);
+    }
+    box(PX, PY + PH / 2, PW, 1, C2);
+    wave_line(b, C2);
+    wave_line(a, C0);
+}
+static float west_at(const uint8_t *snd, float t, float e)   /* WEST COAST's wave, the gate open e (0..1) */
+{
+    float idx = (float)snd[WC_FM] / 127.0f + (float)snd[WC_FMENV] / 127.0f * e, g, oc;
+    float om = osc_shape(snd[WC_WAVE] & 3u, fr_ui(t * FM_RATIO[snd[WC_RATIO] % 18u]), 0.0f);
+    idx = idx > 1.2f ? 1.2f : idx;
+    oc = sin2pi(t + idx * idx * 0.9f * om);
+    g = 1.0f + ((float)snd[WC_FOLD] / 127.0f + (float)snd[WC_FOLDENV] / 127.0f * e) * 6.0f;
+    g = g > 9.0f ? 9.0f : g;
+    return sin2pi((oc * g + (float)((int32_t)snd[WC_SYMM] - 64) / 64.0f) * 0.25f);
+}
+static void pic_west(const uint8_t *snd)                /* two cycles: struck (dark: as it closes, a third open) */
+{
+    float a[PW], b[PW];
+    uint32_t i;
+    for (i = 0; i < PW; i++) { float t = (float)i * (2.0f / (float)PW); a[i] = west_at(snd, t, 1.0f); b[i] = west_at(snd, t, 0.3f); }
+    box(PX, PY + PH / 2, PW, 1, C2);
+    wave_line(b, C2);
+    wave_line(a, C0);
+}
+static void pic_gate(const uint8_t *snd)                /* the gate over 1.5 s (HELD: its envelope): how loud, and (dotted)
+                                                         * how bright */
+{
+    int32_t ys[PW], top = PY + 8, bot = PY + PH - 4;
+    uint32_t i, k;
+    float col = (float)snd[WC_COLOR] / 127.0f;
+    say_r(PX + PW, PY, snd[WC_MODE] % WM_N ? "HELD: THE AMP ENV" : "PING", C1);
+    if (snd[WC_MODE] % WM_N) { pic_env(snd[A_AA], snd[A_AD], snd[A_AS], snd[A_AR], 1); return; }
+    {
+        float dk = 1.0f / (0.005f * exp2_ui(9.644f * (float)snd[WC_DECAY] / 127.0f) * 44100.0f), e = 0.0f, c36;   /* (OSS_DECAY's) */
+        c36 = dk * 36.0f;                               /* (36 samples a step: 8 a pixel, 1.5 s across) */
+        c36 = c36 > 0.9f ? 0.9f : c36;
+        for (i = 0; i < PW; i++) {
+            for (k = 0; k < 8u; k++) {
+                if (i < 2u) e += (1.0f - e) * 0.6f;
+                else e -= e * c36 * (0.25f + 0.75f * e);
+            }
+            ys[i] = bot - (int32_t)(e * (float)(bot - top));
+            if (!(i & 3u)) box(PX + (int32_t)i, bot - (int32_t)((1.0f - col * (1.0f - e)) * (float)(bot - top)), 1, 1, C1);
+        }
+    }
+    box(PX, bot + 1, PW, 1, C2);
+    polyline(PX, ys, PW, C0);
+}
+static void pic_bars(const uint8_t *snd, const spage_t *pg)   /* the nine drawbars, pulled out as far as set; this page's bright */
+{
+    static const char *const FT[9] = {"16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'", "1'"};
+    uint32_t k, j;
+    for (k = 0; k < 9u; k++) {
+        int32_t cx = PX + 13 + (int32_t)k * 26, v = snd[OR_BAR + k] > 8u ? 8 : snd[OR_BAR + k], on = 0;
+        char d[2] = {(char)('0' + v), 0};
+        for (j = 0; j < 4u; j++) if (pg->p[j] == OR_BAR + k) on = 1;
+        box(cx - 6, PY + 2, 13, 3, C2);                 /* (the slot) */
+        if (v) { if (on) box(cx - 5, PY + 5, 11, v * 7, C0); else frame(cx - 5, PY + 5, 11, v * 7, C1); }
+        say(cx - 2, PY + 8 + v * 7, d, on ? C0 : C1);
+        say(cx - width(FT[k]) / 2, PY + PH - 16 + (int32_t)(k & 1u) * 9, FT[k], on ? C0 : C2);
+    }
+    if (snd[OR_PERC] % OP_N) {                          /* (the percussion: struck at the second or third harmonic) */
+        int32_t cx = PX + 13 + (snd[OR_PERC] % OP_N == OP_SECOND ? 3 : 4) * 26;
+        say(cx - 2, PY + 70, "P", C0);
+    }
+}
+static void pic_rotary(const uint8_t *snd)              /* two seconds of the horn's loudness, left (bright) and right; the drum's
+                                                         * under them */
+{
+    static const float SPD_UI[OS_N][2] = {{0.0f, 0.0f}, {0.83f, 0.67f}, {6.7f, 5.8f}};
+    int32_t yl[PW], yr[PW], yd[PW];
+    uint32_t i, s = snd[OR_SPEED] % OS_N;
+    float dep = (float)snd[OR_DEPTH] / 127.0f * 0.7071f, wid = (float)snd[OR_WIDTH] / 127.0f;
+    for (i = 0; i < PW; i++) {
+        float t = (float)i * (2.0f / (float)PW), h = SPD_UI[s][0] * t, dr = SPD_UI[s][1] * t;
+        float m = 1.0f + dep * 0.6f * sin2pi(h + 0.25f), sd = dep * 0.6f * sin2pi(h) * wid;
+        yl[i] = PY + 30 - (int32_t)((m + sd - 1.0f) * 30.0f);
+        yr[i] = PY + 30 - (int32_t)((m - sd - 1.0f) * 30.0f);
+        yd[i] = PY + 76 - (int32_t)(dep * 0.35f * sin2pi(dr + 0.25f) * 30.0f);
+    }
+    say(PX, PY - 2, s ? (s == OS_FAST ? "FAST" : "SLOW") : "OFF: STRAIGHT THROUGH", C0);
+    say_r(PX + PW, PY - 2, "2 SECONDS", C2);
+    box(PX, PY + 30, PW, 1, C2); box(PX, PY + 76, PW, 1, C2);
+    if (!s) return;
+    polyline(PX, yr, PW, C1);
+    polyline(PX, yl, PW, C0);
+    polyline(PX, yd, PW, C1);
+    say(PX, PY + 52, "THE HORN, LEFT AND RIGHT", C2);
+    say(PX, PY + 86, "THE DRUM", C2);
+}
+#endif
+
 static void paint_env(void)
 {
     static const char *const F[] = {"ENV", "NEXT PAGE", "PRESETS", "A SOUND", "ALGO", "TRACK"};
@@ -2831,9 +2986,9 @@ static void paint_env(void)
         static const char *const CHAIN[E_N][5] = {{"OSC 1 + 2", "FILTER", "AMP", "FX", "SENDS"}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0},
                                                   {"SWARM", "FILTER", "AMP", "FX", "SENDS"}, {"STRIKE", "BODY", "FX", "SENDS", 0},
                                                   {"NOISE", "BANDS", "AMP", "FX", "SENDS"}, {"TABLE", "FILTER", "AMP", "FX", "SENDS"},
-                                                  {"CHANNEL", "16 STEPS", "FX", "SENDS", 0}};
-        char en[12];
-        glyphs(PX, PY + 4, sound_value(e, S_ENGINE, e, en), C0, 2);
+                                                  {"CHANNEL", "16 STEPS", "FX", "SENDS", 0}, {"MODULATOR", "FOLDER", "GATE", "FX", "SENDS"},
+                                                  {"OSC 1 + 2", "FILTER", "AMP", "FX", "SENDS"}, {"DRAWBARS", "SCANNER", "ROTARY", "FX", "SENDS"}};
+        glyphs(PX, PY + 4, engine_name(e), C0, 2);
         if (own[S_PRESET]) { p = cat(t, "FROM "); preset_label(own[S_PRESET], p); say(PX, PY + 28, t, C1); }
         say(PX, PY + 40, "NOTE", C1);
         say(PX + 30, PY + 40, played[ed()] ? note_name(now_note[ed()], n1) : "--", now_gate[ed()] ? C0 : C1);
@@ -2863,7 +3018,7 @@ static void paint_env(void)
                  (float)snd[A_MIX] / 127.0f, exp2_ui((float)s2 / 12.0f));
         break;
     }
-    case PIC_FILTER: pic_filter(snd[A_FTYPE] & 3u, snd[A_CUTOFF], snd[A_RES], (int32_t)snd[A_FENV] - 64); break;
+    case PIC_FILTER: pic_filter(snd[A_FTYPE] < FT_N ? snd[A_FTYPE] : FT_LOW12, snd[A_CUTOFF], snd[A_RES], (int32_t)snd[A_FENV] - 64); break;
     case PIC_FENV: pic_env(snd[A_FA], snd[A_FD], snd[A_FS], snd[A_FR], 1); break;
     case PIC_AENV: pic_env(snd[e == E_FM ? F_AA : A_AA], snd[e == E_FM ? F_AD : A_AD], snd[e == E_FM ? F_AS : A_AS], snd[e == E_FM ? F_AR : A_AR], 1); break;
     case PIC_LFO1: pic_lfo(e == E_FM ? 0u : snd[A_L1WAVE] & 3u, snd[e == E_FM ? F_LRATE : A_L1RATE]); break;
@@ -2897,6 +3052,12 @@ static void paint_env(void)
     case PIC_TABLE: pic_table(snd); break;
     case PIC_MORPH: pic_morph(ed(), own); break;
     case PIC_CHIP: pic_chip(snd); break;
+    case PIC_CROSS: pic_cross(e, snd); break;
+    case PIC_PD: pic_pd(snd, pg->p[0] == P_WAVE1 ? 0u : pg->p[0] == P_WAVE2 ? 1u : 2u); break;
+    case PIC_WEST: pic_west(snd); break;
+    case PIC_GATE: pic_gate(snd); break;
+    case PIC_BARS: pic_bars(snd, pg); break;
+    case PIC_ROTARY: pic_rotary(snd); break;
 #endif
     default: {
         char b[16];
