@@ -213,6 +213,9 @@ uint32_t voice_lanes_weight(void);
 uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v);
 uint32_t voice_lane_on(uint32_t l);
 #endif
+#if !defined RECESS && defined OSS_TEST
+uint32_t voice_trk_locks(uint32_t t, uint8_t *p, uint8_t *v, uint32_t *bus);   /* (the tests: a track's voice's locks; its own knobs') */
+#endif
 extern volatile uint8_t load_pct, load_top, guard_lvl;  /* (for GLO: now, the most of late, how far it has eased) */
 float env_time(uint32_t v);                             /* an envelope knob's time, in seconds (1 ms .. 30 s) */
 uint32_t env_old(uint32_t v);                           /* an envelope knob saved before 30 s: its place now */
@@ -523,12 +526,6 @@ extern float pumpg[NSEQ];
 extern volatile uint32_t rcs_tick;                      /* render: 16ths since PLAY */
 extern volatile uint16_t throw_mask;                    /* the lanes thrown now (FX + their white key held) */
 void macro_apply(void);                                 /* render: MACROS on the lanes' sounds this block (oss_voice.c) */
-/* a step's condition: as Elektron's machines have them; A:B from CD_AB, B 2-8, A 1-B (1:2, 2:2, 1:3 ... 8:8) */
-enum { CD_NONE, CD_FILL, CD_NOTFILL, CD_FIRST, CD_NOTFIRST, CD_PREV, CD_NOTPREV, CD_NEIGH, CD_NOTNEIGH, CD_AB };
-#define CD_N (CD_AB + 35u)
-char *cond_name(uint32_t c, char *b);
-extern const uint8_t RT_RATE[8];                        /* a retrig's rate: 48ths of a 16th */
-extern const char *const RT_NAME[8];
 /* a lock: a lane's step plays a knob of its sound at its own value (the playing pattern's; recess/rcs_pat.c) */
 #define NLOCK 256u
 typedef struct { uint8_t lane, step, p, v; } lock_t;
@@ -566,6 +563,45 @@ void seq_lanes_top(void);                               /* every lane from its f
 void seq_fresh(uint32_t beat);                          /* a fresh set (beat: the demo's first beat) */
 #else
 #define FILLING fill_on
+#endif
+/* a step's condition: as Elektron's machines have them; A:B from CD_AB, B 2-8, A 1-B (1:2, 2:2, 1:3 ... 8:8) */
+enum { CD_NONE, CD_FILL, CD_NOTFILL, CD_FIRST, CD_NOTFIRST, CD_PREV, CD_NOTPREV, CD_NEIGH, CD_NOTNEIGH, CD_AB };
+#define CD_N (CD_AB + 35u)
+char *cond_name(uint32_t c, char *b);
+extern const uint8_t RT_RATE[8];                        /* a retrig's rate: 48ths of a 16th */
+extern const char *const RT_NAME[8];
+#ifdef RECESS
+#define VLK 6u                                          /* (a note's locks, at most) */
+#endif
+#ifndef RECESS
+/* OLDSCHOOL: a track's steps' extras (src/oss_stepx.c), kept beside the track (its bank keeps them after it): each
+ * step's condition (CD_*), retrig (count - 1, rate << 3) and fade (-100..100), and the track's locks (as RECESS's,
+ * lane = the track: a step plays a knob of the track's sound at its own value). Pan, sends, drive, crush, lofi, tape:
+ * the track's own, so their locks hold from the step to the track's next note; the rest are the note's own voice's */
+#define VLK 8u                                          /* locks a step holds (its note takes them all) */
+#define NTLK 128u                                       /* locks a track holds */
+typedef struct { uint8_t step, p, v; } tlock_t;
+int lock_set(uint32_t t, uint32_t step, uint32_t p, int32_t v);   /* main loop: v < 0 removes it; -1 the track's full, -2 the step's */
+int32_t lock_val(uint32_t t, uint32_t step, uint32_t p);           /* -1: none */
+uint32_t lock_any(uint32_t t, uint32_t step);
+uint32_t lock_take(uint32_t t, uint32_t step, uint8_t *p, uint8_t *v, uint32_t max);   /* render */
+typedef struct { uint8_t cond[MAXSTEP], rtrig[MAXSTEP], rfade[MAXSTEP]; uint8_t nlk; tlock_t lk[NTLK]; } stepx_t;
+extern stepx_t stx[NTRACK];
+extern volatile uint8_t sx_ev_step;                     /* render: the step of the track's note being started (0xFF: none) */
+extern uint32_t sx_cap;                                 /* records a track's bank keeps (oss_seq.c): locks + set fields */
+uint32_t sx_records(uint32_t t);
+int sx_room(uint32_t t);                                /* another record would be kept */
+int sx_bus(uint32_t p);                                 /* a knob the track's own (held to its next note) */
+uint32_t lock_n(uint32_t t, uint32_t st);               /* a step's locks */
+void sx_blank(uint32_t t, uint32_t s);                  /* a step's extras as new, its locks gone */
+void sx_move(uint32_t t, uint32_t from, uint32_t to);   /* step from's extras onto step to (to's own gone) */
+void sx_twice(uint32_t t, uint32_t n);                  /* steps 0..n-1's onto n..2n-1 */
+void sx_clear(uint32_t t);
+void sx_copy(uint32_t from, uint32_t to);
+void sx_keep(uint32_t t);                               /* (the undo's: kept, and swapped back) */
+void sx_swap(uint32_t t);
+uint32_t sx_pack(uint32_t t, uint8_t *b, uint32_t max); /* (the set: 3 bytes a record, at most max: how many) */
+void sx_unpack(uint32_t t, const uint8_t *b, uint32_t n);
 #endif
 extern struct oss_set {
     uint8_t tempo, clock, view, swing, ntracks;

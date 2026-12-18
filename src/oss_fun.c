@@ -657,6 +657,9 @@ int tunes_write(uint32_t t, slot_t *s)
         tr->note[st] = REST; tr->vel[st] = 100u; tr->gate[st] = 8u; tr->flags[st] = 0;
         tr->miss[st] = 0; tr->late[st] = 0; tr->lockc[st] = 0; tr->lockd[st] = 0;
     }
+#ifndef RECESS
+    if (t < NTRACK) sx_clear(t);                        /* (its conditions, retrigs and locks: gone with the steps) */
+#endif
     for (j = 0; j < n && at < MAXSTEP; j++) {
         int32_t deg = 0, alt = 0;
         uint32_t jj = form & 1u ? n - 1u - j : j, d = tune_note(tn, jj, &deg, &alt), len;

@@ -193,6 +193,8 @@ void seq_twice(uint32_t t)
     if (t >= NTRACK) {                                  /* (a lane's locks: theirs too) */
         lock_copy(t - NTRACK, n);
     }
+#else
+    if (t < NTRACK) sx_twice(t, n);                     /* (a track's extras and locks: theirs too) */
 #endif
     tr->len = (uint8_t)(n * 2u);
 }
@@ -558,6 +560,9 @@ static void keep_undo(uint32_t t)
     copy(undo_rt, routes, sizeof routes);
     undo_free = t < NTRACK ? gen.free[t] : 0u;
     undo_lock = t < NTRACK ? trk_lock[t] : 0u;
+#ifndef RECESS
+    if (t < NTRACK) sx_keep(t);
+#endif
 }
 static void put_track(uint32_t t, const track_t *src);
 void seq_keep(uint32_t t) { if (t < NSEQ) keep_undo(t); }   /* (main loop: before a change to one track, so SEL + OCT+ brings it back) */
@@ -568,6 +573,9 @@ uint32_t seq_copy_track(uint32_t from)                 /* the whole track into t
     if (from >= NTRACK || t >= NTRACK) return NTRACK;
     keep_undo(t);
     put_track(t, &tracks[from]);
+#ifndef RECESS
+    sx_copy(from, t);
+#endif
     tracks[t].mute = 0;
     trk_lock[t] = trk_lock[from]; trk_spice[t] = trk_spice[from]; trk_live[t] = trk_live[from];
     gen.free[t] = gen.free[from];
@@ -613,6 +621,9 @@ int seq_undo(void)
     keep_seq(undo_tmp, t);                              /* (what's there now becomes the redo) */
     copy(undo_rtmp, routes, sizeof routes);
     if (t < NTRACK) put_track(t, &undo_tr.t); else put_lane(t, &undo_tr.k);
+#ifndef RECESS
+    if (t < NTRACK) sx_swap(t);                         /* (its extras and locks: back, and the redo's kept) */
+#endif
     for (i = 0; i < NROUTE; i++) { route_t r = undo_rt[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
     copy(&undo_tr, undo_tmp, sizeof undo_tr);
     copy(undo_rt, undo_rtmp, sizeof undo_rt);
@@ -626,6 +637,11 @@ static void step_blank(track_t *tr, uint32_t s)
     tr->miss[s] = 0; tr->late[s] = 0; tr->lockc[s] = 0; tr->lockd[s] = 0;
 #ifdef RECESS
     tr->cond[s] = 0; tr->rtrig[s] = 0; tr->rfade[s] = 0;
+#else
+    {                                                   /* (one of the tracks: its extras and locks too) */
+        uintptr_t a = (uintptr_t)tr, b0 = (uintptr_t)&tracks[0];
+        if (a >= b0 && a < b0 + sizeof tracks && (a - b0) % sizeof(track_t) == 0u) sx_blank((uint32_t)((a - b0) / sizeof(track_t)), s);
+    }
 #endif
 }
 static int bits_by_step(uint32_t kind, uint32_t type)  /* a module whose bits[] are one a step */
@@ -694,6 +710,9 @@ uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n)
         if (j != i) {
             tr->note[j] = tr->note[i]; tr->vel[j] = tr->vel[i]; tr->gate[j] = tr->gate[i]; tr->flags[j] = tr->flags[i];
             tr->miss[j] = tr->miss[i]; tr->late[j] = tr->late[i]; tr->lockc[j] = tr->lockc[i]; tr->lockd[j] = tr->lockd[i];
+#ifndef RECESS
+            if (t < NTRACK) sx_move(t, i, j);
+#endif
         }
         j++;
     }
@@ -1076,7 +1095,9 @@ static void events(uint32_t n)
         voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
         rcs_ev_step = 0xFFu;
 #else
+        sx_ev_step = e->t < NTRACK ? e->st : 0xFFu;     /* (a track's step: its locks) */
         voice_note(e->t, e->pitch, e->vel, e->gate, e->flags, e->lockc, e->lockd);
+        sx_ev_step = 0xFFu;
 #endif
 #ifdef OSS_TEST
         {   /* what each voice was given, and when */
@@ -1215,15 +1236,19 @@ static int listens(uint32_t t)                          /* a module of it hears 
     return 0;
 }
 
-#ifdef RECESS
 /* a step's condition, as it plays: FILL, FIRST (the lane's first pass since PLAY or its pattern came in), PREVIOUS
- * (the last condition this lane met or not), NEIGHBOUR (the lane above's; lane 1's: lane 16's), A:B (pass A of B) */
+ * (the last condition this lane met or not), NEIGHBOUR (the lane above's; lane 1's: lane 16's), A:B (pass A of B).
+ * OLDSCHOOL: a track's, the same (NEIGHBOUR: the track above's; track 1's: the last track's) */
 static uint8_t lcond[NSEQ];
 static int cond_ok(uint32_t t, uint32_t c, uint32_t pass)
 {
     uint32_t r;
     if (c == CD_PREV || c == CD_NOTPREV) return (lcond[t] != 0) == (c == CD_PREV);
+#ifdef RECESS
     if (c == CD_NEIGH || c == CD_NOTNEIGH) return (lcond[t > NTRACK ? t - 1u : NSEQ - 1u] != 0) == (c == CD_NEIGH);
+#else
+    if (c == CD_NEIGH || c == CD_NOTNEIGH) return (lcond[t ? t - 1u : (set.ntracks ? set.ntracks - 1u : 0u) % NTRACK] != 0) == (c == CD_NEIGH);
+#endif
     if (c >= CD_AB) {
         uint32_t k = c - CD_AB, b = 2u;
         while (k >= b) { k -= b; b++; }
@@ -1238,9 +1263,14 @@ static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t 
 static void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, uint32_t per, float step_samples, uint32_t out)   /* a step's
                                                          * retrigs (its step: div / per 16ths) */
 {
+#ifdef RECESS
     const lane_t *ln = &lanes[(t - NTRACK) % NLANE];
     uint32_t rt = ln->rtrig[st % MAXSTEP], n = rt & 7u, j;
     int32_t fade = (int8_t)ln->rfade[st % MAXSTEP];
+#else
+    uint32_t rt = stx[t % NTRACK].rtrig[st % MAXSTEP], n = rt & 7u, j;
+    int32_t fade = (int8_t)stx[t % NTRACK].rfade[st % MAXSTEP];
+#endif
     for (j = 1; j <= n; j++) {
         note_t r = *nt;
         int32_t v = (int32_t)nt->vel * (100 + fade * (int32_t)j / (int32_t)n) / 100;
@@ -1263,7 +1293,6 @@ char *cond_name(uint32_t c, char *b)
     }
     return p;
 }
-#endif
 
 static step_out_t tt_o;
 static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint32_t off, float sl, uint32_t div, uint32_t per,
@@ -1274,6 +1303,10 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
     run_step(t, k % len, hits_of[t], pass, 0, o);
 #ifdef RECESS
     if (t >= NTRACK && o->n.n && lanes[t - NTRACK].cond[o->st % MAXSTEP] && !cond_ok(t, lanes[t - NTRACK].cond[o->st % MAXSTEP], pass)) {
+        o->n.n = 0; o->hit = 0; o->d.kind = K_DROPPED;  /* (its condition not met: not this time) */
+    }
+#else
+    if (t < NTRACK && o->n.n && stx[t].cond[o->st % MAXSTEP] && !cond_ok(t, stx[t].cond[o->st % MAXSTEP], pass)) {
         o->n.n = 0; o->hit = 0; o->d.kind = K_DROPPED;  /* (its condition not met: not this time) */
     }
 #endif
@@ -1306,7 +1339,7 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
 #ifdef RECESS
             if (t >= NTRACK) retrig(t, o->st, &nt, div, per, sl, out);
 #else
-            (void)div; (void)per;
+            if (t < NTRACK && stx[t].rtrig[o->st % MAXSTEP] & 7u) retrig(t, o->st, &nt, div, per, sl, out);
 #endif
         }
 }
@@ -1799,6 +1832,8 @@ typedef bank10_t bank11_t;
 #define HAS_MINE(n) ((n) == (int)sizeof(bank9_t) || (n) == (int)sizeof(bank10_t))
 #define HAS_MORPH(n) ((n) == (int)sizeof(bank10_t))
 #define OWN_BLANK() ((void)0)
+#define BANK_SAVE(i, n) ((void)(n), H->bank_save_n((i), &tb.m11, sizeof tb.m11))
+#define SX_DONE 0
 #else
 #define OPER (NOWNM / 8u)
 #define OWN_USED 0x5Au
@@ -1806,9 +1841,17 @@ typedef struct { uint8_t used, kind, x[4]; slot_t s; } ownm_t;   /* a module: it
 typedef struct { uint8_t used, x[NSLOT][4]; slot_t s[NSLOT]; } ownc_t;   /* a chain: every slot, as a track's */
 typedef struct { ownm_t m[OPER]; ownc_t c; } own_t;
 typedef struct { track_t tr; kitpart_t kp; mine_t mine; morph_t mo; own_t own; } bank11_t;
-#define HAS_MINE(n) ((n) == (int)sizeof(bank9_t) || (n) == (int)sizeof(bank10_t) || (n) == (int)sizeof(bank11_t))
-#define HAS_MORPH(n) ((n) == (int)sizeof(bank10_t) || (n) == (int)sizeof(bank11_t))
-#define HAS_OWN(n) ((n) == (int)sizeof(bank11_t))
+/* and after it, the track's steps' extras (oss_stepx.c): how many records, then each (step, what, value), the bank full */
+#define NREC ((HB_BANK_MAX - sizeof(bank11_t) - 2u) / 3u)
+typedef struct { bank11_t b; uint8_t xn[2]; uint8_t x[NREC][3]; } bank12_t;
+uint32_t sx_cap = NREC;
+#define HAS_MINE(n) ((n) == (int)sizeof(bank9_t) || (n) == (int)sizeof(bank10_t) || (n) == (int)sizeof(bank11_t) || (n) == (int)sizeof(bank12_t))
+#define HAS_MORPH(n) ((n) == (int)sizeof(bank10_t) || (n) == (int)sizeof(bank11_t) || (n) == (int)sizeof(bank12_t))
+#define HAS_OWN(n) ((n) == (int)sizeof(bank11_t) || (n) == (int)sizeof(bank12_t))
+#define HAS_SX(n) ((n) == (int)sizeof(bank12_t))
+#define SX_KEEP(n) ((void)(HAS_SX(n) ? 0 : (tb.m12.xn[0] = tb.m12.xn[1] = 0)))   /* (an older bank: none, as new) */
+#define BANK_SAVE(i, n) (SX_KEEP(n), H->bank_save_n((i), &tb.m12, sizeof tb.m12))   /* (a bank written back: its extras kept) */
+#define SX_DONE ((int)sizeof(bank12_t))                 /* (bank_ready's: kept already) */
 #define OWN_BLANK() do { uint32_t q_; for (q_ = 0; q_ < OPER; q_++) tb.m11.own.m[q_].used = 0; tb.m11.own.c.used = 0; } while (0)
 #endif
 uint8_t other_snd[NTRACK][NS], other_how[NTRACK];
@@ -1816,7 +1859,11 @@ typedef char other_sized[sizeof other_snd == NTRACK * NS ? 1 : -1];
 /* one scratch for what saving, loading and the undo need, as they never run at once (main loop): the head, a
  * track's bank and a track as read; or the undo's two */
 static union {
+#ifdef RECESS
     struct { head_t h; union { bank8_t n; bank9_t m9; bank10_t m10; bank11_t m11; track7_t n7; } tb; track_t tbuf; } io;
+#else
+    struct { head_t h; union { bank8_t n; bank9_t m9; bank10_t m10; bank11_t m11; bank12_t m12; track7_t n7; } tb; track_t tbuf; } io;
+#endif
     struct { keep_t tmp; track_t put; } un;
 } scr;
 #define head (scr.io)
@@ -1830,7 +1877,7 @@ static modl_t lmods[NMOD];
 static route_t lroutes[NROUTE];
 static struct oss_set lset;
 #ifndef RECESS                                          /* (RECESS keeps its sets its own way: recess/rcs_pat.c) */
-typedef char track_sizes_differ[sizeof(track7_t) == sizeof(track_t) && sizeof(bank11_t) <= HB_BANK_MAX ? 1 : -1];
+typedef char track_sizes_differ[sizeof(track7_t) == sizeof(track_t) && sizeof(bank12_t) <= HB_BANK_MAX && NREC >= NTLK ? 1 : -1];
 #endif
 
 static void copy(void *d, const void *s, uint32_t n)
@@ -1897,7 +1944,15 @@ int seq_save(void)
             copy(kp->ssnd[sc], kscenes[sc].snd[t], KSND);
             for (k = 0; k < KPER; k++) copy(kp->sp[sc][k], kscenes[sc].p[t * KPER + k], 8);
         }
+#ifndef RECESS
+        {                                               /* its steps' extras, after it */
+            uint32_t xn = sx_pack(t, &tb.m12.x[0][0], NREC);
+            tb.m12.xn[0] = (uint8_t)xn; tb.m12.xn[1] = (uint8_t)(xn >> 8);
+        }
+        if (H->bank_save_n(t + 1u, &tb.m12, sizeof tb.m12) < 0) return -1;
+#else
         if (H->bank_save_n(t + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
+#endif
     }
     return 0;
 }
@@ -2070,6 +2125,10 @@ int seq_load(void)
         uint32_t k, sc;
         load_track(t, ver);
         copy(&tracks[t], &tbuf, sizeof tbuf);
+#ifndef RECESS
+        if (ver >= 8 && HAS_SX(tb_n)) sx_unpack(t, &tb.m12.x[0][0], (uint32_t)(tb.m12.xn[0] | tb.m12.xn[1] << 8) > NREC ? NREC : (uint32_t)(tb.m12.xn[0] | tb.m12.xn[1] << 8));
+        else sx_clear(t);                               /* (a set from before them: none) */
+#endif
         if (conv) env_convert(tracks[t].snd);
         other_how[t] = OH_NONE;                         /* MORPH's OTHER, if it was saved with one */
         if (ver >= 8 && HAS_MORPH(tb_n) && tb.m10.mo.thow < 4u && sound_ok(tb.m10.mo.tsnd)) {
@@ -2184,6 +2243,7 @@ static int bank_ready(uint32_t b)                       /* track b's bank into t
     n = H->bank_load_n(b + 1u, &tb, sizeof tb);
 #ifndef RECESS
     if (!HAS_OWN(n)) OWN_BLANK();                       /* (from before: none) */
+    SX_KEEP(n);
 #endif
     if (!HAS_MORPH(n)) {                                /* (from before: no OTHERs there) */
         for (k = 0; k < MPER; k++) tb.m10.mo.ohow[k] = 0;
@@ -2216,7 +2276,7 @@ static int mine_put(uint32_t s, const uint8_t *snd, uint32_t from, const uint8_t
     tb.m9.mine.from[k] = (uint8_t)from;
     tb.m10.mo.ohow[k] = (uint8_t)(snd && oth && how && how < 4u && oth[S_ENGINE] == snd[S_ENGINE] ? how : 0u);
     if (tb.m10.mo.ohow[k]) for (i = 0; i < NS; i++) tb.m10.mo.osnd[k][i] = oth[i] > 127u && i != S_PRESET ? 127u : oth[i];
-    if (H->bank_save_n(b + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
+    if (BANK_SAVE(b + 1u, SX_DONE) < 0) return -1;
     mine_on[s] = snd != 0; mine_of[s] = (uint8_t)from; mine_en[s] = snd ? snd[S_ENGINE] : 0u;
     return 0;
 }
@@ -2286,7 +2346,7 @@ int own_mod_save(uint32_t s, uint32_t kind, const slot_t *sl, const uint8_t *x) 
     m = &tb.m11.own.m[s % OPER];
     if (sl) { m->used = OWN_USED; m->kind = (uint8_t)kind; copy(&m->s, sl, sizeof(slot_t)); copy(m->x, x, 4); }
     else m->used = 0;
-    if (H->bank_save_n(s / OPER + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
+    if (BANK_SAVE(s / OPER + 1u, SX_DONE) < 0) return -1;
     ownm_kind[s] = (uint8_t)(sl ? kind + 1u : 0u); ownm_type[s] = sl ? sl->type : 0u;
     return 0;
 }
@@ -2323,7 +2383,7 @@ int own_chain_save(uint32_t c, uint32_t t)              /* track (or lane) t's c
             ownc_type[c][k] = sl->type;
         }
     } else tb.m11.own.c.used = 0;
-    if (H->bank_save_n(c + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
+    if (BANK_SAVE(c + 1u, SX_DONE) < 0) return -1;
     ownc_on[c] = t < NSEQ;
     return 0;
 }
@@ -2370,6 +2430,9 @@ static void set_clear(void)                             /* every track empty, th
             tr->note[s] = REST; tr->vel[s] = 100u; tr->gate[s] = 8u;
             tr->flags[s] = 0; tr->miss[s] = 0; tr->late[s] = 0; tr->lockc[s] = 0; tr->lockd[s] = 0;
         }
+#ifndef RECESS
+        sx_clear(t);
+#endif
         last_pitch[t] = 60u;
     }
     set_defaults(&set);

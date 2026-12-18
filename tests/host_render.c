@@ -7164,6 +7164,109 @@ static double acorr(uint32_t a, uint32_t b, uint32_t lag)
     return e > 0.0 ? c / e : 0.0;
 }
 static int cap_ok(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) if (cap_l[i] != cap_l[i] || fabsf(cap_l[i]) >= 32767.0f) return 0; return 1; }
+static void plock_test(void)                            /* OLDSCHOOL's step extras: locks, conditions, retrigs (track 5) */
+{
+    track_t *tr = &tracks[4];
+    uint8_t lp[VLK], lv[VLK];
+    uint32_t i, s, n, bus, p0;
+    static track_t was0;
+    static stepx_t sx0;
+    clear_track(4); sx_clear(4);
+    CHECK(lock_set(4, 3, A_CUTOFF, 20) == 0 && lock_val(4, 3, A_CUTOFF) == 20 && lock_any(4, 3) && !lock_any(4, 2), "LOCKS: set and read");
+    for (i = 0; i < 7u; i++) lock_set(4, 3, 20u + i, 50);
+    CHECK(lock_n(4, 3) == 8u && lock_set(4, 3, 40, 1) == -2, "LOCKS: a step takes 8 (%u)", lock_n(4, 3));
+    lock_set(4, 3, A_CUTOFF, -1);
+    CHECK(lock_n(4, 3) == 7u && lock_val(4, 3, A_CUTOFF) < 0, "LOCKS: one let go");
+    sx_clear(4);
+    for (s = 0; s < 16u; s++) for (i = 0; i < 8u; i++) lock_set(4, s, 20u + i, 1);
+    CHECK(stx[4].nlk == NTLK && lock_set(4, 16, 20, 1) == -1, "LOCKS: a track takes %u", NTLK);
+    sx_clear(4);
+    for (s = 0; s < 16u; s++) tr->note[s] = 48;          /* removed, doubled, undone: the locks and conditions go with their steps */
+    lock_set(4, 5, A_CUTOFF, 33); stx[4].cond[5] = CD_FIRST;
+    { uint8_t gone[1] = {1}; seq_remove_steps(4, gone, 1); }
+    CHECK(lock_val(4, 4, A_CUTOFF) == 33 && lock_val(4, 5, A_CUTOFF) < 0 && stx[4].cond[4] == CD_FIRST && !stx[4].cond[5], "LOCKS: step 2 removed, step 6's to 5");
+    seq_keep(4); seq_twice(4);
+    CHECK(track_len(4) == 30u && lock_val(4, 19, A_CUTOFF) == 33 && stx[4].cond[19] == CD_FIRST, "LOCKS: twice as long, copied after");
+    seq_undo();
+    CHECK(track_len(4) == 15u && lock_val(4, 19, A_CUTOFF) < 0 && lock_val(4, 4, A_CUTOFF) == 33, "LOCKS: undone with the track");
+    stx[4].rtrig[2] = (uint8_t)(3u | 2u << 3); stx[4].rfade[2] = (uint8_t)(int8_t)-40; lock_set(4, 9, S_PAN, 10);
+    CHECK(seq_save() == 0, "LOCKS: saved");
+    sx_clear(4);
+    CHECK(seq_load() == 0 && lock_val(4, 4, A_CUTOFF) == 33 && lock_val(4, 9, S_PAN) == 10 && stx[4].cond[4] == CD_FIRST
+          && stx[4].rtrig[2] == (3u | 2u << 3) && (int8_t)stx[4].rfade[2] == -40 && stx[4].nlk == 2u, "LOCKS: loaded with the set");
+    {                                                   /* a note of a step: its voice takes its locks; PAN the track's, held */
+        sx_clear(4); clear_track(4);
+        tr->dest = DEST_VOICE; set.ntracks = 8;
+        lock_set(4, 6, A_CUTOFF, 11); lock_set(4, 6, S_PAN, 0); lock_set(4, 6, A_RES, 99);
+        sx_ev_step = 6; voice_note(4, 60, 100, 4000, 0, 0, 0); sx_ev_step = 0xFFu;
+        n = voice_trk_locks(4, lp, lv, &bus);
+        CHECK(n == 3u && bus == 1u, "LOCKS: the voice takes the step's 3, PAN the track's (%u %u)", n, bus);
+        sx_ev_step = 7; voice_note(4, 62, 100, 4000, 0, 0, 0); sx_ev_step = 0xFFu;
+        n = voice_trk_locks(4, lp, lv, &bus);
+        CHECK(n == 0u && bus == 0u, "LOCKS: the next step without: none, the track's PAN back (%u %u)", n, bus);
+        voice_all_off(); run_ms(50, 0);
+    }
+    {                                                   /* conditions and retrigs, as they play */
+        static const char *const W[4] = {"1:2", "NONE", "FIRST", "4 HITS"};
+        uint32_t c1[2] = {0, 0}, c0 = 0, c3 = 0, c2 = 0, pass;
+        sx_clear(4); clear_track(4);
+        for (i = 0; i < 4u; i++) tr->note[i] = 60;
+        tr->len = 4; tr->dest = DEST_VOICE; set.ntracks = 8;
+        slot_add(4, KIND_RH); slot_type(4, KIND_RH, 0, R_STEPS); slot_add(4, KIND_PI); slot_type(4, KIND_PI, 0, P_STEPS);
+        stx[4].cond[0] = CD_AB; stx[4].cond[2] = CD_FIRST; stx[4].rtrig[3] = (uint8_t)(3u | 4u << 3);
+        seq_preview();
+        for (pass = 0; pass < 4u; pass++) {
+            uint32_t t0 = listen_at(4, pass != 0);
+            (void)t0;
+            c1[next_pass % 2u] += hs[0].n;              /* (next_pass: the pass after the one heard) */
+            c0 += hs[1].n; c2 += hs[2].n; c3 += hs[3].n;
+        }
+        CHECK(c1[0] + c1[1] == 2u && (c1[0] == 0u || c1[1] == 0u), "TRIG: %s, every other pass (%u %u)", W[0], c1[0], c1[1]);
+        CHECK(c0 == 4u, "TRIG: %s, every pass (%u)", W[1], c0);
+        CHECK(c2 == 0u, "TRIG: %s, never after the first (%u)", W[2], c2);
+        CHECK(c3 == 16u, "TRIG: RETRIG %s a pass (%u in 4)", W[3], c3);
+        btn(HB_BTN_PLAY); run_ms(50, 0);
+        if (running) { btn(HB_BTN_PLAY); run_ms(50, 0); }
+    }
+    sx_clear(4); clear_track(4);
+    {                                                   /* the panel: a step held in SEQ, ENV, a knob: locked */
+        uint32_t want;
+        was0 = tracks[0]; sx0 = stx[0];
+        sx_clear(0);
+        for (s = 0; s < 16u; s++) tracks[0].note[s] = s % 2u ? REST : 48;
+        home(); ui_forget(); btn(HB_BTN_SEQ);
+        key(WK[2], 1); run_ms(20, 0);                   /* (step 3 held) */
+        press(HB_BTN_ENV);
+        CHECK(ui_where() >> 8 == 5u, "LOCKS: ENV, the step still held (%x)", ui_where());
+        p0 = tracks[0].snd[S_LEVEL];
+        enc(HB_ENC_KNOB1, 5); enc(HB_ENC_KNOB2, 7);
+        n = lock_n(0, 2);
+        want = tracks[0].note[2];
+        CHECK(n >= 1u && tracks[0].snd[S_LEVEL] == p0, "LOCKS: ENV's knobs locked for step 3 (%u), the track's own kept", n);
+        shot("lk-env-held");
+        key(WK[2], 0); run_ms(20, 0);
+        CHECK(tracks[0].note[2] == want && want <= 127u, "LOCKS: let go, the step's note stays");
+        down(HB_BTN_SEL); press(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(lock_n(0, 2) == 0u, "LOCKS: SEL + OCT+: as before");
+        down(HB_BTN_SEL); press(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(lock_n(0, 2) == n, "LOCKS: and again: back (%u)", lock_n(0, 2));
+        home(); ui_forget(); btn(HB_BTN_SEQ);
+        for (i = 0; i < 3u; i++) enc(HB_ENC_SELECT, 1);   /* (LOCKS) */
+        CHECK(ui_where() == (1u << 8 | 3u), "LOCKS: SEQ's 4th page (%x)", ui_where());
+        key(WK[2], 1); run_ms(20, 0);
+        shot("lk-seq-locks");
+        enc(HB_ENC_KNOB4, 1);
+        key(WK[2], 0); run_ms(20, 0);
+        CHECK(lock_n(0, 2) == 0u && tracks[0].note[2] == want, "LOCKS: CLEAR, the step's every lock");
+        home(); ui_forget(); btn(HB_BTN_SEQ);
+        for (i = 0; i < 2u; i++) enc(HB_ENC_SELECT, 1);   /* (TRIG) */
+        key(WK[4], 1); run_ms(20, 0);
+        enc(HB_ENC_KNOB1, 9); enc(HB_ENC_KNOB2, 3);
+        key(WK[4], 0); run_ms(20, 0);
+        CHECK(stx[0].cond[4] == CD_AB && (stx[0].rtrig[4] & 7u) == 3u, "TRIG: CONDITION 1:2, COUNT 4 (%u %u)", stx[0].cond[4], stx[0].rtrig[4]);
+        tracks[0] = was0; stx[0] = sx0; seq_preview(); home();
+    }
+}
 static void wr_seq(uint32_t page)                        /* (SEQ on track 1, at a page) */
 {
     uint32_t i;
@@ -7221,8 +7324,8 @@ static void seqwrite_test(void)                         /* SEQ > WRITE: steps fr
         uint32_t len0;
         was = tracks[0];                                /* (track 1 as it was, for the tests after) */
         set.ntracks = 8; for (i = 0; i < WR_N; i++) wr_raw[0][i] = 0;
-        wr_seq(5);
-        CHECK(ui_where() == (1u << 8 | 5u), "WRITE: SEQ's 6th page (%x)", ui_where());
+        wr_seq(6);
+        CHECK(ui_where() == (1u << 8 | 6u), "WRITE: SEQ's 7th page (%x)", ui_where());
         memcpy(w1, tracks[0].note, MAXSTEP);
         enc(HB_ENC_PRESETS, 1); memcpy(w2, tracks[0].note, MAXSTEP);
         CHECK(memcmp(w1, w2, MAXSTEP) != 0, "WRITE: PRESETS right writes");
@@ -7820,6 +7923,34 @@ static void eng_shot(uint32_t e, const uint8_t *set, uint32_t page, const char *
     run_ms(100, 0);
     shot(name);
 }
+static void lock_shots(void)                            /* (OSS_LOCK_SHOTS: locks, TRIG, LOCKS) */
+{
+    static const uint8_t NT[16] = {36, REST, 48, 36, REST, 43, 36, REST, 36, 48, REST, 39, 36, REST, 46, 48};
+    uint32_t t, s;
+    for (t = 0; t < NTRACK; t++) tracks[t].mute = 1;
+    clear_track(0); trk_lock[0] = KY_KEY; sx_clear(0);
+    for (s = 0; s < 16u; s++) tracks[0].note[s] = NT[s];
+    slot_add(0, KIND_RH); slot_type(0, KIND_RH, 0, R_STEPS); slot_add(0, KIND_PI); slot_type(0, KIND_PI, 0, P_STEPS);
+    tracks[0].dest = DEST_VOICE;
+    lock_set(0, 2, A_CUTOFF, 110); lock_set(0, 2, A_RES, 90); lock_set(0, 2, S_DELAY, 70);
+    lock_set(0, 9, A_CUTOFF, 25); lock_set(0, 9, A_AD, 15); lock_set(0, 14, S_PAN, 10);
+    stx[0].cond[5] = CD_AB; stx[0].cond[11] = CD_FILL; stx[0].rtrig[12] = (uint8_t)(2u | 4u << 3);
+    seq_preview();
+    set.view = VIEW_BARS;
+    home(); ui_forget(); btn(HB_BTN_SEQ); run_ms(100, 0); shot("lk-0-bars");
+    key(WK[9], 1); run_ms(100, 0); shot("lk-1-held");
+    press(HB_BTN_ENV); run_ms(1700, 0); shot("lk-2-env");
+    for (s = 0; s < 5u; s++) enc(HB_ENC_SELECT, 1);
+    run_ms(100, 0); shot("lk-3-filter");
+    enc(HB_ENC_KNOB3, 30); run_ms(300, 0); shot("lk-4-locked");
+    key(WK[9], 0); run_ms(1700, 0); shot("lk-5-let-go");
+    home(); ui_forget(); btn(HB_BTN_SEQ);
+    enc(HB_ENC_SELECT, 1); enc(HB_ENC_SELECT, 1);
+    key(WK[12], 1); key(WK[12], 0); run_ms(1700, 0); shot("lk-6-trig");
+    enc(HB_ENC_SELECT, 1);
+    key(WK[2], 1); key(WK[2], 0); run_ms(1700, 0); shot("lk-7-locks");
+    key(WK[4], 1); key(WK[4], 0); run_ms(1700, 0); shot("lk-8-locks-none");
+}
 static void write_shots(void)                           /* (OSS_WRITE_SHOTS: SEQ > WRITE's pages) */
 {
     uint32_t t;
@@ -7831,7 +7962,7 @@ static void write_shots(void)                           /* (OSS_WRITE_SHOTS: SEQ
     seq_preview();
     set.view = VIEW_BARS;
     rnd_seed(7);
-    wr_seq(5); run_ms(100, 0); shot("wr-0-before");
+    wr_seq(6); run_ms(100, 0); shot("wr-0-before");
     enc(HB_ENC_PRESETS, 1); run_ms(1700, 0); shot("wr-1-written");
     enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); run_ms(100, 0); shot("wr-2-toast");
     run_ms(1700, 0);
@@ -7840,7 +7971,7 @@ static void write_shots(void)                           /* (OSS_WRITE_SHOTS: SEQ
     enc(HB_ENC_SELECT, 1); run_ms(100, 0); shot("wr-5-notes");
     turn(HB_ENC_KNOB4, 4); run_ms(1700, 0); shot("wr-6-arch");
     turn(HB_ENC_KNOB1, 1); run_ms(100, 0); shot("wr-7-scale-list");
-    btn(HB_BTN_SEQ); wr_seq(7); run_ms(100, 0);
+    btn(HB_BTN_SEQ); wr_seq(8); run_ms(100, 0);
     turn(HB_ENC_KNOB1, 2); run_ms(1700, 0); shot("wr-8-more");
     set.view = VIEW_ROLL; run_ms(100, 0); shot("wr-9-roll");
     set.view = VIEW_BARS;
@@ -7937,6 +8068,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_LOUD2")) { seq_demo(); free_keys(); loud_probe(); return 0; }   /* (how loud the sounds can get) */
     if (getenv("OSS_SYNTH")) { seq_demo(); free_keys(); synth_probe(); return 0; }   /* (the new engines, heard) */
     if (getenv("OSS_GUIDE_SHOTS")) { seq_demo(); free_keys(); guide_shots(); return 0; }   /* (the guide's pictures) */
+    if (getenv("OSS_LOCK_SHOTS")) { seq_demo(); free_keys(); lock_shots(); return 0; }   /* (locks, TRIG, LOCKS) */
     if (getenv("OSS_WRITE_SHOTS")) { seq_demo(); free_keys(); write_shots(); return 0; }   /* (SEQ > WRITE's pages) */
     if (getenv("OSS_ENGINE_SHOTS")) { seq_demo(); free_keys(); engine_shots(); return 0; }   /* (the new engines' pages) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
@@ -8059,6 +8191,7 @@ int main(int argc, char **argv)
     dice_morph_test();
     engines_test();
     seqwrite_test();
+    plock_test();
     chord_test();
     qol_test();
     stuck_test();
@@ -8120,12 +8253,12 @@ int main(int argc, char **argv)
     enc(HB_ENC_SELECT, 1);
     enc(HB_ENC_KNOB1, 1); enc(HB_ENC_KNOB2, -30); enc(HB_ENC_KNOB3, 12);
     shot("seq-held-2");
-    enc(HB_ENC_SELECT, 1);
+    enc(HB_ENC_SELECT, 1); enc(HB_ENC_SELECT, 1);      /* (past TRIG) */
     enc(HB_ENC_KNOB1, 90); enc(HB_ENC_KNOB2, 30);
     key(WK[0], 0); run_ms(20, 0);
     CHECK(tracks[0].flags[0] == (ST_ACCENT | ST_SLIDE) && tracks[0].miss[0] == 30 && tracks[0].late[0] == 12,
           "held, page 1: ACCENT; page 2: SLIDE, CHANCE 70%%, LATE (%u %u %u)", tracks[0].flags[0], tracks[0].miss[0], tracks[0].late[0]);
-    CHECK(tracks[0].lockc[0] == 90 && tracks[0].lockd[0] == 30, "page 3: its own CUTOFF and DECAY (%u %u)", tracks[0].lockc[0], tracks[0].lockd[0]);
+    CHECK(tracks[0].lockc[0] == 90 && tracks[0].lockd[0] == 30, "page 4: its own CUTOFF and DECAY (%u %u)", tracks[0].lockc[0], tracks[0].lockd[0]);
     key(WK[0], 1); run_ms(20, 0);
     enc(HB_ENC_SELECT, -9);                             /* (the pages stay where they were: back to STEP) */
     enc(HB_ENC_KNOB1, -127); enc(HB_ENC_KNOB2, -127); enc(HB_ENC_KNOB3, -127); enc(HB_ENC_KNOB4, -1);

@@ -667,6 +667,8 @@ int breaks_write(uint32_t t, slot_t *s)
         tr->miss[st] = 0; tr->late[st] = 0; tr->lockc[st] = 0; tr->lockd[st] = 0;
 #ifdef RECESS
         tr->cond[st] = 0; tr->rtrig[st] = 0; tr->rfade[st] = 0;
+#else
+        if (t < NTRACK) sx_blank(t, st);
 #endif
     }
     for (st = 0; st < len; st++) {

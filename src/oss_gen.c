@@ -209,6 +209,9 @@ static void write_prog(uint32_t div)
         tr->note[i] = REST; tr->vel[i] = 100u; tr->gate[i] = 16u; tr->flags[i] = 0;
         tr->miss[i] = 0; tr->late[i] = 0; tr->lockc[i] = 0; tr->lockd[i] = 0;
     }
+#ifndef RECESS
+    sx_clear(T % NTRACK);                               /* (its conditions, retrigs and locks: gone with the steps) */
+#endif
     for (i = 0; i < n; i++) {
         uint32_t d = (uint32_t)(i < 4u ? PROG4[a][i] : PROG4[b][i - 4u]) - 1u;
         tr->note[i] = (uint8_t)(48u + (key_now + dg[d % m]) % 12u);
@@ -1029,6 +1032,7 @@ uint32_t seq_write(uint32_t t, uint32_t seed)
         }
         if (!own) src = s % m;
         tr->miss[s] = 0; tr->late[s] = 0;
+        stx[t].cond[s] = 0; stx[t].rtrig[s] = 0; stx[t].rfade[s] = 0;   /* (no conditions, no retrigs: the locks stay) */
         if (src != s) { tr->note[s] = tr->note[src]; tr->vel[s] = tr->vel[src]; tr->gate[s] = tr->gate[src]; tr->flags[s] = tr->flags[src]; continue; }
         if (!hit[s]) { tr->note[s] = REST; tr->flags[s] = 0; continue; }
         j = (uint32_t)cur;

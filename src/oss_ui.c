@@ -43,7 +43,8 @@ enum { HP_TRACKS, HP_LANES, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERA
 #ifdef RECESS
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
 #else
-enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_WRITE, SP_WNOTES, SP_WMORE, SP_N };   /* (and WRITE's three) */
+enum { SP_STEP, SP_MORE, SP_TRIG, SP_LOCKS, SP_TRACK, SP_VIEW, SP_WRITE, SP_WNOTES, SP_WMORE, SP_N };   /* (TRIG: a step's condition
+                                                         * and retrig; and WRITE's three) */
 #endif
 #ifdef RECESS
 enum { KP_STEP, KP_MORE, KP_TRIG, KP_LANE, KP_N };                      /* (RECESS: TRIG, a step's condition and retrig) */
@@ -667,11 +668,11 @@ static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", 
                                          "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "LANE"};
 #endif
-static const char *const SEQ_PG[SP_N] = {"STEP", "STEP MORE", "LOCKS", "TRACK", "VIEW",
-#ifndef RECESS
-    "WRITE", "WRITE NOTES", "WRITE MORE",
+#ifdef RECESS
+static const char *const SEQ_PG[SP_N] = {"STEP", "STEP MORE", "LOCKS", "TRACK", "VIEW"};
+#else
+static const char *const SEQ_PG[SP_N] = {"STEP", "STEP MORE", "TRIG", "LOCKS", "TRACK", "VIEW", "WRITE", "WRITE NOTES", "WRITE MORE"};
 #endif
-};
 static const char *page_name(uint32_t i, char *b)      /* the section's page i (b: room for 12, if it's made) */
 {
     switch (sec) {
@@ -767,6 +768,8 @@ static uint16_t knob_dest(uint32_t k)
  * the empty columns after it; if it can't fit big it's drawn small, never cut and never into its neighbour. A
  * modulated knob: its name inverted, and under the value a bar: the tick where it's set, the block where it plays.
  * With LFO held, each name gives way to how deep the modulator shown goes there. */
+static uint32_t knob_mark;                              /* (knobs whose names show inverted: ENV, a held step's locks; bit 31:
+                                                         * that mode, the routes' marks left out) */
 static void knob_row(int32_t y, const char *const *names, const char *const *values)
 {
     uint32_t i, j;
@@ -785,7 +788,10 @@ static void knob_row(int32_t y, const char *const *names, const char *const *val
             if (!d) say(x, y + 4, "-", C2);
             else if (amt) { amount_str(a, amt); box(x - 1, y + 3, width(a) + 2, 9, C0); say(x, y + 4, a, C3); }
             else say(x, y + 4, "NONE", C1);
-        } else if (d && dest_routes(d) && dest_range(d, &lo, &hi) && hi > lo) {
+        } else if (knob_mark >> i & 1u) {               /* (locked for the step held) */
+            box(x - 1, y + 3, width(names[i]) + 2, 9, C0);
+            say(x, y + 4, names[i], C3);
+        } else if (!(knob_mark >> 31) && d && dest_routes(d) && dest_range(d, &lo, &hi) && hi > lo) {
             int32_t sx = x + (dest_set(d) - lo) * 54 / (hi - lo), lx = x + (dest_live(d) - lo) * 54 / (hi - lo);
             box(x - 1, y + 3, width(names[i]) + 2, 9, C1);
             say(x, y + 4, names[i], C3);
@@ -1397,7 +1403,13 @@ static void view_cols(uint32_t ws)
             int32_t vh = 1 + (int32_t)tr->vel[st] * 29 / 127, yy, gw = (int32_t)tr->gate[st] * w / 16;
             for (yy = 0; yy < vh; yy++) if (!tr->miss[st] || !(yy & 1)) box(x + 2, 146 - yy, w - 4, 1, C1);
             box(x, 149, gw < 1 ? 1 : gw > w ? w : gw, 2, C0);
+#ifndef RECESS
+            if (tr->lockc[st] || tr->lockd[st] || lock_any(ed(), st)) box(x + w - 4, 112, 4, 4, C0);   /* (a square: locks) */
+            if (stx[ed() % NTRACK].cond[st]) frame(x + 1, 112, 4, 4, C0);   /* (an outline: a condition) */
+            if (stx[ed() % NTRACK].rtrig[st] & 7u) { box(x + w / 2 - 2, 112, 1, 4, C0); box(x + w / 2, 112, 1, 4, C0); }   /* (retrigs) */
+#else
             if (tr->lockc[st] || tr->lockd[st]) box(x + w - 4, 112, 4, 4, C0);
+#endif
         }
     }
 }
@@ -1662,15 +1674,46 @@ static void wr_new(int32_t dir)                         /* PRESETS (SEL + SEQ: r
 }
 #endif
 
+#ifndef RECESS
+static void locks_pic(uint32_t st)                      /* SEQ > LOCKS: the step's locks, each with the track's own beside it */
+{
+    const track_t *tr = TR(ed());
+    uint32_t e = tr->snd[S_ENGINE] < E_N ? tr->snd[S_ENGINE] : E_ANALOG, i, n, s, k = 0;
+    uint8_t lp[VLK], lv[VLK];
+    char b[48], a[16], *q;
+    int32_t y = 28;
+    q = num(cat(b, "STEP "), st + 1u, 0);
+    cat(q, ": ITS OWN KNOBS");
+    say(4, y, b, C0);
+    say_r(236, y, "THE TRACK'S", C1);
+    y += 14;
+    box(4, y - 4, 232, 1, C2);
+    n = lock_take(ed(), st, lp, lv, VLK);
+    for (i = 0; i < n; i++, y += 12) {
+        say(4, y, sound_param(e, lp[i])->name, C0);
+        say(110, y, sound_value(e, lp[i], lv[i], a), C0);
+        say_r(236, y, sound_value(e, lp[i], tr->snd[lp[i] % NS], a), C1);
+    }
+    if (!n) say_wrap(4, y, "NONE. HOLD THIS STEP, PRESS ENV (STILL HOLDING), TURN ANY KNOB: IT PLAYS THAT VALUE ON THIS STEP "
+                           "ONLY. TURNED BACK TO THE TRACK'S, IT LETS GO. SELECT TURNS ENV'S PAGES.", C1, 38);
+    for (s = 0; s < MAXSTEP; s++) k += lock_any(ed(), s);
+    q = num(cat(b, "THE TRACK: "), stx[ed() % NTRACK].nlk, 0);
+    q = num(cat(q, " OF "), NTLK, 0);
+    q = num(cat(q, " LOCKS, ON "), k, 0);
+    cat(q, k == 1u ? " STEP" : " STEPS");
+    say(4, 180, b, C1);
+}
+#endif
+
 static void paint_seq(void)
 {
     static const char *const F[] = {"TAP", "SELECT", "PRESETS", "MOVE", "REC", "STEP RECORD"};
     static const char *const FR[] = {"KEYS", "A NOTE, THEN ON", "SEL", "A REST", "REC", "DONE"};
-    static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW",
-#ifndef RECESS
-        "WRITE", "WRITE NOTES", "WRITE MORE",
+#ifdef RECESS
+    static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW"};
+#else
+    static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "STEP", "TRACK", "VIEW", "WRITE", "WRITE NOTES", "WRITE MORE"};
 #endif
-    };
     uint32_t span = note_span(), ws = win_start(ed(), span), len = track_len(ed());
     char t[48], vals[4][12], *p;
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
@@ -1687,6 +1730,9 @@ static void paint_seq(void)
     header(t);
     step_map();
     pagedots(14, SP_N, page);
+#ifndef RECESS
+    if (page == SP_LOCKS && !rec_on) locks_pic(st); else   /* (LOCKS: the step's, one a line) */
+#endif
     switch (set.view) {
     case VIEW_LIST: view_list(ws); break;
     case VIEW_GRID: view_grid(ws); break;
@@ -1732,10 +1778,31 @@ static void paint_seq(void)
             cat(vals[0], tr->flags[st] & ST_SLIDE ? "ON" : "OFF");
             cat(num(vals[1], 100u - (tr->miss[st] > 100u ? 100u : tr->miss[st]), 0), "%");
             cat(num(vals[2], (uint32_t)tr->late[st] * 100u / 48u, 0), "%");
-        } else if (page == SP_LOCKS) {
+        }
+#ifndef RECESS
+        else if (page == SP_TRIG) {                     /* the step's condition and retrig (as RECESS's TRIG) */
+            const stepx_t *x = &stx[ed() % NTRACK];
+            uint32_t rt = x->rtrig[st];
+            int32_t f = (int8_t)x->rfade[st];
+            names[0] = "CONDITION"; names[1] = "COUNT"; names[2] = "RATE"; names[3] = "FADE";
+            cond_name(x->cond[st] % CD_N, vals[0]);
+            if (rt & 7u) num(vals[1], (rt & 7u) + 1u, 0); else cat(vals[1], "OFF");
+            cat(vals[2], RT_NAME[(rt >> 3) & 7u]);
+            p = vals[3]; if (f > 0) *p++ = '+'; else if (f < 0) *p++ = '-';
+            cat(num(p, (uint32_t)(f < 0 ? -f : f), 0), "%");
+        }
+#endif
+        else if (page == SP_LOCKS) {
             names[0] = "CUTOFF"; names[1] = "DECAY";
             if (tr->lockc[st]) num(vals[0], tr->lockc[st] - 1u, 0); else cat(vals[0], "AS SET");
             if (tr->lockd[st]) num(vals[1], tr->lockd[st] - 1u, 0); else cat(vals[1], "AS SET");
+#ifndef RECESS
+            {                                           /* CLEAR: every lock of the step (and these two) */
+                uint32_t c = lock_n(ed(), st) + (tr->lockc[st] != 0) + (tr->lockd[st] != 0);
+                names[3] = "CLEAR";
+                if (c) cat(num(vals[3], c, 0), c > 1u ? " LOCKS" : " LOCK"); else cat(vals[3], "NONE");
+            }
+#endif
         } else if (page == SP_TRACK) {
             names[0] = "STEPS"; names[1] = "DIVIDER"; names[2] = "OUTPUT"; names[3] = "MUTE";
             num(vals[0], len, 0);
@@ -1770,12 +1837,15 @@ static void paint_seq(void)
     }
     knob_row(KNOB_Y, names, values);
     {
-        static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
 #ifndef RECESS
+        static const char *const FH[] = {"OCT-", "REMOVE", "KNOBS", "SET THEM", "ENV", "LOCKS"};   /* (ENV, still held: its locks) */
         static const char *const FW[] = {"PRESETS", "WRITE, LEFT: BACK", "SEL+OCT+", "UNDO"};
         if (page >= SP_WRITE && !held_steps && !rec_on) { footer(FW, 4); return; }
-#endif
+        if (held_steps && !rec_on) footer(FH, 6); else footer(rec_on ? FR : F, 6);
+#else
+        static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
         if (held_steps && !rec_on) footer(FH, 4); else footer(rec_on ? FR : F, 6);
+#endif
     }
 }
 
@@ -2809,11 +2879,22 @@ static void paint_slots_own(void)                       /* EDIT, SAVE held: your
 }
 #endif
 
+#ifndef RECESS
+static const uint8_t *step_sound(uint32_t t, const uint8_t *own, uint8_t *b)   /* the first step held's sound, its locks in */
+{
+    uint32_t i, w, st = 0;
+    for (w = 0; w < 16u; w++) if (held_steps >> w & 1u) { st = held_st[w]; break; }
+    for (i = 0; i < NS; i++) { int32_t v = lock_val(t, st, i); b[i] = (uint8_t)(v >= 0 ? v : own[i]); }
+    return b;
+}
+#endif
 static const uint8_t *heard(uint32_t t, const uint8_t *own, uint8_t *b)   /* the sound as MORPH makes it (the pictures) */
 {
     uint32_t i, e = own[S_ENGINE], m = own[S_MORPH];
 #ifdef RECESS
     if (t >= NTRACK && t < NSEQ && sec == S_ENV && held_steps) return rcs_locked(t - NTRACK, own, b);   /* (a held step's locks) */
+#else
+    if (t < NTRACK && sec == S_ENV && held_steps && !on_kit()) return step_sound(t, own, b);   /* (a held step's locks) */
 #endif
     if (t >= NTRACK || !other_how[t] || other_snd[t][S_ENGINE] != e || !m) return own;
     for (i = 0; i < NS; i++)
@@ -3063,7 +3144,16 @@ static void paint_env(void)
     if (picking) { paint_slots_mine(); return; }
     const char *names[4], *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     int32_t y;
-    who(cat(t, "ENV > "));
+#ifndef RECESS
+    int lk = held_steps && !on_kit() && ed() < NTRACK;  /* (steps held from SEQ: their locks) */
+    uint32_t st0 = 0, nh = 0, w;
+    for (w = 0; w < 16u; w++) if (held_steps >> w & 1u) { if (!nh) st0 = held_st[w]; nh++; }
+#endif
+    p = who(cat(t, "ENV > "));
+#ifndef RECESS
+    if (lk && nh == 1u) num(cat(p, " > STEP "), st0 + 1u, 0);
+    else if (lk) num(cat(p, " > STEPS: "), nh, 0);
+#endif
     header(t);
     pagestrip();
     y = say_wrap(4, 26, pg->about, C1, 38);
@@ -3157,12 +3247,25 @@ static void paint_env(void)
     }
     }
     pic_frame();
+    knob_mark = 0;
+#ifndef RECESS
+    if (lk) knob_mark = 1u << 31;
+#endif
     for (r = 0; r < 4u; r++) {
         uint32_t i = pg->p[r];
         names[r] = i < NS ? sound_param(e, i)->name : "";
+#ifndef RECESS
+        if (lk && i < NS && lock_val(ed(), st0, i) >= 0) knob_mark |= 1u << r;   /* (locked: its name inverted, the step's value) */
+        if (i < NS) sound_value(e, i, lk ? snd[i] : own[i], vals[r]); else vals[r][0] = 0;
+#else
         if (i < NS) sound_value(e, i, own[i], vals[r]); else vals[r][0] = 0;
+#endif
     }
     knob_row(KNOB_Y, names, values);
+    knob_mark = 0;
+#ifndef RECESS
+    if (lk) { static const char *const FL[] = {"KNOB", "LOCKS IT FOR THE STEP", "LET GO", "DONE"}; footer(FL, 4); return; }
+#endif
     if (pg->pic == PIC_MORPH) footer(FM_, 4); else footer(F, 6);
 }
 
@@ -4339,6 +4442,10 @@ static uint32_t mem_recall(uint32_t s)                  /* (just in: its kept pa
 
 static void go(uint32_t s)                              /* a section's button: in, or its next page */
 {
+#ifndef RECESS
+    uint32_t lk = sec == S_SEQ && s == S_ENV && held_steps && !on_kit() && !rec_on && ed() < NTRACK;   /* (steps held into ENV:
+                                                         * its knobs lock them, till they're let go) */
+#endif
     if (picking) { picking = 0; dirty = 1u; if (sec == s) return; }   /* (the slots: away, as they were) */
     if (sec == s && s == S_LFO && where_on) { where_on = 0; page = 0; }   /* (LFO on WHERE: the ROSTER again) */
     else if (sec == s) {
@@ -4356,6 +4463,10 @@ static void go(uint32_t s)                              /* a section's button: i
         page = mem_recall(s);
     }
     glo_pick = 0;
+#ifndef RECESS
+    if (lk) { held_turned |= held_steps; seq_keep(ed()); toast("TURN A KNOB: LOCKED FOR THE STEP HELD"); }   /* (let go: no tap) */
+    else
+#endif
     held_steps = 0;
     dirty = 1u;
 }
@@ -4800,10 +4911,61 @@ static void steps_twice(int32_t arg)                    /* SEL + STEPS: twice as
     dirty = 1u;
 }
 
+#ifndef RECESS
+static void locks_clear(uint32_t st)                    /* SEQ > LOCKS' CLEAR: the step's every lock (one turn: once) */
+{
+    static uint32_t last_ms;
+    track_t *tr = TR(ed());
+    uint8_t lp[VLK], lv[VLK];
+    uint32_t i, n, now = H->ms();
+    char b[40];
+    if (now - last_ms < 300u && !held_steps) return;
+    last_ms = now;
+    n = lock_take(ed(), st, lp, lv, VLK);
+    if (!n && !tr->lockc[st] && !tr->lockd[st]) return;
+    seq_keep(ed());
+    for (i = 0; i < n; i++) lock_set(ed(), st, lp[i], -1);
+    tr->lockc[st] = 0; tr->lockd[st] = 0;
+    cat(num(cat(b, "STEP "), st + 1u, 0), ": NO LOCKS (SEL + OCT+: BACK)");
+    toast(b);
+}
+static void lock_knob(uint32_t k, int32_t arg)          /* ENV, a step held from SEQ: that knob locked for it (and every step held);
+                                                         * from the track's own value; turned back to it, unlocked */
+{
+    uint32_t n, p = env_page(&n)->p[k & 3u], w, t = ed(), e = env_engine(), done = 0, last = 0, st0 = 0;
+    const uint8_t *own = TR(t)->snd;
+    char b[48], v[16], *q;
+    if (p >= NS) return;
+    if (p == S_ENGINE || p == S_PRESET || p == S_MORPH) { toast("ENGINE, PRESET AND MORPH CAN'T BE LOCKED"); return; }
+    for (w = 0; w < 16u; w++) {
+        uint32_t st = held_st[w];
+        int32_t old, nv;
+        int r;
+        if (!(held_steps >> w & 1u)) continue;
+        old = lock_val(t, st, p);
+        nv = clampi((old >= 0 ? old : (int32_t)own[p]) + arg, 0, sound_param(e, p)->hi);
+        r = lock_set(t, st, p, nv == (int32_t)own[p] ? -1 : nv);
+        if (r == -2) { toast("A STEP TAKES 8 LOCKS AT MOST"); return; }
+        if (r < 0) { toast("THIS TRACK'S LOCKS ARE ALL IN USE"); return; }
+        if (!done) st0 = st;
+        done++; last = (uint32_t)nv;
+    }
+    held_turned |= held_steps;
+    q = cat(cat(b, sound_param(e, p)->name), " ");
+    q = cat(q, sound_value(e, p, (uint8_t)last, v));
+    if (last == own[p]) cat(q, ": AS THE TRACK");
+    else if (done > 1u) cat(q, ": THOSE STEPS");
+    else num(cat(q, ": STEP "), st0 + 1u, 0);
+    toast(b);
+}
+#endif
 static void knob(uint32_t k, int32_t arg)
 {
     track_t *tr = TR(ed());
     if (lfo_held) { route_knob(k, arg); dirty = 1u; return; }
+#ifndef RECESS
+    if (sec == S_ENV && held_steps && !on_kit() && ed() < NTRACK && !sel_held) { lock_knob(k, arg); dirty = 1u; return; }   /* (a step's lock) */
+#endif
     if (pick_knob(k)) return;                           /* (a long list: its first turn opens PICK on it) */
     if (sel_held && k == 0u && sec == S_SEQ && page == (on_kit() ? (uint32_t)KP_LANE : (uint32_t)SP_TRACK)) { steps_twice(arg); return; }
 #ifdef RECESS
@@ -4883,9 +5045,28 @@ static void knob(uint32_t k, int32_t arg)
                     if (k == 0u) tr->flags[s] = (uint8_t)(arg > 0 ? tr->flags[s] | ST_SLIDE : tr->flags[s] & ~ST_SLIDE);
                     else if (k == 1u) tr->miss[s] = (uint8_t)(100 - clampi(100 - (int32_t)tr->miss[s] + arg, 0, 100));
                     else if (k == 2u) tr->late[s] = (uint8_t)clampi((int32_t)tr->late[s] + arg, 0, 24);
-                } else {
+                }
+#ifndef RECESS
+                else if (page == SP_TRIG) {             /* CONDITION, COUNT, RATE, FADE (a new one: if the bank has room) */
+                    stepx_t *x = &stx[ed() % NTRACK];
+                    uint8_t *f = k == 0u ? &x->cond[s] : k == 3u ? &x->rfade[s] : &x->rtrig[s];
+                    uint32_t was = *f, nv;
+                    if (k == 0u) nv = (uint32_t)clampi((int32_t)was + arg, 0, CD_N - 1);
+                    else if (k == 1u) {                 /* (the first retrig: at 1/32) */
+                        uint32_t r = was ? was : arg > 0 ? 4u << 3 : 0u;
+                        nv = (r & 0x38u) | (uint32_t)clampi((int32_t)(r & 7u) + arg, 0, 7);
+                    } else if (k == 2u) nv = (was & 7u) | (uint32_t)clampi((int32_t)((was >> 3) & 7u) + arg, 0, 7) << 3;
+                    else nv = (uint8_t)(int8_t)clampi((int32_t)(int8_t)was + arg, -100, 100);
+                    if (!was && nv && !sx_room(ed())) { toast("THIS TRACK'S STEPS KEEP NO MORE: CLEAR SOME"); break; }
+                    *f = (uint8_t)nv;
+                }
+#endif
+                else {
                     if (k == 0u) tr->lockc[s] = (uint8_t)clampi((int32_t)tr->lockc[s] + arg, 0, 128);   /* 0: as set */
                     else if (k == 1u) tr->lockd[s] = (uint8_t)clampi((int32_t)tr->lockd[s] + arg, 0, 128);
+#ifndef RECESS
+                    else if (k == 3u) locks_clear(s);   /* CLEAR */
+#endif
                 }
             }
             held_turned |= held_steps;

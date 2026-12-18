@@ -63,8 +63,8 @@ typedef struct {
     uint32_t k_seen;
     /* a note (render only) */
     uint8_t note, trk, accent, slide, lockc, lockd, fresh;
+    uint8_t lkn, lkp[VLK], lkv[VLK];                    /* its step's locks, knob and value */
 #ifdef RECESS
-    uint8_t lkn, lkp[6], lkv[6];                        /* (RECESS: its step's locks, knob and value) */
     float lf1, lf2;                                     /* (its lane's filter) */
     float ms[8], ly[6];                                 /* (a drum machine's own; the LAYER's: phase, level, fall, filter) */
     /* (a note waiting for its sample in this block: what sounds plays on till then) */
@@ -1596,9 +1596,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
             else q[A_AD] = q[A_FD] = d;
         }
     }
-#ifdef RECESS
     for (i = 0; i < v->lkn; i++) q[v->lkp[i] % NS] = v->lkv[i];   /* its step's locks */
-#endif
     if (q[S_DRIFT] && engine != E_DRUMS) {             /* DRIFT: each note a little out, wandering slowly */
         float d = (float)q[S_DRIFT] * (1.0f / 127.0f), depth = d * d * 0.35f;
         if (v->fresh) { v->dr = v->drt = rnd_f(v) * depth; v->drn = 0; }
@@ -1689,6 +1687,20 @@ void pump_block(uint32_t n)
         pumpg[t] = t < NTRACK || t - NTRACK == rcs.psrc || depth <= 0.0f ? 1.0f : 1.0f - depth * p_env * (float)lanes[t - NTRACK].snd[D_PUMP] * (1.0f / 127.0f);
 }
 #endif
+#if !defined RECESS && defined OSS_TEST
+static uint8_t blk_n[NTRACK];
+uint32_t voice_trk_locks(uint32_t t, uint8_t *p, uint8_t *v, uint32_t *bus)   /* (the tests: a track's voice's locks) */
+{
+    uint32_t i, n;
+    const voice_t *vo;
+    t %= NTRACK;
+    *bus = blk_n[t];
+    if (main_of[t] >= NPOOL) return 0;
+    vo = &VO[main_of[t]];
+    for (i = 0, n = vo->lkn; i < n; i++) { p[i] = vo->lkp[i]; v[i] = vo->lkv[i]; }
+    return n;
+}
+#endif
 #if defined RECESS && defined OSS_TEST
 uint32_t voice_lane_locks(uint32_t l, uint8_t *p, uint8_t *v)   /* (the tests: a lane's voice's locks) */
 {
@@ -1756,6 +1768,17 @@ static const float zeros[BLK];
 static float *const mo1[5] = {mix1[0], mix1[1], mix1[2], mix1[3], mix1[4]};
 static float *const mo2[5] = {mixl, mixr, snd_d, snd_r, snd_c};
 RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[5], const float *b0, const float *b1);
+#else
+#if !defined OSS_TEST
+static uint8_t blk_n[NTRACK];
+#endif
+static uint8_t blk_p[NTRACK][VLK], blk_v[NTRACK][VLK];   /* each track's last step's locks on its own
+                                                         * knobs (pan, sends, drive, crush, lofi, tape) */
+static void bus_locks(void)                             /* (render, from the flash) */
+{
+    uint32_t t, i;
+    for (t = 0; t < NTRACK; t++) if (q_ok[t]) for (i = 0; i < blk_n[t]; i++) Q[t][blk_p[t][i] % NS] = blk_v[t][i];
+}
 #endif
 static inline __attribute__((always_inline)) uint32_t sounding(uint32_t i)
 {
@@ -2069,6 +2092,8 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
 #endif
 #ifdef RECESS
     FAR(macro_apply)();                                 /* MACROS: on the sounds of the lanes that sound */
+#else
+    FAR(bus_locks)();                                   /* (a step's locks on its track's own knobs) */
 #endif
     for (t = 0; t < NTRACK; t++) {                      /* TAPE: each track's wow (0.55 Hz) and flutter (6.3 Hz), as pitch */
         static float tw[NTRACK], tf[NTRACK];
@@ -2415,6 +2440,14 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     v->vel = (float)(vel > 127u ? 127u : vel) * (1.0f / 127.0f);
     v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = (uint8_t)(flags & N_SLIDE ? 1u : 0u) & (v->astage ? 1u : 0u);
     v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
+#ifndef RECESS
+    v->lkn = (uint8_t)(t < NTRACK && sx_ev_step < MAXSTEP ? lock_take(t, sx_ev_step, v->lkp, v->lkv, VLK) : 0u);   /* its step's */
+    if (t < NTRACK && sx_ev_step < MAXSTEP) {           /* (the track's own knobs: held from here to its next note) */
+        uint32_t k, m = 0;
+        for (k = 0; k < v->lkn; k++) if (sx_bus(v->lkp[k])) { blk_p[t][m] = v->lkp[k]; blk_v[t][m] = v->lkv[k]; m++; }
+        blk_n[t] = (uint8_t)m;
+    }
+#endif
     v->age = ++ages;
     v->fresh = 1u;
     v->cn[0] = (uint8_t)pitch; v->cnn = 1u;
@@ -2437,6 +2470,9 @@ void voice_all_off(void)
 #endif
     }
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
+#ifndef RECESS
+    for (i = 0; i < NTRACK; i++) blk_n[i] = 0;          /* (the steps' locks on the tracks' own knobs: let go) */
+#endif
 }
 
 void voice_lane_off(uint32_t lane) { if (lane < NLANE) lane_off_req[lane] = (uint8_t)(lane_off_req[lane] + 1u); }
