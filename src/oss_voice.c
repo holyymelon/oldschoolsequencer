@@ -1772,6 +1772,7 @@ RAMCODE static void own_mix(uint32_t t, uint32_t n, float *const o[5], const flo
 #if !defined OSS_TEST
 static uint8_t blk_n[NTRACK];
 #endif
+static uint8_t blk_on;                                  /* (the tracks with any: bits) */
 static uint8_t blk_p[NTRACK][VLK], blk_v[NTRACK][VLK];   /* each track's last step's locks on its own
                                                          * knobs (pan, sends, drive, crush, lofi, tape) */
 static void bus_locks(void)                             /* (render, from the flash) */
@@ -2093,7 +2094,7 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
 #ifdef RECESS
     FAR(macro_apply)();                                 /* MACROS: on the sounds of the lanes that sound */
 #else
-    FAR(bus_locks)();                                   /* (a step's locks on its track's own knobs) */
+    if (blk_on) FAR(bus_locks)();                       /* (a step's locks on its track's own knobs) */
 #endif
     for (t = 0; t < NTRACK; t++) {                      /* TAPE: each track's wow (0.55 Hz) and flutter (6.3 Hz), as pitch */
         static float tw[NTRACK], tf[NTRACK];
@@ -2441,11 +2442,13 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     v->accent = (uint8_t)(flags & N_ACCENT ? 1u : 0u); v->slide = (uint8_t)(flags & N_SLIDE ? 1u : 0u) & (v->astage ? 1u : 0u);
     v->lockc = (uint8_t)lockc; v->lockd = (uint8_t)lockd;
 #ifndef RECESS
-    v->lkn = (uint8_t)(t < NTRACK && sx_ev_step < MAXSTEP ? lock_take(t, sx_ev_step, v->lkp, v->lkv, VLK) : 0u);   /* its step's */
-    if (t < NTRACK && sx_ev_step < MAXSTEP) {           /* (the track's own knobs: held from here to its next note) */
+    v->lkn = (uint8_t)(t < NTRACK && sx_ev_step < MAXSTEP && stx[t].nlk ? lock_take(t, sx_ev_step, v->lkp, v->lkv, VLK) : 0u);   /* its step's
+                                                         * (none on the track: no call) */
+    if (t < NTRACK && sx_ev_step < MAXSTEP && (v->lkn || blk_n[t])) {   /* (the track's own knobs: held from here to its next note) */
         uint32_t k, m = 0;
         for (k = 0; k < v->lkn; k++) if (sx_bus(v->lkp[k])) { blk_p[t][m] = v->lkp[k]; blk_v[t][m] = v->lkv[k]; m++; }
         blk_n[t] = (uint8_t)m;
+        blk_on = (uint8_t)(m ? blk_on | 1u << t : blk_on & ~(1u << t));
     }
 #endif
     v->age = ++ages;
@@ -2472,6 +2475,7 @@ void voice_all_off(void)
     for (i = 0; i < NTRACK; i++) main_of[i] = NPOOL;
 #ifndef RECESS
     for (i = 0; i < NTRACK; i++) blk_n[i] = 0;          /* (the steps' locks on the tracks' own knobs: let go) */
+    blk_on = 0;
 #endif
 }
 
