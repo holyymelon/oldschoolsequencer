@@ -1546,6 +1546,27 @@ static inline __attribute__((always_inline)) void steal(voice_t *v)   /* a voice
     if (v->astage && (v->last_y > 0.0001f || v->last_y < -0.0001f)) { v->dk_y = v->last_y; v->dk_t = v->trk; v->dk_n = 220u; }
 }
 
+#ifndef RECESS
+static COLD void step_locks(voice_t *v, uint8_t *q, uint32_t engine)   /* a step's locks: CUTOFF and DECAY, then any knob */
+{
+    uint32_t i;
+    if (v->lockc || v->lockd) {
+        uint8_t c = (uint8_t)(v->lockc - 1u > 127u ? 127u : v->lockc - 1u), d = (uint8_t)(v->lockd - 1u > 127u ? 127u : v->lockd - 1u);
+        if (v->lockc) q[engine == E_FM ? F_BRIGHT : engine == E_DRUMS ? D_TONE : engine == E_RESON ? R_BRIGHT : engine == E_TEXTURE ? TX_TONE
+                        : engine == E_WEST ? WC_FOLD : engine == E_ORGAN ? OR_TONE : A_CUTOFF] = c;
+        if (v->lockd) {
+            if (engine == E_FM) q[F_AD] = d;
+            else if (engine == E_DRUMS) q[D_DECAY] = d;
+            else if (engine == E_RESON) q[R_DECAY] = d;
+            else if (engine == E_CHIP) q[CP_RELEASE] = d;
+            else if (engine == E_WEST) q[WC_DECAY] = d;
+            else if (engine == E_ORGAN) q[OR_PDECAY] = d;
+            else q[A_AD] = q[A_FD] = d;
+        }
+    }
+    for (i = 0; i < v->lkn; i++) q[v->lkp[i] % NS] = v->lkv[i];
+}
+#endif
 static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[BLK])
 {
     voice_t *v = &VO[vi];
@@ -1582,6 +1603,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
         v->tl[0] = v->tl[1] = v->exc = v->penv = v->nenv = v->clock = v->fenv = v->aenv = 0.0f;
         v->eng = (uint8_t)engine;
     }
+#ifdef RECESS
     if (vi != KEYV && (v->lockc || v->lockd)) {          /* a step's locks, for this note */
         uint8_t c = (uint8_t)(v->lockc - 1u > 127u ? 127u : v->lockc - 1u), d = (uint8_t)(v->lockd - 1u > 127u ? 127u : v->lockd - 1u);
         if (v->lockc) q[engine == E_FM ? F_BRIGHT : engine == E_DRUMS ? D_TONE : engine == E_RESON ? R_BRIGHT : engine == E_TEXTURE ? TX_TONE
@@ -1597,6 +1619,9 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
         }
     }
     for (i = 0; i < v->lkn; i++) q[v->lkp[i] % NS] = v->lkv[i];   /* its step's locks */
+#else
+    if (vi != KEYV && (v->lockc | v->lockd | v->lkn)) step_locks(v, q, engine);   /* a step's locks, for this note (out of the way) */
+#endif
     if (q[S_DRIFT] && engine != E_DRUMS) {             /* DRIFT: each note a little out, wandering slowly */
         float d = (float)q[S_DRIFT] * (1.0f / 127.0f), depth = d * d * 0.35f;
         if (v->fresh) { v->dr = v->drt = rnd_f(v) * depth; v->drn = 0; }
