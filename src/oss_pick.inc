@@ -405,6 +405,9 @@ static int32_t u_fav_bit(uint32_t i)                    /* item i's star (-1: no
 #ifndef RECESS
         case LIB_TUNE: b = FB_TUNE + (int32_t)v; lim = 40u; break;
         case LIB_MOOD: b = FB_MOOD + (int32_t)v; lim = 24u; break;
+        case LIB_WSCALE:                                /* (THE KEY's and the moods' shared with SCALE's) */
+            if (!v) { b = FB_SKEY; lim = 8u; } else { v--; b = FB_MOOD + (int32_t)v; lim = 24u; }
+            break;
 #endif
         case LIB_WORD: b = FB_WORD + (int32_t)v; lim = 40u; break;
         default:                                        /* (SCALE's: the moods shared with the KEY's; THE KEY, THE CHORD) */
@@ -851,6 +854,7 @@ static int pick_knob(uint32_t k)                        /* (knob) a knob with a 
     if (sel_held || lfo_held || pk_on) return 0;        /* (SEL + the knob: ten at a time, no list) */
 #ifndef RECESS
     if (sec == S_GLO && page == GP_KEY && k == 1u) lib = LIB_MOOD;
+    else if (sec == S_SEQ && !on_kit() && page == SP_WNOTES && k == 0u) { lib = LIB_WSCALE; vl_t = (uint8_t)ed(); }   /* (WRITE's SCALE) */
     else
 #endif
     if (sec == S_EDIT || sec == S_FX || sec == S_CHAIN) {

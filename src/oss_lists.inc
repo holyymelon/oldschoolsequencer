@@ -126,6 +126,9 @@ static const vl_grp_t SCALE_GROUP[] = {{0, "FOLLOW"}, {2, "BRIGHT"}, {7, "DARK"}
 #ifndef RECESS
 static const uint8_t MOOD_ORDER[NSCALE] = {1, 5, 6, 7, 16,  2, 3, 4, 8, 9, 10, 11, 12,  13, 14, 15, 18, 19, 20, 21,  0, 17};
 static const vl_grp_t MOOD_GROUP[] = {{0, "BRIGHT"}, {5, "DARK"}, {13, "WORLD"}, {20, "FREE"}};
+static const uint8_t WSCALE_ORDER[NSCALE + 1u] = {0,  2, 6, 7, 8, 17,  3, 4, 5, 9, 10, 11, 12, 13,  14, 15, 16, 19, 20, 21, 22,
+    1, 18};                                             /* (SEQ > WRITE's SCALE: THE KEY, then MOOD's, each + 1) */
+static const vl_grp_t WSCALE_GROUP[] = {{0, "FOLLOW"}, {1, "BRIGHT"}, {6, "DARK"}, {14, "WORLD"}, {21, "FREE"}};
 #endif
 
 static uint8_t vl_lib, vl_kind, vl_idx, vl_t, vl_param, vl_enc;   /* the list; the module's slot and knob; the knob turned */
@@ -137,6 +140,7 @@ static uint32_t vl_n(void)
 #ifndef RECESS
     case LIB_TUNE: return NTUNE;
     case LIB_MOOD: return NSCALE;
+    case LIB_WSCALE: return NSCALE + 1u;
 #endif
     case LIB_WORD: return NMORSE;
     default: return NSCALE + 2u;
@@ -149,6 +153,7 @@ static const uint8_t *vl_order(void)
 #ifndef RECESS
     case LIB_TUNE: return TUNE_ORDER;
     case LIB_MOOD: return MOOD_ORDER;
+    case LIB_WSCALE: return WSCALE_ORDER;
 #endif
     case LIB_WORD: return WORD_ORDER;
     default: return SCALE_ORDER;
@@ -161,6 +166,7 @@ static const vl_grp_t *vl_groups(uint32_t *ng)
 #ifndef RECESS
     case LIB_TUNE: *ng = sizeof TUNE_GROUP / sizeof *TUNE_GROUP; return TUNE_GROUP;
     case LIB_MOOD: *ng = sizeof MOOD_GROUP / sizeof *MOOD_GROUP; return MOOD_GROUP;
+    case LIB_WSCALE: *ng = sizeof WSCALE_GROUP / sizeof *WSCALE_GROUP; return WSCALE_GROUP;
 #endif
     case LIB_WORD: *ng = sizeof WORD_GROUP / sizeof *WORD_GROUP; return WORD_GROUP;
     default: *ng = sizeof SCALE_GROUP / sizeof *SCALE_GROUP; return SCALE_GROUP;
@@ -180,6 +186,7 @@ static int32_t vl_get(void)                             /* the value now, from t
 {
 #ifndef RECESS
     if (vl_lib == LIB_MOOD) return set.mood % NSCALE;
+    if (vl_lib == LIB_WSCALE) return (int32_t)wr_get(vl_t, WR_SCALE);
 #endif
     return slot_get(vl_slot(), vl_kind, vl_param) - vl_info()->lo;
 }
@@ -187,6 +194,7 @@ static void vl_set(int32_t v)
 {
 #ifndef RECESS
     if (vl_lib == LIB_MOOD) set.mood = (uint8_t)v;
+    else if (vl_lib == LIB_WSCALE) { int live = wr_live(); wr_set(vl_t, WR_SCALE, v); if (live) wr_again(); }
     else
 #endif
     slot_set(vl_slot(), vl_kind, vl_param, vl_info()->lo + v);
@@ -204,6 +212,7 @@ static const char *vl_name(uint32_t i)
     uint32_t v = vl_order()[i % vl_n()];
 #ifndef RECESS
     if (vl_lib == LIB_MOOD) return SCALE_NAME[v % NSCALE];
+    if (vl_lib == LIB_WSCALE) return v ? SCALE_NAME[(v - 1u) % NSCALE] : "THE KEY";
 #endif
     return vl_info()->list[v];
 }
@@ -211,6 +220,7 @@ static void vl_title(char *b)                           /* "BREAKS: PATTERN" */
 {
 #ifndef RECESS
     if (vl_lib == LIB_MOOD) { cat(b, "KEY: MOOD"); return; }
+    if (vl_lib == LIB_WSCALE) { cat(b, "WRITE: SCALE"); return; }
 #endif
     cat(cat(cat(b, slot_info(vl_kind, vl_slot()->type)->name), ": "), vl_info()->name);
 }
@@ -219,6 +229,7 @@ static uint32_t vl_mood(uint32_t v, uint32_t *root)     /* the mood a SCALE or M
     *root = set.key_root % 12u;
 #ifndef RECESS
     if (vl_lib == LIB_MOOD) return v % NSCALE;
+    if (vl_lib == LIB_WSCALE) { *root = key_now % 12u; return v ? (v - 1u) % NSCALE : NSCALE; }
 #endif
     {
         int32_t r = slot_get(vl_slot(), vl_kind, 0);    /* (SCALE's ROOT: 12, THE KEY's) */
@@ -252,7 +263,7 @@ static const char *vl_words(uint32_t i, char *b)        /* what the highlighted 
     default: {                                          /* a mood: its notes */
         uint32_t root, m = vl_mood(v, &root), d, k = 0;
         char *e = b;                                    /* (cat writes where it's told and gives back the end) */
-        if (m >= NSCALE) return v == SC_THEKEY ? "THE KEY: THE SET'S (GLO > KEY), OR THE TRACK'S OWN, AS IT WALKS."
+        if (m >= NSCALE) return v == SC_THEKEY || vl_lib == LIB_WSCALE ? "THE KEY: THE SET'S (GLO > KEY), OR THE TRACK'S OWN, AS IT WALKS."
                                                : "THE CHORD PLAYING NOW (CHORDS, TONNETZ): ONLY ITS NOTES.";
         for (d = 0; d < 12u; d++) if (mood_mask(m) >> d & 1u) { e = cat(cat(e, k ? " " : ""), ROOT_NAME[(root + d) % 12u]); k++; }
         cat(num(cat(e, ": "), k, 0), " NOTES.");
@@ -263,7 +274,7 @@ static const char *vl_words(uint32_t i, char *b)        /* what the highlighted 
 static void vl_pic(int32_t x, int32_t y, int32_t w, int32_t h)
 {
     uint32_t root, m, d;
-    if (vl_lib != LIB_SCALE && vl_lib != LIB_MOOD) { pic_slot(vl_t, vl_kind, vl_idx, x, y, w, h); return; }   /* (the module, as it plays) */
+    if (vl_lib != LIB_SCALE && vl_lib != LIB_MOOD && vl_lib != LIB_WSCALE) { pic_slot(vl_t, vl_kind, vl_idx, x, y, w, h); return; }   /* (the module, as it plays) */
     m = vl_mood(vl_order()[pk_u() % vl_n()], &root);
     (void)w;
     for (d = 0; d < 12u; d++) {                         /* an octave from the root: its notes lit */

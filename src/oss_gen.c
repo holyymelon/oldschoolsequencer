@@ -57,6 +57,9 @@ void gen_defaults(void)
     uint32_t t;
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; gen.endless = 0; gen.lock = 0; gen.next = 0;
     for (t = 0; t < NTRACK; t++) { gen.free[t] = FREE_OFF; gen.every[t] = 2u; gen.part[t] = PARTS[GS_TECHNO][t]; }
+#ifndef RECESS
+    for (t = 0; t < NTRACK * WR_N; t++) wr_raw[t / WR_N][t % WR_N] = 0;   /* (SEQ > WRITE: as new) */
+#endif
 }
 uint32_t gen_part(uint32_t t) { return gen.part[t % NTRACK] < PART_N ? gen.part[t % NTRACK] : PARTS[gen.style % GS_N][t % NTRACK]; }
 #ifndef RECESS
@@ -878,3 +881,167 @@ void gen_poll(void)
         }
     }
 }
+
+#ifndef RECESS
+/* ---- SEQ > WRITE: a track's steps from its own settings and a seed ----
+ * Each step's dice come from the seed and the step's place, never from what was drawn before it: so DENSITY up adds notes
+ * and keeps the rest, LENGTH changes only the lengths, and so on (the knobs turned after a write rewrite it, the same seed).
+ * The pitch is a line under every step, played or not; the rhythm only chooses where it is heard. REPEAT: the first steps
+ * (the motif) again and again, VARY of the copies their own. Written: notes, velocities, lengths, accents, slides; chances
+ * and lates back to none; the locks and the modules stay (STEPS added to a stack without them, as FREE's WRITE) */
+const uint8_t WREP[WREP_N] = {0, 2, 3, 4, 5, 6, 7, 8, 12, 16};
+const char *const RY_NAME[RY_N] = {"FREE", "ON THE BEAT", "OFFBEAT", "SYNCOPATED", "EVEN", "BURSTS"};
+const char *const SH_NAME[SH_N] = {"WALK", "LEAPS", "RISE", "FALL", "ARCH", "CHORD TONES", "PEDAL", "ONE NOTE"};
+uint8_t wr_raw[NTRACK][WR_N];
+static const uint8_t WR_HI[WR_N] = {100, WLEN_MIXED, RY_N - 1, NSCALE, 127, 4, SH_N - 1, WREP_N - 1, 100, 100, 100};
+uint32_t wr_hi(uint32_t i) { return WR_HI[i % WR_N]; }
+static uint32_t wr_def(uint32_t t, uint32_t i)          /* as new: the register by the track's part */
+{
+    uint32_t part = gen_part(t), low = part == PART_BASS || part == PART_ACID, high = part == PART_LEAD || part == PART_BELL || part == PART_STAB;
+    switch (i) {
+    case WR_DENS: return 50u;
+    case WR_LEN: return 8u;
+    case WR_LOW: return low ? 36u : high ? 60u : 48u;
+    case WR_RANGE: return low ? 1u : 2u;
+    case WR_VARY: return 25u;
+    case WR_ACC: return 10u;
+    default: return 0;
+    }
+}
+uint32_t wr_get(uint32_t t, uint32_t i)
+{
+    uint32_t r = wr_raw[t % NTRACK][i % WR_N], lo = i == WR_LEN || i == WR_RANGE ? 1u : 0u, v = r ? r - 1u : wr_def(t, i);
+    return v < lo ? lo : v > WR_HI[i % WR_N] ? WR_HI[i % WR_N] : v;
+}
+void wr_set(uint32_t t, uint32_t i, int32_t v)
+{
+    int32_t lo = i == WR_LEN || i == WR_RANGE ? 1 : 0, hi = WR_HI[i % WR_N];
+    wr_raw[t % NTRACK][i % WR_N] = (uint8_t)((v < lo ? lo : v > hi ? hi : v) + 1);
+}
+void wr_pack(uint8_t *b)                                /* 9 bytes a track, 0s: as new (a set from before WRITE) */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++, b += 9) {
+        const uint8_t *r = wr_raw[t];
+        b[0] = r[WR_DENS]; b[1] = r[WR_LEN]; b[2] = (uint8_t)(r[WR_RHY] | r[WR_SHAPE] << 3); b[3] = r[WR_SCALE];
+        b[4] = r[WR_LOW]; b[5] = (uint8_t)(r[WR_REP] | r[WR_RANGE] << 4); b[6] = r[WR_VARY]; b[7] = r[WR_ACC]; b[8] = r[WR_SLIDE];
+    }
+}
+void wr_unpack(const uint8_t *b)
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++, b += 9) {
+        uint8_t *r = wr_raw[t];
+        r[WR_DENS] = b[0]; r[WR_LEN] = b[1]; r[WR_RHY] = b[2] & 7u; r[WR_SHAPE] = b[2] >> 3 & 15u; r[WR_SCALE] = b[3];
+        r[WR_LOW] = b[4]; r[WR_REP] = b[5] & 15u; r[WR_RANGE] = b[5] >> 4 & 7u; r[WR_VARY] = b[6]; r[WR_ACC] = b[7]; r[WR_SLIDE] = b[8];
+    }
+}
+static uint32_t wr_h(uint32_t seed, uint32_t s, uint32_t what)   /* a step's own dice */
+{
+    uint32_t x = seed ^ (s + 1u) * 0x9E3779B1u ^ (what + 1u) * 0x85EBCA77u;
+    x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
+    return x;
+}
+uint32_t seq_write_seed(void) { return urnd() | 1u; }
+uint32_t seq_write_sum(uint32_t t)
+{
+    const track_t *tr = &tracks[t % NTRACK];
+    uint32_t s, x = 2166136261u ^ tr->len;
+    for (s = 0; s < MAXSTEP; s++) {
+        x = (x ^ tr->note[s]) * 16777619u; x = (x ^ tr->vel[s]) * 16777619u; x = (x ^ tr->gate[s]) * 16777619u;
+        x = (x ^ tr->flags[s]) * 16777619u; x = (x ^ tr->miss[s]) * 16777619u; x = (x ^ tr->late[s]) * 16777619u;
+    }
+    return x;
+}
+uint32_t seq_write(uint32_t t, uint32_t seed)
+{
+    static uint16_t w[MAXSTEP];
+    static uint8_t hit[MAXSTEP], nt[64], ci[64];
+    track_t *tr = &tracks[t % NTRACK];
+    uint32_t len = tr->len < 1u ? 16u : tr->len > MAXSTEP ? MAXSTEP : tr->len;
+    uint32_t dens = wr_get(t, WR_DENS), glen = wr_get(t, WR_LEN), rhy = wr_get(t, WR_RHY), sc = wr_get(t, WR_SCALE);
+    uint32_t lo = wr_get(t, WR_LOW), shape = wr_get(t, WR_SHAPE), rep = WREP[wr_get(t, WR_REP) % WREP_N];
+    uint32_t vary = wr_get(t, WR_VARY), acc = wr_get(t, WR_ACC), sld = wr_get(t, WR_SLIDE), root = key_now % 12u;
+    uint32_t hi = lo + 12u * wr_get(t, WR_RANGE), m = rep && rep < len ? rep : len, P, n, s, j, k = 0, nc = 0, ri = 0, ct = 0;
+    uint32_t pcs, played = 0, on = 0, left = 0, r;
+    int32_t cur;
+    t %= NTRACK;
+    if (sc) pcs = pcs_of(key_now, sc - 1u);             /* SCALE: a mood of its own, on the key's root */
+    else { uint32_t p = lock_pcs(t); pcs = p && p != 1u ? p : pcs_of(key_now, mood_now); }   /* THE KEY (or the track's) */
+    if (hi > 127u) hi = 127u;
+    for (j = lo; j <= hi && k < sizeof nt; j++) if (pcs >> (j % 12u) & 1u) nt[k++] = (uint8_t)j;
+    if (!k) { nt[0] = (uint8_t)lo; k = 1; }
+    for (j = 0; j < k && nt[j] % 12u != root; j++) {}
+    ri = j < k ? j : 0u;                                 /* the root's place, else the lowest */
+    {                                                   /* the chord on the root: the scale's 1st, 3rd and 5th */
+        uint32_t d = 0, c = 0;
+        for (j = 0; j < 12u && c < 3u; j++) if (pcs >> ((root + j) % 12u) & 1u) { if (d % 2u == 0u) { ct |= 1u << (root + j) % 12u; c++; } d++; }
+        for (j = 0; j < k; j++) if (ct >> (nt[j] % 12u) & 1u) ci[nc++] = (uint8_t)j;
+        if (!nc) { ci[0] = (uint8_t)ri; nc = 1; }
+    }
+    /* where the notes go: the motif's best placed by the rhythm's weights (each step's own dice to break ties) */
+    n = (m * dens + 50u) / 100u;
+    if (dens && !n) n = 1;
+    for (s = 0; s < m; s++) {
+        uint32_t b = 0, h = wr_h(seed, s, 0);
+        switch (rhy) {
+        case RY_BEAT: b = s % 4u == 0u ? 3u : s % 2u == 0u ? 2u : 0u; break;
+        case RY_OFF: b = s % 4u == 2u ? 3u : s % 4u == 3u ? 2u : s % 4u == 1u ? 1u : 0u; break;
+        case RY_SYNC: b = s % 8u == 0u || s % 8u == 3u || s % 8u == 6u ? 3u : s % 8u == 7u ? 2u : s % 8u == 2u || s % 8u == 5u ? 1u : 0u; break;
+        case RY_BURST:                                  /* runs of 2-4 and gaps of 1-5 */
+            if (!left) { on = !on; left = on ? 2u + wr_h(seed, s, 9) % 3u : 1u + wr_h(seed, s, 9) % 5u; }
+            left--;
+            b = on ? 3u : 0u;
+            break;
+        default: break;
+        }
+        w[s] = (uint16_t)(b * 160u + (h & 255u));
+    }
+    for (s = 0; s < m; s++) {
+        if (rhy == RY_EVEN) { hit[s] = n && (s * n) % m < n; continue; }   /* (spread as evenly as they go) */
+        for (j = 0, r = 0; j < m; j++) if (w[j] > w[s] || (w[j] == w[s] && j < s)) r++;   /* (its place among them) */
+        hit[s] = r < n;
+    }
+    P = rep && m < len ? m : len < 16u ? len : 16u;     /* RISE, FALL, ARCH: over the motif, else each bar */
+    cur = (int32_t)ri;
+    for (s = 0; s < len; s++) {
+        uint32_t h = wr_h(seed, s, 1), src = s, own = s < m || wr_h(seed, s, 7) % 100u < vary, pos = s % P, f;
+        if (s >= m) hit[s] = own ? wr_h(seed, s, 8) % 100u < dens : hit[s % m];
+        switch (shape) {
+        case SH_WALK: case SH_PEDAL: {                  /* mostly a step or two, sometimes a leap (PEDAL: every other) */
+            int32_t d = h % 8u < 6u ? (int32_t)((h >> 8) % 5u) - 2 : ((h >> 11) & 1u ? 1 : -1) * (int32_t)(3u + (h >> 12) % 3u);
+            if (s) cur += d;
+            if (cur < 0) cur = -cur;
+            if (cur >= (int32_t)k) cur = 2 * ((int32_t)k - 1) - cur;
+            if (cur < 0 || cur >= (int32_t)k) cur = (int32_t)ri;
+            break;
+        }
+        case SH_LEAPS: j = h % k; if (k > 1u && (int32_t)j == cur) j = (j + 1u + (h >> 16) % (k - 1u)) % k; cur = (int32_t)j; break;
+        case SH_RISE: case SH_FALL: case SH_ARCH:
+            if (shape == SH_ARCH) { uint32_t hf = P / 2u; f = pos <= hf ? pos * (k - 1u) / (hf ? hf : 1u) : (P - 1u - pos) * (k - 1u) / (P - 1u - hf ? P - 1u - hf : 1u); }
+            else f = P > 1u ? pos * (k - 1u) / (P - 1u) : 0u;
+            if (shape == SH_FALL) f = k - 1u - f;
+            if (h % 4u == 0u) f = (h >> 8) & 1u ? (f + 1u < k ? f + 1u : f) : (f ? f - 1u : f);   /* (a little astray) */
+            cur = (int32_t)f;
+            break;
+        case SH_CHORD: cur = ci[h % nc]; break;
+        default: cur = (int32_t)ri; break;              /* ONE NOTE */
+        }
+        if (!own) src = s % m;
+        tr->miss[s] = 0; tr->late[s] = 0;
+        if (src != s) { tr->note[s] = tr->note[src]; tr->vel[s] = tr->vel[src]; tr->gate[s] = tr->gate[src]; tr->flags[s] = tr->flags[src]; continue; }
+        if (!hit[s]) { tr->note[s] = REST; tr->flags[s] = 0; continue; }
+        j = (uint32_t)cur;
+        if (shape == SH_PEDAL && played % 2u == 0u) j = ri;   /* PEDAL: the root, then the walk, by turns */
+        tr->note[s] = nt[j % k];
+        h = wr_h(seed, s, 3);
+        tr->vel[s] = (uint8_t)((s % 4u == 0u ? 100u : s % 2u == 0u ? 88u : 78u) + h % 17u);
+        tr->gate[s] = (uint8_t)(glen >= WLEN_MIXED ? 2u + wr_h(seed, s, 4) % 15u : glen);
+        tr->flags[s] = (uint8_t)((wr_h(seed, s, 5) % 100u < acc ? ST_ACCENT : 0u) | (s && hit[s - 1u] && wr_h(seed, s, 6) % 100u < sld ? ST_SLIDE : 0u));
+        played++;
+    }
+    has_steps(t, KIND_RH); has_steps(t, KIND_PI);
+    seq_preview();
+    return seq_write_sum(t);
+}
+#endif

@@ -7164,6 +7164,92 @@ static double acorr(uint32_t a, uint32_t b, uint32_t lag)
     return e > 0.0 ? c / e : 0.0;
 }
 static int cap_ok(uint32_t n) { uint32_t i; for (i = 0; i < n; i++) if (cap_l[i] != cap_l[i] || fabsf(cap_l[i]) >= 32767.0f) return 0; return 1; }
+static void wr_seq(uint32_t page)                        /* (SEQ on track 1, at a page) */
+{
+    uint32_t i;
+    home(); ui_forget(); btn(HB_BTN_SEQ);
+    for (i = 0; i < page; i++) enc(HB_ENC_SELECT, 1);
+}
+static void seqwrite_test(void)                         /* SEQ > WRITE: steps from a track's settings and a seed */
+{
+    track_t *tr = &tracks[5];
+    uint8_t keep[MAXSTEP];
+    uint32_t s, a, b, n = 0, pcs, i, lo, hi;
+    clear_track(5); trk_lock[5] = KY_KEY;
+    for (i = 0; i < WR_N; i++) wr_raw[5][i] = 0;
+    CHECK(wr_get(5, WR_DENS) == 50u && wr_get(5, WR_LEN) == 8u && wr_get(5, WR_SCALE) == 0u && wr_get(5, WR_REP) == 0u,
+          "WRITE: as new, 50%%, 8/16, THE KEY, no repeat");
+    wr_set(5, WR_DENS, 40);
+    a = seq_write(5, 1234u);
+    memcpy(keep, tr->note, MAXSTEP);
+    b = seq_write(5, 1234u);
+    CHECK(a == b && !memcmp(keep, tr->note, MAXSTEP) && a == seq_write_sum(5), "WRITE: the same seed, the same steps");
+    for (s = 0; s < 16u; s++) n += tr->note[s] <= 127u;
+    CHECK(n == 6u, "WRITE: DENSITY 40%% of 16 steps: 6 notes (%u)", n);
+    CHECK(tr->rh[0].type == R_STEPS && tr->pi[0].type == P_STEPS, "WRITE: STEPS added to the stacks that had none");
+    pcs = lock_pcs(5); if (!pcs || pcs == 1u) pcs = pcs_of(key_now, mood_now);
+    lo = wr_get(5, WR_LOW); hi = lo + 12u * wr_get(5, WR_RANGE);
+    for (s = 0; s < 16u; s++) if (tr->note[s] <= 127u)
+        CHECK(pcs >> (tr->note[s] % 12u) & 1u && tr->note[s] >= lo && tr->note[s] <= hi, "WRITE: step %u in the key, low to range (%u)", s + 1u, tr->note[s]);
+    wr_set(5, WR_DENS, 75); seq_write(5, 1234u);
+    for (s = 0, n = 0; s < 16u; s++) { n += tr->note[s] <= 127u; if (keep[s] <= 127u) CHECK(tr->note[s] == keep[s], "WRITE: DENSITY up keeps step %u (%u, was %u)", s + 1u, tr->note[s], keep[s]); }
+    CHECK(n == 12u, "WRITE: DENSITY 75%%: 12 notes (%u)", n);
+    wr_set(5, WR_RHY, RY_EVEN); wr_set(5, WR_DENS, 25); seq_write(5, 77u);
+    for (s = 0; s < 16u; s++) CHECK((tr->note[s] <= 127u) == (s % 4u == 0u), "WRITE: EVEN, 4 of 16 on the beats (step %u)", s + 1u);
+    wr_set(5, WR_RHY, RY_FREE); wr_set(5, WR_DENS, 100); wr_set(5, WR_SHAPE, SH_ONE); seq_write(5, 5u);
+    for (s = 1; s < 16u; s++) CHECK(tr->note[s] == tr->note[0] && tr->note[0] <= 127u, "WRITE: ONE NOTE");
+    wr_set(5, WR_SHAPE, SH_RISE); wr_set(5, WR_RANGE, 2); seq_write(5, 5u);
+    CHECK(tr->note[15] > tr->note[0] + 12u, "WRITE: RISE climbs (%u to %u)", tr->note[0], tr->note[15]);
+    wr_set(5, WR_SHAPE, SH_LEAPS); wr_set(5, WR_DENS, 60); wr_set(5, WR_REP, 3); wr_set(5, WR_VARY, 0); tr->len = 32; seq_write(5, 99u);
+    for (s = 4; s < 32u; s++) CHECK(tr->note[s] == tr->note[s % 4u] && tr->vel[s] == tr->vel[s % 4u], "WRITE: REPEAT 4, VARY 0: step %u as %u", s + 1u, s % 4u + 1u);
+    wr_set(5, WR_VARY, 100); seq_write(5, 99u);
+    for (s = 4, n = 0; s < 32u; s++) n += tr->note[s] != tr->note[s % 4u];
+    CHECK(n > 4u, "WRITE: VARY 100%%, the repeats their own (%u differ)", n);
+    wr_set(5, WR_LEN, (int32_t)WLEN_MIXED); wr_set(5, WR_ACC, 100); wr_set(5, WR_SLIDE, 0); wr_set(5, WR_REP, 0); seq_write(5, 3u);
+    for (s = 0, n = 0; s < 32u; s++) if (tr->note[s] <= 127u) { CHECK(tr->flags[s] == ST_ACCENT && tr->gate[s] >= 2u && tr->gate[s] <= 16u, "WRITE: ACCENTS 100%%, MIXED lengths (step %u)", s + 1u); n |= 1u << (tr->gate[s] & 15u); }
+    CHECK(__builtin_popcount(n) > 3, "WRITE: MIXED: lengths of their own");
+    for (i = 0; i <= 2u; i++) { wr_set(5, WR_SCALE, (int32_t)(i * 7u)); CHECK(wr_get(5, WR_SCALE) == i * 7u, "WRITE: SCALE set"); }
+    wr_set(5, WR_SCALE, 999); CHECK(wr_get(5, WR_SCALE) == NSCALE, "WRITE: SCALE clamped");
+    wr_set(5, WR_LOW, 31); wr_set(5, WR_SHAPE, SH_ARCH); tr->len = 16;
+    CHECK(seq_save() == 0, "WRITE: saved");
+    wr_set(5, WR_SHAPE, SH_WALK); wr_set(5, WR_LOW, 90); wr_raw[2][WR_DENS] = 30;
+    CHECK(seq_load() == 0 && wr_get(5, WR_SHAPE) == SH_ARCH && wr_get(5, WR_LOW) == 31u && wr_get(5, WR_LEN) == WLEN_MIXED
+          && wr_get(5, WR_SCALE) == NSCALE && wr_get(5, WR_RANGE) == 2u && wr_raw[2][WR_DENS] == 0u, "WRITE: loaded, each track's own");
+    {                                                   /* the panel: SEQ > WRITE, PRESETS right and left, a knob, SEL + SEQ */
+        static track_t was;
+        uint8_t w1[MAXSTEP], w2[MAXSTEP];
+        uint32_t len0;
+        was = tracks[0];                                /* (track 1 as it was, for the tests after) */
+        set.ntracks = 8; for (i = 0; i < WR_N; i++) wr_raw[0][i] = 0;
+        wr_seq(5);
+        CHECK(ui_where() == (1u << 8 | 5u), "WRITE: SEQ's 6th page (%x)", ui_where());
+        memcpy(w1, tracks[0].note, MAXSTEP);
+        enc(HB_ENC_PRESETS, 1); memcpy(w2, tracks[0].note, MAXSTEP);
+        CHECK(memcmp(w1, w2, MAXSTEP) != 0, "WRITE: PRESETS right writes");
+        enc(HB_ENC_PRESETS, 1);
+        CHECK(memcmp(w2, tracks[0].note, MAXSTEP) != 0, "WRITE: and again, another");
+        enc(HB_ENC_PRESETS, -1);
+        CHECK(!memcmp(w2, tracks[0].note, MAXSTEP), "WRITE: PRESETS left: back to the first");
+        turn(HB_ENC_KNOB2, 20);                         /* DENSITY up: rewritten, the first's notes kept */
+        for (s = 0, n = 0; s < 16u; s++) { n += tracks[0].note[s] <= 127u; if (w2[s] <= 127u) CHECK(tracks[0].note[s] == w2[s], "WRITE: the knob rewrites, keeps step %u", s + 1u); }
+        CHECK(n > 8u && wr_get(0, WR_DENS) == 70u, "WRITE: DENSITY 70%%: more notes (%u)", n);
+        len0 = track_len(0);
+        turn(HB_ENC_KNOB1, 16);
+        for (s = len0, n = 0; s < len0 + 16u; s++) n += tracks[0].note[s] <= 127u;
+        CHECK(track_len(0) == len0 + 16u && n > 4u, "WRITE: STEPS longer, written on (%u notes)", n);
+        tracks[0].note[0] = 30;                         /* a hand since: the knobs wait */
+        memcpy(w1, tracks[0].note, MAXSTEP);
+        turn(HB_ENC_KNOB2, -5);
+        CHECK(!memcmp(w1, tracks[0].note, MAXSTEP) && wr_get(0, WR_DENS) == 65u, "WRITE: changed by hand since, the knob only sets");
+        press(HB_BTN_SEQ);                              /* (back to the first page) */
+        while ((ui_where() & 255u) != 0u) press(HB_BTN_SEQ);
+        down(HB_BTN_SEL); press(HB_BTN_SEQ); up(HB_BTN_SEL);
+        CHECK((ui_where() & 255u) == 0u && memcmp(w1, tracks[0].note, MAXSTEP) != 0, "WRITE: SEL + SEQ writes from STEP");
+        down(HB_BTN_SEL); press(HB_BTN_OCT_UP); up(HB_BTN_SEL);
+        CHECK(!memcmp(w1, tracks[0].note, MAXSTEP), "WRITE: SEL + OCT+: the steps from before it");
+        tracks[0] = was; seq_preview(); home();
+    }
+}
 static void engines_test(void)                          /* the new engines, filters, RING and FM */
 {
     static track_t was[NTRACK];
@@ -7734,6 +7820,33 @@ static void eng_shot(uint32_t e, const uint8_t *set, uint32_t page, const char *
     run_ms(100, 0);
     shot(name);
 }
+static void write_shots(void)                           /* (OSS_WRITE_SHOTS: SEQ > WRITE's pages) */
+{
+    uint32_t t;
+    for (t = 0; t < NTRACK; t++) tracks[t].mute = 1;
+    clear_track(0); trk_lock[0] = KY_KEY;               /* (track 1 plain: what's written, as it plays) */
+    for (t = 0; t < 16u; t++) tracks[0].note[t] = t % 4u == 0u ? 48u : t % 4u == 2u ? 55u : REST;
+    slot_add(0, KIND_RH); slot_type(0, KIND_RH, 0, R_STEPS); slot_add(0, KIND_PI); slot_type(0, KIND_PI, 0, P_STEPS);
+    tracks[0].dest = DEST_VOICE;
+    seq_preview();
+    set.view = VIEW_BARS;
+    rnd_seed(7);
+    wr_seq(5); run_ms(100, 0); shot("wr-0-before");
+    enc(HB_ENC_PRESETS, 1); run_ms(1700, 0); shot("wr-1-written");
+    enc(HB_ENC_PRESETS, 1); enc(HB_ENC_PRESETS, 1); run_ms(100, 0); shot("wr-2-toast");
+    run_ms(1700, 0);
+    turn(HB_ENC_KNOB2, 25); run_ms(1700, 0); shot("wr-3-denser");
+    turn(HB_ENC_KNOB4, 2); run_ms(1700, 0); shot("wr-4-rhythm");
+    enc(HB_ENC_SELECT, 1); run_ms(100, 0); shot("wr-5-notes");
+    turn(HB_ENC_KNOB4, 4); run_ms(1700, 0); shot("wr-6-arch");
+    turn(HB_ENC_KNOB1, 1); run_ms(100, 0); shot("wr-7-scale-list");
+    btn(HB_BTN_SEQ); wr_seq(7); run_ms(100, 0);
+    turn(HB_ENC_KNOB1, 2); run_ms(1700, 0); shot("wr-8-more");
+    set.view = VIEW_ROLL; run_ms(100, 0); shot("wr-9-roll");
+    set.view = VIEW_BARS;
+    wr_seq(0); run_ms(100, 0);
+    down(HB_BTN_SEL); run_ms(300, 0); shot("wr-10-sel"); press(HB_BTN_SEQ); up(HB_BTN_SEL); run_ms(100, 0); shot("wr-11-selseq");
+}
 static void engine_shots(void)                          /* (OSS_ENGINE_SHOTS: the new engines' and filters' pages) */
 {
     static const uint8_t NONE[1] = {0};
@@ -7824,6 +7937,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_LOUD2")) { seq_demo(); free_keys(); loud_probe(); return 0; }   /* (how loud the sounds can get) */
     if (getenv("OSS_SYNTH")) { seq_demo(); free_keys(); synth_probe(); return 0; }   /* (the new engines, heard) */
     if (getenv("OSS_GUIDE_SHOTS")) { seq_demo(); free_keys(); guide_shots(); return 0; }   /* (the guide's pictures) */
+    if (getenv("OSS_WRITE_SHOTS")) { seq_demo(); free_keys(); write_shots(); return 0; }   /* (SEQ > WRITE's pages) */
     if (getenv("OSS_ENGINE_SHOTS")) { seq_demo(); free_keys(); engine_shots(); return 0; }   /* (the new engines' pages) */
     if (getenv("OSS_GEN")) { seq_demo(); free_keys(); gen_test(); printf(fails ? "FAILED\n" : "gen: all good\n"); return 0; }
     if (getenv("OSS_FUN")) { seq_demo(); free_keys(); if (strchr(getenv("OSS_FUN"), 'r')) fun_rhythm_test(); if (strchr(getenv("OSS_FUN"), 'p')) fun_pitch_test(); if (strchr(getenv("OSS_FUN"), 'x')) fun_fx_test(); if (strchr(getenv("OSS_FUN"), 'm')) fun_mod_test(); if (strchr(getenv("OSS_FUN"), 'k')) { fx_more_test(); fx_lot2_test(); fx_lot3_test(); lot4_test(); lot5_test(); lot6_test(); lot7_test(); lot8_test(); lot9_test(); lot10_test(); lot11_test(); lot12_test(); } printf(fails ? "FAILED\n" : "fun: all good\n"); return 0; }   /* (the fifth lot alone) */
@@ -7944,6 +8058,7 @@ int main(int argc, char **argv)
     ambient_test();
     dice_morph_test();
     engines_test();
+    seqwrite_test();
     chord_test();
     qol_test();
     stuck_test();

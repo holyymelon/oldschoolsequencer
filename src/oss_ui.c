@@ -40,7 +40,11 @@ enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_DIC
 #else
 enum { HP_TRACKS, HP_LANES, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_DICE, HP_FREE, HP_N };   /* HOME's pages */
 #endif
+#ifdef RECESS
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
+#else
+enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_WRITE, SP_WNOTES, SP_WMORE, SP_N };   /* (and WRITE's three) */
+#endif
 #ifdef RECESS
 enum { KP_STEP, KP_MORE, KP_TRIG, KP_LANE, KP_N };                      /* (RECESS: TRIG, a step's condition and retrig) */
 #else
@@ -663,7 +667,11 @@ static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", 
                                          "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "LANE"};
 #endif
-static const char *const SEQ_PG[SP_N] = {"STEP", "STEP MORE", "LOCKS", "TRACK", "VIEW"};
+static const char *const SEQ_PG[SP_N] = {"STEP", "STEP MORE", "LOCKS", "TRACK", "VIEW",
+#ifndef RECESS
+    "WRITE", "WRITE NOTES", "WRITE MORE",
+#endif
+};
 static const char *page_name(uint32_t i, char *b)      /* the section's page i (b: room for 12, if it's made) */
 {
     switch (sec) {
@@ -1410,6 +1418,9 @@ static void step_info(uint32_t st, char *b)             /* "STEP 5: C3 > G3 BY S
 
 /* the piano roll: a note name for every row, the written note an outline, what played solid (a line between them
  * when a module moved it), the selected step framed, the playing one marked below */
+#ifndef RECESS
+static void wr_line(char *b);
+#endif
 static void view_roll(uint32_t ws, uint32_t span)
 {
     uint32_t lo = 127u, hi = 0u, s, len = track_len(ed()), c = TR(ed())->note[cursor % MAXSTEP];
@@ -1462,6 +1473,9 @@ static void view_roll(uint32_t ws, uint32_t span)
         if (running && pos[ed()] == st) box(x + 1, top + rows * rh + 2, w, 3, C0);
     }
     step_info(cursor, b);
+#ifndef RECESS
+    if (sec == S_SEQ && !on_kit() && page >= SP_WRITE) wr_line(b);   /* (WRITE: where in what was written) */
+#endif
     say(4, 180, b, C0);
 }
 
@@ -1606,11 +1620,57 @@ static void paint_kit_seq(void)
     if (held_steps && !rec_on) footer(FH, 4); else footer(rec_on ? FR : F, 4);
 }
 
+#ifndef RECESS
+/* SEQ > WRITE: the knobs on its three pages (WR_N: the track's STEPS); what was written, 8 back (their seeds: the knobs
+ * as they are now) */
+static const uint8_t WR_KNOB[3][4] = {{WR_N, WR_DENS, WR_LEN, WR_RHY}, {WR_SCALE, WR_LOW, WR_RANGE, WR_SHAPE},
+                                      {WR_REP, WR_VARY, WR_ACC, WR_SLIDE}};
+static const char *const WR_KNAME[3][4] = {{"STEPS", "DENSITY", "LENGTH", "RHYTHM"}, {"SCALE", "LOW NOTE", "RANGE", "SHAPE"},
+                                           {"REPEAT", "VARY", "ACCENTS", "SLIDES"}};
+#define WR_BACK 8u
+static struct { uint32_t seed[WR_BACK], sum; uint8_t n, pos, t; } wh = {{0}, 0, 0, 0, NTRACK};
+static int wr_live(void) { return wh.n && wh.t == ed() && seq_write_sum(ed()) == wh.sum; }   /* (as written: no hand since) */
+static void wr_again(void) { wh.sum = seq_write(ed(), wh.seed[wh.pos % WR_BACK]); }
+static void wr_line(char *b)
+{
+    char *p = b;
+    *p = 0;
+    if (!wh.n || wh.t != ed()) { cat(p, "PRESETS OR SEL + SEQ WRITES THEM"); return; }
+    p = num(cat(num(cat(p, "WRITE "), wh.pos + 1u, 0), " OF "), wh.n, 0);
+    cat(p, wr_live() ? ": THE KNOBS REWRITE IT" : ", CHANGED SINCE");
+}
+static void wr_new(int32_t dir)                         /* PRESETS (SEL + SEQ: right): a new one, or forward again; left: back */
+{
+    uint32_t t = ed(), j;
+    char b[40];
+    if (wh.t != t) { wh.n = 0; wh.pos = 0; wh.t = (uint8_t)t; }
+    if (dir < 0) {
+        if (!wh.n) { toast("NOTHING WRITTEN YET: PRESETS RIGHT"); return; }
+        if (!wh.pos) { toast("THE FIRST (SEL + OCT+: AS BEFORE IT)"); return; }
+        wh.pos--;
+    } else if (wh.pos + 1u < wh.n) wh.pos++;
+    else {
+        if (wh.n == WR_BACK) for (j = 0; j + 1u < WR_BACK; j++) wh.seed[j] = wh.seed[j + 1u];
+        else wh.n++;
+        wh.pos = (uint8_t)(wh.n - 1u);
+        wh.seed[wh.pos] = seq_write_seed();
+    }
+    if (seq_write_sum(t) != wh.sum) seq_keep(t);       /* (the steps before, yours: SEL + OCT+) */
+    wr_again();
+    num(cat(num(cat(b, "WRITTEN: "), wh.pos + 1u, 0), " OF "), wh.n, 0);
+    toast(b);
+}
+#endif
+
 static void paint_seq(void)
 {
     static const char *const F[] = {"TAP", "SELECT", "PRESETS", "MOVE", "REC", "STEP RECORD"};
     static const char *const FR[] = {"KEYS", "A NOTE, THEN ON", "SEL", "A REST", "REC", "DONE"};
-    static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW"};
+    static const char *const PG[SP_N] = {"STEP", "STEP", "STEP", "TRACK", "VIEW",
+#ifndef RECESS
+        "WRITE", "WRITE NOTES", "WRITE MORE",
+#endif
+    };
     uint32_t span = note_span(), ws = win_start(ed(), span), len = track_len(ed());
     char t[48], vals[4][12], *p;
     const char *names[4] = {0, 0, 0, 0}, *values[4] = {vals[0], vals[1], vals[2], vals[3]};
@@ -1639,6 +1699,9 @@ static void paint_seq(void)
             view_cols(ws);
             bx = 8; bw = 224; ny = 164;
             step_info(st, si);
+#ifndef RECESS
+            if (page >= SP_WRITE) wr_line(si);          /* (WRITE: where in what was written) */
+#endif
             say(4, 180, si, C0);
         } else bars(ed(), 22, 26, 214, 146, ws, span, 0);   /* (zoomed out: the bars, too narrow for names) */
         for (s = 0; s < span && ws + s < len; s++) {    /* the numbers of the beats, and the cursor's */
@@ -1679,15 +1742,39 @@ static void paint_seq(void)
             div_name(tr->div, vals[1]);
             cat(vals[2], DEST_NAME[tr->dest & 3u]);
             cat(vals[3], tr->mute ? "ON" : "OFF");
-        } else {
+        } else if (page == SP_VIEW) {
             names[0] = "VIEW"; names[1] = "ZOOM";
             cat(vals[0], VIEW_NAME[set.view % VIEW_N]);
             num(vals[1], 16u << zoom, 0);
         }
+#ifndef RECESS
+        else {                                          /* WRITE, WRITE NOTES, WRITE MORE: the track's own */
+            uint32_t k, t = ed();
+            for (k = 0; k < 4u; k++) {
+                uint32_t i = WR_KNOB[(page - SP_WRITE) % 3u][k], v = i < WR_N ? wr_get(t, i) : len;
+                names[k] = WR_KNAME[(page - SP_WRITE) % 3u][k];
+                switch (i) {
+                case WR_LEN: if (v >= WLEN_MIXED) cat(vals[k], "MIXED"); else cat(num(vals[k], v, 0), "/16"); break;
+                case WR_RHY: cat(vals[k], RY_NAME[v % RY_N]); break;
+                case WR_SCALE: cat(vals[k], v ? SCALE_NAME[(v - 1u) % NSCALE] : "THE KEY"); break;
+                case WR_LOW: note_name(v, vals[k]); break;
+                case WR_RANGE: cat(num(vals[k], v, 0), v > 1u ? " OCTAVES" : " OCTAVE"); break;
+                case WR_SHAPE: cat(vals[k], SH_NAME[v % SH_N]); break;
+                case WR_REP: if (WREP[v % WREP_N]) cat(num(vals[k], WREP[v % WREP_N], 0), " STEPS"); else cat(vals[k], "OFF"); break;
+                case WR_DENS: case WR_VARY: case WR_ACC: case WR_SLIDE: cat(num(vals[k], v, 0), "%"); break;
+                default: num(vals[k], v, 0); break;
+                }
+            }
+        }
+#endif
     }
     knob_row(KNOB_Y, names, values);
     {
         static const char *const FH[] = {"OCT-", "REMOVE THEM", "KNOBS", "SET THEM"};
+#ifndef RECESS
+        static const char *const FW[] = {"PRESETS", "WRITE, LEFT: BACK", "SEL+OCT+", "UNDO"};
+        if (page >= SP_WRITE && !held_steps && !rec_on) { footer(FW, 4); return; }
+#endif
         if (held_steps && !rec_on) footer(FH, 4); else footer(rec_on ? FR : F, 6);
     }
 }
@@ -3680,6 +3767,9 @@ static void paint_sel(void)
     const char *r[32];
     uint32_t n = 0, i;
     if (sec == S_SEQ) { r[n++] = "WHITE KEY"; r[n++] = "COPY A STEP, THEN PASTE"; }
+#ifndef RECESS
+    if (sec == S_SEQ && !on_kit()) { r[n++] = "SEQ"; r[n++] = "WRITE STEPS (SEQ > WRITE)"; }
+#endif
     if (sec == S_SEQ && on_kit()) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE LANE 1-8"; }
 #ifdef RECESS
     else if (sec == S_HOME && page == HP_DICE) { r[n++] = "BLACK KEY"; r[n++] = "ROLL LANE 9-16"; }
@@ -4804,8 +4894,19 @@ static void knob(uint32_t k, int32_t arg)
             else if (k == 1u) tr->div = (uint8_t)div_code((uint32_t)clampi((int32_t)div_pos(tr->div) + arg, 0, DIV_N - 1u));
             else if (k == 2u) tr->dest = (uint8_t)clampi((int32_t)tr->dest + arg, 0, DEST_N - 1);
             else tr->mute = arg > 0;
-        } else if (k == 0u) set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
-        else if (k == 1u) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
+        } else if (page == SP_VIEW) {
+            if (k == 0u) set.view = (uint8_t)wrap((int32_t)set.view + arg, VIEW_N);
+            else if (k == 1u) zoom = (uint32_t)clampi((int32_t)zoom + arg, 0, 3);
+        }
+#ifndef RECESS
+        else {                                          /* WRITE's: what was written follows (unless changed since) */
+            uint32_t i = WR_KNOB[(page - SP_WRITE) % 3u][k];
+            int live = wr_live();
+            if (i < WR_N) wr_set(ed(), i, (int32_t)wr_get(ed(), i) + arg);
+            else { tr->len = (uint8_t)clampi((int32_t)track_len(ed()) + arg, 1, MAXSTEP); if (step_page * 16u >= track_len(ed())) step_page = (track_len(ed()) - 1u) / 16u; }
+            if (live) wr_again();
+        }
+#endif
         if (page <= SP_LOCKS && !held_steps && !running) {   /* stopped: hear the selected step */
             uint32_t q = tr->note[cursor % MAXSTEP];
             if (q <= 127u && k == 0u) pv_on(16, q, tr->vel[cursor % MAXSTEP]);   /* (the note before it: let go) */
@@ -5387,6 +5488,9 @@ static void encoder(uint32_t id, int32_t arg)
         mx_bank = (uint8_t)clampi((int32_t)mx_bank + arg, 0, (int32_t)mx_nbank(mx_strips(who)) - 1);
     }
     else if (id == HB_ENC_ALGORITHM) { uint32_t t = (uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1); if (t != sel) choose_track(t); }
+#ifndef RECESS
+    else if (id == HB_ENC_PRESETS && sec == S_SEQ && !on_kit() && page >= SP_WRITE && !sel_held && !rec_on) wr_new(arg);
+#endif
     else if (id == HB_ENC_PRESETS) browse(arg);
     dirty = 1u;
 }
@@ -5508,7 +5612,11 @@ static void button(uint32_t id, int down)
         }
         break;
     case HB_BTN_HOME: sec_down(id, S_HOME); break;
+#ifndef RECESS
+    case HB_BTN_SEQ: if (sel_held && sec == S_SEQ && !on_kit()) { sel_used = 1u; wr_new(1); } else sec_down(id, S_SEQ); break;   /* (SEL: WRITE) */
+#else
     case HB_BTN_SEQ: sec_down(id, S_SEQ); break;
+#endif
     case HB_BTN_EDIT: sec_down(id, S_EDIT); break;
     case HB_BTN_FX: via_chain = 0; go(S_FX); break;
     case HB_BTN_ENV: if (sel_held && sec == S_ENV && env_is_morph()) { take_other(); sel_used = 1u; } else sec_down(id, S_ENV); break;

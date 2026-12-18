@@ -1854,6 +1854,8 @@ int seq_save(void)
     for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
 #ifndef RECESS
     for (i = 0; i < NLANE; i++) head.h.spare[i] = (uint8_t)lane_drift[i];   /* (DRIFT: a set from before it, 0s) */
+    _Static_assert(sizeof head.h.spare >= 8u + 9u * NTRACK, "SEQ > WRITE's settings need the room");
+    wr_pack(head.h.spare + 8);                          /* (SEQ > WRITE's, 72 bytes: a set from before it, 0s) */
 #endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
@@ -2035,6 +2037,9 @@ int seq_load(void)
     for (i = 0; i < NMOD; i++) { modl_t md = lmods[i]; uint8_t ty = md.type; md.type = 0; mods[i] = md; mods[i].type = ty; }
     for (i = 0; i < NROUTE; i++) { route_t r = lroutes[i]; uint8_t src = r.src; r.src = 0; routes[i] = r; routes[i].src = src; }
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
+#ifndef RECESS
+    if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
+#endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
         if (gen.style >= GS_N) gen.style = 0;

@@ -421,7 +421,7 @@ extern const char *const TUNE_NAME[NTUNE];
 uint32_t tune_len(uint32_t tn);                         /* its notes (rests too) */
 uint32_t tune_dur(uint32_t tn, uint32_t j);             /* its jth's 16ths (a rest's too) */
 uint32_t tune_note(uint32_t tn, uint32_t j, int32_t *deg, int32_t *alt);   /* its jth: 16ths (0: a rest), degree, raised */
-enum { LIB_NONE, LIB_BREAK, LIB_TUNE, LIB_WORD, LIB_SCALE, LIB_MOOD };   /* PICK's lists for a knob (oss_pick.inc) */
+enum { LIB_NONE, LIB_BREAK, LIB_TUNE, LIB_WORD, LIB_SCALE, LIB_MOOD, LIB_WSCALE };   /* PICK's lists for a knob (oss_pick.inc) */
 uint32_t knob_lib(const char *const *list);             /* the list a knob's names make, if one (else LIB_NONE) */
 uint32_t mood_mask(uint32_t mood);                      /* a mood's notes: bit d, d semitones above the root */
 const char *morse_code(char ch);                        /* a letter's dots and dashes ("" for others) */
@@ -883,6 +883,25 @@ void gen_build(uint32_t t);
 void gen_free(uint32_t t, uint32_t mode);               /* FREE: OFF, SKIP (its stacks filled), WRITE (steps written now) */
 void gen_write(uint32_t t);
 void gen_poll(void);                                    /* main loop: every bar */
+#ifndef RECESS
+/* SEQ > WRITE (OLDSCHOOL): a track's steps written from its own settings and a seed (the same seed, the same steps) */
+enum { WR_DENS, WR_LEN, WR_RHY, WR_SCALE, WR_LOW, WR_RANGE, WR_SHAPE, WR_REP, WR_VARY, WR_ACC, WR_SLIDE, WR_N };
+enum { RY_FREE, RY_BEAT, RY_OFF, RY_SYNC, RY_EVEN, RY_BURST, RY_N };   /* RHYTHM: where the notes go first */
+enum { SH_WALK, SH_LEAPS, SH_RISE, SH_FALL, SH_ARCH, SH_CHORD, SH_PEDAL, SH_ONE, SH_N };   /* SHAPE: how the notes move */
+#define WLEN_MIXED 17u                                  /* LENGTH: 1..16 (sixteenths of a step), 17 each its own */
+#define WREP_N 10u
+extern const uint8_t WREP[WREP_N];                      /* REPEAT: the steps repeated (0: none) */
+extern const char *const RY_NAME[RY_N], *const SH_NAME[SH_N];
+extern uint8_t wr_raw[NTRACK][WR_N];                    /* by track: 0 its default, else the value + 1 (kept with the set) */
+uint32_t wr_get(uint32_t t, uint32_t i);
+uint32_t wr_hi(uint32_t i);                             /* (all from 0 but LENGTH, RANGE: from 1) */
+void wr_set(uint32_t t, uint32_t i, int32_t v);         /* (clamped) */
+uint32_t seq_write(uint32_t t, uint32_t seed);          /* writes; gives back its steps' sum, to know them again */
+uint32_t seq_write_sum(uint32_t t);
+uint32_t seq_write_seed(void);                         /* (a new one: the UI's dice) */
+void wr_pack(uint8_t *b);                               /* (the set: 9 bytes a track) */
+void wr_unpack(const uint8_t *b);
+#endif
 
 /* the shared effects (oss_fx.c): their settings, GLO > EFFECTS; saved with the set */
 enum { X_DLEVEL, X_RLEVEL, X_CLEVEL, X_WASH,           /* EFFECTS: what comes back of each, the delay into the reverb */
