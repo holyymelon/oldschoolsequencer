@@ -444,19 +444,23 @@ static int planets(ctx_t *c, slot_t *s, rh_out_t *o)
 {
     uint32_t n = planets_n(c, s), sys = (uint32_t)KN(c, s, KIND_RH, 0) % 7u, marks = (uint32_t)KN(c, s, KIND_RH, 4) % 3u, i, m, nm;
     float side = planets_side((uint32_t)KN(c, s, KIND_RH, 3)), f[4];
-    uint64_t W = (uint64_t)where(c) << 16;
+    uint32_t w = where(c), k;                           /* (now, in 1/65536 steps: w << 16; 32-bit sums only, so no 64-bit or
+                                                         * double-precision helpers come with it) */
     nm = marks == 0u ? 1u : marks == 1u ? 2u : 4u;
     if (marks == 0u) f[0] = 0.0f;
     else if (marks == 1u) { f[0] = side; f[1] = 1.0f - side; }
     else { f[0] = 0.0f; f[1] = side; f[2] = 0.5f; f[3] = 1.0f - side; }
     for (i = 0; i < n; i++) {
         float per = planets_period(c, s, i);
-        uint64_t P = (uint64_t)(per * 65536.0f);
+        uint32_t P = per >= 32767.0f ? 0x7FFF0000u : (uint32_t)(per * 65536.0f), r;
         if (P < 16384u) P = 16384u;                     /* (a quarter step at the quickest) */
+        r = w % P;                                      /* (now's place in the orbit: (w << 16) mod P, a bit at a time) */
+        for (k = 0; k < 16u; k++) { r <<= 1; if (r >= P) r -= P; }
         for (m = 0; m < nm; m++) {
-            uint64_t F = (uint64_t)((float)P * f[m]), t;
-            t = W <= F ? F : ((W - F + P - 1u) / P) * P + F;
-            if (t < W + 65536u) hit_at(o, (uint32_t)(((t - W) * 48u) >> 16), (uint32_t)PL_VEL[sys][i] * (m && nm == 4u ? 4u : 5u) / 5u);
+            uint32_t F = (uint32_t)((float)P * f[m]), d;   /* the mark's place; d: from now to its next pass */
+            if (w < 65536u && w << 16 <= F) d = F - (w << 16);
+            else { uint32_t Fm = F >= P ? F - P : F; d = Fm >= r ? Fm - r : Fm + P - r; }
+            if (d < 65536u) hit_at(o, (d * 48u) >> 16, (uint32_t)PL_VEL[sys][i] * (m && nm == 4u ? 4u : 5u) / 5u);
         }
     }
     return 1;
