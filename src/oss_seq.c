@@ -1046,7 +1046,15 @@ static uint32_t sched_pass;                             /* (the pass of the step
 #ifdef RECESS
 static uint32_t tick_at;                                /* (RECESS: the step's tick, samples into the sequencer's slice) */
 #endif
-static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out)
+#ifdef RECESS
+#define SCHED_INL
+#define TRIG_COLD
+#else                                                   /* (OLDSCHOOL: a step's own note scheduled as before, in place; the
+                                                         * conditions and retrigs, rare, out of the way) */
+#define SCHED_INL inline __attribute__((always_inline))
+#define TRIG_COLD __attribute__((noinline))
+#endif
+static SCHED_INL void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out)
 {
     ev_t e;
     if (nev >= NEV) return;                             /* (full: this note is dropped) */
@@ -1240,7 +1248,7 @@ static int listens(uint32_t t)                          /* a module of it hears 
  * (the last condition this lane met or not), NEIGHBOUR (the lane above's; lane 1's: lane 16's), A:B (pass A of B).
  * OLDSCHOOL: a track's, the same (NEIGHBOUR: the track above's; track 1's: the last track's) */
 static uint8_t lcond[NSEQ];
-static int cond_ok(uint32_t t, uint32_t c, uint32_t pass)
+static TRIG_COLD int cond_ok(uint32_t t, uint32_t c, uint32_t pass)
 {
     uint32_t r;
     if (c == CD_PREV || c == CD_NOTPREV) return (lcond[t] != 0) == (c == CD_PREV);
@@ -1259,8 +1267,7 @@ static int cond_ok(uint32_t t, uint32_t c, uint32_t pass)
 }
 const uint8_t RT_RATE[8] = {96, 64, 48, 32, 24, 16, 12, 8};
 const char *const RT_NAME[8] = {"1/8", "1/12", "1/16", "1/24", "1/32", "1/48", "1/64", "1/96"};
-static void schedule(uint32_t t, const note_t *nt, float step_samples, uint32_t out);
-static void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, uint32_t per, float step_samples, uint32_t out)   /* a step's
+static TRIG_COLD void retrig(uint32_t t, uint32_t st, const note_t *nt, uint32_t div, uint32_t per, float step_samples, uint32_t out)   /* a step's
                                                          * retrigs (its step: div / per 16ths) */
 {
 #ifdef RECESS
