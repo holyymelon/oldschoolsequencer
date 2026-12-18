@@ -192,7 +192,7 @@ jobs:
       - name: The builds on the branch "builds" too
         run: |
           cd out
-          git init -q -b builds
+          git init -q -b builds-bench
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
           rm -rf emu emu-stress emu-prof emu-bigscreen
@@ -255,4 +255,4 @@ jobs:
             echo '```'
           } > README.md
           git add -A && git commit -q -m "oldschool ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" builds
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" builds-bench
