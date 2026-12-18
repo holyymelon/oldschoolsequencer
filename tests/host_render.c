@@ -1711,6 +1711,69 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         CHECK(set.tempo == tempo0, "following USB clock: GENERATE leaves the tempo (%u)", set.tempo);
         set.clock = 0; set.tempo = 120; set.swing = 0;
     }
+    {                                                   /* SONG ON: GENERATE writes the sections too (scenes, the song) */
+        static scene_t sk[NSCENE];
+        static kscene_t kk[NSCENE];
+        static song_t sg[NSONG];
+        uint32_t t, k, bo = 0, intro_ok = 1, brk_ok = 1, rest = 0, pr = 0, lk = 0, chg = 0, form = 1, lanes_ok = 1, ln, l;
+        uint8_t lk0[NSCENE][NTRACK];
+        memcpy(sk, scenes, sizeof sk); memcpy(kk, kscenes, sizeof kk); memcpy(sg, song, sizeof sg); memcpy(lk0, scene_lock, sizeof lk0);
+        set.ntracks = 8; set.song_on = 0;
+        gen.style = GS_TECHNO; gen.complexity = 60; gen.density = 50; gen.lock = 0; gen_beat = 1;
+        gen_build_all();
+        CHECK(!memcmp(sk, scenes, sizeof sk) && !memcmp(sg, song, sizeof sg), "SONG OFF: GENERATE leaves the scenes and the song as they were");
+        set.song_on = 1;
+        gen_build_all();
+        for (k = 0; k < 6u; k++) form &= song[k].scene == (k < 4u ? k : k - 3u) && song[k].bars == (k == 0u || k == 3u || k == 6u ? 8u : 16u);
+        form &= song[6].scene == SONG_END && scenes[0].used && scenes[1].used && scenes[2].used && scenes[3].used;
+        CHECK(form, "SONG ON: the song INTRO 8, A 16, B 16, BREAK 8, A 16, B 16; scenes 1-4 kept");
+        for (t = 0; t < 8u; t++) {
+            uint32_t p = gen.part[t], ch = 0;
+            if (scenes[1].mute[t] && !scenes[2].mute[t]) bo++;          /* (B's own) */
+            if (!scenes[1].mute[t] && scenes[2].mute[t]) rest++;        /* (A's, resting in B) */
+            if ((p == PART_KICK || p == PART_BASS) && !scenes[0].mute[t]) intro_ok = 0;
+            if ((p == PART_HAT || p == PART_PAD) && scenes[0].mute[t]) intro_ok = 0;
+            if ((p == PART_KICK || p == PART_HAT || p == PART_BASS) && !scenes[3].mute[t]) brk_ok = 0;
+            if (p == PART_BASS && scene_lock[2][t] == KY_CHORD && scene_lock[1][t] != KY_CHORD) lk++;
+            if ((p == PART_STAB || p == PART_LEAD || p == PART_BELL) && !scenes[1].mute[t] && scenes[1].snd[t][S_PRESET] != scenes[2].snd[t][S_PRESET]) chg++;
+            for (k = 0; k < NPI; k++)
+                if (tracks[t].pi[k].type == P_CHORDS && scenes[1].p[t][NRH + k][0] == PG_WRITTEN) ch = scenes[2].p[t][NRH + k][0] != PG_WRITTEN;
+            pr += ch;
+        }
+        CHECK(bo >= 1u && rest == 1u, "B: its own parts on the free tracks (%u), one of A's resting (%u)", bo, rest);
+        CHECK(intro_ok && brk_ok, "INTRO: the kit and the pad, no kick, no bass; BREAK: no kick, no kit, no bass");
+        CHECK(pr == 1u && lk == 1u && chg >= 1u, "B: the pad on other chords (%u), the bass on THE CHORD (%u), other sounds (%u)", pr, lk, chg);
+        for (t = 0, k = 0; t < 8u; t++) k += tracks[t].mute != scenes[0].mute[t];
+        CHECK(!k, "built: it starts at the INTRO");
+        home(); for (k = 0; k < 5u; k++) btn(HB_BTN_HOME);
+        run_ms(100, 0); shot("home-song-gen");
+        btn(HB_BTN_HOME); run_ms(100, 0); shot("home-generate-song");   /* (and on GENERATE, as before) */
+        btn(HB_BTN_PLAY);
+        run_ms(8.0 * 240000.0 / set.tempo + 300.0, 0);
+        for (t = 0, k = 0; t < 8u; t++) k += tracks[t].mute != scenes[1].mute[t];
+        CHECK(!k && song_at == 1u, "8 bars in: A (%u, entry %u)", k, song_at + 1u);
+        {                                               /* ENDLESS: a track built again goes into every scene */
+            uint32_t said = gen_n, rt;
+            gen.endless = 1u;
+            run_ms(5.0 * 240000.0 / set.tempo, 0);
+            gen.endless = 0;
+            rt = (uint32_t)(gen_said[19] - '1') % 8u;
+            for (k = 0, l = 0; k < 4u; k++) l += memcmp(scenes[k].snd[rt], tracks[rt].snd, NS) != 0;
+            CHECK(gen_n > said && !l, "ENDLESS, the song on: track %u built again, its sound in every scene (%u not)", rt + 1u, l);
+        }
+        btn(HB_BTN_PLAY);
+        gen.style = GS_AMBIENT; gen_build_all();
+        for (k = 0; k < 4u; k++) {
+            static const uint8_t LN[4] = {0x03, 0x1F, 0xFF, 0x04};
+            for (l = 0, ln = 0; l < NLANE; l++) ln |= (uint32_t)!kscenes[k].mute[l] << l;
+            lanes_ok &= ln == LN[k];
+        }
+        CHECK(lanes_ok && kit_track() < NTRACK, "AMBIENT: the lanes in by section (2, 5, 8, the drone)");
+        voice_all_off(); run_ms(200, 0);
+        set.song_on = 0; gen.next = 0; gen_said[0] = 0;
+        for (t = 0; t < NTRACK; t++) tracks[t].mute = 0;
+        memcpy(scenes, sk, sizeof sk); memcpy(kscenes, kk, sizeof kk); memcpy(song, sg, sizeof sg); memcpy(scene_lock, lk0, sizeof lk0);
+    }
     {                                                   /* (AMBIENT's LANES gone again: the kit's tests start from none) */
         uint32_t l, i;
         for (l = 0; l < NLANE; l++) {
@@ -8062,8 +8125,20 @@ static void genre_wavs(const char *dir)                 /* (OSS_GENRE_WAV: each 
         if (running) btn(HB_BTN_PLAY);
         voice_all_off(); run_ms(300, 0);
         gen.style = ST[i]; gen.complexity = getenv("OSS_CX") ? (uint8_t)atoi(getenv("OSS_CX")) : 50u; gen.density = 50; gen.lock = 0; gen_beat = 1;
+        set.song_on = getenv("OSS_SONG") != 0;
         gen_build_all();
         printf("%s: %u BPM, swing %u, key %u mood %u\n", STYLE_NAME[ST[i]], set.tempo, set.swing, set.key_root, set.mood);
+        if (set.song_on) {                              /* (the song: each scene's tracks, sounds; B's chords) */
+            static const char *const SC[4] = {"INTRO", "A", "B", "BREAK"};
+            uint32_t c, u;
+            for (c = 0; c < 4u; c++) {
+                printf("  %-5s", SC[c]);
+                for (u = 0; u < 8u; u++) printf(" %u:%-11s", u + 1u, scenes[c].mute[u] ? "-" : sound_preset_name(preset_idx(scenes[c].snd[u][S_PRESET])));
+                if (kit_track() < NTRACK) { printf(" lanes "); for (u = 0; u < NLANE; u++) printf("%c", kscenes[c].mute[u] ? '.' : 'x'); }
+                printf("\n");
+            }
+            secs = 48u * 4u * 60u / (set.tempo ? set.tempo : 120u) + 2u;
+        }
         for (t = 0; t < 8u; t++) {
             const uint8_t *q = tracks[t].snd;
             printf("  %u %-6s %-12s len %2u  rh %u pi %u fx %u  ", t + 1u, gen.part[t] < PART_N ? PART_NAME[gen.part[t]] : "-",
@@ -8086,8 +8161,16 @@ static void genre_wavs(const char *dir)                 /* (OSS_GENRE_WAV: each 
             for (u = 0; u < 8u; u++) tracks[u].mute = mu[u];
         }
         btn(HB_BTN_PLAY);
-        snprintf(path, sizeof path, "%s/genre-%s.wav", dir, STYLE_NAME[ST[i]]);
-        wav_out(path, run_cap(secs * 1000u));
+        if (set.song_on) {                              /* (the song: in parts of 20 s, the capture's room) */
+            uint32_t c;
+            for (c = 0; c * 20u < secs; c++) {
+                snprintf(path, sizeof path, "%s/song-%s-%02u.wav", dir, STYLE_NAME[ST[i]], c);
+                wav_out(path, run_cap(20000u));
+            }
+        } else {
+            snprintf(path, sizeof path, "%s/genre-%s.wav", dir, STYLE_NAME[ST[i]]);
+            wav_out(path, run_cap(secs * 1000u));
+        }
         btn(HB_BTN_PLAY);
     }
 }

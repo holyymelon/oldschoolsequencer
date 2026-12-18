@@ -43,13 +43,15 @@ def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
 KIT_HEAVY, KIT_HEAVY_T = kit_heavy()
 
 
-def generated(style, complexity=100, density=70, endless=0, tracks=8, beat=1):
+def generated(style, complexity=100, density=70, endless=0, tracks=8, beat=1, song=0):
     """the demo playing; GLO: TRACKS 8; HOME > GENERATE in a STYLE (0 RANDOM, 1 AMBIENT, 2 IDM, 3 TECHNO, 4 ACID,
     5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX and DENSITY as given (BEAT as it is: SYNTH); SEL builds all of
-    them; ENDLESS (0 off, 1: every 4 bars...); it plays on"""
+    them; ENDLESS (0 off, 1: every 4 bars...); SONG ON first: the sections too (INTRO 8 bars, A 16, B 16...); it plays on"""
     s = S(1500)
     s.press(GLO); s.enc(0, -9); s.enc(4, tracks - 4, 600)      # (GLO's first page) TRACKS
     s.press(HOME, 800); s.enc(0, -9); s.enc(0, 6, 600)          # GENERATE (after LANES)
+    if song:                                                     # (SONG, before it: SONG ON)
+        s.enc(0, -1, 600); s.enc(5, 1, 600); s.enc(0, 1, 600)
     s.enc(2, -9, 600); s.enc(2, style, 600)
     s.enc(3, 100, 600)
     if complexity != 100:
@@ -74,6 +76,8 @@ GEN_DUB, GEN_DUB_T = generated(5)
 GEN_BREAKS, GEN_BREAKS_T = generated(6)
 GEN_HOUSE, GEN_HOUSE_T = generated(7)
 GEN_LOFI, GEN_LOFI_T = generated(8)
+GEN_SONG_TECHNO, GEN_SONG_TECHNO_T = generated(3, song=1)       # (to B: 24 bars in, about 45 s after the build)
+GEN_SONG_BREAKS, GEN_SONG_BREAKS_T = generated(6, song=1)
 
 
 # RECESS (docs/RECESS.md): its 16 lanes all busy, written on HOME > GRID with the white keys (bit n: step n + 1)

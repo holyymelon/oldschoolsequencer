@@ -800,6 +800,8 @@ extern song_t song[NSONG];
 extern uint8_t song_at;                                 /* the song's entry playing */
 void scene_store(uint32_t i);
 void scene_recall(uint32_t i);
+void scene_take(uint32_t t);                            /* (ENDLESS, the song on) a track built again into every scene */
+void song_restart(void);
 void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);

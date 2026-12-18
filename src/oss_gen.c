@@ -85,7 +85,8 @@ uint32_t gen_part_shown(uint32_t t)                     /* (HOME > GENERATE) wha
     uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, lt, pt;
     if (gen.lock >> (t % NTRACK) & 1u) return gen.part[t % NTRACK];
     if (gen.style == GS_RANDOM) return gen.part[t % NTRACK];
-    if (gen.style != GS_AMBIENT) return gen_plan(t, gen.style);
+    if (gen.style != GS_AMBIENT) return (lt = gen_plan(t, gen.style)) < PART_N || !set.song_on ? lt : gen.part[t % NTRACK];   /* (SONG
+                                                         * ON: B's own, as last built) */
     amb_tracks(n, &lt, &pt);
     return t == lt ? PART_KIT : t == pt ? PART_PAD : PART_N;
 }
@@ -420,40 +421,41 @@ typedef struct {
                                                          * BASSIST's style + 1; CHORDS x1, x2: progressions (from, how many),
                                                          * ty1/ty2: the chord (half and half); PAD: lo its DIVIDER */
     uint8_t len, dens, glen, rhy, rhy2, shape, shape2, rep, rep2, vary, acc, slide, range;   /* WRITE (len 1-3: 13-15, 11-15, 7-11) */
-    uint8_t fx[2][5];                                   /* type, COMPLEX above (0: always), knobs 0-2 (255: as it is) */
+    uint8_t fx[5];                                      /* an FX: type, COMPLEX above (0: always), knobs 0-2 (255: as it is);
+                                                         * a second, LO-FI's keys' WARP and IDM's lead's MUTATE, in the code */
 } rec_t;
 #define W0 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-#define NOFX {{0}, {0}}
+#define NOFX {0}
 static const rec_t REC[] = {
-    {GS_TECHNO, PART_BASS, 0, HW_LINE, 5, 8, 0, "FM BASS", "BOOM BASS", 0, 127, 50, 0, TP_TB, 6, 31, 5, 0, 0, 0, 0, W0, {{F_DYNAMIC, 60, 5, 255, 255}, {0}}},
+    {GS_TECHNO, PART_BASS, 0, HW_LINE, 5, 8, 0, "FM BASS", "BOOM BASS", 0, 127, 50, 0, TP_TB, 6, 31, 5, 0, 0, 0, 0, W0, {F_DYNAMIC, 60, 5, 255, 255}},
     {GS_TECHNO, PART_LEAD, 0, HW_WRITE, 40, 25, 0, "FM BLIP", "PLUCK", 0, 97, 124, 0, 0, 0, 60, 3, 0, 0, 0, 0,
-     16, 55, 3, RY_OFF, RY_SYNC, SH_CHORD, SH_LEAPS, 3, 5, 10, 25, 0, 1, {{F_ECHO, 45, 3, 4, 30}, {0}}},
+     16, 55, 3, RY_OFF, RY_SYNC, SH_CHORD, SH_LEAPS, 3, 5, 10, 25, 0, 1, {F_ECHO, 45, 3, 4, 30}},
     {GS_TECHNO, PART_STAB, 0, HW_CHORDS, 80, 50, 0, "DUB STAB", "DUB CHORD", 0, 108, 116, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, W0, NOFX},
     {GS_TECHNO, PART_PAD, 0, HW_PAD, 30, 90, 30, "SLOW SWEEP", "DUSTY PAD", "PAD", 83, 60, 66, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, W0, NOFX},
     {GS_TECHNO, PART_BELL, 0, HW_WRITE, 70, 60, 0, "METAL", "BELL", 0, 73, 29, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     16, 18, 2, RY_FREE, RY_FREE, SH_ONE, SH_ONE, 7, 5, 20, 0, 0, 1, {{F_ECHO, 0, 5, 3, 30}, {0}}},
+     16, 18, 2, RY_FREE, RY_FREE, SH_ONE, SH_ONE, 7, 5, 20, 0, 0, 1, {F_ECHO, 0, 5, 3, 30}},
     {GS_ACID, PART_ACID, 0, HW_WRITE, 35, 10, 0, "ACID", 0, 0, 37, 0, 0, 0, 0, 36, 0, 0, 0, 0, 0,
-     16, 75, 7, RY_FREE, RY_FREE, SH_PEDAL, SH_PEDAL, 0, 0, 0, 30, 22, 2, {{F_DYNAMIC, 55, 3, 255, 255}, {0}}},
+     16, 75, 7, RY_FREE, RY_FREE, SH_PEDAL, SH_PEDAL, 0, 0, 0, 30, 22, 2, {F_DYNAMIC, 55, 3, 255, 255}},
     {GS_ACID, PART_ACID, 1, HW_WRITE, 50, 10, 0, "ACID", 0, 0, 54, 0, 0, 0, 0, 48, 0, 0, 0, 0, 0,
-     16, 45, 6, RY_SYNC, RY_SYNC, SH_PEDAL, SH_PEDAL, 3, 3, 0, 30, 22, 1, {{F_DYNAMIC, 55, 3, 255, 255}, {0}}},
-    {GS_ACID, PART_STAB, 0, HW_CHORDS, 45, 40, 0, "HOUSE PIANO", "DUB STAB", 0, 44, 101, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, W0, {{F_ECHO, 50, 4, 3, 25}, {0}}},
+     16, 45, 6, RY_SYNC, RY_SYNC, SH_PEDAL, SH_PEDAL, 3, 3, 0, 30, 22, 1, {F_DYNAMIC, 55, 3, 255, 255}},
+    {GS_ACID, PART_STAB, 0, HW_CHORDS, 45, 40, 0, "HOUSE PIANO", "DUB STAB", 0, 44, 101, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, W0, {F_ECHO, 50, 4, 3, 25}},
     {GS_ACID, PART_PAD, 0, HW_PAD, 25, 80, 20, "SLOW SWEEP", "PAD", 0, 61, 66, 0, 0, 0, 15, 0, 0, 0, CT_TRIADS, CT_TRIADS, W0, NOFX},
     {GS_ACID, PART_BELL, 0, HW_WRITE, 50, 30, 0, "FM BLIP", "BITS LEAD", 0, 127, 81, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     16, 20, 2, RY_OFF, RY_OFF, SH_LEAPS, SH_LEAPS, 6, 6, 20, 0, 0, 1, {{F_ECHO, 0, 3, 3, 30}, {0}}},
-    {GS_DUBTECHNO, PART_STAB, 0, HW_CHORDS, 110, 80, 30, "DUB CHORD", "DUB STAB", "DUB CHORD", 120, 127, 127, TP_DS, 4, 48, 4, PR_DUB, 4, CT_SUS2, CT_SEVENTHS, W0, {{F_ECHO, 0, 4, 5, 25}, {0}}},
+     16, 20, 2, RY_OFF, RY_OFF, SH_LEAPS, SH_LEAPS, 6, 6, 20, 0, 0, 1, {F_ECHO, 0, 3, 3, 30}},
+    {GS_DUBTECHNO, PART_STAB, 0, HW_CHORDS, 110, 80, 30, "DUB CHORD", "DUB STAB", "DUB CHORD", 120, 127, 127, TP_DS, 4, 48, 4, PR_DUB, 4, CT_SUS2, CT_SEVENTHS, W0, {F_ECHO, 0, 4, 5, 25}},
     {GS_DUBTECHNO, PART_BASS, 0, HW_LINE, 20, 15, 0, "SUB", "WARM BASS", 0, 127, 84, 0, TP_DB, 3, 31, 8, 0, 0, 0, 0, W0, NOFX},
-    {GS_DUBTECHNO, PART_PAD, 0, HW_PAD, 60, 100, 40, "DUSTY PAD", "HALO", "PAD", 67, 59, 76, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, W0, {{F_DYNAMIC, 40, 3, 255, 255}, {0}}},
+    {GS_DUBTECHNO, PART_PAD, 0, HW_PAD, 60, 100, 40, "DUSTY PAD", "HALO", "PAD", 67, 59, 76, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, W0, {F_DYNAMIC, 40, 3, 255, 255}},
     {GS_DUBTECHNO, PART_BELL, 0, HW_WRITE, 110, 70, 0, "RING BELL", "DUB STAB", "FM BLIP", 36, 127, 127, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 14, 2, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {{F_ECHO, 0, 4, 6, 30}, {0}}},
+     16, 14, 2, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_ECHO, 0, 4, 6, 30}},
     {GS_DUBTECHNO, PART_LEAD, 0, HW_WRITE, 100, 70, 0, "DUB SIREN", "DUB SIREN", "TAPE LEAD", 36, 35, 42, 0, 0, 60, 0, 0, 0, 0, 0,
-     32, 8, 16, RY_FREE, RY_FREE, SH_RISE, SH_RISE, 0, 0, 0, 0, 40, 1, {{F_ECHO, 0, 4, 6, 30}, {0}}},
-    {GS_HOUSE, PART_STAB, 0, HW_CHORDS, 25, 40, 15, "HOUSE PIANO", "HOUSE ORGAN", "E.PIANO", 58, 127, 60, TP_HS, 5, 48, 4, PR_HOU, 5, CT_SEVENTHS, CT_ADD9, W0, {{F_HUMAN, 0, 20, 255, 255}, {0}}},
-    {GS_HOUSE, PART_BASS, 0, HW_LINE, 5, 10, 0, "WARM BASS", "FM BASS", "FM SLAP", 114, 113, 125, TP_HB, 4, 31, 6, 3, 0, 0, 0, W0, {{F_HUMAN, 0, 15, 255, 255}, {0}}},
+     32, 8, 16, RY_FREE, RY_FREE, SH_RISE, SH_RISE, 0, 0, 0, 0, 40, 1, {F_ECHO, 0, 4, 6, 30}},
+    {GS_HOUSE, PART_STAB, 0, HW_CHORDS, 25, 40, 15, "HOUSE PIANO", "HOUSE ORGAN", "E.PIANO", 58, 127, 60, TP_HS, 5, 48, 4, PR_HOU, 5, CT_SEVENTHS, CT_ADD9, W0, {F_HUMAN, 0, 20, 255, 255}},
+    {GS_HOUSE, PART_BASS, 0, HW_LINE, 5, 10, 0, "WARM BASS", "FM BASS", "FM SLAP", 114, 113, 125, TP_HB, 4, 31, 6, 3, 0, 0, 0, W0, {F_HUMAN, 0, 15, 255, 255}},
     {GS_HOUSE, PART_PAD, 0, HW_PAD, 30, 90, 50, "STRINGS", "PAD", 0, 43, 66, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, NOFX},
     {GS_HOUSE, PART_LEAD, 0, HW_WRITE, 45, 60, 20, "ORGAN", "FM LEAD", 0, 127, 55, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 30, 8, RY_SYNC, RY_SYNC, SH_WALK, SH_WALK, 8, 8, 30, 10, 0, 1, {{F_HUMAN, 0, 25, 255, 255}, {0}}},
+     16, 30, 8, RY_SYNC, RY_SYNC, SH_WALK, SH_WALK, 8, 8, 30, 10, 0, 1, {F_HUMAN, 0, 25, 255, 255}},
     {GS_HOUSE, PART_BELL, 0, HW_WRITE, 40, 60, 20, "TINE KEYS", "CELESTE", "E.PIANO", 103, 114, 108, 0, 0, 67, 0, 0, 0, 0, 0,
-     16, 20, 4, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {{F_HUMAN, 0, 25, 255, 255}, {0}}},
+     16, 20, 4, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_HUMAN, 0, 25, 255, 255}},
     {GS_BREAKS, PART_BASS, 0, HW_BREAKS, 10, 15, 0, "WARM BASS", "FM BASS", 0, 99, 112, 0, 0, 0, 0, 0, 1, 0, 0, 0, W0, NOFX},
     {GS_BREAKS, PART_PAD, 0, HW_PAD, 30, 100, 60, "STRINGS", "PAD", 0, 42, 62, 0, 0, 0, 13, 0, 0, 0, CT_TRIADS, CT_TRIADS, W0, NOFX},
     {GS_BREAKS, PART_STAB, 0, HW_CHORDS, 45, 60, 20, "HOUSE PIANO", "ORGAN", 0, 65, 113, 0, TP_BS, 3, 48, 4, PR_BRK, 4, CT_TRIADS, CT_TRIADS, W0, NOFX},
@@ -462,30 +464,30 @@ static const rec_t REC[] = {
     {GS_BREAKS, PART_BELL, 0, HW_WRITE, 60, 70, 20, "GLASS", "BELL", 0, 87, 46, 0, 0, 0, 72, 0, 0, 0, 0, 0,
      16, 18, 3, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 20, 0, 0, 1, NOFX},
     {GS_LOFI, PART_STAB, 0, HW_CHORDS, 25, 55, 30, "LO-FI KEYS", "WORN PIANO", "TAPE PIANO", 51, 48, 53, TP_LS, 4, 48, 10, PR_LOF, 4, CT_SEVENTHS, CT_ADD9, W0,
-     {{F_HUMAN, 0, 45, 255, 255}, {F_WARP, 0, 30, 255, 3}}},
-    {GS_LOFI, PART_BASS, 0, HW_BREAKS, 5, 20, 0, "TAPE BASS", "WARM BASS", 0, 127, 116, 0, 0, 0, 0, 0, 2, 0, 0, 0, W0, {{F_HUMAN, 0, 40, 255, 255}, {0}}},
+     {F_HUMAN, 0, 45, 255, 255}},
+    {GS_LOFI, PART_BASS, 0, HW_BREAKS, 5, 20, 0, "TAPE BASS", "WARM BASS", 0, 127, 116, 0, 0, 0, 0, 0, 2, 0, 0, 0, W0, {F_HUMAN, 0, 40, 255, 255}},
     {GS_LOFI, PART_LEAD, 0, HW_WRITE, 35, 60, 20, "TAPE LEAD", "WHISTLE", 0, 75, 83, 0, 0, 0, 64, 0, 0, 0, 0, 0,
-     32, 28, 10, RY_SYNC, RY_SYNC, SH_WALK, SH_WALK, 16, 16, 30, 0, 10, 1, {{F_HUMAN, 0, 45, 255, 255}, {0}}},
-    {GS_LOFI, PART_PAD, 0, HW_PAD, 30, 90, 50, "TAPE PAD", "DUSTY PAD", 0, 40, 51, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, {{F_WARP, 0, 35, 255, 0}, {0}}},
+     32, 28, 10, RY_SYNC, RY_SYNC, SH_WALK, SH_WALK, 16, 16, 30, 0, 10, 1, {F_HUMAN, 0, 45, 255, 255}},
+    {GS_LOFI, PART_PAD, 0, HW_PAD, 30, 90, 50, "TAPE PAD", "DUSTY PAD", 0, 40, 51, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, {F_WARP, 0, 35, 255, 0}},
     {GS_LOFI, PART_BELL, 0, HW_WRITE, 40, 60, 20, "CELESTE", "MARIMBA", 0, 127, 127, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 18, 6, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {{F_HUMAN, 0, 45, 255, 255}, {0}}},
+     16, 18, 6, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_HUMAN, 0, 45, 255, 255}},
     {GS_IDM, PART_BELL, 0, HW_WRITE, 50, 50, 20, "CZ CHIME", "GLASS", 0, 71, 88, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     1, 45, WLEN_MIXED, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 5, 7, 40, 20, 0, 2, {{F_MUTATE, 60, 255, 255, 255}, {0}}},
+     1, 45, WLEN_MIXED, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 5, 7, 40, 20, 0, 2, {F_MUTATE, 60, 255, 255, 255}},
     {GS_IDM, PART_BASS, 0, HW_WRITE, 10, 10, 0, "FM BASS", "CZ BASS", 0, 93, 117, 0, 0, 0, 31, 0, 0, 0, 0, 0,
-     2, 40, 5, RY_EVEN, RY_EVEN, SH_WALK, SH_WALK, 0, 0, 0, 25, 10, 1, {{F_RATCHET, 65, 2, 20, 255}, {0}}},
+     2, 40, 5, RY_EVEN, RY_EVEN, SH_WALK, SH_WALK, 0, 0, 0, 25, 10, 1, {F_RATCHET, 65, 2, 20, 255}},
     {GS_IDM, PART_PAD, 0, HW_PAD, 40, 100, 40, "FM PAD", "CZ PAD", 0, 26, 28, 0, 0, 0, 13, 0, 0, 0, CT_ADD9, CT_SUS2, W0, NOFX},
     {GS_IDM, PART_LEAD, 0, HW_WRITE, 55, 50, 20, "CZ SYNC", "FM LEAD", 0, 86, 45, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 30, 4, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 0, 0, 50, 20, 0, 2, {{F_ECHO, 0, 2, 3, 30}, {F_MUTATE, 50, 255, 255, 255}}},
+     16, 30, 4, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 0, 0, 50, 20, 0, 2, {F_ECHO, 0, 2, 3, 30}},
     {GS_IDM, PART_STAB, 0, HW_WRITE, 70, 70, 0, "METAL", "FM BLIP", 0, 64, 127, 0, 0, 0, 72, 0, 0, 0, 0, 0,
      3, 35, 2, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 30, 0, 1, NOFX},
     /* AMBIENT's (a part picked on its PARTS: a build has the LANES and the pad) */
-    {GS_AMBIENT, PART_PAD, 0, HW_PAD, 30, 110, 60, "WANDER PAD", "HOVER", "DEEP SPACE", 44, 30, 29, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_ADD9, W0, {{F_TIDES, 0, 255, 255, 255}, {0}}},
+    {GS_AMBIENT, PART_PAD, 0, HW_PAD, 30, 110, 60, "WANDER PAD", "HOVER", "DEEP SPACE", 44, 30, 29, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_ADD9, W0, {F_TIDES, 0, 255, 255, 255}},
     {GS_AMBIENT, PART_BASS, 0, HW_WRITE, 20, 50, 0, "SUB", "WARM BASS", 0, 127, 110, 0, 0, 0, 31, 0, 0, 0, 0, 0,
      32, 6, 16, RY_EVEN, RY_EVEN, SH_ONE, SH_ONE, 0, 0, 0, 0, 0, 1, NOFX},
     {GS_AMBIENT, PART_LEAD, 0, HW_WRITE, 60, 100, 40, "BOWED", "TUBE FLUTE", "VOX", 127, 127, 127, 0, 0, 60, 0, 0, 0, 0, 0,
-     32, 10, 12, RY_FREE, RY_FREE, SH_WALK, SH_ARCH, 0, 0, 40, 0, 20, 1, {{F_ECHO, 0, 4, 6, 30}, {0}}},
+     32, 10, 12, RY_FREE, RY_FREE, SH_WALK, SH_ARCH, 0, 0, 40, 0, 20, 1, {F_ECHO, 0, 4, 6, 30}},
     {GS_AMBIENT, PART_BELL, 0, HW_WRITE, 70, 100, 40, "CHIMES", "BELL FIELD", "TEMPLE", 25, 53, 127, 0, 0, 60, 0, 0, 0, 0, 0,
-     1, 14, 4, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 0, 0, 1, {{F_ECHO, 0, 5, 6, 30}, {0}}},
+     1, 14, 4, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 0, 0, 1, {F_ECHO, 0, 5, 6, 30}},
     {GS_AMBIENT, PART_STAB, 0, HW_CHORDS, 50, 110, 60, "GLASS PAD", "HALO", "HOVER", 98, 112, 55, TP_AM, 2, 48, 16, PR_DUB, 4, CT_SUS2, CT_ADD9, W0, NOFX},
 };
 #ifdef OSS_TEST
@@ -524,12 +526,12 @@ static int build_style(uint32_t part, uint32_t style)   /* 1: built (as REC has 
         break;
     }
     }
-    for (i = 0; i < 2u; i++) {                          /* its FX */
-        const uint8_t *x = e->fx[i];
-        if (!x[0] || (x[1] && !cx((int32_t)x[1]))) continue;
-        s = put(KIND_FX, x[0]);
-        for (k = 0; k < 3u; k++) if (x[2u + k] != 255u) kn(s, KIND_FX, k, (int32_t)x[2u + k]);
+    if (e->fx[0] && (!e->fx[1] || cx((int32_t)e->fx[1]))) {   /* its FX */
+        s = put(KIND_FX, e->fx[0]);
+        for (k = 0; k < 3u; k++) if (e->fx[2u + k] != 255u) kn(s, KIND_FX, k, (int32_t)e->fx[2u + k]);
     }
+    if (e->style == GS_LOFI && part == PART_STAB) { s = put(KIND_FX, F_WARP); kn(s, KIND_FX, 0, 30); kn(s, KIND_FX, 2, 3); }   /* (worn) */
+    if (e->style == GS_IDM && part == PART_LEAD && cx(50)) put(KIND_FX, F_MUTATE);
     if (cx(80) && part != PART_PAD && (style == GS_IDM || style == GS_AMBIENT)) put(KIND_FX, F_MUTATE);   /* (the strange end:
                                                          * it changes itself as it goes) */
     return 1;
@@ -828,6 +830,25 @@ static void build_kit(uint32_t style)                   /* LANES: each lane empt
 
 #ifndef RECESS
 static void ambient_lanes(void);
+static const struct { const char *n[3]; uint8_t hold, divlo, divhi; } A[NLANE] = {   /* AMBIENT's lanes (five of them heard: more
+                                                         * room; the last three muted, for you to bring in) */
+    {{"BELL FIELD", "TEMPLE", "GLASS RAIN"}, 0, 5, 7}, {{"KALIMBA", "MUSIC BOX", "HARP"}, 0, 6, 8},
+    {{"WANDER PAD", "DEEP SPACE", "COMB CLOUD"}, 1, 13, 15}, {{"TUBE FLUTE", "BOWED", "FIDDLE"}, 0, 9, 11},
+    {{"NIGHT AIR", "RAIN", "UNDERWATER"}, 0, 11, 13}, {{"CHIMES", "BOWL", "CHIMES"}, 0, 6, 8}, {{"HOVER", "HALO", "HOVER"}, 0, 9, 11},
+    {{"BOWL", "CHIMES", "BOWED"}, 0, 6, 8}};             /* (three engines only: resonators, swarms, a texture. Each engine's
+                                                         * code is the flash cache's to keep: more of them, and the FM-1 runs
+                                                         * out of time) */
+static void amb_sound(uint32_t l, uint32_t i)           /* a lane's sound, the i-th of its three */
+{
+    uint8_t *q = lanes[l % NLANE].snd;
+    sound_preset(q, sound_preset_of(A[l % NLANE].n[i % 3u]));
+    if (q[S_ENGINE] == E_DRUMS) sound_engine(q, E_SWARM);   /* (never a drum here) */
+    if (q[S_ENGINE] == E_SWARM) q[W_VOICES] = (uint8_t)(A[l % NLANE].hold ? 0u : 1u);   /* (3 or 5 oscillators, not 7: the FM-1's
+                                                         * time, many of them ringing at once) */
+    q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 11u / 20u);     /* (eight at once, their tails over each other: quieter) */
+    q[S_REVERB] = (uint8_t)(80u + rn(40)); q[S_DELAY] = (uint8_t)(20u + rn(50));
+    q[S_PAN] = (uint8_t)(24u + rn(80));
+}
 static void drone_pad(uint32_t t)                       /* AMBIENT's pad: a chord every four bars, held to the next, moving */
 {
     slot_t *s;
@@ -1008,10 +1029,85 @@ uint32_t gen_style_part(uint32_t style, uint32_t t)    /* (PICK) what a build in
     return t == lt ? PART_KIT : t == pt ? PART_PAD : PART_N;
 }
 #endif
+#ifndef RECESS
+/* ---- SONG ON: the sections too, scenes 1-4 INTRO, A, B, BREAK, and the song through them: INTRO 8 bars, A 16, B 16,
+ * BREAK 8, A 16, B 16, and round again ---- */
+static uint32_t first(uint32_t m) { return m & (0u - m); }   /* (the first track of these) */
+static void sections(uint32_t style, uint32_t n)
+{
+    static const uint8_t ORD[4] = {1, 0, 3, 2}, LN[4] = {0x03, 0x1F, 0xFF, 0x04};   /* (AMBIENT: the lanes heard in each) */
+    uint32_t t, i, k, amb = style == GS_AMBIENT, a = 0, bo = 0, kit = 0, pad = 0, top = 0, stab = 0, low = 0, ch = NTRACK, pr = PR_DUB, npr = 4;
+    uint32_t sm[4];
+    for (i = 0; i < sizeof REC / sizeof REC[0]; i++)    /* B's chords: one of the style's progressions (its stabs') */
+        if (REC[i].style == style && REC[i].how == HW_CHORDS) { pr = REC[i].x1; npr = REC[i].x2; }
+    for (t = 0, k = 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u), i = PART_N; t < n && !amb; t++) {
+        uint32_t p;                                     /* B's own parts on the free tracks: the style's others, then leads and
+                                                         * bells by turns, none twice in a row */
+        if (gen.lock >> t & 1u || gen.part[t] != PART_N) continue;
+        do p = k < 5u ? RECIPE[style][k] : k & 1u ? PART_LEAD : PART_BELL; while (k++ < 9u && (p == PART_PAD || p == PART_BASS || p == i));
+        build(t, p, style, B_SOUND | B_RH | B_PI | B_FX);
+        bo |= 1u << t; i = p;
+    }
+    follow_written(bo);
+    for (t = 0; t < n; t++) {
+        uint32_t p = gen.part[t], m = 1u << t;
+        if (bo & m || gen.lock & m || p >= PART_N) continue;
+        a |= m;
+        if (p == PART_HAT) kit |= m; else if (p == PART_PAD) pad |= m; else if (p == PART_LEAD || p == PART_BELL) top |= m;
+        else if (p == PART_STAB) stab |= m; else if (p != PART_KICK) low |= m;   /* (the bass, the 303s) */
+        for (i = 0; i < NPI && ch == NTRACK; i++)       /* (the one making the chords: the pad, or a stab of its own) */
+            if (tracks[t].pi[i].type == P_CHORDS && slot_get(&tracks[t].pi[i], KIND_PI, 0) != PG_THECHORD) ch = t;
+    }
+    k = pad ? pad : top | stab;
+    sm[0] = amb ? a : kit | first(k) | (kit ? 0u : first(top));   /* INTRO: the kit and the pad (none: a top line; no kit: both) */
+    sm[1] = a;                                          /* A */
+    k = pad | top | bo;
+    sm[3] = amb ? a : k ? k : stab;                     /* BREAK: no kick, no bass: the pad, a lead, B's own (none: the stab) */
+    k = amb ? 0u : a & ~(kit | pad);           /* B: one of A's parts rests, at random (not the kit, the pad, the kick) */
+    for (t = 0; t < n; t++) if (gen.part[t] == PART_KICK) k &= ~(1u << t);
+    for (t = 0, i = 0; t < n; t++) i += k >> t & 1u;
+    if (i) for (t = 0, i = rn(i) + 1u; t < n; t++) if (k >> t & 1u && !--i) a &= ~(1u << t);
+    sm[2] = a | bo;
+    for (k = 0; k < 4u; k++) {
+        uint32_t sc = ORD[k];
+        if (sc == 2u) {                                 /* B: the stab and the top line in another of their sounds (AMBIENT:
+                                                         * the bells', the plucks'), the basses on the chord; other chords */
+            for (t = 0; t < n; t++) {
+                if ((stab | top) >> t & 1u) {
+                    uint8_t was = tracks[t].snd[S_PRESET];
+                    T = t; MASK = B_SOUND;
+                    for (i = 0; i < 8u && tracks[t].snd[S_PRESET] == was; i++) build_style(gen.part[t], style);
+                }
+                if (low >> t & 1u) trk_lock[t] = KY_CHORD;
+            }
+            if (amb) for (i = 0; i < 2u; i++) amb_sound(i, 1u + rn(2));
+            if (ch < NTRACK)
+                for (i = 0; i < NPI; i++)
+                    if (tracks[ch].pi[i].type == P_CHORDS) {
+                        uint32_t d = tracks[ch].div;
+                        if (slot_get(&tracks[ch].pi[i], KIND_PI, 0) == PG_WRITTEN)   /* (a chord a step: as many bars) */
+                            slot_set(&tracks[ch].pi[i], KIND_PI, 1, d & 0x80u || d < 16u ? 1 : d >= 64u ? 4 : (int32_t)(d / 16u));
+                        slot_set(&tracks[ch].pi[i], KIND_PI, 0, chords_prog_n(PROG_S + pr, npr));
+                    }
+        }
+        if (amb) for (i = 0; i < NLANE; i++) lanes[i].mute = (uint8_t)!(LN[sc] >> i & 1u);
+        for (t = 0; t < n; t++) if (!(gen.lock >> t & 1u)) tracks[t].mute = (uint8_t)!(sm[sc] >> t & 1u);   /* (a kept one as it is) */
+        scene_store(sc);
+    }
+    for (i = 0; i < NSONG; i++) {
+        k = i < 4u ? i : i - 3u;
+        song[i].scene = (uint8_t)(i < 6u ? k : SONG_END); song[i].bars = (uint8_t)(k == 0u || k == 3u ? 8u : 16u);
+    }
+    scene_recall(0);                                    /* (it starts at the INTRO) */
+    song_restart();
+}
+#endif
 void gen_build_all(void)
 {
     uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, style = gen.style % GS_N;
+#ifdef RECESS
     uint8_t parts[NTRACK];
+#endif
 #ifndef RECESS
     if (style == GS_RANDOM) style = 1u + rn(GS_N - 1u);  /* (RANDOM: one style picked, for all of it) */
     gstyle = style; nth_acid = 0;
@@ -1026,18 +1122,15 @@ void gen_build_all(void)
             if (p < PART_N) build(t, p, style, B_SOUND | B_RH | B_PI | B_FX); else empty_track(t);
         }
         follow_written(~(uint32_t)gen.lock);
+        if (set.song_on) sections(style, n);
         seq_preview();
         gen_n = gen_n + 1u;
         return;
     }
-#endif
-    for (t = 0; t < NTRACK; t++) parts[t] = PARTS[style][t];
-    if (style == GS_RANDOM)                             /* shuffled, the first one rhythmic */
-        for (t = NTRACK - 1u; t > 0u; t--) { uint32_t j = rn(t + 1u); uint8_t q = parts[t]; parts[t] = parts[j]; parts[j] = q; }
-    if (!(gen.lock & ((1u << n) - 1u))) style_world(style == GS_RANDOM ? 1u + rn(GS_N - 1u) : style);
-#ifndef RECESS
-    if (style == GS_AMBIENT) {                          /* the LANES (8 loops) on the first track not kept, a pad on the next;
-                                                         * the rest left empty. LANES on a kept track stay as they are */
+    if (!(gen.lock & ((1u << n) - 1u))) style_world(style);
+    {                                                   /* AMBIENT: the LANES (8 loops) on the first track not kept, a pad on
+                                                         * the next; the rest left empty. LANES on a kept track stay as they
+                                                         * are */
         uint32_t lt, pt;
         amb_tracks(n, &lt, &pt);
         if (lt < NTRACK && !(gen.lock >> lt & 1u)) {
@@ -1050,15 +1143,20 @@ void gen_build_all(void)
         }
         for (t = 0; t < n; t++)
             if (t != lt && t != pt && !(gen.lock >> t & 1u)) empty_track(t);   /* (empty: no modules, no steps) */
+        if (set.song_on) sections(style, n);
         seq_preview();
         gen_n = gen_n + 1u;
-        return;
     }
-#endif
+#else
+    for (t = 0; t < NTRACK; t++) parts[t] = PARTS[style][t];
+    if (style == GS_RANDOM)                             /* shuffled, the first one rhythmic */
+        for (t = NTRACK - 1u; t > 0u; t--) { uint32_t j = rn(t + 1u); uint8_t q = parts[t]; parts[t] = parts[j]; parts[j] = q; }
+    if (!(gen.lock & ((1u << n) - 1u))) style_world(style == GS_RANDOM ? 1u + rn(GS_N - 1u) : style);
     for (t = 0; t < n; t++) if (!(gen.lock >> t & 1u)) build(t, parts[t], style_of(t), B_SOUND | B_RH | B_PI | B_FX);
     follow_written(~(uint32_t)gen.lock);
     seq_preview();
     gen_n = gen_n + 1u;
+#endif
 }
 
 void gen_build(uint32_t t)
@@ -1228,14 +1326,6 @@ uint32_t lane_dice(uint32_t l, uint32_t what, uint32_t wild)
  * airport tapes): bells, pads, a HOLD drone, a voice, a texture; each one or a few notes of the key */
 static void ambient_lanes(void)
 {
-    static const struct { const char *a, *b, *c; uint8_t hold, divlo, divhi; } A[NLANE] = {   /* (five of them heard: more
-                                                         * room; the last three muted, for you to bring in) */
-        {"BELL FIELD", "TEMPLE", "GLASS RAIN", 0, 5, 7}, {"KALIMBA", "MUSIC BOX", "HARP", 0, 6, 8},
-        {"WANDER PAD", "DEEP SPACE", "COMB CLOUD", 1, 13, 15}, {"TUBE FLUTE", "BOWED", "FIDDLE", 0, 9, 11},
-        {"NIGHT AIR", "RAIN", "UNDERWATER", 0, 11, 13}, {"CHIMES", "BOWL", "CHIMES", 0, 6, 8}, {"HOVER", "HALO", "HOVER", 0, 9, 11},
-        {"BOWL", "CHIMES", "BOWED", 0, 6, 8}};   /* (three engines only: resonators,
-                                                         * swarms, a texture. Each engine's code is the flash cache's to keep:
-                                                         * more of them, and the FM-1 runs out of time) */
     static const uint8_t ODD[13] = {7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31};
     uint32_t l, k, used = 0, dused = 0;
     for (l = 0; l < NLANE; l++) {                       /* (first every lane emptied: the pool's slots back) */
@@ -1245,16 +1335,9 @@ static void ambient_lanes(void)
     }
     for (l = 0; l < NLANE; l++) {
         lane_t *ln = &lanes[l];
-        const char *n = rn(3) == 2u ? A[l].c : rn(2) ? A[l].b : A[l].a;
         uint32_t len, j;
         slot_t *s;
-        sound_preset(ln->snd, sound_preset_of(n));
-        if (ln->snd[S_ENGINE] == E_DRUMS) sound_engine(ln->snd, E_SWARM);   /* (never a drum here) */
-        if (ln->snd[S_ENGINE] == E_SWARM) ln->snd[W_VOICES] = (uint8_t)(A[l].hold ? 0u : 1u);   /* (3 or 5 oscillators, not 7: the
-                                                         * FM-1's time, many of them ringing at once) */
-        ln->snd[S_LEVEL] = (uint8_t)(ln->snd[S_LEVEL] * 11u / 20u);   /* (eight at once, their tails over each other: quieter) */
-        ln->snd[S_REVERB] = (uint8_t)(80u + rn(40)); ln->snd[S_DELAY] = (uint8_t)(20u + rn(50));
-        ln->snd[S_PAN] = (uint8_t)(24u + rn(80));
+        amb_sound(l, rn(3) == 2u ? 2u : rn(2));
         do { j = rn(13); } while (used >> j & 1u && used != 0x1FFFu);   /* (each its own length: they never line up again soon) */
         used |= 1u << j;
         len = ODD[j];
@@ -1326,6 +1409,9 @@ void gen_poll(void)
             char *p = gen_said;
             const char *q = "BUILT AGAIN: TRACK ";
             gen_build(t);
+#ifndef RECESS
+            if (set.song_on) scene_take(t);             /* (the song's scenes: the track as it is now, in each) */
+#endif
             gen.next = (uint8_t)((t + 1u) % n);
             while (*q) *p++ = *q++;
             *p++ = (char)('1' + t);

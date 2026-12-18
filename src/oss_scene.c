@@ -112,6 +112,25 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
     }
 }
 
+void scene_take(uint32_t t)                             /* (ENDLESS, the song on) a track built again: its knobs and its sound
+                                                         * into every scene, its mutes as each has them; CHORDS' progression
+                                                         * as each has it (B's own); the LANES', their pool's */
+{
+    uint32_t i, j, k;
+    for (i = 0; i < NSCENE; i++) {
+        if (!scenes[i].used) continue;
+        if (t < NTRACK) {
+            for (j = 0; j < NRH + NPI + NFX; j++)
+                for (k = 0; k < 8u; k++) if (k > 1u || slot_n(t, j)->type != P_CHORDS || j < NRH || j >= NRH + NPI) scenes[i].p[t][j][k] = slot_n(t, j)->p[k];
+            for (k = 0; k < NS; k++) scenes[i].snd[t][k] = tracks[t].snd[k];
+        }
+        if (t == kit_track()) {
+            for (j = 0; j < NLANE; j++) for (k = 0; k < KSND; k++) kscenes[i].snd[j][k] = lanes[j].snd[k];
+            for (j = 0; j < NKIT; j++) for (k = 0; k < 8u; k++) kscenes[i].p[j][k] = kit_slot[j].p[k];
+        }
+    }
+}
+void song_restart(void) { last_bar = 0xFFFFFFFFu; }   /* (GENERATE's song: from its first entry, at the next bar) */
 void scene_recall(uint32_t i)
 {
     const scene_t *sc = &scenes[i % NSCENE];

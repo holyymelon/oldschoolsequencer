@@ -961,7 +961,8 @@ static void paint_song(void)
         say(x, y, b, c);
         if (running && set.song_on && i == song_at) say(x + 100, y, "<", c);
     }
-    say_wrap(4, 160, TX("EACH ENTRY: A SCENE FOR SO MANY BARS. SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN."), C1, 38);
+    say_wrap(4, 160, TX("EACH ENTRY: A SCENE FOR SO MANY BARS. SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN; GENERATE "
+                        "WRITES ONE TOO."), C1, 38);
     num(vals[0], song_cur + 1u, 0);
     vals[1][0] = 0;
     if (song[song_cur].scene >= NSCENE) cat(vals[1], "END"); else num(vals[1], song[song_cur].scene + 1u, 0);
@@ -989,8 +990,8 @@ static void paint_generate(void)
     say_wrap(4, 26, TX("TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
                     "EVERY FEW BARS ONE TRACK AGAIN"), C1, 38);
 #else
-    say_wrap(4, 26, TX("THE STYLE'S OWN PARTS ON THE FIRST TRACKS (COMPLEX 50 AND 80: ONE MORE), BEAT ON THE LAST TWO: A KICK, "
-                    "A KIT (NONE: RECESS PLAYS THEM). SEL: BUILD"), C1, 38);
+    say_wrap(4, 26, TX("THE STYLE'S OWN PARTS FIRST (COMPLEX 50, 80: ONE MORE), THE BEAT ON THE LAST TWO (NONE: NO DRUMS). "
+                    "SONG ON: ITS SECTIONS TOO. SEL: BUILD"), C1, 38);
 #endif
     for (t = 0; t < n; t++) {
         int32_t y = 68 + (int32_t)t * 15;
