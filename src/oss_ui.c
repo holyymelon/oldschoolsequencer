@@ -975,14 +975,23 @@ static void paint_song(void)
 static void paint_generate(void)
 {
     static const char *const F[] = {"SEL", "BUILD", "BLACK KEYS", "KEEP"};
+#ifdef RECESS
     static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "ENDLESS"};
+#else
+    static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "BEAT"};
+#endif
     char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t t, n = ntr();
     header("HOME");
     pagestrip();
+#ifdef RECESS
     say_wrap(4, 26, TX("TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
                     "EVERY FEW BARS ONE TRACK AGAIN"), C1, 38);
+#else
+    say_wrap(4, 26, TX("THE STYLE'S OWN PARTS ON THE FIRST TRACKS (COMPLEX 50 AND 80: ONE MORE), BEAT ON THE LAST TWO: A KICK, "
+                    "A KIT (NONE: RECESS PLAYS THEM). SEL: BUILD"), C1, 38);
+#endif
     for (t = 0; t < n; t++) {
         int32_t y = 68 + (int32_t)t * 15;
         char b[64], *p = b;
@@ -999,21 +1008,34 @@ static void paint_generate(void)
     cat(num(vals[1], gen.complexity, 0), "%");
     cat(num(vals[2], gen.density, 0), "%");
     vals[3][0] = 0;
+#ifdef RECESS
     if (gen.endless % ENDLESS_N) cat(num(vals[3], ENDLESS_BARS[gen.endless % ENDLESS_N], 0), " BARS"); else cat(vals[3], "OFF");
+#else
+    cat(vals[3], gen_beat ? "SYNTH" : "NONE");
+#endif
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
 }
 static void paint_free(void)
 {
     static const char *const F[] = {"BLACK KEYS", "TRACK", "KNOBS", "ITS FREEDOM"};
+#ifdef RECESS
     static const char *const N[4] = {"FREE", "EVERY", 0, 0};
+#else
+    static const char *const N[4] = {"FREE", "EVERY", "ENDLESS", 0};   /* (ENDLESS: all the tracks', from GENERATE) */
+#endif
     char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     uint32_t t, n = ntr();
     header("HOME");
     pagestrip();
+#ifdef RECESS
     say_wrap(4, 26, TX("A TRACK FREE OF ITS STEPS. SKIP: IT PLAYS WITHOUT THEM, ITS EMPTY STACKS FILLED IN THE STYLE. WRITE: "
                     "NEW STEPS IN THE KEY, EVERY FEW BARS"), C1, 38);
+#else
+    say_wrap(4, 26, TX("SKIP: THE TRACK WITHOUT ITS STEPS, IN THE STYLE. WRITE: NEW STEPS EVERY FEW BARS. ENDLESS (ALL "
+                    "TRACKS): ONE BUILT AGAIN, IN TURN"), C1, 38);
+#endif
     for (t = 0; t < n; t++) {
         int32_t y = 68 + (int32_t)t * 15;
         char b[32], *p = b;
@@ -1028,6 +1050,9 @@ static void paint_free(void)
     vals[0][0] = 0; cat(vals[0], FREE_NAME[gen.free[sel] % FREE_N]);
     num(vals[1], EVERY_BARS[gen.every[sel] % EVERY_N], 0);
     vals[2][0] = vals[3][0] = 0;
+#ifndef RECESS
+    if (gen.endless % ENDLESS_N) cat(num(vals[2], ENDLESS_BARS[gen.endless % ENDLESS_N], 0), " BARS"); else cat(vals[2], "OFF");
+#endif
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
 }
@@ -5009,12 +5034,19 @@ static void knob(uint32_t k, int32_t arg)
             if (k == 0u) gen.style = (uint8_t)clampi((int32_t)gen.style + arg, 0, GS_N - 1);
             else if (k == 1u) gen.complexity = (uint8_t)clampi((int32_t)gen.complexity + arg, 0, 100);
             else if (k == 2u) gen.density = (uint8_t)clampi((int32_t)gen.density + arg, 0, 100);
+#ifdef RECESS
             else gen.endless = (uint8_t)clampi((int32_t)gen.endless + arg, 0, ENDLESS_N - 1);
+#else
+            else gen_beat = (uint8_t)(arg > 0);         /* BEAT: NONE, SYNTH */
+#endif
             break;
         }
         if (page == HP_FREE) {
             if (k == 0u) { int32_t m = clampi((int32_t)gen.free[sel] + arg, 0, FREE_N - 1); if ((uint32_t)m != gen.free[sel]) gen_free(sel, (uint32_t)m); }
             else if (k == 1u) gen.every[sel] = (uint8_t)clampi((int32_t)gen.every[sel] + arg, 0, EVERY_N - 1);
+#ifndef RECESS
+            else if (k == 2u) gen.endless = (uint8_t)clampi((int32_t)gen.endless + arg, 0, ENDLESS_N - 1);
+#endif
             break;
         }
         if (page == HP_SONG) {

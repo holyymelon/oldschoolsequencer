@@ -918,6 +918,9 @@ void gen_build_all(void);                               /* main loop: every trac
 void gen_build(uint32_t t);
 void gen_free(uint32_t t, uint32_t mode);               /* FREE: OFF, SKIP (its stacks filled), WRITE (steps written now) */
 void gen_write(uint32_t t);
+#ifndef RECESS
+extern uint8_t gen_beat;                                /* GENERATE's BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH (the last two tracks) */
+#endif
 void gen_poll(void);                                    /* main loop: every bar */
 #ifndef RECESS
 /* SEQ > WRITE (OLDSCHOOL): a track's steps written from its own settings and a seed (the same seed, the same steps) */

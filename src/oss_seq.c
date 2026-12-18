@@ -1910,6 +1910,7 @@ int seq_save(void)
     for (i = 0; i < NLANE; i++) head.h.spare[i] = (uint8_t)lane_drift[i];   /* (DRIFT: a set from before it, 0s) */
     _Static_assert(sizeof head.h.spare >= 8u + 9u * NTRACK, "SEQ > WRITE's settings need the room");
     wr_pack(head.h.spare + 8);                          /* (SEQ > WRITE's, 72 bytes: a set from before it, 0s) */
+    head.h.spare[80] = (uint8_t)(gen_beat ? 0u : 1u);   /* (GENERATE's BEAT: 0 SYNTH, as new; 1 NONE) */
 #endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
@@ -2101,11 +2102,12 @@ int seq_load(void)
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
 #ifndef RECESS
     if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
+    if (ver >= 8) gen_beat = (uint8_t)(head.h.spare[80] != 1u);
 #endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
         if (gen.style >= GS_N) gen.style = 0;
-        for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] >= PART_N) gen.part[i] = 0; }
+        for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] > PART_N) gen.part[i] = 0; }
     }
     midi_defaults();                                    /* MIDI: as saved, else as new */
     if (head.h.midi[15] == FX_MARK) {
@@ -2172,13 +2174,8 @@ int seq_load(void)
         for (i = 0; i < NKIT; i++) if (kit_own[i] != 0xFFu) kit_slot[i].type = ty[i];
     }
 #ifndef RECESS
-    for (t = 0; t < NTRACK; t++) {                      /* (no drums: an old set's drum tracks and lanes a plain synth, muted; their
-                                                         *  steps kept. RECESS plays the drums) */
-        if (tracks[t].snd[S_ENGINE] == E_DRUMS) { sound_engine(tracks[t].snd, E_ANALOG); tracks[t].snd[S_PRESET] = 0; tracks[t].mute = 1; }
-        for (i = 0; i < NSCENE; i++) if (scenes[i].snd[t][S_ENGINE] == E_DRUMS) { copy(scenes[i].snd[t], tracks[t].snd, NS); scenes[i].mute[t] = 1; }
-        if (other_snd[t][S_ENGINE] == E_DRUMS) other_how[t] = OH_NONE;
-    }
-    for (t = 0; t < NLANE; t++)
+    for (t = 0; t < NLANE; t++)                         /* (no drums on the LANES: an old set's drum lanes a plain synth, muted; their
+                                                         *  steps kept. A track's drums: GENERATE's BEAT) */
         if (lanes[t].snd[S_ENGINE] == E_DRUMS) {
             sound_engine(lanes[t].snd, E_ANALOG); lanes[t].snd[S_PRESET] = 0; lanes[t].mute = 1; lanes[t].dest &= 3u;
             for (i = 0; i < NSCENE; i++) kscenes[i].mute[t] = 1;
@@ -2236,9 +2233,6 @@ int mine_load(uint32_t s, uint8_t *snd)
     if (!HAS_MINE(n)) return -1;
     if (tb.m9.mine.used[s % MPER] != MINE_USED || !sound_ok(tb.m9.mine.snd[s % MPER])) return -1;
     for (i = 0; i < NS; i++) snd[i] = tb.m9.mine.snd[s % MPER][i];
-#ifndef RECESS
-    if (snd[S_ENGINE] == E_DRUMS) sound_engine(snd, E_ANALOG);   /* (a drum kept before: no drums here) */
-#endif
     snd[S_PRESET] = (uint8_t)(64u + s);
     return 0;
 }

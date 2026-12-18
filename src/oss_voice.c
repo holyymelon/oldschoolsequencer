@@ -1227,7 +1227,8 @@ static void run_chip(voice_t *v, uint32_t n, const uint8_t *q, uint32_t gate, fl
     }
 }
 
-#ifdef RECESS                                           /* (OLDSCHOOL: no drums, RECESS plays them) */
+#if 1                                                   /* (OLDSCHOOL too: GENERATE's BEAT, the classic drums; RECESS's
+                                                         * machines its own) */
 /* ---- DRUMS: a KIT's note, its drum and how much higher (semitones); an open hat rings longer ---- */
 static const uint8_t KIT_DRUM[12] = {DR_KICK, DR_KICK, DR_SNARE, DR_CLAP, DR_SNARE, DR_TOM, DR_HAT, DR_TOM, DR_HAT, DR_TOM,
                                      DR_HAT, DR_CLAP};
@@ -1277,6 +1278,8 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     float fg = 0.0f, fk = 1.0f, fbp, att = 1.0f, hold = 0.0f;
     uint32_t fon = 0, fty = 0;
     if (IS_MACH(q[D_DRUM])) { run_machine(v, n, q, bus); return; }
+#else
+    if (drum > DR_OHAT) drum = DR_TOM;                  /* (OLDSCHOOL: a kit's drums only, BEAT's; the rest RECESS's) */
 #endif
     if (drum == DR_KIT) {
         uint32_t pc = v->note % 12u;
@@ -1304,11 +1307,11 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
     switch (drum) {
     case DR_KICK: base = 31.0f; break;                  /* 49 Hz */
     case DR_TOM: base = 43.0f; break;                   /* 98 Hz */
+#ifdef RECESS
     case DR_RIM: base = 89.0f; break;                   /* 1.4 kHz (and a third of it) */
     case DR_COWBELL: base = 73.0f; break;               /* 554 Hz, and 1.48 x */
     case DR_BLIP: base = 72.0f; break;                  /* 523 Hz */
     case DR_METAL: base = 66.0f; break;                 /* 370 Hz */
-#ifdef RECESS
     case DR_CONGA: base = 57.0f; break;                 /* 220 Hz */
     case DR_BONGO: base = 67.0f; break;                 /* 392 Hz */
     case DR_CLAVE: base = 98.0f; break;                 /* 2.35 kHz */
@@ -1321,8 +1324,8 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 #endif
     default: base = 54.0f; break;                       /* 185 Hz */
     }
-    if (drum == DR_RIM) cd = OSS_DECAY[dk / 4u];         /* (short: a knock) */
 #ifdef RECESS
+    if (drum == DR_RIM) cd = OSS_DECAY[dk / 4u];         /* (short: a knock) */
     if (drum == DR_CLAVE) cd = OSS_DECAY[dk / 3u];
 #endif
     {
@@ -1381,6 +1384,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 y = sine(v->ph[0]) * v->aenv * (1.0f - snap * 0.5f) * 0.8f + bp * v->nenv * snap * 1.6f;
                 break;
             }
+#ifdef RECESS
             case DR_RIM: {                              /* two short sines (a third apart, the low one quieter), a click */
                 v->ph[0] += inc; if (v->ph[0] >= 1.0f) v->ph[0] -= 1.0f;
                 v->ph[1] += inc * 0.34f; if (v->ph[1] >= 1.0f) v->ph[1] -= 1.0f;
@@ -1418,6 +1422,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
                 y = (sine(v->ph[0] + m2 * (1.0f + punch * 2.0f * v->penv)) * v->aenv + bp * snap * v->nenv * 0.8f) * 0.6f;
                 break;
             }
+#endif
 #ifdef RECESS
             case DR_SHAKER: case DR_BRUSH: {            /* noise swelling in, then falling; a shaker high, a brush lower */
                 float lp, e = v->clock < att ? v->clock / att : 1.0f;
@@ -1637,7 +1642,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
 #else
     switch (engine) {
     case E_FM: run_fm(v, n, q, gate, target, bus[t]); break;
-    case E_DRUMS: steal(v); v->astage = v->fstage = 0; v->aenv = v->fenv = 0.0f; v->fresh = 0; return;   /* (no drums: silent) */
+    case E_DRUMS: run_drums(v, n, q, bus[t]); return;  /* (GENERATE's BEAT: the classic drums) */
     case E_RESON: run_reson(v, n, q, gate, target, bus[t], sd); break;
     case E_TEXTURE: run_texture(v, n, q, gate, target, bus[t], sd); break;
     case E_CHIP: run_chip(v, n, q, gate, target, bus[t]); break;
@@ -2358,7 +2363,7 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     uint32_t i, u;
     const uint8_t *snd;
 #ifndef RECESS
-    uint32_t held = 0;
+    uint32_t held = 0, kv = NPOOL;
 #endif
     t %= NSEQ;
     if (pitch > 127u) return;
@@ -2433,7 +2438,17 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
     snd = tracks[t].snd;
     i = main_of[t];
 #endif
+#ifndef RECESS
+    if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) {   /* a kit: each drum its own voice; the same drum again (a hat,
+                                                         * the hats) in the last one's place, as a kit's: no more voices */
+        uint32_t d = KIT_DRUM[pitch % 12u], j;
+        flags |= N_POLY;
+        for (j = 0; j < NPOOL; j++)
+            if (VO[j].trk == t && (VO[j].astage || VO[j].fresh) && KIT_DRUM[VO[j].note % 12u] == d) { kv = j; steal(&VO[j]); break; }
+    }
+#else
     if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */
+#endif
     if ((snd[S_ENGINE] == E_CHIP && snd[CP_ARP] % 7u)  /* CHIP flickering: one voice a track, as a Game Boy's channel; */
         || (snd[S_ENGINE] == E_SWARM && snd[W_VOICES] >= 3u && t < NTRACK)) {   /* SWARM's CHORD: a chord on one voice */
         if (i < NPOOL && VO[i].trk == t && VO[i].fresh && VO[i].cnn < 4u) { VO[i].cn[VO[i].cnn++] = (uint8_t)pitch; return; }
@@ -2455,6 +2470,9 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
             }
         i = nl >= LANE_POOL[guard_lvl & 3u] && old < NPOOL ? old : take_voice();
     } else
+#endif
+#ifndef RECESS
+    if (kv < NPOOL) i = kv; else
 #endif
     if (flags & N_POLY || i >= NPOOL || VO[i].trk != t) i = take_voice();
     for (u = 0; u < NTRACK; u++) if (main_of[u] == i && u != t) main_of[u] = NPOOL;   /* (taken from another track) */
