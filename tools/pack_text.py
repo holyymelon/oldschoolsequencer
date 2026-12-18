@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Packs the long texts (the modules' and the pages' words, HELP) with a table of their commonest words, to save flash.
-# Each string marked TX("...") in the sources is rewritten in place: a word from the table becomes one byte, 128 + its
-# number; oss_ui.c's reader (tx_get) puts the words back as the text is drawn. The screens look the same.
+# Each string marked TX("...") in the sources is rewritten in place: a word from the table becomes one byte (the first
+# 128: 128 + its number; the next 32: 96 + its number past 128, the screens drawing no lowercase); oss_ui.c's reader
+# (tx_get) puts the words back as the text is drawn. The screens look the same.
 #   python3 tools/pack_text.py DIR [DIR...]      (in place: a copy of src/ and recess/, as the build and the host test do)
 # The table goes to the first DIR's oss_txw.inc. In the sources as written (not packed) TX() is nothing and the table
 # is empty, so they build and run as they are.
@@ -11,7 +12,16 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-NTOK = 128                      # bytes 128-255 (the screens' letters are 32-95)
+NTOK = 160                      # bytes 128-255, then 96-127 (the screens' letters are 32-95)
+
+
+def tok(i):
+    return chr(128 + i) if i < 128 else chr(96 + i - 128)
+
+
+def untok(ch):
+    o = ord(ch)
+    return o - 128 if o >= 128 else o - 96 + 128 if o >= 96 else -1
 TXRE = re.compile(r'TX\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)')
 LITRE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
@@ -44,7 +54,7 @@ def escape(s):
         o = ord(ch)
         if ch in '"\\':
             out.append('\\' + ch)
-        elif o >= 128 or o < 32:
+        elif o >= 127 or o < 32:
             out.append('\\%03o' % o)
         else:
             out.append(ch)
@@ -66,7 +76,7 @@ def literal(s, width=110):
 
 
 def is_word(c):
-    return c.isalnum() or c == "'"
+    return (c.isalnum() or c == "'") and ord(c) < 96   # (a word of the table already: not part of another)
 
 
 def candidates(texts):
@@ -76,17 +86,17 @@ def candidates(texts):
         n = len(t)
         i = 0
         while i < n:
-            if is_word(t[i]) and (i == 0 or not is_word(t[i - 1])) and ord(t[i]) < 128:
+            if is_word(t[i]) and (i == 0 or not is_word(t[i - 1])):
                 j, words = i, 0
                 while j < n and words < 4:
-                    while j < n and is_word(t[j]) and ord(t[j]) < 128:
+                    while j < n and is_word(t[j]):
                         j += 1
                     words += 1
                     if j - i >= 2:
                         cnt[t[i:j]] += 1
                         if j < n and t[j] == ' ':
                             cnt[t[i:j + 1]] += 1
-                    if j < n and t[j] == ' ' and j + 1 < n and is_word(t[j + 1]) and ord(t[j + 1]) < 128:
+                    if j < n and t[j] == ' ' and j + 1 < n and is_word(t[j + 1]):
                         j += 1
                     else:
                         break
@@ -97,7 +107,7 @@ def candidates(texts):
 def build_table(texts):
     words = []
     texts = list(texts)
-    for tok in range(NTOK):
+    for n_ in range(NTOK):
         cnt = candidates(texts)
         best, gain = None, 0
         scored = sorted(cnt.items(), key=lambda kv: -(kv[1] * (len(kv[0]) - 1)))[:200]
@@ -108,7 +118,7 @@ def build_table(texts):
                 best, gain = w, g
         if not best:
             break
-        ch = chr(128 + tok)
+        ch = tok(n_)
         texts = [t.replace(best, ch) for t in texts]
         words.append(best)
     return words
@@ -116,7 +126,7 @@ def build_table(texts):
 
 def pack(t, words):
     for i, w in enumerate(words):
-        t = t.replace(w, chr(128 + i))
+        t = t.replace(w, tok(i))
     return t
 
 
@@ -129,11 +139,11 @@ def main():
     for f in files:
         for m in TXRE.finditer(f.read_text()):
             found.append(''.join(unescape(x) for x in LITRE.findall(m.group(1))))
-    if any(ord(ch) >= 128 for t in found for ch in t):
-        raise SystemExit("pack_text: these sources are packed already")
+    if any(ord(ch) >= 96 for t in found for ch in t):
+        raise SystemExit("pack_text: these sources are packed already (or a text has a lowercase letter: the words' bytes)")
     words = build_table(found)
     for t in found:                                     # (each reads back as written)
-        assert ''.join(words[ord(ch) - 128] if ord(ch) >= 128 else ch for ch in pack(t, words)) == t, t
+        assert ''.join(words[untok(ch)] if untok(ch) >= 0 else ch for ch in pack(t, words)) == t, t
     before = sum(len(t) + 1 for t in found)
     after = sum(len(pack(t, words)) + 1 for t in found)
     table = sum(len(w) + 1 for w in words) + 2 * len(words)
@@ -146,7 +156,7 @@ def main():
     for w in words:
         offs.append(at); at += len(w) + 1
     out = ["/* SPDX-License-Identifier: GPL-3.0-only */",
-           "/* Generated by tools/pack_text.py: the packed texts' words (byte 128 + n: TXW + TXO[n]). Do not edit by hand. */",
+           "/* Generated by tools/pack_text.py: the packed texts' words (byte 128 + n, or 96 + n - 128: TXW + TXO[n]). Do not edit by hand. */",
            f"#define TX_N {len(words)}u",
            "static const char TXW[] =",
            "    " + "\n    ".join(literal(w + '\0', 200) for w in words) + ";",

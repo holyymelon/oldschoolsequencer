@@ -538,6 +538,14 @@ static void pk_keep(void)                               /* kept: closed; a modul
         }
     }
     if (pk_on == PK_SKIN && pk_tried) ui_skin_set(skin, pulse);   /* (kept: to the FM-1) */
+#ifndef RECESS
+    if (pk_on == PK_SOUND && pk_src == PS_TRACK && pk_tried && pk_t != kit_track()
+        && tracks[pk_t].snd[S_PRESET] != pk_old.s.snd[S_PRESET]) {   /* a track's sound picked: yours (ENDLESS keeps it); SONG
+                                                         * ON, into every scene that had the old one (B's other stays) */
+        gen_mine |= (uint8_t)(1u << pk_t);
+        if (set.song_on) scene_sound(pk_t, pk_old.s.snd[S_PRESET]);
+    }
+#endif
     pk_on = 0; dirty = 1u;
 }
 static void pk_back(void)                               /* not kept: what was in place, as it was; closed */
@@ -764,6 +772,9 @@ static void paint_pick(void)
     if (pk_on == PK_MODULE) num(cat(cat(cat(t, "PICK > "), KIND_LABEL[pk_kind]), " "), pk_idx + 1u, 0);
     else if (pk_on == PK_LFO) num(cat(t, "PICK > LFO "), mod_sel % NMOD + 1u, 0);
     else if (pk_on == PK_VALUE) vl_title(cat(t, "PICK > "));
+#ifndef RECESS
+    else if (pk_on == PK_SOUND && pk_src == PS_TRACK) num(cat(t, "PICK > SOUND, TRACK "), pk_t + 1u, 0);
+#endif
     else cat(cat(t, "PICK > "), WHAT[pk_on]);
     header(t);
     for (at = 0; at < n && ng < 16u; at = g1) {         /* the groups */

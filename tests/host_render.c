@@ -1757,6 +1757,33 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         for (k = 0; k < 8u; k++) btn(HB_BTN_HOME);     /* (round to SONG, and back to GENERATE) */
         run_ms(100, 0); shot("home-song-playing");
         btn(HB_BTN_HOME);
+        {                                               /* GENERATE, EDIT: the chosen row's sound from the list; SONG ON, into
+                                                         * every scene that had the old one (B's other stays); ENDLESS keeps it */
+            uint32_t ts = NTRACK, op, bp, np, ok = 1, said = gen_n;
+            for (t = 0; t < 8u && ts == NTRACK; t++) {
+                uint32_t p = gen.part[t];
+                if ((p == PART_STAB || p == PART_LEAD || p == PART_BELL) && !scenes[1].mute[t] && scenes[1].snd[t][S_PRESET] != scenes[2].snd[t][S_PRESET]) ts = t;
+            }
+            CHECK(ts < NTRACK, "a part with B's other sound to pick on");
+            ts %= NTRACK;
+            op = tracks[ts].snd[S_PRESET]; bp = scenes[2].snd[ts][S_PRESET];
+            enc(HB_ENC_ALGORITHM, -7); enc(HB_ENC_ALGORITHM, (int32_t)ts);
+            gen_mine = 0;
+            btn(HB_BTN_EDIT); run_ms(50, 0); shot("home-generate-sound");
+            enc(HB_ENC_PRESETS, 1); run_ms(400, 0);
+            if (tracks[ts].snd[S_PRESET] == op) { enc(HB_ENC_PRESETS, -2); run_ms(400, 0); }
+            btn(HB_BTN_EDIT); run_ms(50, 0);
+            np = tracks[ts].snd[S_PRESET];
+            CHECK(ui_where() == (0u << 8 | 6u) && np != op && gen_mine == 1u << ts, "EDIT on GENERATE: track %u's sound picked (%u, was %u), GENERATE again", ts + 1u, np, op);
+            for (k = 0; k < 4u; k++) if (k != 2u) ok &= scenes[k].snd[ts][S_PRESET] == np || scenes[k].snd[ts][S_PRESET] != op;
+            CHECK(ok && scenes[1].snd[ts][S_PRESET] == np && scenes[2].snd[ts][S_PRESET] == bp, "SONG ON: in A and wherever the old one was; B keeps its other");
+            shot("home-generate-picked");
+            gen.next = (uint8_t)ts; gen.endless = 1u;
+            run_ms(5.0 * 240000.0 / set.tempo, 0);
+            gen.endless = 0;
+            CHECK(gen_n > said && gen.next != ts && tracks[ts].snd[S_PRESET] == np && scenes[1].snd[ts][S_PRESET] == np && scenes[2].snd[ts][S_PRESET] == bp,
+                  "ENDLESS: track %u built again, the sound you picked kept, B its other", ts + 1u);
+        }
         {                                               /* ENDLESS: a track built again goes into every scene */
             uint32_t said = gen_n, rt;
             gen.endless = 1u;

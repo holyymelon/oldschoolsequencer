@@ -43,7 +43,7 @@ void gen_defaults(void)
 {
     uint32_t t;
 #ifndef RECESS
-    gen_beat = 1u;                                      /* (BEAT: SYNTH, as new) */
+    gen_beat = 1u; gen_mine = 0;                        /* (BEAT: SYNTH, as new) */
 #endif
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; gen.endless = 0; gen.lock = 0; gen.next = 0;
 #ifdef RECESS
@@ -278,7 +278,8 @@ static int build_new(uint32_t part, uint32_t style)
 /* ---- OLDSCHOOL's styles: each a few parts of its own (RECIPE: 3, one more at COMPLEX 50, two at 80), written as the
  * style's lines (an offbeat bass, a 303's, house's stabs...) with the modules on top for the movement; and BEAT (SYNTH):
  * the drum engine on the last two tracks, a kick and a kit, from one of the style's drum patterns. The rest: empty ---- */
-uint8_t gen_beat = 1u, gen_built = GS_N;                                  /* BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH */
+uint8_t gen_beat = 1u, gen_built = GS_N, gen_mine;   /* BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH; gen_mine: the tracks
+                                                         * whose sound you picked (ENDLESS keeps it), a bit each */
 static const uint8_t RECIPE[GS_N][5] = {
     {PART_BASS, PART_STAB, PART_LEAD, PART_PAD, PART_BELL},   /* (RANDOM: a style picked) */
     {PART_PAD, PART_BELL, PART_LEAD, PART_PAD, PART_BELL},    /* (AMBIENT: its own) */
@@ -1090,7 +1091,7 @@ void gen_build_all(void)
 #endif
 #ifndef RECESS
     if (style == GS_RANDOM) style = 1u + rn(GS_N - 1u);  /* (RANDOM: one style picked, for all of it) */
-    gstyle = style; nth_acid = 0; gen_built = (uint8_t)style;
+    gstyle = style; nth_acid = 0; gen_built = (uint8_t)style; gen_mine &= gen.lock;   /* (built: the style's sounds again) */
     if (style != GS_AMBIENT) {                          /* the style's parts on the first tracks, BEAT on the last two, the rest
                                                          * empty; the LANES (AMBIENT's) off, unless kept */
         if (!(gen.lock & ((1u << n) - 1u))) style_world(style);
@@ -1141,7 +1142,15 @@ void gen_build_all(void)
 
 void gen_build(uint32_t t)
 {
+#ifndef RECESS
+    uint8_t keep[NS], *s = tracks[t % NTRACK].snd;
+    uint32_t k, mine = gen_mine >> (t % NTRACK) & 1u;    /* (a sound you picked: it stays; never the LANES track's) */
+    for (k = 0; k < NS; k++) keep[k] = s[k];
+#endif
     build(t, gen_part(t), style_of(t), B_SOUND | B_RH | B_PI | B_FX);
+#ifndef RECESS
+    if (mine) for (k = 0; k < NS; k++) s[k] = keep[k];
+#endif
     follow_written(1u << (t % NTRACK));
     seq_preview();
 }

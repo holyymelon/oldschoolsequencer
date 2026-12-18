@@ -123,6 +123,9 @@ void scene_take(uint32_t t)                             /* (ENDLESS, the song on
         if (t < NTRACK) {
             for (j = 0; j < NRH + NPI + NFX; j++)
                 for (k = 0; k < 8u; k++) if (k > 1u || slot_n(t, j)->type != P_CHORDS || j < NRH || j >= NRH + NPI) scenes[i].p[t][j][k] = slot_n(t, j)->p[k];
+#ifndef RECESS
+            if (!(gen_mine >> t & 1u))                  /* (a sound you picked: each scene keeps its own) */
+#endif
             for (k = 0; k < NS; k++) scenes[i].snd[t][k] = tracks[t].snd[k];
         }
         if (t == kit_track()) {
@@ -131,6 +134,15 @@ void scene_take(uint32_t t)                             /* (ENDLESS, the song on
         }
     }
 }
+#ifndef RECESS
+void scene_sound(uint32_t t, uint32_t was)              /* (a sound picked, the song on) into every scene that had the old one */
+{
+    scene_t *s;
+    uint32_t k;
+    for (s = scenes; s < scenes + NSCENE; s++)
+        if (s->used && s->snd[t][S_PRESET] == was) for (k = 0; k < NS; k++) s->snd[t][k] = tracks[t].snd[k];
+}
+#endif
 void song_restart(void) { last_bar = 0xFFFFFFFFu; }
 uint32_t song_pos(void) { return song_bar; }            /* (the SONG page's strip) the bars into the entry playing */   /* (GENERATE's song: from its first entry, at the next bar) */
 void scene_recall(uint32_t i)

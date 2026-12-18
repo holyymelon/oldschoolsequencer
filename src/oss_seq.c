@@ -1910,8 +1910,9 @@ int seq_save(void)
     for (i = 0; i < NLANE; i++) head.h.spare[i] = (uint8_t)lane_drift[i];   /* (DRIFT: a set from before it, 0s) */
     _Static_assert(sizeof head.h.spare >= 8u + 9u * NTRACK, "SEQ > WRITE's settings need the room");
     wr_pack(head.h.spare + 8);                          /* (SEQ > WRITE's, 72 bytes: a set from before it, 0s) */
-    head.h.spare[80] = (uint8_t)(gen_beat ? 0u : 1u);
-    head.h.spare[81] = scene_named;                     /* (the scenes GENERATE wrote: their names) */   /* (GENERATE's BEAT: 0 SYNTH, as new; 1 NONE) */
+    head.h.spare[80] = (uint8_t)(gen_beat ? 0u : 1u);   /* (GENERATE's BEAT: 0 SYNTH, as new; 1 NONE) */
+    head.h.spare[81] = scene_named;                     /* (the scenes GENERATE wrote: their names) */
+    head.h.spare[82] = gen_mine;                        /* (the sounds you picked: ENDLESS keeps them) */
 #endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
@@ -2103,7 +2104,7 @@ int seq_load(void)
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
 #ifndef RECESS
     if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
-    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); }
+    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82]; }
 #endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);

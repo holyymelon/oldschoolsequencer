@@ -154,19 +154,21 @@ static void frame(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
     box(x, y, w, 1, c); box(x, y + h - 1, w, 1, c); box(x, y, 1, h, c); box(x + w - 1, y, 1, h, c);
 }
 
-/* the texts, read a letter at a time: a packed one's bytes 128 + n are the words TXW + TXO[n] (tools/pack_text.py) */
+/* the texts, read a letter at a time: a packed one's bytes 128 + n (and past those, 96 + n - 128) are the words TXW +
+ * TXO[n] (tools/pack_text.py) */
 #include "oss_txw.inc"
 typedef struct { const char *p, *w; } txr_t;           /* where in the text, where in a word of the table */
 static txr_t tx_of(const char *s) { txr_t r; r.p = s; r.w = ""; return r; }
 static char tx_get(txr_t *r)
 {
-    uint32_t c;
+    uint32_t c, k;
     if (*r->w) return *r->w++;
     c = (uint8_t)*r->p;
     if (!c) return 0;
     r->p++;
-    if (c < 128u || c >= 128u + TX_N) return (char)c;
-    r->w = TXW + TXO[(c - 128u) % (TX_N ? TX_N : 1u)];
+    k = c >= 128u ? c - 128u : c >= 96u ? c + 32u : 0xFFFFu;   /* (the word's number; a letter: none) */
+    if (k + 1u > TX_N) return (char)c;                  /* (k >= TX_N, as the table is empty unpacked) */
+    r->w = TXW + TXO[k % (TX_N ? TX_N : 1u)];
     return *r->w++;
 }
 static char tx_peek(txr_t r) { return tx_get(&r); }
@@ -1003,10 +1005,11 @@ static void paint_song(void)
 /* ---- HOME > GENERATE, HOME > FREE ---- */
 static void paint_generate(void)
 {
-    static const char *const F[] = {"SEL", "BUILD", "BLACK KEYS", "KEEP"};
 #ifdef RECESS
+    static const char *const F[] = {"SEL", "BUILD", "BLACK KEYS", "KEEP"};
     static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "ENDLESS"};
 #else
+    static const char *const F[] = {"SEL", "BUILD", "EDIT", "SOUND", "BLACK KEYS", "KEEP"};
     static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "BEAT"};
 #endif
     char vals[4][12];
@@ -1049,7 +1052,8 @@ static void paint_generate(void)
             int kept = gen.lock >> t & 1u;
             uint32_t pt = gen.part[t];
             p = num(b, t + 1u, 0);
-            say(4, y, b, t == sel ? C0 : C1);
+            if (t == sel) box(2, y - 2, 10, 11, C0);   /* (the chosen row: EDIT, its sound) */
+            say(4, y, b, t == sel ? C3 : C1);
             if (kept) { box(14, y - 2, 30, 11, C0); say(16, y, "KEPT", C3); }
             else say(16, y, pt < PART_N && stack_used(t, KIND_RH) ? PART_NAME[pt] : "-", C0);
             b[0] = 0;
@@ -1074,7 +1078,7 @@ static void paint_generate(void)
     cat(vals[3], gen_beat ? "SYNTH" : "NONE");
 #endif
     knob_row(KNOB_Y, N, values);
-    footer(F, 4);
+    footer(F, sizeof F / sizeof F[0]);
 }
 static void paint_free(void)
 {
@@ -4558,6 +4562,9 @@ static void go(uint32_t s)                              /* a section's button: i
 
 static void edit_button(void)                           /* EDIT: CHAIN; again: the chosen slot's pages, on; past the last: CHAIN */
 {
+#ifndef RECESS
+    if (sec == S_HOME && page == HP_GENERATE) { pk_start(PK_SOUND, 0); return; }   /* GENERATE: the chosen row's sound, from the list */
+#endif
     if (sec == S_LFO && page == 0u) {                   /* the ROSTER: WHERE (again: back); SEL + EDIT removes the route */
         if (sel_held) {
             uint32_t list[NROUTE], n = ros_list(list), at = ros_at(list, n);
