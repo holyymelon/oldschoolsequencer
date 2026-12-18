@@ -36,21 +36,6 @@ static const uint8_t PARTS[GS_N][8] = {
     {PART_KICK, PART_HAT, PART_BASS, PART_STAB, PART_SNARE, PART_PAD, PART_PERC, PART_BELL},  /* HOUSE */
     {PART_KIT, PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_PERC, PART_HAT},    /* LO-FI */
 };
-#else                                                   /* (OLDSCHOOL: no drums, RECESS plays them; melodic parts only) */
-static const uint8_t PARTS[GS_N][8] = {
-    {PART_BASS, PART_STAB, PART_BELL, PART_PAD, PART_LEAD, PART_ACID, PART_BELL, PART_STAB},   /* (RANDOM: shuffled) */
-    {PART_PAD, PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_BELL, PART_BELL, PART_STAB},   /* AMBIENT (LANES, a pad: its own) */
-    {PART_BELL, PART_BASS, PART_LEAD, PART_PAD, PART_STAB, PART_BELL, PART_LEAD, PART_PAD},   /* IDM */
-    {PART_BASS, PART_STAB, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_BELL, PART_PAD},   /* TECHNO */
-    {PART_ACID, PART_STAB, PART_PAD, PART_BELL, PART_LEAD, PART_ACID, PART_BELL, PART_PAD},   /* ACID */
-    {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_STAB, PART_PAD, PART_LEAD, PART_BELL},   /* DUB TECHNO: chords drowned in echo */
-    {PART_PAD, PART_BASS, PART_STAB, PART_LEAD, PART_BELL, PART_PAD, PART_STAB, PART_BELL},   /* BREAKS: the bass on the break's kick */
-    {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_PAD, PART_BELL},   /* HOUSE (the bass on track 2: LANES
-                                                         * on track 1 leaves it) */
-    {PART_STAB, PART_BASS, PART_PAD, PART_BELL, PART_LEAD, PART_STAB, PART_PAD, PART_BELL},   /* LO-FI: keys first */
-};
-#endif
-#ifdef RECESS
 uint32_t gen_style_part(uint32_t style, uint32_t t) { return PARTS[style % GS_N][t % 8u]; }
 #endif
 
@@ -61,12 +46,18 @@ void gen_defaults(void)
     gen_beat = 1u;                                      /* (BEAT: SYNTH, as new) */
 #endif
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; gen.endless = 0; gen.lock = 0; gen.next = 0;
+#ifdef RECESS
     for (t = 0; t < NTRACK; t++) { gen.free[t] = FREE_OFF; gen.every[t] = 2u; gen.part[t] = PARTS[GS_TECHNO][t]; }
-#ifndef RECESS
+#else
+    for (t = 0; t < NTRACK; t++) { gen.free[t] = FREE_OFF; gen.every[t] = 2u; gen.part[t] = PART_N; }   /* (none yet: GENERATE's) */
     for (t = 0; t < NTRACK * WR_N; t++) wr_raw[t / WR_N][t % WR_N] = 0;   /* (SEQ > WRITE: as new) */
 #endif
 }
+#ifdef RECESS
 uint32_t gen_part(uint32_t t) { return gen.part[t % NTRACK] < PART_N ? gen.part[t % NTRACK] : PARTS[gen.style % GS_N][t % NTRACK]; }
+#else
+uint32_t gen_part(uint32_t t) { return gen.part[t % NTRACK] < PART_N ? gen.part[t % NTRACK] : PART_LEAD; }   /* (none: a lead's) */
+#endif
 #ifndef RECESS
 static void amb_tracks(uint32_t n, uint32_t *lt, uint32_t *pt)   /* AMBIENT: LANES on the first track not kept (or LANES kept
                                                          * where they are), the pad on the next; NTRACK: none */
@@ -78,18 +69,6 @@ static void amb_tracks(uint32_t n, uint32_t *lt, uint32_t *pt)   /* AMBIENT: LAN
     for (t = 0; t < n && *pt == NTRACK; t++) if (t != *lt && !(gen.lock >> t & 1u)) *pt = t;
 }
 uint32_t gen_plan(uint32_t t, uint32_t style);
-uint32_t gen_part_shown(uint32_t t)                     /* (HOME > GENERATE) what GENERATE would build there: AMBIENT, the
-                                                         * LANES, the pad, the rest nothing (PART_N); the others, the style's
-                                                         * parts and BEAT (RANDOM: as last built) */
-{
-    uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, lt, pt;
-    if (gen.lock >> (t % NTRACK) & 1u) return gen.part[t % NTRACK];
-    if (gen.style == GS_RANDOM) return gen.part[t % NTRACK];
-    if (gen.style != GS_AMBIENT) return (lt = gen_plan(t, gen.style)) < PART_N || !set.song_on ? lt : gen.part[t % NTRACK];   /* (SONG
-                                                         * ON: B's own, as last built) */
-    amb_tracks(n, &lt, &pt);
-    return t == lt ? PART_KIT : t == pt ? PART_PAD : PART_N;
-}
 #else
 uint32_t gen_part_shown(uint32_t t) { return gen_part(t); }
 #endif
@@ -299,7 +278,7 @@ static int build_new(uint32_t part, uint32_t style)
 /* ---- OLDSCHOOL's styles: each a few parts of its own (RECIPE: 3, one more at COMPLEX 50, two at 80), written as the
  * style's lines (an offbeat bass, a 303's, house's stabs...) with the modules on top for the movement; and BEAT (SYNTH):
  * the drum engine on the last two tracks, a kick and a kit, from one of the style's drum patterns. The rest: empty ---- */
-uint8_t gen_beat = 1u;                                  /* BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH */
+uint8_t gen_beat = 1u, gen_built = GS_N;                                  /* BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH */
 static const uint8_t RECIPE[GS_N][5] = {
     {PART_BASS, PART_STAB, PART_LEAD, PART_PAD, PART_BELL},   /* (RANDOM: a style picked) */
     {PART_PAD, PART_BELL, PART_LEAD, PART_PAD, PART_BELL},    /* (AMBIENT: its own) */
@@ -1098,6 +1077,7 @@ static void sections(uint32_t style, uint32_t n)
         k = i < 4u ? i : i - 3u;
         song[i].scene = (uint8_t)(i < 6u ? k : SONG_END); song[i].bars = (uint8_t)(k == 0u || k == 3u ? 8u : 16u);
     }
+    scene_named = 0x0Fu;
     scene_recall(0);                                    /* (it starts at the INTRO) */
     song_restart();
 }
@@ -1110,7 +1090,7 @@ void gen_build_all(void)
 #endif
 #ifndef RECESS
     if (style == GS_RANDOM) style = 1u + rn(GS_N - 1u);  /* (RANDOM: one style picked, for all of it) */
-    gstyle = style; nth_acid = 0;
+    gstyle = style; nth_acid = 0; gen_built = (uint8_t)style;
     if (style != GS_AMBIENT) {                          /* the style's parts on the first tracks, BEAT on the last two, the rest
                                                          * empty; the LANES (AMBIENT's) off, unless kept */
         if (!(gen.lock & ((1u << n) - 1u))) style_world(style);

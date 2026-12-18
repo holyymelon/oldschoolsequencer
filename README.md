@@ -316,7 +316,8 @@ the voices are ten). **DENSITY** sets how many notes. **SEL** builds. The black 
 60-90 BPM, IDM 85-160, TECHNO 130-138, ACID 130-142, DUB TECHNO 116-124, BREAKS 128-138 or 170-176 jungle, HOUSE
 120-126 with a little swing, LO-FI 70-90 swung; following USB clock or a LINK, the tempo stays). **ENDLESS** (on
 HOME > FREE, KNOB 3: 4-32 bars) builds one track again every so many bars while playing, in turn (the kick stays as
-it is), so the piece keeps changing.
+it is), so the piece keeps changing. The screen: the style, the tempo and the key on one line; a row a track, its part
+(or KEPT) and its sound, and with SONG ON a box under each section, filled where the track plays, empty where it rests.
 
 **With SONG ON** (HOME > SONG), GENERATE writes the **sections** too, in the four scenes, and a song through them:
 INTRO 8 bars, A 16, B 16, BREAK 8, A 16, B 16, and round again (the song starts from its INTRO; the scenes and the song
@@ -326,7 +327,9 @@ random), the stab and the top line in another of their sounds, the pad (or a sta
 of the style's progressions, the basses pulled to it (KEY: THE CHORD). INTRO: the kit and the pad (no pad: a top line).
 BREAK: no kick, no kit, no bass: the pad, the lead, B's own parts. AMBIENT's sections are its lanes: INTRO two, A five,
 B all eight (the bells' and the plucks' other sounds, other chords), BREAK the drone; the pad throughout. ENDLESS, with
-the song on, puts each track it builds again into every scene (its mutes and B's chords as each scene has them).
+the song on, puts each track it builds again into every scene (its mutes and B's chords as each scene has them). HOME > SONG
+names its entries by the sections (until you keep a scene of your own there), and draws the song as a strip, each
+entry as long as its bars, the one playing filled, a line moving through it.
 
 **AMBIENT** builds otherwise, with no beat: **LANES** on the first track not kept, as 8 loops (bells, a kalimba or
 music box, a pad as a HOLD drone, a flute or bowed string, a texture; the last three muted, for you to bring in;

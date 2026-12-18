@@ -1752,6 +1752,11 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         run_ms(8.0 * 240000.0 / set.tempo + 300.0, 0);
         for (t = 0, k = 0; t < 8u; t++) k += tracks[t].mute != scenes[1].mute[t];
         CHECK(!k && song_at == 1u, "8 bars in: A (%u, entry %u)", k, song_at + 1u);
+        run_ms(3.0 * 240000.0 / set.tempo, 0);
+        run_ms(10, 0); shot("home-generate-playing");
+        for (k = 0; k < 8u; k++) btn(HB_BTN_HOME);     /* (round to SONG, and back to GENERATE) */
+        run_ms(100, 0); shot("home-song-playing");
+        btn(HB_BTN_HOME);
         {                                               /* ENDLESS: a track built again goes into every scene */
             uint32_t said = gen_n, rt;
             gen.endless = 1u;

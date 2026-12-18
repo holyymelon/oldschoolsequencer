@@ -17,7 +17,8 @@ char oracle_said[96];
 volatile uint32_t oracle_n;
 static uint32_t oracle_bar = 0xFFFFFFFFu;
 song_t song[NSONG];
-uint8_t song_at;
+uint8_t song_at, scene_named;                           /* (scene_named: the scenes GENERATE wrote, a bit each, named INTRO, A,
+                                                         * B, BREAK; one kept by hand: its number again) */
 static uint32_t song_bar, last_bar = 0xFFFFFFFFu, was_running;
 
 static slot_t *slot_n(uint32_t t, uint32_t i)           /* slots in order: rhythm, pitch, FX */
@@ -130,7 +131,8 @@ void scene_take(uint32_t t)                             /* (ENDLESS, the song on
         }
     }
 }
-void song_restart(void) { last_bar = 0xFFFFFFFFu; }   /* (GENERATE's song: from its first entry, at the next bar) */
+void song_restart(void) { last_bar = 0xFFFFFFFFu; }
+uint32_t song_pos(void) { return song_bar; }            /* (the SONG page's strip) the bars into the entry playing */   /* (GENERATE's song: from its first entry, at the next bar) */
 void scene_recall(uint32_t i)
 {
     const scene_t *sc = &scenes[i % NSCENE];
@@ -244,6 +246,7 @@ void scene_init(void)
 {
     uint32_t i;
     for (i = 0; i < NSCENE; i++) scenes[i].used = 0;
+    scene_named = 0;
     for (i = 0; i < NSONG; i++) { song[i].scene = i < 2u ? (uint8_t)i : SONG_END; song[i].bars = 4u; }
     song_at = 0;
 }

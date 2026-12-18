@@ -941,31 +941,59 @@ static void paint_oracle(void)
     footer(F, 4);
 }
 
+#ifndef RECESS
+static const int16_t SEC_X[4] = {150, 174, 189, 216};   /* (GENERATE: the sections' columns, their middles) */
+#endif
+static const char *const NN4[4] = {"1", "2", "3", "4"};
+static uint32_t sl(const char *s) { uint32_t n = 0; while (s[n]) n++; return n; }
 static void paint_song(void)
 {
     static const char *const F[] = {"HOME", "NEXT PAGE", "KNOB 1", "AN ENTRY"};
     static const char *const N[4] = {"ENTRY", "SCENE", "BARS", "SONG"};
+    static const char *const SN[4] = {"INTRO", "A", "B", "BREAK"};   /* (the scenes GENERATE wrote: its sections' names) */
     char vals[4][8];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    uint32_t i, end = 0;
+    uint32_t i, end = 0, tot = 0, at = 0;
     header("HOME");
     pagestrip();
     for (i = 0; i < NSONG; i++) {
         int32_t x = 4 + (int32_t)(i / 8u) * 118, y = 28 + (int32_t)(i % 8u) * 16;
         char b[24], *p = b;
+        uint32_t sc = song[i].scene;
         uint16_t c = end ? C2 : C0;
         if (i == song_cur) { box(x - 2, y - 3, 114, 14, C0); c = C3; }
         p = num(p, i + 1u, 0); p = cat(p, i + 1u < 10u ? "  " : " ");
-        if (song[i].scene >= NSCENE) { cat(p, "END"); end = 1u; }
-        else { p = cat(p, "SCENE "); p = num(p, song[i].scene + 1u, 0); p = cat(p, " X "); num(p, song[i].bars, 0); }
+        if (sc >= NSCENE) { cat(p, "END"); end = 1u; }
+        else {
+            p = scene_named >> sc & 1u ? cat(p, SN[sc]) : num(cat(p, "SCENE "), sc + 1u, 0);
+            num(cat(p, " X "), song[i].bars, 0);
+            if (!end) tot += song[i].bars;
+        }
         say(x, y, b, c);
         if (running && set.song_on && i == song_at) say(x + 100, y, "<", c);
     }
-    say_wrap(4, 160, TX("EACH ENTRY: A SCENE FOR SO MANY BARS. SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN; GENERATE "
-                        "WRITES ONE TOO."), C1, 38);
+    if (tot) {                                          /* the song as a strip: each entry as long as its bars, where it is */
+        int32_t x = 4, w;
+        for (i = 0; i < NSONG && song[i].scene < NSCENE; i++) {
+            uint32_t sc = song[i].scene;
+            const char *nm = scene_named >> sc & 1u ? SN[sc] : NN4[sc];
+            w = (int32_t)(song[i].bars * 232u / tot);
+            if (w < 3) w = 3;
+            if (running && set.song_on && i == song_at) {
+                box(x, 160, w - 1, 11, C0);
+                at = (uint32_t)x + song_pos() * (uint32_t)(w - 1) / (song[i].bars ? song[i].bars : 1u);
+            } else frame(x, 160, w - 1, 11, C1);
+            if ((int32_t)sl(nm) * 6 + 2 < w) say(x + 2, 162, nm, running && set.song_on && i == song_at ? C3 : C1);
+            x += w;
+        }
+        if (at) box((int32_t)at, 160, 1, 11, C3);       /* (the playhead, light in the dark entry) */
+    }
+    say_wrap(4, 176, TX("SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN; GENERATE WRITES ONE."), C1, 38);
     num(vals[0], song_cur + 1u, 0);
     vals[1][0] = 0;
-    if (song[song_cur].scene >= NSCENE) cat(vals[1], "END"); else num(vals[1], song[song_cur].scene + 1u, 0);
+    if (song[song_cur].scene >= NSCENE) cat(vals[1], "END");
+    else if (scene_named >> song[song_cur].scene & 1u) cat(vals[1], SN[song[song_cur].scene]);
+    else num(vals[1], song[song_cur].scene + 1u, 0);
     num(vals[2], song[song_cur].bars, 0);
     vals[3][0] = 0; cat(vals[3], set.song_on ? "ON" : "OFF");
     knob_row(KNOB_Y, N, values);
@@ -989,10 +1017,6 @@ static void paint_generate(void)
 #ifdef RECESS
     say_wrap(4, 26, TX("TRACKS BUILT FROM THE MODULES, IN A STYLE. COMPLEX: HOW MANY MODULES, HOW STRANGE. SEL: BUILD. ENDLESS: "
                     "EVERY FEW BARS ONE TRACK AGAIN"), C1, 38);
-#else
-    say_wrap(4, 26, TX("THE STYLE'S OWN PARTS FIRST (COMPLEX 50, 80: ONE MORE), THE BEAT ON THE LAST TWO (NONE: NO DRUMS). "
-                    "SONG ON: ITS SECTIONS TOO. SEL: BUILD"), C1, 38);
-#endif
     for (t = 0; t < n; t++) {
         int32_t y = 68 + (int32_t)t * 15;
         char b[64], *p = b;
@@ -1001,10 +1025,45 @@ static void paint_generate(void)
         say(4, y, b, t == sel ? C0 : C1);
         if (kept) { box(14, y - 2, 30, 11, C0); say(16, y, "KEPT", C3); }
         else if (gen_part_shown(t) < PART_N) say(48, y, PART_NAME[gen_part_shown(t)], C0);
-        else say(48, y, "EMPTY", C1);                   /* (AMBIENT: the rest left empty) */
+        else say(48, y, "EMPTY", C1);
         sentence(t, b, 25);
         say(84, y, b, C1);
     }
+#else
+    {                                                   /* the piece as it is: its style, tempo, key; each track's part, its
+                                                         * sound, and (SONG ON) the sections it plays in */
+        char b[48], *p = b;
+        uint32_t sc;
+        p = cat(cat(p, STYLE_NAME[(gen_built < GS_N ? gen_built : gen.style) % GS_N]), "  ");
+        p = cat(cat(cat(num(p, set.tempo, 0), " BPM  "), ROOT_NAME[set.key_root % 12u]), " ");
+        cat(p, SCALE_NAME[set.mood % NSCALE]);
+        say(4, 26, b, C1);
+        if (set.song_on)
+            for (sc = 0; sc < NSCENE; sc++) {           /* the sections' names (GENERATE's) or the scenes' numbers */
+                static const char *const SN[4] = {"INTRO", "A", "B", "BREAK"};
+                const char *nm = scene_named >> sc & 1u ? SN[sc] : NN4[sc];
+                say(SEC_X[sc] - (int32_t)sl(nm) * 3, 42, nm, C1);
+            }
+        for (t = 0; t < n; t++) {
+            int32_t y = 56 + (int32_t)t * 14;
+            int kept = gen.lock >> t & 1u;
+            uint32_t pt = gen.part[t];
+            p = num(b, t + 1u, 0);
+            say(4, y, b, t == sel ? C0 : C1);
+            if (kept) { box(14, y - 2, 30, 11, C0); say(16, y, "KEPT", C3); }
+            else say(16, y, pt < PART_N && stack_used(t, KIND_RH) ? PART_NAME[pt] : "-", C0);
+            b[0] = 0;
+            if (stack_used(t, KIND_RH) && tracks[t].snd[S_PRESET]) preset_label(tracks[t].snd[S_PRESET], b);
+            b[13] = 0;
+            say(52, y, b, C1);
+            if (set.song_on)
+                for (sc = 0; sc < NSCENE; sc++)
+                    if (scenes[sc].used && stack_used(t, KIND_RH)) {   /* (filled: it plays there; a frame: it rests) */
+                        if (scenes[sc].mute[t]) frame(SEC_X[sc] - 3, y, 7, 7, C1); else box(SEC_X[sc] - 3, y, 7, 7, C0);
+                    }
+        }
+    }
+#endif
     vals[0][0] = 0; cat(vals[0], STYLE_NAME[gen.style % GS_N]);
     cat(num(vals[1], gen.complexity, 0), "%");
     cat(num(vals[2], gen.density, 0), "%");
@@ -4699,7 +4758,7 @@ static void key_down(uint32_t k, uint32_t vel)
             if (b >= 0 && b < (int)NSCENE) {
                 char t[24];
                 num(cat(t, "SCENE "), (uint32_t)b + 1u, 0);
-                if (sel_held) { scene_store((uint32_t)b); sel_used = 1u; cat(t + 7, " KEPT"); }
+                if (sel_held) { scene_store((uint32_t)b); scene_named &= (uint8_t)~(1u << b); sel_used = 1u; cat(t + 7, " KEPT"); }
                 else if (scenes[b].used) { scene_recall((uint32_t)b); cat(t + 7, " BACK"); }
                 else cat(t + 7, " IS EMPTY");
                 toast(t);

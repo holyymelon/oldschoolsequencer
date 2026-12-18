@@ -802,6 +802,9 @@ void scene_store(uint32_t i);
 void scene_recall(uint32_t i);
 void scene_take(uint32_t t);                            /* (ENDLESS, the song on) a track built again into every scene */
 void song_restart(void);
+uint32_t song_pos(void);
+extern uint8_t scene_named;                             /* the scenes GENERATE wrote (SONG ON), a bit each: INTRO, A, B, BREAK */
+extern uint8_t gen_built;                               /* (OLDSCHOOL) the style GENERATE last built (RANDOM's pick; GS_N: none yet) */
 void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);
