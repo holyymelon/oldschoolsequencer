@@ -1,0 +1,4 @@
+module OLDSCHOOL  build/modules/oldschool.dock: code 453984 B, data 200 B, bss 270196 B, ram_text 14832 B, 6380 relocs
+app      build/oldschool.bin  580352 B of 581564, 1 modules
+module RECESS     build/modules/recess.dock: code 409092 B, data 184 B, bss 228616 B, ram_text 15636 B, 6624 relocs
+app      build/recess.bin  537264 B of 581564, 1 modules

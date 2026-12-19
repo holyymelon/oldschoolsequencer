@@ -1,0 +1,15 @@
+207 fm1-dock 979ee5e boot, reset 00000000
+207 supplies VDC14 SYSVDD: found, now 0000070f
+207 cpu1: started
+208 room: the image ends at 00093000
+319 slot ok 00010100
+319 OLDSCHOOL
+380 BLE: no BLUETOOTH add-on
+391 OLDSCHOOL: ready
+391 started 00000001
+391 OLDSCHOOL
+944 cpu1: 2 cores, screened in us 0000a31a
+---
+active module 1; render: last 27975 ticks (20.1 %), worst 49810 (35.8 %), 0 overruns, 3669 blocks
+strikes: none
+second core: 2 cores; a job: last 374 ticks (0.3 %), worst 2560 (1.8 %)
