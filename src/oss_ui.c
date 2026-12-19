@@ -1010,7 +1010,8 @@ static void paint_generate(void)
     static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "ENDLESS"};
 #else
     static const char *const F[] = {"SEL", "BUILD", "EDIT", "SOUND", "BLACK KEYS", "KEEP"};
-    static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "BEAT"};
+    static const char *const NB[4] = {"STYLE", "COMPLEX", "DENSITY", "BEAT"}, *const NA[4] = {"STYLE", "COMPLEX", "DENSITY", "CHANGE"};
+    const char *const *N = gen.style % GS_N == GS_AMBIENT ? NA : NB;   /* (AMBIENT: no drums; knob 4 its lanes' CHANGE) */
 #endif
     char vals[4][12];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
@@ -1057,7 +1058,8 @@ static void paint_generate(void)
             if (kept) { box(14, y - 2, 30, 11, C0); say(16, y, "KEPT", C3); }
             else say(16, y, pt < PART_N && stack_used(t, KIND_RH) ? PART_NAME[pt] : "-", C0);
             b[0] = 0;
-            if (stack_used(t, KIND_RH) && tracks[t].snd[S_PRESET]) preset_label(tracks[t].snd[S_PRESET], b);
+            if (t == kit_track()) cat(b, "8 LANES");    /* (the LANES track: its lanes' sounds, not its own) */
+            else if (stack_used(t, KIND_RH) && tracks[t].snd[S_PRESET]) preset_label(tracks[t].snd[S_PRESET], b);
             b[13] = 0;
             say(52, y, b, C1);
             if (set.song_on)
@@ -1075,7 +1077,9 @@ static void paint_generate(void)
 #ifdef RECESS
     if (gen.endless % ENDLESS_N) cat(num(vals[3], ENDLESS_BARS[gen.endless % ENDLESS_N], 0), " BARS"); else cat(vals[3], "OFF");
 #else
-    cat(vals[3], gen_beat ? "SYNTH" : "NONE");
+    if (N == NB) cat(vals[3], gen_beat ? "SYNTH" : "NONE");
+    else if (gen_change % AUTO_N) cat(num(vals[3], AUTO_BARS[gen_change % AUTO_N], 0), " BARS");
+    else cat(vals[3], "OFF");
 #endif
     knob_row(KNOB_Y, N, values);
     footer(F, sizeof F / sizeof F[0]);
@@ -1194,7 +1198,6 @@ static void paint_tracks(void)                         /* each track by its soun
 #ifndef RECESS
 /* ---- HOME > LANES: the LANES' 8 lanes at once, each its own length and speed (32 steps a row, its playhead), as
  * RECESS's grid; the black keys mute a lane at the next bar. HOME > DICE: a black key rolls its lane ---- */
-static const char *const MODS_NAME[4] = {"OFF", "MODULES", "FX", "BOTH"};
 static void lane_row(uint32_t l, int32_t y, int32_t ch)   /* a lane: its 32 steps (from the page its playhead is on) */
 {
     uint32_t t = NTRACK + l, len = track_len(t), first = running ? pos[t] / 32u * 32u : 0u, s;
@@ -1285,58 +1288,70 @@ static void lane_mute_at_bar(uint32_t l)                /* a black key on HOME >
     toast(b);
 }
 
-static void dice_roll(uint32_t l)                       /* HOME > DICE: a lane rolled */
+static uint8_t dice_did[NTRACK];                        /* (HOME > DICE: each track's last roll, as track_dice gave it; 128: back) */
+static void dice_track(uint32_t t)                      /* HOME > DICE: a track rolled, as the knobs say */
 {
-    uint32_t what = ~DICE_WHAT & 7u, did;
-    char b[56], nm[16], *p;
-    l %= NLANE;
-    if (kit_track() >= NTRACK) { toast("NO LANES YET: HOME > LANES"); return; }
-    if (!what) { toast("DICE: STEPS, MODULES, FX ALL OFF"); return; }
-    if (lane % NLANE != l) choose_lane(l);
-    seq_keep(NTRACK + l);                               /* (PRESETS left: back) */
-    did = lane_dice(l, what, (DICE_WHAT >> 3) * 5u);
-    p = cat(cat(cat(num(cat(b, "LANE "), l + 1u, 0), " "), drum_of(l, nm)), ":");
-    if (did & 1u) p = cat(p, " STEPS");
-    if (did & 2u) p = cat(p, " MODULES");
-    if (did & 4u) p = cat(p, " FX");
-    if (!did) cat(p, " NOTHING TO ROLL");
+    uint32_t what = (~DICE_WHAT & 7u) | (dice_snd ? 8u : 0u), did, lanes_ = t == kit_track();
+    char b[48], *p;
+    if (!what) { toast("DICE: NOTES, MODULES, FX AND SOUND ALL OFF"); return; }
+    if (t != sel) choose_track(t);
+    if (!lanes_) seq_keep(t);                           /* (PRESETS left: back) */
+    did = track_dice(t, what);
+    dice_did[t] = (uint8_t)did;
+    p = lanes_ ? cat(b, "LANES") : num(cat(b, "TRACK "), t + 1u, 0);
+    cat(p, !did ? ": NOTHING TO ROLL" : lanes_ ? " ROLLED" : " ROLLED. PRESETS LEFT: BACK");
+    toast(b);
+    dirty = 1u;
+}
+static void dice_back(void)                             /* HOME > DICE, PRESETS left: the chosen track as before its roll */
+{
+    uint32_t t = sel, d = t < NTRACK ? dice_did[t] : 0u;
+    char b[40];
+    if (t == kit_track()) { toast("THE LANES' ROLL HAS NO WAY BACK"); return; }
+    if (!d || d & 128u || seq_undo_of() != t || seq_undo() < 0) { toast("NOTHING TO GO BACK TO"); return; }
+    if (set.song_on && d & 6u) scene_take(t, 0);        /* (the song's scenes: back too) */
+    if (set.song_on && d & 8u) scene_sound(t, 0);
+    dice_did[t] = (uint8_t)(d | 128u);
+    cat(num(cat(b, "TRACK "), t + 1u, 0), " AS BEFORE THE ROLL");
     toast(b);
     dirty = 1u;
 }
 static void paint_dice(void)
 {
-    static const char *const F[] = {"BLACK", "ROLL", "PRESETS", "AGAIN/BACK"};
-    static const char *const N[4] = {"STEPS", "MODULES", "WILD", "EVERY"};
-    char vals[4][16], nm[16], b[40];
+    static const char *const F[] = {"BLACK KEYS", "ROLL", "PRESETS", "AGAIN/BACK"};
+    static const char *const N[4] = {"NOTES", "MODULES", "FX", "SOUND"};
+    char vals[4][4], b[48], *p;
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    uint32_t l, m = (DICE_WHAT & 2u ? 0u : 1u) | (DICE_WHAT & 4u ? 0u : 2u);
+    uint32_t t, k, n = ntr();
     header("HOME");
     pagestrip();
-    say_wrap(4, 26, TX("A BLACK KEY ROLLS ITS LANE BY WHAT PLAYS ON IT: A PAD A FEW LONG NOTES, A BELL OR A PLUCK SPARSE "
-                    "ONES, A HOLD LANE A FEW GLIDES, IN THE KEY. THE SOUND STAYS. PRESETS RIGHT: AGAIN; LEFT: BACK. EVERY: "
-                    "A LANE ROLLS ITSELF."), C1, 38);
-    if (kit_track() < NTRACK) {
-        l = lane % NLANE;
-        cat(cat(num(cat(b, "LANE "), l + 1u, 0), " "), drum_of(l, nm));
-        say(4, 100, b, C0);
-        lane_row(l, 112, 8);
-        for (l = 0; l < NLANE; l++) lane_row(l, 128 + (int32_t)l * 6, 3);   /* (every lane, small) */
-    } else say(4, 100, "NO LANES YET: HOME > LANES", C0);
-    cat(vals[0], DICE_WHAT & 1u ? "OFF" : "ON");
-    cat(vals[1], MODS_NAME[m]);
-    cat(num(vals[2], (DICE_WHAT >> 3) * 5u, 0), "%");
-    if (AUTO_DICE % AUTO_N) cat(num(vals[3], AUTO_BARS[AUTO_DICE % AUTO_N], 0), " BARS"); else cat(vals[3], "OFF");
+    say_wrap(4, 26, TX("A BLACK KEY ROLLS ITS TRACK. PRESETS RIGHT: AGAIN; LEFT: BACK."), C1, 38);
+    for (t = 0; t < n; t++) {                           /* a row a track: its sound, what its last roll changed */
+        int32_t y = 56 + (int32_t)t * 14;
+        uint32_t d = dice_did[t];
+        num(b, t + 1u, 0);
+        if (t == sel) box(2, y - 2, 10, 11, C0);
+        say(4, y, b, t == sel ? C3 : C1);
+        b[0] = 0;
+        if (t == kit_track()) cat(b, "LANES");
+        else if (!stack_used(t, KIND_RH)) cat(b, "EMPTY");
+        else if (tracks[t].snd[S_PRESET]) preset_label(tracks[t].snd[S_PRESET], b);
+        else cat(b, engine_name(tracks[t].snd[S_ENGINE]));
+        b[13] = 0;
+        say(16, y, b, C0);
+        p = b; b[0] = 0;
+        if (d & 128u) cat(b, "BACK");
+        else for (k = 0; k < 4u; k++) if (d >> k & 1u) p = cat(p == b ? p : cat(p, " "), N[k]);
+        say(100, y, b, C1);
+    }
+    for (k = 0; k < 4u; k++) { vals[k][0] = 0; cat(vals[k], (k < 3u ? !(DICE_WHAT >> k & 1u) : dice_snd) ? "ON" : "OFF"); }
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
 }
-static void dice_knob(uint32_t k, int32_t arg)
+static void dice_knob(uint32_t k, int32_t arg)          /* NOTES, MODULES, FX, SOUND: on or off */
 {
-    uint32_t w = DICE_WHAT >> 3, o = DICE_WHAT & 7u, m = (o & 2u ? 0u : 1u) | (o & 4u ? 0u : 2u);
-    if (k == 0u) o = arg > 0 ? o & ~1u : o | 1u;
-    else if (k == 1u) { m = (uint32_t)clampi((int32_t)m + arg, 0, 3); o = (o & 1u) | (m & 1u ? 0u : 2u) | (m & 2u ? 0u : 4u); }
-    else if (k == 2u) w = (uint32_t)clampi((int32_t)w + arg, 0, 20);
-    else AUTO_DICE = (uint8_t)clampi((int32_t)(AUTO_DICE % AUTO_N) + arg, 0, AUTO_N - 1u);
-    DICE_WHAT = (uint8_t)(o | w << 3);
+    if (k < 3u) DICE_WHAT = (uint8_t)(arg > 0 ? DICE_WHAT & ~(1u << k) : DICE_WHAT | 1u << k);
+    else dice_snd = (uint8_t)(arg > 0);
 }
 #endif
 
@@ -3966,7 +3981,7 @@ static void paint_sel(void)
 #ifdef RECESS
     else if (sec == S_HOME && page == HP_DICE) { r[n++] = "BLACK KEY"; r[n++] = "ROLL LANE 9-16"; }
 #else
-    else if (sec == S_HOME && (page == HP_LANES || page == HP_DICE)) { }   /* (their black keys: the same with SEL) */
+    else if (sec == S_HOME && page == HP_LANES) { }    /* (its black keys: the same with SEL) */
 #endif
     else if (sec == S_SEQ || sec == S_HOME) { r[n++] = "BLACK KEY"; r[n++] = "MUTE OR UNMUTE ITS TRACK"; }
     if ((sec == S_SEQ && page == (on_kit() ? (uint32_t)KP_LANE : (uint32_t)SP_TRACK))
@@ -3987,7 +4002,11 @@ static void paint_sel(void)
     if (sec == S_CHAIN || sec == S_EDIT || sec == S_FX) {
         r[n++] = "SELECT"; r[n++] = "MOVE THE MODULE ALONG";
         if (sec == S_CHAIN) { r[n++] = "PRESETS"; r[n++] = "COPY IT TO AN EMPTY SLOT"; }
+#ifdef RECESS
         else { r[n++] = "PRESETS"; r[n++] = "DICE IT, LEFT: BACK"; r[n++] = "BLACK KEY"; r[n++] = "MARK MORE TO DICE TOGETHER"; }
+#else
+        else { r[n++] = "PRESETS"; r[n++] = "DICE IT, LEFT: BACK"; }
+#endif
         if (sec == S_EDIT) {
             uint32_t kind, idx;
             chosen(&kind, &idx);
@@ -4168,8 +4187,6 @@ static void lights(void)
 #ifndef RECESS
             else if (sec == S_HOME && page == HP_LANES && b >= 0)   /* (the lanes: on, muted, blinking: at the bar) */
                 on = b < (int)NLANE && kit_track() < NTRACK ? ((mq_set ^ mq_seen) >> b & 1u ? (H->ms() / 250u) & 1u : lanes[b].mute ? 2u : 1u) : 0u;
-            else if (sec == S_HOME && page == HP_DICE && b >= 0)
-                on = b < (int)NLANE && kit_track() < NTRACK ? ((uint32_t)b == lane % NLANE || now_gate[NTRACK + (uint32_t)b] ? 1u : 2u) : 0u;
 #endif
             else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
             else if (on_kit() && sec == S_SEQ && sel_held && b >= 0 && b < (int)NLANE) on = lanes[b].mute ? 2u : 1u;   /* (the lanes' mutes) */
@@ -4293,7 +4310,7 @@ void ui_draw(uint32_t full)
     lane_ctx();
 #endif
 #ifndef RECESS
-    if (sec == S_HOME && (page == HP_LANES || page == HP_DICE) && kit_track() < ntr() && sel != kit_track()) choose_track(kit_track());   /* (the
+    if (sec == S_HOME && page == HP_LANES && kit_track() < ntr() && sel != kit_track()) choose_track(kit_track());   /* (the
                                                          * lanes: LANES' track chosen, its lanes on the keys and knobs) */
 #endif
     if (sel < NTRACK && pic_track != sel) { pic_track = (uint8_t)sel; seq_preview(); }   /* (another track on show: its pictures) */
@@ -4699,6 +4716,7 @@ static void step_up(uint32_t w)
     if ((held_on & bit) && !(held_turned & bit)) { tr->note[st] = REST; seq_preview(); }   /* a tap on the selected note: off */
 }
 
+#ifdef RECESS
 static uint32_t dice_marks, dice_kept;                 /* (EDIT's slots 0-5, FX's 0-3: marked while SEL is held; the track kept) */
 static uint32_t page_slot(uint32_t i, uint32_t *kind, uint32_t *idx);
 static void dice_mark(uint32_t i)                      /* SEL + a black key on EDIT or FX: that slot marked for DICE, or not */
@@ -4715,6 +4733,9 @@ static void dice_mark(uint32_t i)                      /* SEL + a black key on E
     }
     toast(b);
 }
+#else
+static uint32_t dice_kept;                              /* (the track kept before SEL's first roll: SEL + OCT+) */
+#endif
 
 static void key_down(uint32_t k, uint32_t vel)
 {
@@ -4760,8 +4781,8 @@ static void key_down(uint32_t k, uint32_t vel)
             role = KR_PICK;
             break;
         }
-        if (sec == S_HOME && page == HP_DICE && b >= 0) {   /* black keys 1-8: that lane rolled */
-            if (b < (int)NLANE) dice_roll((uint32_t)b);
+        if (sec == S_HOME && page == HP_DICE && b >= 0 && !sel_held) {   /* black keys 1-8: that track rolled (SEL: its mute) */
+            if (b < 8 && (uint32_t)b < ntr()) dice_track((uint32_t)b);
             role = KR_PICK;
             break;
         }
@@ -4797,12 +4818,16 @@ static void key_down(uint32_t k, uint32_t vel)
         break;
     case S_EDIT:
         for (i = 0; i < 6u; i++) if (b >= 0 && EDIT_BLACK[i] == (uint8_t)b) {
+#ifdef RECESS
             if (sel_held) { dice_mark(i); role = KR_PICK; break; }   /* (SEL: marked for DICE) */
+#endif
             if (e_slot != i) { e_slot = i; page = 0; } role = KR_PICK;
         }
         break;
     case S_FX:
+#ifdef RECESS
         if (b >= 0 && sel_held && b < (int)NFX) { dice_mark((uint32_t)b); role = KR_PICK; break; }
+#endif
         if (b >= 0 && (b < (int)NFX || (b == (int)NFX && key_here()))) { if (f_slot != (uint32_t)b) { f_slot = (uint32_t)b; page = 0; } role = KR_PICK; }
         break;
     case S_CHAIN:
@@ -5116,6 +5141,10 @@ static void knob(uint32_t k, int32_t arg)
 #ifdef RECESS
             else gen.endless = (uint8_t)clampi((int32_t)gen.endless + arg, 0, ENDLESS_N - 1);
 #else
+            else if (gen.style % GS_N == GS_AMBIENT) {  /* AMBIENT's CHANGE: a lane's notes new so often (as it plays too) */
+                gen_change = (uint8_t)clampi((int32_t)(gen_change % AUTO_N) + arg, 0, AUTO_N - 1u);
+                AUTO_DICE = gen_change;
+            }
             else gen_beat = (uint8_t)(arg > 0);         /* BEAT: NONE, SYNTH */
 #endif
             break;
@@ -5402,7 +5431,7 @@ static void dice(int32_t arg)
         if (!dh_at) { toast("DICE: AS IT WAS"); return; }
         dh_at--;
         copy_u8(tgt, dh[dh_at], NS);
-        if (dh_at) { b[0] = 0; num(cat(b, "DICE: BACK TO "), dh_at, 0); toast(b); } else toast("DICE: AS IT WAS");
+        toast(dh_at ? "DICE: ONE BACK (LEFT AGAIN: ANOTHER)" : "DICE: AS IT WAS");
         dirty = 1u;
         return;
     }
@@ -5417,7 +5446,7 @@ static void dice(int32_t arg)
     copy_u8(dh[dh_n], tgt, NS);
     dh_at = dh_n++;
     b[0] = 0;
-    cat(num(cat(cat(cat(b, "DICE: "), other ? "THE OTHER" : pg->name), " "), dh_at, 0), "");
+    cat(cat(cat(b, "DICE: "), other ? "THE OTHER" : pg->name), ". LEFT: BACK");
     toast(b);
     dirty = 1u;
 }
@@ -5466,6 +5495,7 @@ static void mdh_put(const mdh_t *d)
     }
     seq_preview();
 }
+#ifdef RECESS
 static void mod_dice(int32_t arg)
 {
     uint32_t where = ed() << 8 | sec, i, n = 0, made = 0, full = 0, kind, idx, one = 0;
@@ -5511,6 +5541,40 @@ static void mod_dice(int32_t arg)
     toast(b);
     dirty = 1u;
 }
+#else
+static void mod_dice(int32_t arg)
+{
+    uint32_t where = ed() << 8 | sec, i, kind, idx;
+    int r;
+    char b[48], *q;
+    if (where != mdh_where || mdh_differs(mdh[mdh_at])) {   /* a new place, or edited since: here is where it starts */
+        if (where != mdh_where) mdh_n = 0;
+        else mdh_n = mdh_at + 1u;
+        if (mdh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8((uint8_t *)mdh[i], (const uint8_t *)mdh[i + 1u], sizeof mdh[0]); mdh_n = 8u; }
+        mdh_take(mdh[mdh_n]);
+        mdh_at = mdh_n++;
+        mdh_where = where;
+    }
+    if (arg < 0) {                                      /* back */
+        if (!mdh_at) { toast("DICE: AS IT WAS"); return; }
+        mdh_at--;
+        mdh_put(mdh[mdh_at]);
+        toast(mdh_at ? "DICE: ONE BACK (LEFT AGAIN: ANOTHER)" : "DICE: AS IT WAS");
+        dirty = 1u;
+        return;
+    }
+    chosen(&kind, &idx);                                /* the chosen slot: its knobs; empty, a module at random */
+    if ((r = slot_dice(ed(), kind, idx)) < 0) { toast("THE LANES' MODULES ARE ALL IN USE"); return; }
+    mdh_n = mdh_at + 1u;                                /* (rolled from here: what was ahead goes) */
+    if (mdh_n == 9u) { for (i = 0; i < 8u; i++) copy_u8((uint8_t *)mdh[i], (const uint8_t *)mdh[i + 1u], sizeof mdh[0]); mdh_n = 8u; }
+    mdh_take(mdh[mdh_n]);
+    mdh_at = mdh_n++;
+    q = cat(cat(b, r ? "DICE: NEW " : "DICE: "), slot_info(kind, slot_of(ed(), kind, idx)->type)->name);
+    cat(q, r ? ". LEFT: BACK" : "'S KNOBS. LEFT: BACK");
+    toast(b);
+    dirty = 1u;
+}
+#endif
 
 static void browse(int32_t arg)                         /* PRESETS: what goes in the chosen place */
 {
@@ -5657,7 +5721,11 @@ static void browse(int32_t arg)                         /* PRESETS: what goes in
             break;
         }
 #endif
+#ifdef RECESS
         if (sel_held && sec != S_CHAIN && (dice_marks || arg < 0 || !keystage())) {   /* SEL: DICE (EDIT, FX; on the KEY, the FX marked) */
+#else
+        if (sel_held && sec != S_CHAIN && (arg < 0 || !keystage())) {   /* SEL: DICE (EDIT, FX; not the KEY) */
+#endif
             if (!dice_kept) { seq_keep(ed()); dice_kept = 1u; }   /* (as it was before the first roll: SEL + OCT+) */
             sel_used = 1u;
             mod_dice(arg);
@@ -5763,16 +5831,15 @@ static void encoder(uint32_t id, int32_t arg)
         page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
     }
 #ifndef RECESS
-    else if (id == HB_ENC_ALGORITHM && sec == S_HOME && (page == HP_LANES || page == HP_DICE) && kit_track() < NTRACK)
+    else if (id == HB_ENC_ALGORITHM && sec == S_HOME && page == HP_LANES && kit_track() < NTRACK)
         choose_lane((uint32_t)clampi((int32_t)(lane % NLANE) + arg, 0, NLANE - 1));   /* (ALGO: the lane) */
     else if (id == HB_ENC_PRESETS && sec == S_HOME && page == HP_LANES && kit_track() >= NTRACK) {   /* LANES on this track */
         char b[32];
         if (sel == kit_track() || kit_load(sel, 0) == 0) { num(cat(b, "LANES ON TRACK "), sel + 1u, 0); toast(b); choose_lane(0); }
     }
-    else if (id == HB_ENC_PRESETS && sec == S_HOME && page == HP_DICE) {   /* PRESETS: right, the lane again; left, back */
-        if (arg > 0) dice_roll(lane % NLANE);
-        else if (seq_undo() >= 0) toast("BACK AS IT WAS (LEFT AGAIN: THE ROLL)");
-        else toast("NOTHING TO GO BACK TO");
+    else if (id == HB_ENC_PRESETS && sec == S_HOME && page == HP_DICE) {   /* PRESETS: right, the chosen track again; left, back */
+        if (arg > 0) { if (sel < ntr()) dice_track(sel); }
+        else dice_back();
     }
 #endif
     else if (id == HB_ENC_ALGORITHM && sec == S_GLO && page == GP_MIXER) {   /* MIXER: which four strips on the knobs (then the returns) */
@@ -5807,7 +5874,10 @@ static void button(uint32_t id, int down)
 {
     if (!down) {
         if (id == HB_BTN_SEL) {
-            sel_held = 0; clip_has = 0; dice_marks = 0;
+            sel_held = 0; clip_has = 0;
+#ifdef RECESS
+            dice_marks = 0;
+#endif
 #ifdef RECESS
             if (0) {                                    /* (RECESS: its own GENERATE, recess/rcs_ui.inc) */
 #else

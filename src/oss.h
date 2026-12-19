@@ -692,6 +692,7 @@ void seq_clear_track(uint32_t t);                       /* and its modules: STEP
 uint32_t seq_remove_steps(uint32_t t, const uint8_t *steps, uint32_t n);   /* those steps out, the rest move up: how many */
 int seq_undo(void);                                     /* the track as before the last change kept (again: redo); -1 none */
 void seq_keep(uint32_t t);                              /* keep track (or lane) t as it is, for seq_undo */
+uint32_t seq_undo_of(void);                             /* the track (or lane) seq_undo would bring back (255: none) */
 uint32_t seq_copy_track(uint32_t from);                 /* into the next empty track (kept for undo): which; NTRACK none */
 void seq_plain(void);                                   /* a plain set: track 1 plays what's written, the rest empty */
 void seq_demo(void);                                    /* the demo: four tracks that change themselves */
@@ -800,13 +801,15 @@ extern song_t song[NSONG];
 extern uint8_t song_at;                                 /* the song's entry playing */
 void scene_store(uint32_t i);
 void scene_recall(uint32_t i);
-void scene_take(uint32_t t);                            /* (ENDLESS, the song on) a track built again into every scene */
+void scene_take(uint32_t t, uint32_t with_snd);         /* (ENDLESS, DICE: the song on) a track's knobs (and its sound) into every scene */
 void song_restart(void);
 void scene_sound(uint32_t t, uint32_t was);             /* (OLDSCHOOL, a sound picked, the song on) into every scene that had the old one */
 uint32_t song_pos(void);
 extern uint8_t scene_named;                             /* the scenes GENERATE wrote (SONG ON), a bit each: INTRO, A, B, BREAK */
 extern uint8_t gen_built;                               /* (OLDSCHOOL) the style GENERATE last built (RANDOM's pick; GS_N: none yet) */
 extern uint8_t gen_mine;                                /* (OLDSCHOOL) the tracks whose sound you picked, a bit each */
+extern uint8_t gen_change, dice_snd;                    /* (OLDSCHOOL) AMBIENT's CHANGE (AUTO_BARS's place); HOME > DICE's SOUND */
+uint32_t track_dice(uint32_t t, uint32_t what);         /* (OLDSCHOOL) HOME > DICE: a track rolled (1 notes, 2 modules, 4 FX, 8 sound) */
 void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);
@@ -849,8 +852,9 @@ uint32_t lock_move(uint32_t p, int32_t k, uint32_t pcs);      /* k notes of pcs 
 uint32_t lock_of(uint32_t lock, uint32_t root, uint32_t mood, uint32_t *r2, uint32_t *m2);   /* a lock's key: its root, mood */
 uint32_t pcs_of(uint32_t root, uint32_t mood);          /* a key's notes (bit pc) */
 #ifndef RECESS
-#define DICE_WHAT set.spare[2]                          /* (HOME > DICE: what it leaves, 1 steps, 2 modules, 4 FX; WILD / 5 above) */
-#define AUTO_DICE set.spare[3]                          /* (its EVERY: AUTO_BARS's place) */
+#define DICE_WHAT set.spare[2]                          /* (HOME > DICE: what it leaves, 1 notes, 2 modules, 4 FX; above: an old
+                                                         * WILD, unused) */
+#define AUTO_DICE set.spare[3]                          /* (AMBIENT's CHANGE as it plays: AUTO_BARS's place) */
 #define AUTO_N 6u
 extern const uint8_t AUTO_BARS[AUTO_N];
 uint32_t lane_dice(uint32_t l, uint32_t what, uint32_t wild);   /* main loop: a lane rolled (1 steps, 2 modules, 4 FX); what it did */

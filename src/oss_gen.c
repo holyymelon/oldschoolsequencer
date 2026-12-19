@@ -43,7 +43,7 @@ void gen_defaults(void)
 {
     uint32_t t;
 #ifndef RECESS
-    gen_beat = 1u; gen_mine = 0;                        /* (BEAT: SYNTH, as new) */
+    gen_beat = 1u; gen_mine = 0; gen_change = 3u; dice_snd = 0;   /* (BEAT: SYNTH, as new; CHANGE 16 bars; DICE's SOUND off) */
 #endif
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; gen.endless = 0; gen.lock = 0; gen.next = 0;
 #ifdef RECESS
@@ -280,6 +280,8 @@ static int build_new(uint32_t part, uint32_t style)
  * the drum engine on the last two tracks, a kick and a kit, from one of the style's drum patterns. The rest: empty ---- */
 uint8_t gen_beat = 1u, gen_built = GS_N, gen_mine;   /* BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH; gen_mine: the tracks
                                                          * whose sound you picked (ENDLESS keeps it), a bit each */
+uint8_t gen_change = 3u, dice_snd;                      /* AMBIENT's CHANGE (AUTO_BARS's place: a lane's notes new so often; 16
+                                                         * bars, as before it had a knob); HOME > DICE's SOUND (0 OFF, as before) */
 static const uint8_t RECIPE[GS_N][5] = {
     {PART_BASS, PART_STAB, PART_LEAD, PART_PAD, PART_BELL},   /* (RANDOM: a style picked) */
     {PART_PAD, PART_BELL, PART_LEAD, PART_PAD, PART_BELL},    /* (AMBIENT: its own) */
@@ -1195,6 +1197,47 @@ void gen_free(uint32_t t, uint32_t mode)
     seq_preview();
 }
 
+#ifndef RECESS
+/* ---- HOME > DICE: a track rolled, as its knobs say (1 notes: new steps as SEQ > WRITE writes them, a new seed; a drum's
+ * by its part; 2 its modules' knobs; 4 its FX; 8 its sound, a new one in safe ranges). The LANES track: every lane that
+ * plays, each by what plays on it. SONG ON: the knobs and the sound into every scene (B's own chords and sound stay) ---- */
+uint32_t track_dice(uint32_t t, uint32_t what)
+{
+    uint32_t k, did = 0;
+    t %= NTRACK;
+    if (t == kit_track()) {
+        for (k = 0; k < NLANE; k++) if (!lanes[k].mute) did |= lane_dice(k, what & 7u, 20u);
+        if (set.song_on && did & 6u) scene_take(t, 0);
+        return did;
+    }
+    if (what & 1u) {                                    /* (STEPS where the rhythm has none, so they play; pitch STEPS only
+                                                         * where there's no pitch module: those still choose the notes) */
+        has_steps(t, KIND_RH);
+        if (!stack_used(t, KIND_PI)) has_steps(t, KIND_PI);
+        if (tracks[t].snd[S_ENGINE] == E_DRUMS) gen_write(t); else seq_write(t, seq_write_seed());
+        did |= 1u;
+    }
+    for (k = 0; k < NSLOT; k++) {
+        uint32_t kind = k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, i = k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI;
+        uint32_t ty = slot_of(t, kind, i)->type, bit = kind == KIND_FX ? 4u : 2u;
+        if (!(what & bit) || !ty || (kind == KIND_RH && ty == R_STEPS) || (kind == KIND_PI && ty == P_STEPS)) continue;
+        if (slot_dice(t, kind, i) >= 0) did |= bit;
+    }
+    if (what & 8u) {
+        uint8_t knobs[NS], was = tracks[t].snd[S_PRESET];
+        for (k = 16u; k < NS; k++) knobs[k - 16u] = (uint8_t)k;
+        if (sound_dice(tracks[t].snd, knobs, NS - 16u, 0u, urnd)) {
+            tracks[t].snd[S_PRESET] = 0;                /* (a new sound, from no factory one) */
+            did |= 8u;
+            if (set.song_on) scene_sound(t, was);
+        }
+    }
+    if (set.song_on && did & 6u) scene_take(t, 0);
+    seq_preview();
+    return did;
+}
+#endif
+
 void gen_write(uint32_t t)                              /* new steps, in the key and the part */
 {
     track_t *tr = &tracks[t % NTRACK];
@@ -1344,8 +1387,7 @@ static void ambient_lanes(void)
         if (cx(55) && !A[l].hold) { s = put(KIND_FX, rn(2) ? F_MUTATE : F_ECHO); (void)s; }   /* (it changes itself, or echoes) */
         if (cx(75)) put(KIND_FX, F_HUMAN);
     }
-    AUTO_DICE = 3u;                                     /* (and it moves: AUTO DICE, a lane's notes new every 16 bars) */
-    DICE_WHAT = (uint8_t)(2u | 4u | 4u << 3);           /* (its notes only, a little wild) */
+    AUTO_DICE = gen_change;                             /* (and it moves: CHANGE, a lane's notes new every so many bars) */
 }
 #endif
 
@@ -1361,15 +1403,16 @@ void gen_poll(void)
     for (t = 0; t < n; t++)
         if (gen.free[t] == FREE_WRITE && t != kit_track() && bar % EVERY_BARS[gen.every[t] % EVERY_N] == 0u) gen_write(t);
 #ifndef RECESS
-    if (AUTO_DICE % AUTO_N && kit_track() < n && bar % AUTO_BARS[AUTO_DICE % AUTO_N] == 0u) {   /* AUTO DICE: a lane rolls itself */
+    if (AUTO_DICE % AUTO_N && kit_track() < n && bar % AUTO_BARS[AUTO_DICE % AUTO_N] == 0u) {   /* AMBIENT's CHANGE: a playing
+                                                         * lane's notes new */
         uint32_t l = 0, k, cand = 0, m;
         char *p = gen_said, nm[16];
-        const char *q = "AUTO DICE: LANE ";
+        const char *q = "NEW NOTES: LANE ";
         for (k = 0; k < NLANE; k++) if (!lanes[k].mute) cand |= 1u << k;
         if (cand) {
             for (m = rn(8), k = 0; k < 64u; k++) { l = (m + k) % NLANE; if (cand >> l & 1u) break; }
             seq_keep(NTRACK + l);
-            lane_dice(l, ~DICE_WHAT & 7u, (DICE_WHAT >> 3) * 5u);
+            lane_dice(l, 1u, 20u);                      /* (its notes, a little wild) */
             while (*q) *p++ = *q++;
             *p++ = (char)('1' + l);
             *p++ = ' ';
@@ -1399,7 +1442,7 @@ void gen_poll(void)
             const char *q = "BUILT AGAIN: TRACK ";
             gen_build(t);
 #ifndef RECESS
-            if (set.song_on) scene_take(t);             /* (the song's scenes: the track as it is now, in each) */
+            if (set.song_on) scene_take(t, 1u);         /* (the song's scenes: the track as it is now, in each) */
 #endif
             gen.next = (uint8_t)((t + 1u) % n);
             while (*q) *p++ = *q++;

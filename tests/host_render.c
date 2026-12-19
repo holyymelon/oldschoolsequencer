@@ -1433,7 +1433,7 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     home();
 
     /* DICE on EDIT and FX: SEL + PRESETS rolls the chosen module's knobs (left: back), an empty slot gets a module at
-     * random; SEL + black keys mark slots, the roll theirs; an FX's WHEN, EVERY and CHANCE too; notes and key kept */
+     * random; only the chosen one (no marks); an FX's WHEN, EVERY and CHANCE too; notes and key kept */
     {
         uint8_t was[8], lo0, hi0;
         uint32_t i, bad = 0, wb = 0;
@@ -1456,13 +1456,13 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
         CHECK(tracks[6].rh[1].type && tracks[6].rh[1].type != R_STEPS, "an empty slot: a module at random (%s)", slot_info(KIND_RH, tracks[6].rh[1].type)->name);
         lo0 = tracks[6].pi[0].p[0]; hi0 = tracks[6].pi[0].p[1];
         memcpy(was, tracks[6].rh[0].p, 8);
-        down(HB_BTN_SEL); tap(BK[0]); tap(BK[5]);
+        down(HB_BTN_SEL); tap(BK[0]); tap(BK[5]); tap(BK[0]);
         for (i = 0; i < 40u; i++) enc(HB_ENC_PRESETS, 1);
         up(HB_BTN_SEL);
         CHECK(memcmp(was, tracks[6].rh[0].p, 8) && tracks[6].pi[0].type == P_RANDOM && tracks[6].pi[0].p[0] == lo0 && tracks[6].pi[0].p[1] == hi0,
-              "SEL + black keys: rhythm 1 and pitch 1 marked, rolled; pitch RANDOM's LOW and HIGH kept");
+              "SEL + a black key chooses (no marks): rhythm 1 rolled, pitch 1 as it was");
         down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
-        CHECK(!memcmp(was, tracks[6].rh[0].p, 8), "SEL + OCT+: as before the marks' first roll");
+        CHECK(!memcmp(was, tracks[6].rh[0].p, 8), "SEL + OCT+: as before the first roll");
         down(HB_BTN_SEL); btn(HB_BTN_OCT_UP); up(HB_BTN_SEL);
         btn(HB_BTN_FX); tap(BK[0]);
         down(HB_BTN_SEL);
@@ -1806,6 +1806,30 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             for (k = 0, l = 0; k < 4u; k++) l += memcmp(scenes[k].snd[rt], tracks[rt].snd, NS) != 0;
             CHECK(gen_n > said && !l, "ENDLESS, the song on: track %u built again, its sound in every scene (%u not)", rt + 1u, l);
         }
+        {                                               /* HOME > DICE: a black key rolls its track (notes, its modules'
+                                                         * knobs, FX, sound); SONG ON into every scene; PRESETS left: back */
+            static track_t before;
+            uint32_t td = 0, kn = 0, sk_ok = 1, j;
+            memcpy(&before, &tracks[td], sizeof before);
+            home(); for (k = 0; k < 12u && ui_where() != 7u; k++) btn(HB_BTN_HOME);
+            DICE_WHAT = 0; dice_snd = 0;
+            enc(HB_ENC_KNOB4, 1);
+            CHECK(ui_where() == 7u && dice_snd == 1u, "DICE: knob 4, SOUND on");
+            tap(BK[td]);
+            for (j = 0; j < NRH; j++) kn += memcmp(before.rh[j].p, tracks[td].rh[j].p, 8) != 0;
+            for (j = 0; j < NPI; j++) kn += memcmp(before.pi[j].p, tracks[td].pi[j].p, 8) != 0;
+            for (j = 0; j < NFX; j++) kn += memcmp(before.fx[j].p, tracks[td].fx[j].p, 8) != 0;
+            for (k = 0; k < NSCENE; k++) if (scenes[k].used) sk_ok &= scenes[k].snd[td][S_PRESET] == 0 && scenes[k].snd[td][16] == tracks[td].snd[16];
+            CHECK(memcmp(before.note, tracks[td].note, MAXSTEP) && kn >= 1u && tracks[td].snd[S_PRESET] == 0 && memcmp(before.snd, tracks[td].snd, NS),
+                  "black key 1: track 1 rolled, its notes, %u modules' knobs, a new sound", kn);
+            CHECK(sk_ok, "SONG ON: the rolled sound in every scene that had the old one");
+            run_ms(50, 0); shot("home-dice-track");
+            enc(HB_ENC_PRESETS, -1);
+            CHECK(!memcmp(before.note, tracks[td].note, MAXSTEP) && !memcmp(before.snd, tracks[td].snd, NS) && !memcmp(before.rh, tracks[td].rh, sizeof before.rh),
+                  "PRESETS left: track 1 as before the roll");
+            enc(HB_ENC_KNOB4, -1);
+            home(); for (k = 0; k < 12u && ui_where() != 6u; k++) btn(HB_BTN_HOME);   /* (GENERATE again, as before) */
+        }
         btn(HB_BTN_PLAY);
         gen.style = GS_AMBIENT; gen_build_all();
         for (k = 0; k < 4u; k++) {
@@ -1814,6 +1838,10 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             lanes_ok &= ln == LN[k];
         }
         CHECK(lanes_ok && kit_track() < NTRACK, "AMBIENT: the lanes in by section (2, 5, 8, the drone)");
+        CHECK(AUTO_DICE == 3u && gen_change == 3u && ui_where() == 6u, "AMBIENT: CHANGE, a lane's notes new every 16 bars (%04X)", ui_where());
+        enc(HB_ENC_KNOB4, -1); run_ms(50, 0); shot("home-generate-ambient");
+        CHECK(gen_change == 2u && AUTO_DICE == 2u, "GENERATE's knob 4 on AMBIENT: CHANGE, 8 bars, at once (%u %u)", gen_change, AUTO_DICE);
+        enc(HB_ENC_KNOB4, 1);
         voice_all_off(); run_ms(200, 0);
         set.song_on = 0; gen.next = 0; gen_said[0] = 0;
         for (t = 0; t < NTRACK; t++) tracks[t].mute = 0;
@@ -3674,31 +3702,33 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     tap(BK[2]);
     CHECK(!lanes[2].mute, "stopped: at once");
 
-    /* HOME > DICE: a lane rolled by what plays on it, back; AUTO DICE */
+    /* HOME > DICE: the LANES' track's black key rolls every lane that plays, in the key (the muted ones stay); no way back */
     for (k = 0; k < 6u; k++) btn(HB_BTN_HOME);
     CHECK(ui_where() == 7u, "HOME, six more: DICE (%04X)", ui_where());
-    for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
-    tap(BK[0]);
-    pcs = pcs_of(0, 1);
-    for (s = 0, bad = 0, hits = 0; s < 16u; s++) if (lanes[0].note[s] <= 127u) { hits++; bad += !(pcs >> (lanes[0].note[s] % 12u) & 1u); }
-    CHECK(hits >= 1u && !bad && memcmp(was, lanes[0].note, MAXSTEP), "black key 1: lane 1 (a pad) rolled, its notes in C major (%u, %u off)", hits, bad);
-    shot("home-dice");
-    enc(HB_ENC_PRESETS, -1);
-    CHECK(!memcmp(was, lanes[0].note, MAXSTEP), "PRESETS left: back as it was");
-    for (s = 0; s < MAXSTEP; s++) was[s] = lanes[1].note[s];
-    for (i = 0, k = 0, n = 0; i < 6u; i++) {
-        uint32_t m = 0;
-        tap(BK[1]);
-        for (s = 0; s < 16u; s++) if (lanes[1].note[s] <= 127u) { m++; k += !(pcs >> (lanes[1].note[s] % 12u) & 1u) || lanes[1].note[s] < 60u; }
-        n += memcmp(was, lanes[1].note, 16) != 0 && m >= 1u;
+    {
+        uint8_t was1[MAXSTEP], was2[MAXSTEP];
+        uint32_t rolls = 0;
+        DICE_WHAT = 0; dice_snd = 0;
+        lanes[0].mute = lanes[2].mute = 0; lanes[1].mute = 1;
+        for (s = 0; s < MAXSTEP; s++) { was[s] = lanes[0].note[s]; was1[s] = lanes[1].note[s]; was2[s] = lanes[2].note[s]; }
+        tap(BK[0]);
+        pcs = pcs_of(0, 1);
+        for (l = 0, bad = 0, hits = 0; l < 3u; l += 2u)
+            for (s = 0; s < 16u; s++) if (lanes[l].note[s] <= 127u) { hits++; bad += !(pcs >> (lanes[l].note[s] % 12u) & 1u); }
+        CHECK(hits >= 2u && !bad && memcmp(was, lanes[0].note, MAXSTEP) && memcmp(was2, lanes[2].note, MAXSTEP) && !memcmp(was1, lanes[1].note, MAXSTEP),
+              "black key 1 (LANES): lanes 1 and 3 rolled, in C major (%u, %u off); lane 2, muted, as it was", hits, bad);
+        shot("home-dice");
+        for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
+        enc(HB_ENC_PRESETS, -1);
+        CHECK(!memcmp(was, lanes[0].note, MAXSTEP), "PRESETS left: the lanes' roll has no way back (as it is)");
+        for (i = 0, k = 0; i < 6u; i++) {
+            for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
+            enc(HB_ENC_PRESETS, 1);
+            for (s = 0; s < 16u; s++) if (lanes[0].note[s] <= 127u) k += !(pcs >> (lanes[0].note[s] % 12u) & 1u);
+            rolls += memcmp(was, lanes[0].note, 16) != 0;
+        }
+        CHECK(!k && rolls >= 5u, "PRESETS right: again, each time new notes in the key (%u off, %u of 6)", k, rolls);
     }
-    CHECK(!k && n == 6u, "lane 2, the chimes: a few short notes each roll, from C4 up, in the key (%u off, %u)", k, n);
-    enc(HB_ENC_KNOB4, 1);
-    CHECK(AUTO_DICE == 1u, "EVERY: 4 bars");
-    gen_said[0] = 0;
-    btn(HB_BTN_PLAY); run_ms(9000, 0); btn(HB_BTN_PLAY);
-    CHECK(!strncmp(gen_said, "AUTO DICE", 9) || gen_n, "AUTO DICE: a lane rolled itself");
-    enc(HB_ENC_KNOB4, -1);
 
     /* kept: each lane's engine and HOLD */
     lanes[3].dest = (uint8_t)(DEST_BOTH | LANE_HOLD); sound_engine(lanes[3].snd, E_RESON);
@@ -5559,6 +5589,11 @@ static void ambient_shots(void)
     btn(HB_BTN_HOME); run_ms(8000, 0); shot("amb-3-lanes");
     home(); for (i = 0; i < 12u && ui_where() != 7u; i++) btn(HB_BTN_HOME);
     run_ms(500, 0); shot("amb-4-dice");
+    CHECK(AUTO_DICE == 3u && gen_change == 3u, "AMBIENT: CHANGE, a lane's notes new every 16 bars");
+    home(); for (i = 0; i < 12u && ui_where() != 6u; i++) btn(HB_BTN_HOME);
+    enc(HB_ENC_KNOB4, -1); run_ms(50, 0); shot("amb-5-change");
+    CHECK(gen_change == 2u && AUTO_DICE == 2u, "GENERATE's knob 4 on AMBIENT: CHANGE, 8 bars, at once (%u %u)", gen_change, AUTO_DICE);
+    enc(HB_ENC_KNOB4, 1);
     choose(lt); btn(HB_BTN_SEQ);
     if (hl < NLANE) { down(HB_BTN_SEL); enc(HB_ENC_PRESETS, (int32_t)hl - (int32_t)(ui_edit() - NTRACK)); up(HB_BTN_SEL); }
     run_ms(2000, 0); shot("amb-5-seq");

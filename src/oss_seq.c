@@ -565,7 +565,8 @@ static void keep_undo(uint32_t t)
 #endif
 }
 static void put_track(uint32_t t, const track_t *src);
-void seq_keep(uint32_t t) { if (t < NSEQ) keep_undo(t); }   /* (main loop: before a change to one track, so SEL + OCT+ brings it back) */
+void seq_keep(uint32_t t) { if (t < NSEQ) keep_undo(t); }
+uint32_t seq_undo_of(void) { return undo_t; }           /* (the track seq_undo would bring back) */   /* (main loop: before a change to one track, so SEL + OCT+ brings it back) */
 uint32_t seq_copy_track(uint32_t from)                 /* the whole track into the next empty one (its number; NTRACK: none) */
 {
     uint32_t t;
@@ -1913,6 +1914,8 @@ int seq_save(void)
     head.h.spare[80] = (uint8_t)(gen_beat ? 0u : 1u);   /* (GENERATE's BEAT: 0 SYNTH, as new; 1 NONE) */
     head.h.spare[81] = scene_named;                     /* (the scenes GENERATE wrote: their names) */
     head.h.spare[82] = gen_mine;                        /* (the sounds you picked: ENDLESS keeps them) */
+    head.h.spare[83] = dice_snd;                        /* (HOME > DICE's SOUND) */
+    head.h.spare[84] = (uint8_t)((gen_change + 3u) % AUTO_N);   /* (AMBIENT's CHANGE: 0, 16 bars as before) */
 #endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
@@ -2104,7 +2107,8 @@ int seq_load(void)
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
 #ifndef RECESS
     if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
-    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82]; }
+    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82];
+                  dice_snd = (uint8_t)(head.h.spare[83] & 1u); gen_change = (uint8_t)((head.h.spare[84] % AUTO_N + 3u) % AUTO_N); }
 #endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);

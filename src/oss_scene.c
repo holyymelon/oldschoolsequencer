@@ -113,7 +113,7 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
     }
 }
 
-void scene_take(uint32_t t)                             /* (ENDLESS, the song on) a track built again: its knobs and its sound
+void scene_take(uint32_t t, uint32_t with_snd)                             /* (ENDLESS, the song on) a track built again: its knobs and its sound
                                                          * into every scene, its mutes as each has them; CHORDS' progression
                                                          * as each has it (B's own); the LANES', their pool's */
 {
@@ -124,9 +124,9 @@ void scene_take(uint32_t t)                             /* (ENDLESS, the song on
             for (j = 0; j < NRH + NPI + NFX; j++)
                 for (k = 0; k < 8u; k++) if (k > 1u || slot_n(t, j)->type != P_CHORDS || j < NRH || j >= NRH + NPI) scenes[i].p[t][j][k] = slot_n(t, j)->p[k];
 #ifndef RECESS
-            if (!(gen_mine >> t & 1u))                  /* (a sound you picked: each scene keeps its own) */
+            if (with_snd && !(gen_mine >> t & 1u))      /* (a sound you picked: each scene keeps its own) */
 #endif
-            for (k = 0; k < NS; k++) scenes[i].snd[t][k] = tracks[t].snd[k];
+            for (k = 0; k < NS && with_snd; k++) scenes[i].snd[t][k] = tracks[t].snd[k];
         }
         if (t == kit_track()) {
             for (j = 0; j < NLANE; j++) for (k = 0; k < KSND; k++) kscenes[i].snd[j][k] = lanes[j].snd[k];
