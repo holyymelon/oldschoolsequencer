@@ -43,7 +43,7 @@ void gen_defaults(void)
 {
     uint32_t t;
 #ifndef RECESS
-    gen_beat = 1u; gen_mine = 0;                        /* (BEAT: SYNTH, as new) */
+    gen_beat = 1u; gen_mine = 0; mv_off = 0;            /* (BEAT: SYNTH, as new; MOVING: nothing held still) */
 #endif
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; gen.endless = 0; gen.lock = 0; gen.next = 0;
 #ifdef RECESS
@@ -1359,9 +1359,9 @@ void gen_poll(void)
     if (bar == last) return;
     last = bar;
     for (t = 0; t < n; t++)
-        if (gen.free[t] == FREE_WRITE && t != kit_track() && bar % EVERY_BARS[gen.every[t] % EVERY_N] == 0u) gen_write(t);
+        if (gen.free[t] == FREE_WRITE && t != kit_track() && bar % EVERY_BARS[gen.every[t] % EVERY_N] == 0u && !MV_STILL(MV_WRITE)) gen_write(t);
 #ifndef RECESS
-    if (AUTO_DICE % AUTO_N && kit_track() < n && bar % AUTO_BARS[AUTO_DICE % AUTO_N] == 0u) {   /* AUTO DICE: a lane rolls itself */
+    if (AUTO_DICE % AUTO_N && kit_track() < n && bar % AUTO_BARS[AUTO_DICE % AUTO_N] == 0u && !MV_STILL(MV_CHANGE)) {   /* AUTO DICE: a lane rolls itself */
         uint32_t l = 0, k, cand = 0, m;
         char *p = gen_said, nm[16];
         const char *q = "AUTO DICE: LANE ";
@@ -1381,7 +1381,7 @@ void gen_poll(void)
         }
     }
 #endif
-    if (gen.endless % ENDLESS_N && bar % ENDLESS_BARS[gen.endless % ENDLESS_N] == 0u) {   /* one track again, in turn */
+    if (gen.endless % ENDLESS_N && bar % ENDLESS_BARS[gen.endless % ENDLESS_N] == 0u && !MV_STILL(MV_ENDLESS)) {   /* one track again, in turn */
         uint32_t k;
         for (k = 0; k < n; k++) {
             t = (gen.next + k) % n;

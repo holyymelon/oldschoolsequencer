@@ -485,8 +485,17 @@ extern lane_t lanes[NLANE];
 extern volatile uint8_t mq_set, mq_seen;                /* (HOME > LANES: mutes for the next bar, the main loop's ^ render's) */
 #define DRIFT_N 16                                      /* DRIFT (HOME > LANES): -16..16, a lane a little slow or fast */
 extern int8_t lane_drift[NLANE];                        /* (saved with the set; PLAY: every lane on its first step together) */
+int32_t drift_live(uint32_t l);                         /* its DRIFT as it plays (0 while HOME > MOVING holds DRIFT still) */
+/* HOME > MOVING (OLDSCHOOL): what changes by itself, each its own row; a bit set: held still, its settings kept */
+enum { MV_ORACLE, MV_WEATHER, MV_HEART, MV_WALK, MV_ENDLESS, MV_WRITE, MV_CHANGE, MV_DRIFT, MV_MUTATE, MV_MODULES, MV_N };
+extern uint16_t mv_off;                                 /* (saved with the set; RECESS: always 0) */
+#define MV_STILL(k) ((mv_off >> (k)) & 1u)
+uint32_t seq_unsaved(uint32_t now);                     /* changed since the set was last saved or loaded (checked once a second) */
 uint32_t drift_pct(int32_t d);                          /* its size, in 1/20 % */
 float drift_speed(uint32_t l);                          /* lane l's speed: 0.9 .. 1.1 */
+#endif
+#ifdef RECESS
+#define MV_STILL(k) 0u                                  /* (RECESS: no MOVING page, nothing held) */
 #endif
 extern disp_t disp[NSEQ][MAXSTEP];
 extern volatile uint8_t pos[NSEQ];                      /* the step each track (and lane) played last */

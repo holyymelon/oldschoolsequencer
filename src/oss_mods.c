@@ -1721,7 +1721,8 @@ static void mutate_pass(ctx_t *c, slot_t *s)            /* a pass begins: keep t
         mut_head[t] = (uint8_t)h;
     }
     if (hist) mut_back[t] = (uint8_t)(back < mut_n[t] ? back : mut_n[t]);
-    if (back || slot_get(s, KIND_FX, 3)) return;        /* looking back, or frozen: nothing changes */
+    if (back || slot_get(s, KIND_FX, 3) || MV_STILL(MV_MUTATE)) return;   /* looking back, frozen (or MOVING's MUTATE held
+                                                         * still): nothing changes */
     if (hist) {                                         /* this pass, kept */
         mut_head[t] = (uint8_t)((mut_head[t] + 1u) % NHIST);
         for (i = 0; i < MAXSTEP; i++) mut_hist[t][mut_head[t]][i] = s->notes[i];

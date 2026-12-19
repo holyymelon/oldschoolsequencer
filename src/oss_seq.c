@@ -271,15 +271,16 @@ int32_t knob_of(const ctx_t *c, const slot_t *s, uint32_t kind, uint32_t i)
 {
     int32_t v = slot_live(s, kind, i), lo, hi;
     const mod_info_t *mi;
+    uint32_t frz = perf & 1u << PF_FREEZE || MV_STILL(MV_MODULES);   /* (FREEZE, or MOVING's MODULES held still) */
     (void)c;
-    if (!energy_now && !steer_now && !(perf & 1u << PF_FREEZE)) return v;
+    if (!energy_now && !steer_now && !frz) return v;
     mi = slot_info(kind, s->type);
     if (i >= mi->np || KI_ROLE(&mi->p[i]) == ROLE_NONE) return v;
     lo = mi->p[i].lo; hi = KI_HI(&mi->p[i]);
     switch (KI_ROLE(&mi->p[i])) {
     case ROLE_DENSITY: v += energy_now * (hi - lo) / 100; break;
-    case ROLE_LOCK: v = perf & 1u << PF_FREEZE ? hi : v - steer_now * (hi - lo) / 100; break;
-    default: v = perf & 1u << PF_FREEZE ? lo : v + steer_now * (hi - lo) / 100; break;
+    case ROLE_LOCK: v = frz ? hi : v - steer_now * (hi - lo) / 100; break;
+    default: v = frz ? lo : v + steer_now * (hi - lo) / 100; break;
     }
     return v < lo ? lo : v > hi ? hi : v;
 }
@@ -1172,7 +1173,7 @@ static float beat_ph;                                   /* HEARTBEAT: the tempo 
 static float breath(void)                               /* HEARTBEAT now: a sine (Bhaskara's), up to 8% either way */
 {
     float x, y;
-    if (!set.heartbeat) return 1.0f;
+    if (!set.heartbeat || MV_STILL(MV_HEART)) return 1.0f;
     x = beat_ph < 0.5f ? beat_ph * 2.0f : (beat_ph - 0.5f) * 2.0f; y = 16.0f * x * (1.0f - x) / (5.0f - 4.0f * x * (1.0f - x));
     return 1.0f + (beat_ph < 0.5f ? y : -y) * (float)(set.heartbeat > 100u ? 100u : set.heartbeat) * 0.0008f;
 }
@@ -1355,13 +1356,15 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
 /* DRIFT: a lane a little slow or fast, off the clock: it plays each step where it falls, carried from tick to tick (its
  * pitch with it, as tape: oss_voice.c). Fine near 0, wide out; PLAY (and JUMP) brings every lane back together */
 int8_t lane_drift[NLANE];
+int32_t drift_live(uint32_t l) { return MV_STILL(MV_DRIFT) ? 0 : lane_drift[l % NLANE]; }
+uint16_t mv_off;                                        /* (HOME > MOVING: the rows held still) */
 static const uint8_t DRIFT_PCT[DRIFT_N + 1] = {0, 1, 2, 3, 4, 6, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200};   /* (1/20 %) */
 static float drem[NLANE];                               /* how far its next step is, in its steps (0: this tick) */
 static uint8_t dwas[NLANE];                             /* (it drifted last tick) */
 uint32_t drift_pct(int32_t d) { return DRIFT_PCT[d < 0 ? (-d > DRIFT_N ? DRIFT_N : -d) : (d > DRIFT_N ? DRIFT_N : d)]; }
 float drift_speed(uint32_t l)
 {
-    int32_t d = lane_drift[l % NLANE];
+    int32_t d = drift_live(l);
     float m = (float)drift_pct(d) * (1.0f / 2000.0f);
     return d < 0 ? 1.0f - m : 1.0f + m;
 }
@@ -1388,7 +1391,7 @@ static void drift_tick(uint32_t t, float last, uint32_t *said)
     }
     drem[l] -= adv;
 }
-static void drift_top(void) { uint32_t l; for (l = 0; l < NLANE; l++) { drem[l] = 0.0f; dwas[l] = (uint8_t)(lane_drift[l] != 0); } }
+static void drift_top(void) { uint32_t l; for (l = 0; l < NLANE; l++) { drem[l] = 0.0f; dwas[l] = (uint8_t)(drift_live(l) != 0); } }
 #endif
 
 static void track_tick(uint32_t t, float last)
@@ -1402,7 +1405,7 @@ static void track_tick(uint32_t t, float last)
     }
 #ifndef RECESS
     if (t >= NTRACK) {
-        if (lane_drift[(t - NTRACK) % NLANE]) { drift_tick(t, last, &said); return; }
+        if (drift_live(t - NTRACK)) { drift_tick(t, last, &said); return; }
         dwas[(t - NTRACK) % NLANE] = 0;                 /* (back on the clock: on its next tick of the DIVIDER) */
     }
 #endif
@@ -1464,7 +1467,7 @@ static void tick(void)
 #endif
     if (tick_n && tick_n % 16u == 0u) {                 /* a bar begins: the key may walk */
         uint32_t bars = WALK_BARS[set.walk % 5u];
-        if (bars && (tick_n / 16u) % bars == 0u) {
+        if (bars && (tick_n / 16u) % bars == 0u && !MV_STILL(MV_WALK)) {
             uint32_t r = key_now, m = mood_now, hr = set.key_root % 12u, hm = set.mood % NSCALE;
             key_walk_to(&r, &m, set.walk_dir % WD_N, hr, hm, rnd());
             walk_off = (uint8_t)((r + 12u - hr) % 12u);
@@ -1491,7 +1494,7 @@ static void tick(void)
         weather_now = head;
     }
     {
-        int32_t w = weather_now * (int32_t)(set.weather > 100u ? 100u : set.weather) / 100;
+        int32_t w = MV_STILL(MV_WEATHER) ? 0 : weather_now * (int32_t)(set.weather > 100u ? 100u : set.weather) / 100;
         energy_now = set.energy + w; steer_now = set.steer + w / 2;
         energy_now = energy_now < -100 ? -100 : energy_now > 100 ? 100 : energy_now;
         steer_now = steer_now < -100 ? -100 : steer_now > 100 ? 100 : steer_now;
@@ -1894,6 +1897,39 @@ static void copy(void *d, const void *s, uint32_t n)
     while (n--) *a++ = *b++;
 }
 
+/* changed since the last save or load: a sum of what a save keeps (not the modules' own memory, RANDOM's notes and the
+ * like, which change as it plays), taken once a second at most; the header marks it */
+static uint32_t sum_saved, sum_now, sum_at = 0x80000000u;
+static uint32_t fnv(uint32_t h, const void *p, uint32_t n) { const uint8_t *b = (const uint8_t *)p; while (n--) h = (h ^ *b++) * 16777619u; return h; }
+static uint32_t set_sum(void)
+{
+    uint32_t h = 2166136261u, t, k;
+    for (t = 0; t < NTRACK; t++) {
+        h = fnv(h, &tracks[t], (uint32_t)offsetof(track_t, rh));
+        for (k = 0; k < NRH; k++) h = fnv(h, &tracks[t].rh[k], (uint32_t)offsetof(slot_t, bits));
+        for (k = 0; k < NPI; k++) h = fnv(h, &tracks[t].pi[k], (uint32_t)offsetof(slot_t, bits));
+        for (k = 0; k < NFX; k++) h = fnv(h, &tracks[t].fx[k], (uint32_t)offsetof(slot_t, bits));
+    }
+    for (k = 0; k < NKIT; k++) h = fnv(h, &kit_slot[k], (uint32_t)offsetof(slot_t, bits));
+    h = fnv(h, lanes, sizeof lanes); h = fnv(h, lane_slot, sizeof lane_slot);
+    h = fnv(h, &set, sizeof set); h = fnv(h, mods, sizeof mods); h = fnv(h, routes, sizeof routes);
+    h = fnv(h, scenes, sizeof scenes); h = fnv(h, kscenes, sizeof kscenes); h = fnv(h, song, sizeof song);
+    h = fnv(h, &gen, sizeof gen); h = fnv(h, fxs, sizeof fxs); h = fnv(h, &midi_cfg, sizeof midi_cfg);
+    h = fnv(h, trk_lock, sizeof trk_lock); h = fnv(h, trk_spice, sizeof trk_spice); h = fnv(h, trk_live, sizeof trk_live);
+    h = fnv(h, scene_lock, sizeof scene_lock);
+#ifndef RECESS
+    h = fnv(h, lane_drift, sizeof lane_drift); h = fnv(h, wr_raw, sizeof wr_raw); h = fnv(h, stx, sizeof stx);
+    h = fnv(h, &gen_beat, 1); h = fnv(h, &scene_named, 1); h = fnv(h, &gen_mine, 1); h = fnv(h, &mv_off, 2);
+#endif
+    return h;
+}
+uint32_t seq_unsaved(uint32_t now)
+{
+    if (now - sum_at >= 1000u) { sum_now = set_sum(); sum_at = now; }
+    return sum_now != sum_saved;
+}
+static void sum_take(void) { sum_saved = sum_now = set_sum(); }   /* (saved or loaded: as it is now) */
+
 int seq_save(void)
 {
     uint32_t t, i, k, sc;
@@ -1913,6 +1949,7 @@ int seq_save(void)
     head.h.spare[80] = (uint8_t)(gen_beat ? 0u : 1u);   /* (GENERATE's BEAT: 0 SYNTH, as new; 1 NONE) */
     head.h.spare[81] = scene_named;                     /* (the scenes GENERATE wrote: their names) */
     head.h.spare[82] = gen_mine;                        /* (the sounds you picked: ENDLESS keeps them) */
+    head.h.spare[85] = (uint8_t)mv_off; head.h.spare[86] = (uint8_t)(mv_off >> 8);   /* (HOME > MOVING: the rows held still) */
 #endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
@@ -1964,6 +2001,7 @@ int seq_save(void)
         if (H->bank_save_n(t + 1u, &tb.m11, sizeof tb.m11) < 0) return -1;
 #endif
     }
+    sum_take();
     return 0;
 }
 
@@ -2104,7 +2142,8 @@ int seq_load(void)
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
 #ifndef RECESS
     if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
-    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82]; }
+    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82];
+                  mv_off = (uint16_t)((head.h.spare[85] | head.h.spare[86] << 8) & ((1u << MV_N) - 1u)); }
 #endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
@@ -2185,6 +2224,7 @@ int seq_load(void)
 #endif
     if (!keys) scale_convert();
     seq_preview();
+    sum_take();
     return 0;
 }
 
