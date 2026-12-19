@@ -2566,9 +2566,9 @@ static void lane_keys(void)                             /* (render) the keys' la
     static int8_t dr_was[NLANE];
     uint32_t i, j;
     for (i = 0; i < NLANE; i++)                         /* DRIFT: the lane's pitch with its speed, as tape (12 log2 of it) */
-        if (lane_drift[i] != dr_was[i]) {
+        if (drift_live(i) != dr_was[i]) {
             float x = drift_speed(i) - 1.0f;
-            dr_was[i] = lane_drift[i];
+            dr_was[i] = (int8_t)drift_live(i);
             tape_p[NTRACK + i] = 17.312340f * x * (1.0f - x * (0.5f - x * (0.33333334f - x * 0.25f)));   /* (ln(1 + x), to 0.1 %) */
         }
     for (i = 0; i < NLANE; i++) {

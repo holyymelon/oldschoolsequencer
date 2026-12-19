@@ -1863,7 +1863,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; set.ntracks = 4;
     gen_build_all();
     btn(HB_BTN_HOME); btn(HB_BTN_HOME);
-    CHECK(ui_where() == (0u << 8 | 8u), "HOME again, twice (DICE): FREE");
+    CHECK(ui_where() == (0u << 8 | 8u), "HOME again, twice (DICE): MOVING");
     enc(HB_ENC_KNOB3, 1);
     CHECK(gen.endless == 1, "FREE's ENDLESS: every 4 bars");
     memcpy(before, tracks[2].note, sizeof before);
@@ -1900,6 +1900,37 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     run_ms(4500, 0);
     btn(HB_BTN_PLAY);
     CHECK(memcmp(before, tracks[3].note, 16), "WRITE: new steps, bar by bar");
+    {                                                   /* MOVING: white key 6 holds WRITE still (its settings kept); again,
+                                                         * moving; SEL: all of it; kept by a save */
+        set.oracle_every = 1u;
+        tap(WK[5]);
+        CHECK(MV_STILL(MV_WRITE) && gen.free[3] == FREE_WRITE, "MOVING, white key 6: WRITE held still, still set to WRITE");
+        shot("home-moving");
+        memcpy(before, tracks[3].note, sizeof before);
+        k = oracle_n;
+        btn(HB_BTN_PLAY); run_ms(4500, 0); btn(HB_BTN_PLAY);
+        CHECK(!memcmp(before, tracks[3].note, 16), "held still: the same steps after two bars");
+        btn(HB_BTN_SEL);
+        CHECK(mv_off == (1u << MV_N) - 1u, "SEL: all of it held still (%03X)", mv_off);
+        shot("home-moving-still");
+        for (st = 0; st < MAXSTEP; st++) before[st] = tracks[3].note[st];
+        oracle_said[0] = 0;
+        btn(HB_BTN_PLAY); run_ms(9000, 0); btn(HB_BTN_PLAY);
+        CHECK(!memcmp(before, tracks[3].note, 16) && !oracle_said[0], "ORACLE (every 4 bars) and WRITE: nothing moved in four bars");
+        mv_off = (uint16_t)(mv_off & ~(1u << MV_ORACLE));
+        btn(HB_BTN_PLAY); run_ms(9000, 0); btn(HB_BTN_PLAY);
+        CHECK(oracle_said[0] != 0, "ORACLE moving again: a card drawn (%s)", oracle_said);
+        mv_off = (uint16_t)((1u << MV_N) - 1u);
+        CHECK(seq_save() == 0 && seq_load() == 0 && mv_off == (1u << MV_N) - 1u && !seq_unsaved(1000000u), "saved and loaded: still held, nothing unsaved");
+        set.tempo++;
+        CHECK(seq_unsaved(2000000u), "a change: unsaved");
+        set.tempo--;
+        CHECK(!seq_unsaved(3000000u), "and back as saved: not");
+        btn(HB_BTN_SEL);
+        CHECK(mv_off == 0u, "SEL again: all of it moving");
+        set.oracle_every = 0;
+        (void)k;
+    }
     for (st = 0, k = 0; st < 16; st++) k += tracks[3].note[st] <= 127u && tracks[3].note[st] != quantize(tracks[3].note[st], set.key_root, set.mood);
     CHECK(!k, "in the key (%u outside)", k);
     enc(HB_ENC_KNOB1, -2);

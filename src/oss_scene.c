@@ -216,7 +216,7 @@ static void oracle_poll(void)
 {
     static const uint8_t EVERY[5] = {0, 4, 8, 16, 32};
     uint32_t every = EVERY[set.oracle_every % 5u], bar = eng_tick / 16u;
-    if (!running || !every) { oracle_bar = 0xFFFFFFFFu; return; }
+    if (!running || !every || MV_STILL(MV_ORACLE)) { oracle_bar = 0xFFFFFFFFu; return; }
     if (oracle_bar == 0xFFFFFFFFu) { oracle_bar = bar; return; }
     if (bar != oracle_bar && bar % every == 0u) oracle_draw();
     oracle_bar = bar;

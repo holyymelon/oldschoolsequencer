@@ -315,7 +315,7 @@ the voices are ten). **DENSITY** sets how many notes. **SEL** builds. The black 
 (lit); with none kept, the key, the shared effects, the **tempo** and the swing come from the style too (AMBIENT
 60-90 BPM, IDM 85-160, TECHNO 130-138, ACID 130-142, DUB TECHNO 116-124, BREAKS 128-138 or 170-176 jungle, HOUSE
 120-126 with a little swing, LO-FI 70-90 swung; following USB clock or a LINK, the tempo stays). **ENDLESS** (on
-HOME > FREE, KNOB 3: 4-32 bars) builds one track again every so many bars while playing, in turn (the kick stays as
+HOME > MOVING, KNOB 3: 4-32 bars) builds one track again every so many bars while playing, in turn (the kick stays as
 it is), so the piece keeps changing. The screen: the style, the tempo and the key on one line; a row a track, its part
 (or KEPT) and its sound, and with SONG ON a box under each section, filled where the track plays, empty where it rests.
 **EDIT** there opens the chosen row's sound (ALGORITHM chooses the row) in the list of sounds, as PRESETS does on ENV;
@@ -338,7 +338,8 @@ entry as long as its bars, the one playing filled, a line moving through it.
 **AMBIENT** builds otherwise, with no beat: **LANES** on the first track not kept, as 8 loops (bells, a kalimba or
 music box, a pad as a HOLD drone, a flute or bowed string, a texture; the last three muted, for you to bring in;
 resonators, swarms and a texture only: more engines at once and the FM-1's flash cache runs out of time), each one or
-a few notes, a lane's notes rolled again every 16 bars (AUTO DICE), pulled into the chord now (the LANES track's KEY: THE CHORD), each its own odd length
+a few notes, a playing lane's notes new every 16 bars (**CHANGE**: GENERATE's knob 4 when the style is AMBIENT, where BEAT
+is otherwise; OFF, 4-64 bars, at once as it plays), pulled into the chord now (the LANES track's KEY: THE CHORD), each its own odd length
 (7, 9, 11 ... 31 steps) at a slow divider and its own
 DRIFT (0.1 to 1 %, slow or fast: a few cents off, as tape), so they drift in and out of phase as Eno's airport tapes do; a drone pad on the next, the chord lane (4 or 8 chords,
 two bars each, held to the next: triads, SUS 2 or ADD 9; a SWARM on VOICES CHORD, so each chord is one voice); the rest left empty. ENDLESS rebuilds those two only.
@@ -350,7 +351,14 @@ LO-FI (BASSIST on the break's kick: the chord's root, LO-FI's walking now and th
 I VII or I II, SUS 2 or sevenths, in a long echo; HOUSE: II V, VI V IV V... sevenths; BREAKS: minor, ANDALUSIA;
 LO-FI: II V I VI, IV III VI... sevenths and ninths, HUMAN and a WARP of worn tape).
 
-**HOME > FREE** frees a track from its written steps, one track at a time (the black keys pick it):
+**HOME > MOVING** lists everything that changes by itself, a row each, as it's set: ORACLE, WEATHER, HEARTBEAT, the
+key's WALK, ENDLESS, WRITE (the tracks set to it), AMBIENT's CHANGE, the lanes' DRIFT, the MUTATE FX and the MODULES
+that change as they play (a LOCK under its top). **White keys 1-10 hold a row still**, its settings kept (lit: moving;
+dim: held), the key again moving; **SEL** holds all of it still (again: all moving). Held, MODULES repeat as PERFORM's
+FREEZE has them. What's held is saved with the set. The header says **MOVING** while anything changes by itself,
+**STILL** when all of it is held, and **\*** while the set has changes since it was last saved or loaded (a sum of
+what a save keeps, taken once a second: put a knob back and the mark goes). Its knobs free the chosen track (the
+black keys pick it) from its written steps:
 
 - **SKIP** plays without its STEPS modules; a stack with nothing else gets a rhythm and notes in the key, in its
   part's register (BEAT's tracks: their steps).
@@ -369,7 +377,7 @@ One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each w
   keys, a tape bass and lead, a tape loop). A set on another track moves LANES there (its lanes and
   all); on LANES, SEL + PRESETS changes the set (the lanes keep their steps), and past the last set the track plays
   its own sound and steps again (the lanes are kept for later). The first time, each lane gets its STEPS and a few
-  notes, rolled by its sound (as HOME > DICE does).
+  notes, rolled by its sound (as HOME > DICE does for the LANES track).
 - **A lane**: ENV shows the chosen lane's sound, ENGINE first: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE,
   CHIP, WEST COAST, PHASE DISTORTION or ORGAN, with that engine's pages as a track has them (no MORPH); PRESETS goes through the factory sounds kind by kind.
   Its steps are notes (NOTE, and a LENGTH of up to 5 steps on the second page). Each note takes a voice of its own
@@ -396,10 +404,14 @@ One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each w
   and 10 %, slower to the left, faster to the right. Its voice's pitch goes with it, as tape (97 %: half a semitone
   flat); its MIDI notes stay as written. **PLAY** starts every lane together again (JUMP too). Saved with the set; not
   in scenes. (SPEED, the FX, waits on a lane that drifts.)
-- **HOME > DICE** (after GENERATE): a **black key rolls its lane** by what plays on it: a pad a few long notes, a bell
-  or pluck sparse short ones, a HOLD lane a few glides; in the key; the sound stays. STEPS (ON, OFF), MODULES (OFF, MODULES, FX, BOTH: their knobs, as
-  the module DICE; a lane with no FX gets one), WILD (strays, chances), **EVERY** (OFF, 4-64 bars: AUTO DICE, a lane
-  not muted rolls itself). PRESETS right: the lane again; left: back as it was.
+- **HOME > DICE** (after GENERATE): a **black key rolls its track**, as the knobs say: **NOTES** (new steps as SEQ >
+  WRITE writes them, with a new seed; a drum's by its part; STEPS added where the rhythm has none), **MODULES** (their
+  knobs near as they were, as the module DICE), **FX** (their knobs, WHEN, EVERY, CHANCE), **SOUND** (a new one in safe
+  ranges; off at first). The LANES track's key rolls **every lane that plays** by what plays on it: a pad a few long
+  notes, a bell or pluck sparse short ones, a HOLD lane a few glides; in the key; their sounds stay. A row a track:
+  its sound and what its last roll changed. PRESETS right: the chosen track again; left: back as it was (not the
+  LANES' roll: eight lanes kept for that would take 9 KB of RAM). SONG ON: the knobs and the sound go into every scene
+  (B's own chords and other sound stay). SEL + a black key: its mute.
 - **Everywhere else** on LANES, the keys play the chosen lane (EDIT, FX and ENV show it). With REC on, they record
   where they play.
 - **Modules**: every lane has a rhythm, a pitch and an FX stack,
@@ -471,8 +483,8 @@ beats' notes; a new chord only when it's clear). It stays till you play a new on
 | SCENES | SEL + a black key keeps the set in scene 1-4, a black key brings it back; FADE crossfades every knob from scene A to scene B |
 | SONG | 16 entries, a scene for so many bars each; SONG ON plays them through, and round again (GENERATE writes one) |
 | GENERATE | a piece built in a style, its own parts and a BEAT (see Generating) |
-| DICE | a black key rolls its lane; AUTO DICE (see LANES) |
-| FREE | SKIP or WRITE, a track at a time; ENDLESS |
+| DICE | a black key rolls its track: NOTES, MODULES, FX, SOUND (see LANES) |
+| MOVING | everything that changes by itself, a white key holding it still, SEL all; FREE's SKIP or WRITE a track at a time; ENDLESS |
 
 **SEL + REC** captures what the chosen track just played into the next empty track, as written steps.
 
@@ -542,7 +554,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | SEL + GLO | HELP: the screen you're on, in full, on the screen (HOME's and GLO's page, SEQ's, the CHAIN, the KEY; on EDIT and FX the module's whole text, its knobs and their ranges, and what its kind does; on LFO the modulator's, or the ROSTER; on ENV the page's; over PICK, the highlighted one's). PRESETS scrolls; any other knob or a button closes it, and does nothing else |
 | PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set (on ENV: the track's sound into one of your 48 slots; on a module's page: the module into one of your 16; on the CHAIN: the chain into one of your 8); in a list (PICK): SAVE stars the highlighted one, a favourite |
-| SEL + PRESETS | on ENV: DICE (right: a new roll, left: back); on EDIT and FX: the module's DICE (+ black keys: more slots at once); in CHAIN a copy into an empty slot; in SEQ the view (on LANES: the lane) |
+| SEL + PRESETS | on ENV: DICE (right: a new roll, left: back); on EDIT and FX: the chosen module's DICE; in CHAIN a copy into an empty slot; in SEQ the view (on LANES: the lane) |
 | HOME, SEQ, EDIT, ENV, GLO held | its pages as a list, a white key each: that key goes straight there (let go untouched: you stay where you were); a black key lists another section's pages instead (1 HOME, 2 SEQ, 3 EDIT, 4 FX, 5 LFO, 6 ENV, 7 GLO), and a white key then goes there. While it's open the keys light up to match: a white key for each page (the one you're on bright), black keys 1-7 for the sections (the listed one bright). A tap still goes on a page. A section opens where you left it (ENV: each track's own; EDIT: on the CHAIN). On HOME press the key within 1.5 s: HOME held longer with no key opens fm1-dock's own picker |
 | SELECT | the page (its name under the header, inverted; then the next page's name, and which page of how many) |
 | ALGORITHM | the track |
@@ -604,9 +616,9 @@ and to where it started.
 **A module's DICE**: SEL + PRESETS on EDIT or FX rolls the chosen module's knobs near where they start, within
 musical limits (DENSITY 20-80 %, LOCK 40-100 %, a list anywhere): what it listens to, its notes and its key stay. On
 FX its WHEN (never FILL only), EVERY and CHANCE are rolled too. An empty slot gets a module of its kind at random
-(never STEPS, LISTEN, TWELVE, THRESHOLD, MODULATOR or CC OUT; BREAKS keeps its PART), rolled. Black keys pressed while SEL is held mark more slots (EDIT: the six, FX: the
-four); the roll is then theirs. Turned left, back through the last 8 and to where it started; SEL + OCT+ undoes it
-all.
+(never STEPS, LISTEN, TWELVE, THRESHOLD, MODULATOR or CC OUT; BREAKS keeps its PART), rolled. Only the chosen one:
+a black key with SEL held just chooses. Turned left, back through the last 8 and to where it started; SEL + OCT+ undoes
+it all. Each roll says what it did ("DICE: EUCLID'S KNOBS. LEFT: BACK"), ENV's too.
 
 **MORPH** (ENV's last page): the sound blends toward an **OTHER** of the same engine as the MORPH knob turns,
 each knob in between, a list (a wave, a model, a filter's type) switching halfway. PRESETS there picks the OTHER

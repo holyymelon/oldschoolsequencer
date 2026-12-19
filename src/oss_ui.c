@@ -227,9 +227,12 @@ static char *num(char *d, uint32_t v, uint32_t digits)
     return d;
 }
 
+#ifndef RECESS
+static uint32_t mv_moving(void);
+#endif
 static void header(const char *left)
 {
-    char r[32], *p = r, cut[64];
+    char r[40], *p = r, cut[64];
     uint32_t i, last = 0, n = 0;
     box(0, 0, 240, 11, C0);
     r[0] = 0;
@@ -245,6 +248,13 @@ static void header(const char *left)
     if (fill_on) p = cat(p, "FILL ");
 #endif
     if (octave) { p = cat(p, octave > 0 ? "OCT +" : "OCT -"); p = num(p, (uint32_t)(octave > 0 ? octave : -octave), 0); p = cat(p, " "); }
+#ifndef RECESS
+    {                                                   /* MOVING: something changes by itself; STILL: all of it held; *: not saved */
+        uint32_t m = mv_moving();
+        if (m) p = cat(p, m & ~(uint32_t)mv_off ? "MOVING " : "STILL ");
+        if (seq_unsaved(H->ms())) p = cat(p, "* ");
+    }
+#endif
     cat(p, running ? "PLAY" : "STOP");
     say_r(236, 2, r, C3);
     for (n = 0; left[n] && n + 1u < sizeof cut; n++) { cut[n] = left[n]; if (n >= 2u && left[n - 2u] == ' ' && left[n - 1u] == '>' && left[n] == ' ') last = n - 2u; }
@@ -665,7 +675,7 @@ static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "BUS", "MIX
                                          "THROWS", "KEY", "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "TRIG", "LANE"};
 #else
-static const char *const HOME_PG[HP_N] = {"TRACKS", "LANES", "PERFORM", "ORACLE", "SCENES", "SONG", "GENERATE", "DICE", "FREE"};
+static const char *const HOME_PG[HP_N] = {"TRACKS", "LANES", "PERFORM", "ORACLE", "SCENES", "SONG", "GENERATE", "DICE", "MOVING"};
 static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", "MIXER", "EFFECTS", "DELAY", "REVERB", "SHIMMER", "CHORUS",
                                          "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "LANE"};
@@ -1084,6 +1094,103 @@ static void paint_generate(void)
     knob_row(KNOB_Y, N, values);
     footer(F, sizeof F / sizeof F[0]);
 }
+#ifndef RECESS
+/* ---- HOME > MOVING: everything that changes by itself, a row each, a white key holding it still (its settings kept) ---- */
+static const char *const MV_NAME[MV_N] = {"ORACLE", "WEATHER", "HEARTBEAT", "KEY WALK", "ENDLESS", "WRITE", "CHANGE", "DRIFT", "MUTATE",
+                                          "MODULES"};
+static uint32_t mv_count(uint32_t mods)                 /* MUTATE FX (mods 0), or the modules that change as they play (LOCK under
+                                                         * its top), on the tracks and the lanes */
+{
+    uint32_t t, k, i, n = 0;
+    for (t = 0; t < NSEQ; t++) {
+        if (t < NTRACK && t >= ntr()) continue;
+        for (k = 0; k < NSLOT; k++) {
+            uint32_t kind = k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, idx = k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI;
+            const slot_t *s = slot_of(t, kind, idx);
+            const mod_info_t *mi;
+            if (!s->type) continue;
+            if (!mods) { n += kind == KIND_FX && s->type == F_MUTATE; continue; }
+            mi = slot_info(kind, s->type);
+            for (i = 0; i < mi->np && i < 8u; i++)
+                if (KI_ROLE(&mi->p[i]) == ROLE_LOCK && slot_get(s, kind, i) < KI_HI(&mi->p[i])) { n++; break; }
+        }
+    }
+    return n;
+}
+static uint32_t mv_say(uint32_t k, char *b)             /* row k as it's set ("EVERY 8 BARS", "OFF"); 0: set to nothing */
+{
+    static const uint8_t OR_EVERY[5] = {0, 4, 8, 16, 32}, WALK_EVERY[5] = {0, 1, 2, 4, 8};
+    uint32_t v = 0, t, lanes_ = kit_track() < NTRACK;
+    char *p = b;
+    *b = 0;
+    switch (k) {
+    case MV_ORACLE: v = OR_EVERY[set.oracle_every % 5u]; break;
+    case MV_WEATHER: if ((v = set.weather) != 0) cat(num(b, v, 0), "%"); break;
+    case MV_HEART: if ((v = set.heartbeat) != 0) cat(num(b, v, 0), "%"); break;
+    case MV_WALK: v = WALK_EVERY[set.walk % 5u]; break;
+    case MV_ENDLESS: v = ENDLESS_BARS[gen.endless % ENDLESS_N]; break;
+    case MV_WRITE:
+        for (t = 0; t < ntr(); t++) if (gen.free[t] == FREE_WRITE && t != kit_track()) { p = num(cat(p, v ? " " : "TRACK "), t + 1u, 0); v++; }
+        return v;
+    case MV_CHANGE: v = lanes_ ? AUTO_BARS[AUTO_DICE % AUTO_N] : 0u; break;
+    case MV_DRIFT: for (t = 0; t < NLANE && lanes_; t++) v += lane_drift[t] != 0; if (v) cat(num(b, v, 0), v > 1u ? " LANES" : " LANE"); return v;
+    case MV_MUTATE: if ((v = mv_count(0)) != 0) cat(num(b, v, 0), " FX"); return v;
+    default: if ((v = mv_count(1)) != 0) cat(num(b, v, 0), " CHANGING"); return v;
+    }
+    if (v && !*b) cat(num(cat(b, "EVERY "), v, 0), v > 1u ? " BARS" : " BAR");
+    return v;
+}
+static uint32_t mv_moving(void)                         /* the rows set to something, a bit each */
+{
+    char b[24];
+    uint32_t k, m = 0;
+    for (k = 0; k < MV_N; k++) if (mv_say(k, b)) m |= 1u << k;
+    return m;
+}
+static void mv_toggle(uint32_t k)                       /* a white key: its row held still, or moving again */
+{
+    char b[40];
+    mv_off = (uint16_t)(mv_off ^ 1u << k);
+    cat(cat(b, MV_NAME[k]), MV_STILL(k) ? " HELD STILL" : " MOVING AGAIN");
+    toast(b);
+}
+static void mv_all(void)                                /* SEL: all of them still; all still already, moving again */
+{
+    uint32_t m = mv_moving();
+    mv_off = (uint16_t)(m & ~(uint32_t)mv_off ? (1u << MV_N) - 1u : 0u);
+    toast(mv_off ? "ALL HELD STILL (SEL AGAIN: MOVING)" : "ALL MOVING AGAIN");
+}
+static void paint_moving(void)
+{
+    static const char *const F[] = {"WHITE KEY", "HOLD STILL", "SEL", "ALL"};
+    static const char *const N[4] = {"FREE", "EVERY", "ENDLESS", 0};   /* (the chosen track's FREE and EVERY; ENDLESS: all of them) */
+    char vals[4][12], b[40], *p;
+    const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
+    uint32_t k;
+    header("HOME");
+    pagestrip();
+    for (k = 0; k < MV_N; k++) {                        /* a row each: its key, what it is, as it's set; STILL: held */
+        int32_t y = 28 + (int32_t)k * 13;
+        uint32_t on = mv_say(k, b);
+        char nb[4];
+        num(nb, k + 1u, 0);
+        say(4, y, nb, C1);
+        say(22, y, MV_NAME[k], on ? C0 : C1);
+        say(88, y, on ? b : "OFF", on && !MV_STILL(k) ? C0 : C1);
+        if (MV_STILL(k)) { box(204, y - 2, 34, 11, on ? C0 : C1); say(206, y, "STILL", C3); }
+    }
+    p = cat(num(cat(b, "TRACK "), sel + 1u, 0), ": FREE ");
+    p = cat(p, FREE_NAME[gen.free[sel] % FREE_N]);
+    if (gen.free[sel] == FREE_WRITE) { p = num(cat(p, ", EVERY "), EVERY_BARS[gen.every[sel] % EVERY_N], 0); cat(p, EVERY_BARS[gen.every[sel] % EVERY_N] > 1u ? " BARS" : " BAR"); }
+    say(4, 166, b, C1);
+    vals[0][0] = 0; cat(vals[0], FREE_NAME[gen.free[sel] % FREE_N]);
+    num(vals[1], EVERY_BARS[gen.every[sel] % EVERY_N], 0);
+    vals[2][0] = vals[3][0] = 0;
+    if (gen.endless % ENDLESS_N) cat(num(vals[2], ENDLESS_BARS[gen.endless % ENDLESS_N], 0), " BARS"); else cat(vals[2], "OFF");
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+#endif
 static void paint_free(void)
 {
     static const char *const F[] = {"BLACK KEYS", "TRACK", "KNOBS", "ITS FREEDOM"};
@@ -1382,7 +1489,11 @@ static void paint_home(void)
     else if (page == HP_SCENES) paint_scenes();
     else if (page == HP_SONG) paint_song();
     else if (page == HP_GENERATE) paint_generate();
+#ifdef RECESS
     else if (page == HP_FREE) paint_free();
+#else
+    else if (page == HP_FREE) paint_moving();           /* (OLDSCHOOL: FREE grown into MOVING) */
+#endif
 #ifndef RECESS
     else if (page == HP_LANES) paint_lanes();
     else if (page == HP_DICE) paint_dice();
@@ -4143,6 +4254,9 @@ static void lights(void)
 {
     static const uint8_t SECBTN[7] = {HB_BTN_HOME, HB_BTN_SEQ, HB_BTN_EDIT, HB_BTN_FX, HB_BTN_LFO, HB_BTN_ENV, HB_BTN_GLO};
     uint32_t i, k, len = track_len(ed());
+#ifndef RECESS
+    uint32_t mva;
+#endif
     for (i = 0; i < 7u; i++) led(SECBTN[i], sec == i || (i == S_EDIT && sec == S_CHAIN) || (i == S_LFO && lfo_held) ? 1u : 0u);
     led(HB_BTN_PLAY, running ? 1u : 0u);
     led(HB_BTN_REC, rec_on ? 1u : 0u);
@@ -4171,6 +4285,7 @@ static void lights(void)
         }
         return;
     }
+    mva = sec == S_HOME && page == HP_FREE ? mv_moving() : 0u;
 #endif
     for (k = 0; k < 27u; k++) {
         int b = BLACK_OF[k], w = WHITE_OF[k];
@@ -4189,6 +4304,10 @@ static void lights(void)
                 on = b < (int)NLANE && kit_track() < NTRACK ? ((mq_set ^ mq_seen) >> b & 1u ? (H->ms() / 250u) & 1u : lanes[b].mute ? 2u : 1u) : 0u;
 #endif
             else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
+#ifndef RECESS
+            else if (sec == S_HOME && page == HP_FREE && w >= 0) on = (uint32_t)w < MV_N && mva >> w & 1u ? (MV_STILL(w) ? 2u : 1u) : 0u;   /* (MOVING:
+                                                         * bright, moving; dim, held still) */
+#endif
             else if (on_kit() && sec == S_SEQ && sel_held && b >= 0 && b < (int)NLANE) on = lanes[b].mute ? 2u : 1u;   /* (the lanes' mutes) */
             else if (on_kit() && sec != S_SEQ && w >= 0 && w < (int)NLANE) on = now_gate[NTRACK + (uint32_t)w] ? 1u : (uint32_t)w == lane ? 2u : 0u;
             else if ((sec == S_HOME || sec == S_SEQ) && b >= 0 && b < 8) on = (uint32_t)b == sel ? 1u : (uint32_t)b < ntr() ? 2u : 0u;
@@ -4783,6 +4902,13 @@ static void key_down(uint32_t k, uint32_t vel)
         }
         if (sec == S_HOME && page == HP_DICE && b >= 0 && !sel_held) {   /* black keys 1-8: that track rolled (SEL: its mute) */
             if (b < 8 && (uint32_t)b < ntr()) dice_track((uint32_t)b);
+            role = KR_PICK;
+            break;
+        }
+#endif
+#ifndef RECESS
+        if (sec == S_HOME && page == HP_FREE && w >= 0) {   /* MOVING: white keys 1-10 hold a row still (again: moving) */
+            if ((uint32_t)w < MV_N) mv_toggle((uint32_t)w);
             role = KR_PICK;
             break;
         }
@@ -5888,6 +6014,9 @@ static void button(uint32_t id, int down)
                 cat(cat(b, "BUILT: "), STYLE_NAME[gen.style % GS_N]);
                 toast(b);
             }
+#ifndef RECESS
+            if (sec == S_HOME && page == HP_FREE && !sel_used) mv_all();   /* MOVING: SEL alone holds all of it still (again: moving) */
+#endif
             if (sec == S_GLO && page == 0u && glo_pick && !sel_used) {   /* a new set, as PRESETS chose */
                 seq_stop();
 #ifdef RECESS
