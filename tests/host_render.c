@@ -1315,6 +1315,14 @@ static void fx_test(void)                               /* the shared effects: t
         M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0);
         shot("glo-held");
         CHECK(ui_where() == (6u << 8 | 0u), "GLO held: still SETTINGS, its pages listed");
+        {                                               /* its lights: a white key a page, SETTINGS bright; the sections */
+            uint32_t i, np = 0, bad = 0;
+            for (i = 0; i < 16u; i++) np += LK(WK[i]) != 0;
+            for (i = 0; i < np; i++) bad += LK(WK[i]) != (i == 0u ? 1u : 2u);
+            for (i = 0; i < 7u; i++) bad += LK(BK[i]) != (i == 6u ? 1u : 2u);
+            for (i = 7u; i < 11u; i++) bad += LK(BK[i]) != 0;
+            CHECK(np == 13u && !bad, "GLO held: 13 white keys lit (%u), SETTINGS bright; black keys 1-7 the sections, GLO bright (%u off)", np, bad);
+        }
         key(11, 1); run_ms(10, 0); key(11, 0); run_ms(10, 0);
         M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
         CHECK(ui_where() == (6u << 8 | 6u), "white key 7: DELAY; let go: still there (%04X)", ui_where());
@@ -1339,6 +1347,11 @@ static void fx_test(void)                               /* the shared effects: t
         CHECK(ui_where() == (6u << 8 | 6u), "ENV held, black key 7 (GLO), white key 7: GLO > DELAY, from ENV (%04X)", ui_where());
         M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0);
         key(BK[0], 1); run_ms(10, 0); key(BK[0], 0); run_ms(10, 0);
+        {                                               /* HOME's list from GLO: 9 white keys, none bright (not there) */
+            uint32_t i, np = 0, br = 0;
+            for (i = 0; i < 16u; i++) { np += LK(WK[i]) != 0; br += LK(WK[i]) == 1u; }
+            CHECK(np == 9u && !br && LK(BK[0]) == 1u && LK(BK[6]) == 2u, "black key 1: HOME's 9 pages lit, none bright; HOME bright (%u, %u)", np, br);
+        }
         key(WK[4], 1); run_ms(10, 0); key(WK[4], 0); run_ms(10, 0);
         M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
         CHECK(ui_where() == (0u << 8 | 4u), "GLO held, black key 1 (HOME), white key 5: HOME > SCENES (%04X)", ui_where());

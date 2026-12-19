@@ -4141,6 +4141,18 @@ static void lights(void)
     if (sec == S_SEQ && !rec_on) { led(HB_BTN_OCT_DOWN, step_page > 0u ? 1u : 0u); led(HB_BTN_OCT_UP, (step_page + 1u) * 16u < len ? 1u : 0u); }
 #endif
     else { led(HB_BTN_OCT_DOWN, octave < 0 ? 1u : 0u); led(HB_BTN_OCT_UP, octave > 0 ? 1u : 0u); }
+#ifndef RECESS
+    if (pl_on) {                                        /* a section's pages listed (its button held): a white key a page, the
+                                                         * one you're on bright; black keys 1-7 the sections, the listed one */
+        uint32_t ls = pl_sec == S_CHAIN ? S_EDIT : pl_sec, np = pl_npages(ls);
+        uint32_t cur = ls == sec || (ls == S_EDIT && sec == S_FX && via_chain) ? page : 0xFFu;
+        for (k = 0; k < 27u; k++) {
+            int b = BLACK_OF[k], w = WHITE_OF[k];
+            led(HB_LED_KEY(k), w >= 0 ? ((uint32_t)w < np ? ((uint32_t)w == cur ? 1u : 2u) : 0u) : b >= 0 && b < 7 ? (PL_SECS[b] == ls ? 1u : 2u) : 0u);
+        }
+        return;
+    }
+#endif
     for (k = 0; k < 27u; k++) {
         int b = BLACK_OF[k], w = WHITE_OF[k];
         uint32_t on = key_role[k] == KR_PLAY ? 1u : 0u;  /* a key playing: lit while held */
