@@ -303,7 +303,9 @@ break's kick, a pad, a stab; a hoover, a bell. LO-FI: the keys, the bass, a flut
 chimes, a bass, a glass pad; a sync lead, pings), each written as the style plays it: a line from a few of the
 style's own (an offbeat bass, house's chord stabs, dub chords drowned in echo; at COMPLEX a second bar, its last beat
 turned) or by SEQ > WRITE with the style's knobs (a 303's accents and slides, IDM's odd lengths), a sound from three
-of the style's, each as loud as the part should be, its sends and an FX or two. **BEAT** (KNOB 4: SYNTH, or NONE as
+of the style's, each as loud as the part should be (each build that patch nudged a little: its filter, decay,
+brightness, never its pitch; one build in four any factory sound of its kind instead, on the lighter engines; ACID
+always its 303), its sends and an FX or two. **BEAT** (KNOB 4: SYNTH, or NONE as
 before) puts the drums on the **last two tracks**, the classic drum engine: a kick (909 or 808) and a KIT (a snare or
 a clap, the hats, a perc), from one of the style's drum patterns (TECHNO, ROLLING, FOUR FLOOR, MINIMAL; ACID;
 ELECTRO, HALF TIME, FOOTWORK, BREAKBEAT, DILLA; the newer styles' below), now and then a hat only every other pass
