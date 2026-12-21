@@ -267,7 +267,7 @@ until you play a new chord. Stopped, the keys play as keys. Sets saved before: 2
   GLO's first page: PRESETS chooses a plain set or **the demo** (four tracks that change themselves), SEL loads it.
   The same page shows when the firmware was built.
 
-**If the white keys play notes in SEQ instead of choosing steps**, fm1-dock's **LOCAL** is OFF (HOME held → OPTIONS
+**If the white keys play notes in SEQ instead of choosing steps**, fm1-dock's **LOCAL** is OFF (SEL + HOME held → OPTIONS
 → LOCAL → SEL turns it ON): then the keys reach OLDSCHOOL only as MIDI. OLDSCHOOL takes MIDI notes F3-G5 in SEQ as
 its keys anyway and says so once, but elsewhere (the black keys' slots, modulators, scenes, mutes) it needs LOCAL ON.
 
@@ -569,7 +569,7 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | SEL held | the one shift; the screen lists what it does: + a knob, ten at a time (+ STEPS: twice as long, the steps copied after; left: half); + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute (held 1 s: SOLO, the rest muted; again: as they were); on SCENES + a black key, keep the scene; + OCT- held, clear (1 s the steps, 2 s the track); + OCT+, undo the last change to the track; on HOME + ALGO, the whole track copied into the next empty one; in CHAIN, EDIT and FX + SELECT moves the module, + ALGO copies it to the next track; in CHAIN + PRESETS copies it to an empty slot; on EDIT and FX + PRESETS, DICE, + a black key marks that slot for it; on GENERATE, SEL alone builds; on ENV + PRESETS, DICE; on MORPH + ENV, the OTHER is the sound as it is; + GLO, HELP |
 | ARP | the chosen track's arpeggiator in FX (added if it has none); it glows when the track has one |
 | LFO held + a knob | route the modulator shown to that knob, as deep as you turn (the screen says so while LFO is held) |
-| HOME held | fm1-dock's picker |
+| SEL + HOME held 1.5 s | fm1-dock's picker (HOME held alone lists HOME's pages) |
 
 The button you're in is lit.
 

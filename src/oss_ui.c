@@ -3755,7 +3755,7 @@ static void paint_link(void)
     header("GLO");
     pagestrip();
     say_wrap(4, 30, TX("TWO FM-1S AS ONE: THE LEADER'S TEMPO, HEARTBEAT, PLAY AND STOP; THE FOLLOWER KEEPS TIME WITH IT, "
-                    "ITS PLAY AND STOP ASK THE LEADER. BLUETOOTH ON IN BOTH (HOME HELD, OPTIONS, BLUETOOTH); ON ONE, "
+                    "ITS PLAY AND STOP ASK THE LEADER. BLUETOOTH ON IN BOTH (SEL + HOME HELD, OPTIONS, BLUETOOTH); ON ONE, "
                     "THE OTHER PICKED BELOW IT."), C1, 38);
     if (link_needs_dock()) say_wrap(4, 112, TX("THIS FM1-DOCK SENDS NO MIDI FROM THE SOUND: LINK NEEDS A NEWER ONE."), C0, 38);
     else if (s) {
@@ -4774,6 +4774,7 @@ static int in_sec(uint32_t s) { return s == S_EDIT ? sec == S_EDIT || (sec == S_
 static void sec_down(uint32_t id, uint32_t s)           /* HOME, SEQ, EDIT, ENV, GLO pressed: going in, at once; in already, its */
 {                                                       /* next page at let go; held, its pages listed (a white key: there) */
     pl_btn = 0; pl_on = 0;
+    if (sel_held) sel_used = 1u;                        /* (SEL + a section: no SEL tap after; SEL + HOME held is fm1-dock's) */
     if (picking || sel_held || lfo_held || !in_sec(s)) {
         if (s == S_EDIT) edit_button(); else go(s);
         if (picking || sel_held || lfo_held || !in_sec(s)) return;

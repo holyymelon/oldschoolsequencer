@@ -110,6 +110,8 @@ SHOTS = [
      + [f"1650:{SEL}", "1700:e6:2", f"1760:{SEL}^"]
      + press(1900, EDIT)),
     ("LANES, HOME", RUN + LANES_ON + press(1500, HOME)),
+    ("HOME HELD 2 S: ITS PAGES", RUN + hold(1300, HOME)),   # (not fm1-dock's list: HB_F_SELHOME)
+    ("SEL + HOME HELD: FM1-DOCK", RUN + hold(1300, SEL) + hold(1350, HOME)),
 ]
 
 # the set made heavy, for the render load: track 1 gets HARMONY (a triad on every note), track 2 an ECHO, track 3

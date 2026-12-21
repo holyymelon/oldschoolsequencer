@@ -11,7 +11,7 @@ stops both, from the top. Timing only for now: patterns, fills and the song stay
 2. Add the **BLUETOOTH** add-on to both: `bluetooth.dock` from the branch `builds`, added as you add a module (fm1-dock's
    page, or `tools/dock.py deploy bluetooth.dock`). The add-on from fm1-dock's own page works too, but it times
    messages less precisely (below).
-3. On both: hold HOME for 1.5 s (fm1-dock's list), past the modules to OPTIONS, the last line **BLUETOOTH**: SEL
+3. On both: hold SEL + HOME for 1.5 s (fm1-dock's list), past the modules to OPTIONS, the last line **BLUETOOTH**: SEL
    opens its page; turn it **ON**.
 4. On one of them, on that page: below ON, the devices it hears. SEL on the other (`FM1-DOCK xxxx`). From then on it
    connects to it by itself (LAST) whenever both are on.

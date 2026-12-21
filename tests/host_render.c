@@ -8438,7 +8438,7 @@ int main(int argc, char **argv)
 
     wav_cap = FS * 2u * 12u;
     wav = malloc(wav_cap * sizeof *wav);
-    CHECK(M.flags == (HB_F_SCREEN | HB_F_PANEL | HB_F_MIDI_RT), "the module must own the screen and the panel, and take clock before its render");
+    CHECK(M.flags == (HB_F_SCREEN | HB_F_PANEL | HB_F_MIDI_RT | HB_F_SELHOME), "the module must own the screen and the panel, take clock before its render, and leave fm1-dock SEL + HOME held (its HOME held is its own)");
     CHECK(M.init(&host) == 0, "init");
     M.draw(1);
     CHECK(tracks[0].rh[0].type == R_STEPS && tracks[0].pi[0].type == R_STEPS && !tracks[0].fx[0].type && !tracks[1].rh[0].type
