@@ -108,6 +108,26 @@ static uint32_t sound(const char *a, const char *b, const char *c)   /* one of t
     if (set.ntracks > 4u) q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 4u / 5u);   /* (more tracks: each a little quieter) */
     return i;
 }
+#ifndef RECESS
+/* a part's sound, varied: one build in four any factory sound of its kind (BASS, LEAD, KEYS for stabs and bells, PAD, or
+ * AMBIENT's), on the engines that cost least (ANALOG, FM, WAVETABLE, PHASE DISTORTION, ORGAN: the heavy ones stay the
+ * styles' own picks), at its own level; and every time its tone nudged a little (sound_nudge). ACID keeps its 303 */
+static void other_sound(uint32_t part, uint32_t style)
+{
+    uint8_t *q = TR(T)->snd;
+    uint32_t kind = part == PART_BASS ? PK_BASS : part == PART_LEAD ? PK_LEAD : part == PART_PAD ? (style == GS_AMBIENT ? PK_AMBIENT : PK_PAD) : PK_KEYS;
+    uint32_t i, n = 0, pick = 0, np = sound_npresets();
+    if (part != PART_ACID && rn(4) == 0u) {
+        for (i = 0; i < np; i++)                        /* (one of them, each as likely: the n-th kept one time in n) */
+            if (sound_kind(i) == kind && (1u << sound_engine_of(i) & (1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN)) && !rn(++n)) pick = i;
+        if (n) {
+            sound_preset(q, pick);
+            if (set.ntracks > 4u) q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 4u / 5u);
+        }
+    }
+    sound_nudge(q, 8u, urnd);
+}
+#endif
 static void sends(int32_t d, int32_t r, int32_t c)
 {
     uint8_t *q = TR(T)->snd;
@@ -495,6 +515,12 @@ static int build_style(uint32_t part, uint32_t style)   /* 1: built (as REC has 
 #endif
         l = lv[sound(e->s1, e->s2, e->s3)];
         if (l && (MASK & B_SOUND)) TR(T)->snd[S_LEVEL] = (uint8_t)(set.ntracks > 4u || l > 101u ? l : l * 5u / 4u);
+#ifndef RECESS
+#ifdef OSS_TEST
+        if (gen_force_snd < 0)
+#endif
+        if (MASK & B_SOUND) other_sound(part, style);   /* (now and then any of its kind; always a little nudged) */
+#endif
     }
     sends(e->d, e->r, e->c);
     switch (e->how) {

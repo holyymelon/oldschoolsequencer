@@ -72,6 +72,8 @@ void rcs_generate(uint32_t style, uint32_t density, uint32_t wild)
     uint32_t n = style == G_BREAKS ? sizeof BREAKS / sizeof BREAKS[0] : style == G_HIPHOP ? sizeof HIPHOP / sizeof HIPHOP[0]
                : style == G_IDM ? sizeof IDM / sizeof IDM[0] : sizeof HOUSE / sizeof HOUSE[0], i, l, s;
     for (l = 0; l < NLANE; l++) lane_clear(l);
+    if (GEN_SND % 3u)                                   /* SOUNDS: STYLE, each lane the style's for its role; ANY, any of its drum's */
+        for (l = 0; l < NLANE; l++) if (!IS_NOTES(lanes[l].snd[D_DRUM])) mach_gen_sound(l, style, GEN_SND % 3u, rnd());
     if (style == G_DUB) { dub_lanes(density, wild); seq_lanes_top(); seq_preview(); return; }
     for (i = 0; i < n; i++) {
         const line_t *ln = &t[i];

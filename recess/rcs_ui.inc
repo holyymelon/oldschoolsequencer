@@ -316,7 +316,11 @@ static uint32_t rcs_led(uint32_t k)                     /* a key's light; 0xFF: 
     if (w >= 0 && ((sec == S_HOME && page == HP_TRACKS) || sec == S_ENV)) {
         uint32_t st = step_page * 16u + (uint32_t)w;
         if (st >= track_len(ed())) return 0;
-        return (held_steps >> w) & 1u || (running && pos[ed()] == st) ? 1u : TR(ed())->note[st] <= 127u ? 2u : 0u;
+        if ((held_steps >> w) & 1u || (running && pos[ed()] == st)) return 1u;
+        {                                               /* what plays: written or a module's hit, not one a module dropped */
+            uint32_t kd = disp[ed()][st].kind;
+            return kd == K_WRITTEN || kd == K_CHANGED || kd == K_ADDED ? 2u : 0u;
+        }
     }
     return 0xFFu;
 }
@@ -504,6 +508,7 @@ static int rcs_event3(uint32_t kind, uint32_t id, int32_t arg)   /* step 3's con
             if (k == 0u) GEN_ST = (uint8_t)clampi((int32_t)GEN_ST + arg, 0, 4);
             else if (k == 1u) GEN_DEN = (uint8_t)clampi((int32_t)GEN_DEN + arg, 0, 100);
             else if (k == 2u) GEN_WILD = (uint8_t)clampi((int32_t)GEN_WILD + arg, 0, 100);
+            else if (k == 3u) GEN_SND = (uint8_t)clampi((int32_t)(GEN_SND % 3u) + arg, 0, 2);   /* SOUNDS: KEEP, STYLE, ANY */
             dirty = 1u;
             return 1;
         }
@@ -759,14 +764,16 @@ static void rcs_dice_page(void)
 static void rcs_gen_page(void)
 {
     static const char *const F[] = {"SEL", "BUILD IT", "BLACK", "MUTE"};
-    static const char *const N[4] = {"STYLE", "DENSITY", "WILD", ""};
+    static const char *const N[4] = {"STYLE", "DENSITY", "WILD", "SOUNDS"};
+    static const char *const SN[3] = {"KEEP", "STYLE", "ANY"};
     char vals[4][24];
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
     header("HOME");
     pagestrip();
-    say_wrap(4, 30, "SEL WRITES THE PLAYING PATTERN ANEW, ALL 16 LANES, IN A STYLE; THE SOUNDS, MODULES AND OTHER PATTERNS "
-                    "STAY. DENSITY: HOW MANY OF THE HITS THE STYLE MAY HAVE. WILD: FURTHER FROM ITS HABITS (IDM: RETRIGS, "
-                    "CONDITIONS, LOCKS, LANES OF OTHER LENGTHS). SEL AGAIN: ANOTHER.", C1, 38);
+    say_wrap(4, 30, "SEL WRITES THE PLAYING PATTERN ANEW, ALL 16 LANES, IN A STYLE; THE MODULES AND OTHER PATTERNS STAY. "
+                    "DENSITY: HOW MANY OF THE HITS THE STYLE MAY HAVE. WILD: FURTHER FROM ITS HABITS (IDM: RETRIGS, "
+                    "CONDITIONS, LOCKS, LANES OF OTHER LENGTHS). SOUNDS: KEPT, THE STYLE'S, OR ANY OF EACH DRUM. SEL AGAIN: "
+                    "ANOTHER.", C1, 38);
     {                                                   /* the playing pattern, small: what SEL built */
         uint32_t l, s;
         for (l = 0; l < NLANE; l++)
@@ -778,7 +785,7 @@ static void rcs_gen_page(void)
     }
     cat(vals[0], GEN_STYLE[GEN_ST % 5u]);
     cat(num(vals[1], GEN_DEN, 0), "%"); cat(num(vals[2], GEN_WILD, 0), "%");
-    vals[3][0] = 0;
+    vals[3][0] = 0; cat(vals[3], SN[GEN_SND % 3u]);
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
 }

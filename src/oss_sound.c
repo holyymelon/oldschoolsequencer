@@ -283,6 +283,22 @@ uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t kee
     return done;
 }
 
+/* GENERATE (OLDSCHOOL): a patch nudged, so a sound picked again is never quite the same: each of the engine's knobs DICE
+ * may move (never the pitch, a list's choice, the level or the sends) up to amt either way, inside DICE's limits (or
+ * where the patch already was, past them) */
+void sound_nudge(uint8_t *snd, uint32_t amt, uint32_t (*rnd)(void))
+{
+    uint32_t e = snd[S_ENGINE] < E_N ? snd[S_ENGINE] : E_ANALOG, i;
+    for (i = 16u; i < NS; i++) {
+        int32_t lo = DICE_LIM[e][i - 16u][0], hi = DICE_LIM[e][i - 16u][1], v = snd[i];
+        if (lo >= 254 || i == S_MORPH || sound_is_list(e, i)) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+        v += (int32_t)(rnd() % (2u * amt + 1u)) - (int32_t)amt;
+        snd[i] = (uint8_t)(v < lo ? lo : v > hi ? hi : v);
+    }
+}
+
 static const sp_t SP_MORPH = {"MORPH", SF_PCT, 127, 0};
 static uint32_t list_mask[E_N][2];                      /* (each engine's list knobs: switched, not blended) */
 void sound_init(void)

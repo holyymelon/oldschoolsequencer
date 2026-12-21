@@ -788,6 +788,34 @@ int main(int argc, char **argv)
         CHECK(rt > 0u && GEN_ST == 3u, "IDM, WILD 80: retrigs and conditions in it (%u)", rt);
     }
     M.draw(1); shot("generated");
+    {                                                   /* SOUNDS (knob 4): KEEP leaves them; STYLE, each lane the style's for its
+                                                         * role (every name in the lists a sound); ANY, one of its drum's */
+        uint8_t was[NLANE][NS];
+        uint32_t st, r, bad = 0, ok = 1, d0 = lanes[0].snd[D_DRUM], ch = 0;
+        for (st = 0; st < 5u; st++) for (l = 0; l < NLANE; l++) for (r = 0; r < mach_pick_n(st, l); r++) bad += mach_pick(st, l, r) >= mach_npresets();
+        CHECK(!bad, "GENERATE's SOUNDS: every name in the styles' lists is a sound (%u not)", bad);
+        CHECK(GEN_SND == 0u, "SOUNDS: KEEP at first (as before)");
+        for (l = 0; l < NLANE; l++) memcpy(was[l], lanes[l].snd, NS);
+        btn(HB_BTN_SEL);
+        for (l = 0; l < NLANE; l++) ok &= !memcmp(was[l], lanes[l].snd, NS);
+        CHECK(ok, "KEEP: SEL again, the sounds as they were");
+        enc(HB_ENC_KNOB4, 1); enc(HB_ENC_KNOB1, -9);
+        M.draw(1); shot("generate-sounds");
+        btn(HB_BTN_SEL);
+        for (l = 0, ok = 1; l < NLANE; l++) {
+            uint32_t hit = 0;
+            if (IS_NOTES(was[l][D_DRUM])) { ok &= !memcmp(was[l], lanes[l].snd, NS); continue; }
+            for (r = 0; r < mach_pick_n(0, l); r++) hit |= mach_preset_of(lanes[l].snd[S_PRESET]) == mach_pick(0, l, r);
+            ok &= hit && lanes[l].snd[S_REVERB] == was[l][S_REVERB];
+            ch += memcmp(was[l], lanes[l].snd, NS) != 0;
+        }
+        CHECK(GEN_SND == 1u && ok && ch >= 8u, "STYLE (HOUSE / TECHNO): each lane one of its role's, its reverb kept (%u changed)", ch);
+        enc(HB_ENC_KNOB4, 1);
+        for (r = 0, ok = 1; r < 6u; r++) { btn(HB_BTN_SEL); ok &= lanes[0].snd[D_DRUM] == d0 || IS_NOTES(d0); }
+        CHECK(GEN_SND == 2u && ok, "ANY: the kick lane stays a kick (its drum), another of its sounds");
+        enc(HB_ENC_KNOB4, -2);
+        enc(HB_ENC_KNOB1, 3);
+    }
 
     /* 21. MACROS: every lane (MACROS on) at once; REC writes them; a lane with MACROS off untouched */
     while (ui_where() != 7u) btn(HB_BTN_HOME);

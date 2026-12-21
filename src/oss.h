@@ -136,6 +136,7 @@ void sound_preset(uint8_t *snd, uint32_t i);            /* a factory sound */
 void sound_init(void);                                  /* (which knobs are lists, per engine: MORPH switches them halfway) */
 uint32_t sound_is_list(uint32_t engine, uint32_t i);
 uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t keep, uint32_t (*rnd)(void));
+void sound_nudge(uint8_t *snd, uint32_t amt, uint32_t (*rnd)(void));   /* (GENERATE) its tone knobs moved a little */
                                                         /* knobs (n of them) rolled anywhere musical, each kept keep% of the
                                                          * time; how many it rolled */
 uint32_t sound_engine_of(uint32_t i);                   /* a factory sound's engine */
@@ -527,6 +528,7 @@ extern const char *const GEN_STYLE[5];
 #define GEN_ST rcs.spare[0]                             /* (GENERATE's STYLE, DENSITY, WILD: kept with the set) */
 #define GEN_DEN rcs.spare[1]
 #define GEN_WILD rcs.spare[2]
+#define GEN_SND rcs.spare[4]                            /* (GENERATE's SOUNDS: 0 KEEP, as before; 1 STYLE; 2 ANY) */
 #define DICE_OFF rcs.spare[3]                           /* (HOME > DICE: what it leaves, 1 steps, 2 modules, 4 FX; WILD / 5 above) */
 uint32_t rcs_dice_lane(uint32_t l, uint32_t what, uint32_t wild);   /* main loop: a lane rolled (1 steps, 2 modules, 4 FX); what it did */
 void bus_block(float *l, float *r, uint32_t n);         /* render: the lanes' sum, the drum bus (recess/rcs_fx.c) */
@@ -678,6 +680,9 @@ uint32_t mach_preset_at(uint32_t pos);                  /* PICK: the machine sou
 uint32_t mach_preset_pos(uint32_t i);                   /* a sound's place, */
 const char *mach_preset_machine(uint32_t i);            /* its machine's name */
 void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd);
+void mach_gen_sound(uint32_t lane, uint32_t style, uint32_t how, uint32_t r);   /* GENERATE's SOUNDS (1 STYLE, 2 ANY): a lane's */
+uint32_t mach_pick(uint32_t style, uint32_t lane, uint32_t r);   /* (tests) a role's pick in a style: its preset (none: past the last) */
+uint32_t mach_pick_n(uint32_t style, uint32_t lane);
 const char *lane_label(uint32_t l, char *b);            /* a lane's name on the grid: its sound's, short */
 const sp_t *drum_param(uint32_t drum, uint32_t i);      /* (oss_sound.c) a knob of that drum's, whatever is on screen */
 #define MP_BASE 128u                                    /* S_PRESET of a machine sound: MP_BASE + its index */

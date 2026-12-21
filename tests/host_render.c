@@ -1810,6 +1810,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
                                                          * knobs, FX, sound); SONG ON into every scene; PRESETS left: back */
             static track_t before;
             uint32_t td = 0, kn = 0, sk_ok = 1, j;
+            if (!stack_used(td, KIND_FX)) slot_type(td, KIND_FX, 0, F_ECHO);   /* (something for MODULES and FX to roll) */
             memcpy(&before, &tracks[td], sizeof before);
             home(); for (k = 0; k < 12u && ui_where() != 7u; k++) btn(HB_BTN_HOME);
             DICE_WHAT = 0; dice_snd = 0;
@@ -1857,6 +1858,27 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             lanes[l].len = 16; lanes[l].div = 1; lanes[l].dest = DEST_BOTH; lanes[l].mute = 0;
         }
         kit_park();
+    }
+
+    {                                                   /* GENERATE's sounds vary: the same pick nudged (never its pitch or its
+                                                         * list knobs), and now and then another of its kind */
+        uint8_t first[NS] = {0};
+        uint32_t b, other = 0, nudged = 0, pitch_bad = 0, same = 0, i, fm = sound_preset_of("FM BASS"), boom = sound_preset_of("BOOM BASS");
+        gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; set.ntracks = 4; gen.lock = 0;
+        for (b = 0; b < 24u; b++) {
+            uint8_t ref[NS];
+            gen_build_all();
+            if (preset_idx(tracks[0].snd[S_PRESET]) != fm && preset_idx(tracks[0].snd[S_PRESET]) != boom) { other++; continue; }
+            memcpy(ref, tracks[0].snd, NS); sound_preset(ref, preset_idx(tracks[0].snd[S_PRESET]));
+            for (i = 16u; i < NS; i++) {
+                if (sound_is_list(ref[S_ENGINE], i) || ref[i] == tracks[0].snd[i]) continue;
+                nudged++;
+                if (ref[i] > tracks[0].snd[i] + 8u || tracks[0].snd[i] > ref[i] + 8u) pitch_bad++;
+            }
+            if (preset_idx(tracks[0].snd[S_PRESET]) == fm) { if (!first[S_PRESET]) memcpy(first, tracks[0].snd, NS); else same += !memcmp(first, tracks[0].snd, NS); }
+        }
+        CHECK(other >= 2u && other <= 14u && nudged > 0u && !pitch_bad && !same,
+              "TECHNO's bass, 24 builds: %u another BASS of its kind, its picks nudged (%u knobs, none past 8; %u the same twice)", other, nudged, same);
     }
 
     /* ENDLESS: every 4 bars, one track again */
@@ -3753,10 +3775,10 @@ static void lanes_test(void)                            /* LANES: a lane any eng
         enc(HB_ENC_PRESETS, -1);
         CHECK(!memcmp(was, lanes[0].note, MAXSTEP), "PRESETS left: the lanes' roll has no way back (as it is)");
         for (i = 0, k = 0; i < 6u; i++) {
-            for (s = 0; s < MAXSTEP; s++) was[s] = lanes[0].note[s];
+            for (s = 0; s < MAXSTEP; s++) { was[s] = lanes[0].note[s]; was2[s] = lanes[2].note[s]; }
             enc(HB_ENC_PRESETS, 1);
             for (s = 0; s < 16u; s++) if (lanes[0].note[s] <= 127u) k += !(pcs >> (lanes[0].note[s] % 12u) & 1u);
-            rolls += memcmp(was, lanes[0].note, 16) != 0;
+            rolls += memcmp(was, lanes[0].note, MAXSTEP) != 0 || memcmp(was2, lanes[2].note, MAXSTEP) != 0;
         }
         CHECK(!k && rolls >= 5u, "PRESETS right: again, each time new notes in the key (%u off, %u of 6)", k, rolls);
     }

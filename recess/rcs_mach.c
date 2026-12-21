@@ -621,6 +621,72 @@ uint32_t mach_unclassic(uint8_t *snd)                   /* 1: it was a classic *
     return 1u;
 }
 
+/* ---- GENERATE's SOUNDS: STYLE, each lane one of the style's for its role (kick, snare, clap, rim, closed and open
+ * hat, cymbal, cowbell, three toms, kick 2, snare 2, blip, metal, shaker); ANY, any of its drum's. The role's level,
+ * place and tune as a kit has them; its reverb and crush as they were ---- */
+static const char *const GSND[5][NLANE] = {
+    {"PUNCH KICK|HARD KICK|ROUND KICK", "TIGHT SNARE|SNAPPY|RIMSHOT", "CLAP|TIGHT CLAP|CLEAN CLAP", "RIM|CLICK RIM|CROSS STICK",
+     "TIGHT HAT|CRISP HAT|PEDAL HAT", "OPEN HAT|SIZZLE|ZIP OPEN", "RIDE|CRASH|RIVET RIDE", "COWBELL|CLAVE|WOOD BLOCK",
+     "LOW TOM|SYNTH TOM|ELECTRO TOM", "LOW TOM|SYNTH TOM|ELECTRO TOM", "LOW TOM|SYNTH TOM|ELECTRO TOM", "SUB KICK|SOFT THUD|RUMBLE",
+     "GHOST|PICCOLO", "BLIP|ZAP|TICK", "BELL HAT|FM TICK|RING TICK", "SHAKER|TINY SHAKE|SAND"},
+    {"PUNCH KICK|SKIN KICK|ROUND KICK", "SNAPPY|FAT SNARE|THICK SNARE|STEEL SNARE", "CLAP|LOOSE CLAP|PALM CLAP", "RIMSHOT|RIM|CROSS STICK",
+     "CRISP HAT|DUST HAT|TIGHT HAT", "OPEN HAT|WASHY OPEN", "RIDE|CRASH|SPLASH", "COWBELL|WOOD|KNOCK",
+     "LOW TOM|MID TOM|FLOOR TOM", "LOW TOM|MID TOM|FLOOR TOM", "LOW TOM|MID TOM|FLOOR TOM", "SUB KICK|ROUND KICK",
+     "GHOST|RIMMY|PICCOLO", "ZAP|BLIP|TICK", "FM TICK|BELL HAT", "SHAKER|MARACA|CABASA"},
+    {"SOFT KICK|SOFT THUD|ROUND KICK", "FAT SNARE|ROOM SNARE|BRUSH TAP", "BIG CLAP|LOOSE CLAP|FINGER SNAP", "RIM|CROSS STICK|KNOCK",
+     "DUST HAT|SOFT HAT|DIRTY HAT", "WASHY OPEN|OPEN HAT", "DARK WASH|RIDE|STICK RIDE", "WOOD|CLAVE|MARIMBA",
+     "LOW TOM|FLOOR TOM|LOG DRUM", "LOW TOM|FLOOR TOM|LOG DRUM", "LOW TOM|FLOOR TOM|LOG DRUM", "SUB KICK|DEEP RUMBLE",
+     "GHOST|BRUSHED", "KNOCK|WOOD BLOCK|TICK", "BELL TINK|RIDE BELL", "GOURD|SEEDS|MARACA"},
+    {"FM KICK|FOLD KICK|BENT KICK|SYNC KICK|CHIP KICK", "SYNTH SNARE|TRASH SNARE|CHIP SNARE|REVERSE", "TIGHT CLAP|FINGER SNAP",
+     "CLICK RIM|RING TICK|TICK", "FM TICK|BIT HAT|CHIP HAT|PULSE HAT", "GLASS OPEN|ZIP OPEN|BENT OPEN", "TRASH HIT|CHINA|MICRO CRASH",
+     "BLIP|ZAP|RING TICK", "SYNTH TOM|ELECTRO TOM|BENT TOM|TUBE TOM", "SYNTH TOM|ELECTRO TOM|BENT TOM|TUBE TOM",
+     "SYNTH TOM|ELECTRO TOM|BENT TOM|TUBE TOM", "CHIP BLIP|SYNC ZAP", "NES NOISE|SUCK SNARE", "GLITCH|BIT NOISE|DATA|BLEEPS",
+     "FM TICK|BELL HAT|RING TICK", "TINY SHAKE|CABASA|SEEDS"},
+    {"SUB KICK|ROUND KICK|SOFT KICK", "ROOM SNARE|RIMSHOT|BRUSHED", "BIG CLAP|CLAP", "KNOCK|RIM|CROSS STICK",
+     "SOFT HAT|DUST HAT|PEDAL HAT", "WASHY OPEN|OPEN HAT", "DARK WASH|RIDE|GONG", "BELL|CHIME|WOOD",
+     "FLOOR TOM|LOW TOM|LOG DRUM", "FLOOR TOM|LOW TOM|LOG DRUM", "FLOOR TOM|LOW TOM|LOG DRUM", "ROUND KICK|DEEP RUMBLE|RUMBLE",
+     "BRUSHED|GHOST", "ZAP|CHIME", "RIDE BELL|BELL TINK", "GOURD|SHAKER|SAND"}};
+uint32_t mach_pick_n(uint32_t style, uint32_t lane)     /* (the tests: how many names a role's list has) */
+{
+    const char *s = GSND[style % 5u][lane % NLANE];
+    uint32_t n = 1;
+    while (*s) n += *s++ == '|';
+    return n;
+}
+uint32_t mach_pick(uint32_t style, uint32_t lane, uint32_t r)   /* one of the role's, its preset (NPRE: not found) */
+{
+    const char *s = GSND[style % 5u][lane % NLANE];
+    char b[16];
+    uint32_t i, k;
+    for (r %= mach_pick_n(style, lane); r; s++) if (*s == '|') r--;
+    for (i = 0; s[i] && s[i] != '|' && i < 15u; i++) b[i] = s[i];
+    b[i] = 0;
+    for (k = 0; k < NPRE; k++) {
+        for (i = 0; b[i] && PRE[k].name[i] == b[i]; i++) ;
+        if (!b[i] && !PRE[k].name[i]) return k;
+    }
+    return NPRE;
+}
+void mach_gen_sound(uint32_t lane, uint32_t style, uint32_t how, uint32_t r)   /* GENERATE's SOUNDS (1 STYLE, 2 ANY): a lane's */
+{
+    uint32_t l = lane % NLANE, i = NPRE, n = 0, d;
+    uint8_t *snd = lanes[l].snd, rev = snd[S_REVERB], cr = snd[S_CRUSH];
+    int32_t t;
+    d = snd[D_DRUM];
+    if (how == 1u) i = mach_pick(style, l, r);
+    else if (how == 2u) {
+        for (i = 0; i < NPRE; i++) n += PRE[i].drum == d;
+        if (n) { r %= n; for (i = 0; i < NPRE; i++) if (PRE[i].drum == d && r-- == 0u) break; }
+        else i = NPRE;
+    }
+    if (i >= NPRE) return;
+    mach_preset(snd, i);
+    if (PRE[i].drum != DR_MCLAP) { t = (int32_t)snd[D_TUNE] + KTUNE[l]; snd[D_TUNE] = (uint8_t)(t < 0 ? 0 : t > 127 ? 127 : t); }
+    snd[S_LEVEL] = KLEVEL[l]; snd[S_PAN] = KPAN[l];
+    snd[S_REVERB] = rev; snd[S_CRUSH] = cr;
+    snd[D_CHOKE] = (uint8_t)(l == 4u || l == 5u ? 1u : 0u);
+}
+
 void mach_kit_sound(uint32_t k, uint32_t lane, uint8_t *snd)   /* (on a fresh drums sound) */
 {
     const mkit_t *kt = &MKIT[k % NMKIT];
