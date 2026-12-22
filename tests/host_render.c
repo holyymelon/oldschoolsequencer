@@ -1974,6 +1974,55 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     home();
     for (t = 0; t < NTRACK; t++) gen.free[t] = FREE_OFF;
     gen.lock = 0;
+    {                                                   /* COMPLEX ALL: the style's notes, chords and beat, 2-6 of any module a
+                                                         * track, every one before any again */
+        static uint8_t seen[3][128];
+        uint32_t kind, j, b, missing = 0, few = 0, lost = 0, steps = 0;
+        memset(seen, 0, sizeof seen);
+        set.ntracks = 8;
+        home(); for (k = 0; k < 12u && ui_where() != 6u; k++) btn(HB_BTN_HOME);
+        gen.complexity = 99; gen.style = GS_TECHNO;
+        enc(HB_ENC_KNOB2, 1); enc(HB_ENC_KNOB2, 1);
+        CHECK(gen.complexity == 101u, "COMPLEX past 100: ALL (%u)", gen.complexity);
+        enc(HB_ENC_KNOB2, 1);
+        CHECK(gen.complexity == 101u, "no further");
+        run_ms(50, 0); shot("home-generate-all");
+        for (b = 0; b < 24u; b++) {
+            gen.style = (uint8_t)(b % 3u == 2u ? GS_IDM : b % 3u ? GS_HOUSE : GS_TECHNO);   /* (AMBIENT's lanes: the LANES tests' own) */
+            gen_build_all();
+            for (t = 0; t < NTRACK; t++) {
+                uint32_t m = 0, part = gen.part[t];
+                if (t == kit_track() || part >= PART_N) continue;
+                for (kind = KIND_RH; kind <= KIND_FX; kind++)
+                    for (j = 0; j < stack_size(kind); j++) {
+                        uint32_t ty = slot_of(t, kind, j)->type;
+                        if (!ty) continue;
+                        if (ty < 128u) seen[kind][ty] = 1u;
+                        if (!(kind == KIND_RH && (ty == R_STEPS || ty == R_BREAKS)) && !(kind == KIND_PI && (ty == P_STEPS || ty == P_CHORDS || ty == P_BASSIST))) m++;
+                        if (kind == KIND_RH && ty == R_STEPS) steps++;
+                    }
+                { uint32_t gen_dealt(uint32_t); few += gen_dealt(t) < 2u || gen_dealt(t) > 6u || m < gen_dealt(t) - 1u; }   /* (a CHORDS dealt: one of the line's kinds) */
+                lost += stack_used(t, KIND_RH) == 0u;
+            }
+            if (kit_track() < NTRACK)
+                for (j = 0; j < NLANE; j++)
+                    for (kind = KIND_RH; kind <= KIND_FX; kind++)
+                        for (k = 0; k < stack_size(kind); k++) { uint32_t ty = slot_of(NTRACK + j, kind, k)->type; if (ty && ty < 128u) seen[kind][ty] = 1u; }
+        }
+        for (kind = KIND_RH; kind <= KIND_FX; kind++)
+            for (j = 1; j < npick(kind); j++) {
+                uint32_t ty = mod_at(kind, j);
+                if ((kind == KIND_RH && (ty == R_STEPS || ty == R_THRESHOLD)) || (kind == KIND_PI && (ty == P_STEPS || ty == P_LISTEN || ty == P_MODULATOR))
+                    || (kind == KIND_FX && (ty == F_CCOUT || ty == F_TRADE))) continue;
+                if (!seen[kind][ty]) { if (missing < 4u) printf("  not dealt: %s\n", slot_info(kind, ty)->name); missing++; }
+            }
+        CHECK(!missing, "ALL: every module dealt over 24 builds (%u not)", missing);
+        CHECK(!few, "ALL: 2-6 modules dealt on each track (%u tracks not)", few);
+        CHECK(!lost && steps, "ALL: every track keeps a rhythm, the parts their written STEPS (%u)", lost);
+        btn(HB_BTN_PLAY); run_ms(3000, 0); btn(HB_BTN_PLAY);
+        CHECK(1, "ALL: plays");
+        gen.complexity = 50;
+    }
     (void)ntr0;
     voice_all_off(); run_ms(3000, 0);
     memcpy(tracks, was, sizeof was); memcpy(fxs, fx0, sizeof fx0);

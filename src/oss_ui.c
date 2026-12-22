@@ -1081,6 +1081,7 @@ static void paint_generate(void)
     }
 #endif
     vals[0][0] = 0; cat(vals[0], STYLE_NAME[gen.style % GS_N]);
+    if (gen.complexity > 100u) { vals[1][0] = 0; cat(vals[1], "ALL"); } else   /* (OLDSCHOOL: any module, from the deck) */
     cat(num(vals[1], gen.complexity, 0), "%");
     cat(num(vals[2], gen.density, 0), "%");
     vals[3][0] = 0;
@@ -5336,7 +5337,11 @@ static void knob(uint32_t k, int32_t arg)
         }
         if (page == HP_GENERATE) {
             if (k == 0u) gen.style = (uint8_t)clampi((int32_t)gen.style + arg, 0, GS_N - 1);
+#ifdef RECESS
             else if (k == 1u) gen.complexity = (uint8_t)clampi((int32_t)gen.complexity + arg, 0, 100);
+#else
+            else if (k == 1u) gen.complexity = (uint8_t)clampi((int32_t)gen.complexity + arg, 0, 101);   /* (past 100: ALL, any module) */
+#endif
             else if (k == 2u) gen.density = (uint8_t)clampi((int32_t)gen.density + arg, 0, 100);
 #ifdef RECESS
             else gen.endless = (uint8_t)clampi((int32_t)gen.endless + arg, 0, ENDLESS_N - 1);

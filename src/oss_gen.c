@@ -909,13 +909,94 @@ static void follow_written(uint32_t built)
     if (stab && built >> lead & 1u && gen.part[lead] == PART_PAD)
         for (i = 0; i < NPI; i++) if (tracks[lead].pi[i].type == P_CHORDS) slot_set(&tracks[lead].pi[i], KIND_PI, 2, 3);
 }
+#ifndef RECESS
+/* ---- COMPLEX ALL (past 100): the style's notes, chords and beat, and from a deck of every module (bar those that need
+ * your input or gear) 2 to 6 more on each track, their knobs rolled as the module DICE rolls them. The deck is dealt
+ * on from build to build, so every one comes up before it's shuffled again ---- */
+static uint16_t deck[128];                              /* kind << 8 | type */
+static uint32_t deck_n, deck_at;
+#ifdef OSS_TEST
+static uint8_t deck_got[NTRACK];
+uint32_t gen_dealt(uint32_t t) { return deck_got[t % NTRACK]; }   /* (the tests: how many the last ALL build dealt there) */
+#endif
+static int deck_ok(uint32_t kind, uint32_t ty)
+{
+    if (kind == KIND_RH) return ty != R_STEPS && ty != R_THRESHOLD;
+    if (kind == KIND_PI) return ty != P_STEPS && ty != P_LISTEN && ty != P_MODULATOR;
+    return ty != F_CCOUT && ty != F_TRADE;
+}
+static void deck_shuffle(void)
+{
+    uint32_t kind, j, n;
+    deck_n = 0;
+    for (kind = KIND_RH; kind <= KIND_FX; kind++)
+        for (j = 1u, n = npick(kind); j < n && deck_n < sizeof deck / sizeof deck[0]; j++) {
+            uint32_t ty = mod_at(kind, j);
+            if (ty && deck_ok(kind, ty)) deck[deck_n++] = (uint16_t)(kind << 8 | ty);
+        }
+    for (j = deck_n; j > 1u; j--) { uint32_t i = rn(j); uint16_t q = deck[j - 1u]; deck[j - 1u] = deck[i]; deck[i] = q; }
+    deck_at = 0;
+}
+static int has_room(uint32_t t, uint32_t kind)
+{
+    uint32_t k, n = stack_size(kind);
+    for (k = 0; k < n; k++) if (!slot_of(t, kind, k)->type) return 1;
+    return 0;
+}
+static int core(uint32_t kind, uint32_t ty)             /* (what carries the part: its written line, chords, break, bass) */
+{
+    if (kind == KIND_RH) return ty == R_STEPS || ty == R_BREAKS;
+    return kind == KIND_PI && (ty == P_STEPS || ty == P_CHORDS || ty == P_BASSIST);
+}
+static void deck_strip(uint32_t t, uint32_t drums)      /* the style's other modules out (the drums keep their rhythm and notes) */
+{
+    uint32_t kind, k, n, has;
+    for (kind = KIND_RH; kind <= KIND_FX; kind++) {
+        n = stack_size(kind);
+        if (drums && kind != KIND_FX) continue;
+        for (k = 0, has = 0; k < n; k++) has |= core(kind, slot_of(t, kind, k)->type);
+        for (k = 0; k < n; k++) {
+            uint32_t ty = slot_of(t, kind, k)->type;
+            if (!ty || core(kind, ty)) continue;
+            if (!has && kind != KIND_FX) { has = 1u; continue; }   /* (no line of its own: its first module stays) */
+            slot_type(t, kind, k, 0);
+        }
+    }
+}
+static void deck_deal(uint32_t t, uint32_t on_lanes)       /* 2 to 6 cards (the LANES: on the lanes that play) */
+{
+    uint32_t want = 2u + rn(5), got = 0, look, tries;
+    for (tries = 0; got < want && tries < 16u; tries++) {
+        uint32_t kind, ty, tt = t, l;
+        int i;
+        if (deck_at >= deck_n) deck_shuffle();
+        if (on_lanes) {                                 /* (a lane that plays, at random) */
+            uint32_t n8;
+            for (n8 = 0, l = rn(NLANE); n8 < 8u && lanes[l].mute; n8++) l = rn(NLANE);
+            tt = NTRACK + l;
+        }
+        for (look = deck_at; look < deck_n && !has_room(tt, deck[look] >> 8); look++) ;
+        if (look >= deck_n) { if (!on_lanes) break; continue; }
+        { uint16_t q = deck[look]; deck[look] = deck[deck_at]; deck[deck_at] = q; }
+        kind = deck[deck_at] >> 8; ty = deck[deck_at] & 0xFFu; deck_at++;
+        if ((i = slot_add(tt, kind)) < 0) continue;      /* (the lanes' modules all in use) */
+        if (slot_type(tt, kind, (uint32_t)i, ty) < 0) continue;
+        slot_dice(tt, kind, (uint32_t)i);
+        got++;
+    }
+#ifdef OSS_TEST
+    deck_got[t % NTRACK] = (uint8_t)got;
+#endif
+}
+#endif
+
 static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 {
     uint32_t k;
 #ifndef RECESS
     if (gen.style % GS_N == GS_AMBIENT && mask == (B_SOUND | B_RH | B_PI | B_FX)) {   /* AMBIENT: the LANES' loops, or the pad */
-        if (t % NTRACK == kit_track()) { ambient_lanes(); gen.part[t % NTRACK] = PART_KIT; }
-        else { drone_pad(t); gen.part[t % NTRACK] = PART_PAD; }
+        if (t % NTRACK == kit_track()) { ambient_lanes(); gen.part[t % NTRACK] = PART_KIT; if (gen.complexity > 100u) deck_deal(t, 1u); }
+        else { drone_pad(t); gen.part[t % NTRACK] = PART_PAD; if (gen.complexity > 100u) { deck_strip(t % NTRACK, 0); deck_deal(t % NTRACK, 0); } }
         (void)part; (void)style;
         return;
     }
@@ -942,6 +1023,9 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 #endif
     }
     build_part(part, style);
+#ifndef RECESS
+    if (gen.complexity > 100u && mask == (B_SOUND | B_RH | B_PI | B_FX)) { deck_strip(T, part == PART_KICK || part == PART_HAT); deck_deal(T, 0); }
+#endif
 }
 
 static void style_world(uint32_t style);
