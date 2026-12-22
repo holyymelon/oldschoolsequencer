@@ -1404,12 +1404,20 @@ static void chain_test(void)                            /* EDIT > CHAIN: moving 
     CHECK(tracks[6].rh[2].type == R_EUCLID, "no further");
     down(HB_BTN_SEL); enc(HB_ENC_SELECT, -1); up(HB_BTN_SEL);
     CHECK(tracks[6].rh[1].type == R_EUCLID && tracks[6].rh[2].type == 0, "and back");
-    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
-    CHECK(tracks[6].rh[2].type == R_EUCLID, "SEL + PRESETS: a copy in the next empty slot, rhythm 3");
+    down(HB_BTN_SEL); enc(HB_ENC_ALGORITHM, -1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[2].type == R_EUCLID, "SEL + ALGO left: a copy in the next empty slot, rhythm 3");
     down(HB_BTN_SEL); enc(HB_ENC_ALGORITHM, 1); up(HB_BTN_SEL);
     CHECK(tracks[7].rh[0].type == R_EUCLID && tracks[6].rh[1].type == R_EUCLID, "SEL + ALGO: a copy on track 8, rhythm 1");
-    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
-    CHECK(tracks[6].rh[2].type == R_EUCLID, "SEL + PRESETS, the stack full: nothing changes");
+    down(HB_BTN_SEL); enc(HB_ENC_ALGORITHM, -1); up(HB_BTN_SEL);
+    CHECK(tracks[6].rh[2].type == R_EUCLID, "SEL + ALGO left, the stack full: nothing changes");
+    {                                                   /* the CHAIN, SEL + PRESETS: the chosen module's DICE, as on EDIT */
+        static track_t was;
+        memcpy(&was, &tracks[6], sizeof was);
+        down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+        CHECK(memcmp(&was, &tracks[6], sizeof was), "CHAIN, SEL + PRESETS: the chosen module diced");
+        down(HB_BTN_SEL); enc(HB_ENC_PRESETS, -1); up(HB_BTN_SEL);
+        CHECK(!memcmp(was.rh, tracks[6].rh, sizeof was.rh), "CHAIN: and left, back");
+    }
     shot("chain-moved");
     enc(HB_ENC_SELECT, 5);                              /* FX 1: SHIFT */
     enc(HB_ENC_KNOB1, -5);
@@ -1828,6 +1836,11 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             enc(HB_ENC_PRESETS, -1);
             CHECK(!memcmp(before.note, tracks[td].note, MAXSTEP) && !memcmp(before.snd, tracks[td].snd, NS) && !memcmp(before.rh, tracks[td].rh, sizeof before.rh),
                   "PRESETS left: track 1 as before the roll");
+            btn(HB_BTN_SEQ);                            /* SEQ, SEL + PRESETS: the notes only (DICE's NOTES); left: back */
+            down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+            CHECK(memcmp(before.note, tracks[td].note, MAXSTEP) && !memcmp(before.snd, tracks[td].snd, NS), "SEQ, SEL + PRESETS: track 1's notes rolled, its sound kept");
+            down(HB_BTN_SEL); enc(HB_ENC_PRESETS, -1); up(HB_BTN_SEL);
+            CHECK(!memcmp(before.note, tracks[td].note, MAXSTEP), "SEL + PRESETS left: as before");
             enc(HB_ENC_KNOB4, -1);
             home(); for (k = 0; k < 12u && ui_where() != 6u; k++) btn(HB_BTN_HOME);   /* (GENERATE again, as before) */
         }
@@ -3945,12 +3958,13 @@ static void kit_test(void)                              /* LANES (no drums: RECE
     CHECK(lanes[0].snd[S_PAN] != 5 && !lanes[3].mute && slot_get(slot_of(NTRACK + 2, KIND_RH, 0), KIND_RH, 0) == 5, "a scene keeps the lanes and their modules' knobs");
     scenes[3].used = 0;
 
-    /* the panel: SEQ shows the lanes; SEL + PRESETS picks one; its steps on the white keys; SEL + a black key mutes a lane */
+    /* the panel: SEQ shows the lanes; ALGO picks one (as on LANES); its steps on the white keys; SEL + a black key mutes a lane */
     btn(HB_BTN_SEQ);
     CHECK(ui_edit() == NTRACK, "SEQ on LANES: lane 1 (%u)", ui_edit());
     shot("kit-seq");
-    down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 2); up(HB_BTN_SEL);
-    CHECK(ui_edit() == NTRACK + 2 && kit_pic == 2, "SEL + PRESETS: lane 3");
+    down(HB_BTN_SEL); shot("x-sel-kit-seq"); up(HB_BTN_SEL);
+    enc(HB_ENC_ALGORITHM, 2);
+    CHECK(ui_edit() == NTRACK + 2 && kit_pic == 2, "ALGO: lane 3");
     tap(WK[1]);
     CHECK(lanes[2].note[1] <= 127u, "a white key: the lane's step 2 on");
     tap(WK[1]);
@@ -4034,10 +4048,16 @@ static void kit_test(void)                              /* LANES (no drums: RECE
     btn(HB_BTN_ENV);
     enc(HB_ENC_PRESETS, 1);
     CHECK(kit_track() == 4u && lanes[ui_edit() % NLANE].snd[S_PRESET] != 0u, "ENV PRESETS on LANES: the chosen lane's sound");
-    down(HB_BTN_SEL);
-    for (i = 0; i < 10u && kit_track() == 4u; i++) turn(HB_ENC_PRESETS, 1);
-    up(HB_BTN_SEL);
-    CHECK(kit_track() == NTRACK && ui_edit() == 4, "ENV SEL + PRESETS past the last set: no LANES, track 5 as it was");
+    {                                                   /* SEL + PRESETS: the lane's page diced (the kits: PRESETS' list) */
+        uint8_t was[NS];
+        memcpy(was, lanes[ui_edit() % NLANE].snd, NS);
+        down(HB_BTN_SEL); turn(HB_ENC_PRESETS, 1); up(HB_BTN_SEL);
+        CHECK(kit_track() == 4u && memcmp(was, lanes[ui_edit() % NLANE].snd, NS), "ENV SEL + PRESETS on LANES: the lane's page diced");
+        down(HB_BTN_SEL); turn(HB_ENC_PRESETS, -1); up(HB_BTN_SEL);
+        CHECK(!memcmp(was, lanes[ui_edit() % NLANE].snd, NS), "ENV on LANES: and left, back");
+    }
+    kit_park();                                         /* (PICK's last kit line: past the last set) */
+    CHECK(kit_track() == NTRACK && ui_edit() == 4, "past the last set: no LANES, track 5 as it was");
     home(); enc(HB_ENC_ALGORITHM, -7);
     for (l = 0; l < NLANE; l++) for (k = 0; k < NSLOT; k++)
         slot_type(NTRACK + l, k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI, 0);
@@ -8606,6 +8626,7 @@ int main(int argc, char **argv)
     run_ms(20, 0);
     CHECK(!running, "PLAY stops it");
     shot("home");
+    down(HB_BTN_SEL); shot("x-sel-home"); up(HB_BTN_SEL);
     CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2 && LK(BK[3]) == 2 && LK(BK[4]) == 0 && leds[HB_BTN_HOME] == 1,
           "HOME: track 1 bright, 2-4 dim, 5 dark; HOME lit (%u %u %u %u)", LK(BK[0]), LK(BK[1]), LK(BK[3]), LK(BK[4]));
     enc(HB_ENC_ALGORITHM, 1);
@@ -8677,10 +8698,11 @@ int main(int argc, char **argv)
     shot("seq-page-2");
     tap(WK[0]);
     btn(HB_BTN_OCT_DOWN);
+    down(HB_BTN_SEL); shot("x-sel-seq"); up(HB_BTN_SEL);
     btn(HB_BTN_SEQ);                                    /* again: VIEW */
     for (k = 0; k < VIEW_N; k++) {
         static const char *const V[VIEW_N] = {"list", "grid", "bars", "roll"};
-        while (set.view != k) { down(HB_BTN_SEL); enc(HB_ENC_PRESETS, 1); up(HB_BTN_SEL); }   /* (SEL + PRESETS: the view) */
+        set.view = (uint8_t)k;                          /* (VIEW's knob 1) */
         run_ms(60, 0);
         shot(V[k]);
     }
@@ -8703,6 +8725,7 @@ int main(int argc, char **argv)
     CHECK(ui_where() == (7u << 8), "EDIT: the CHAIN first (%04X)", ui_where());
     tap(BK[0]);                                         /* rhythm 1 */
     shot("chain");
+    down(HB_BTN_SEL); shot("x-sel-chain"); up(HB_BTN_SEL);
     CHECK(LK(BK[0]) == 1 && LK(BK[1]) == 2 && LK(BK[2]) == 0 && LK(BK[5]) == 2 && LK(BK[6]) == 0 && LK(BK[3]) == 2 && LK(BK[8]) == 0,
           "CHAIN: rhythm 1 bright, rhythm 2 dim, rhythm 3 dark, pitch 1 dim, pitch 2 dark, FX 1 dim, FX 3 dark");
     tap(BK[1]);                                         /* rhythm 2: RANDOM */
@@ -9091,6 +9114,13 @@ int main(int argc, char **argv)
     }
     CHECK(peak <= 32767, "clipping: peak %d", peak);
     printf("peak %d of 32767; wrote %s, %.1f s\n", peak, wavpath, (double)wav_n / 2.0 / FS);
+    {                                                   /* a section's hint: once, its first visit after switching on */
+        void ui_hints_again(void);
+        run_ms(2000, 0); ui_hints_again();
+        btn(HB_BTN_LFO); run_ms(50, 0); shot("hint-lfo");
+        run_ms(4100, 0);
+        btn(HB_BTN_HOME); run_ms(50, 0); shot("hint-home");
+    }
     printf(fails ? "%d FAILED\n" : "all good\n", fails);
     return fails != 0;
 }

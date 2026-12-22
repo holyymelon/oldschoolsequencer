@@ -109,8 +109,8 @@ and back to it brings it back as it was, knobs and all.
 hits (rhythm), its first knob (pitch) or when it acts (FX). SELECT or a black key picks a slot (rhythm on the first
 group of three, pitch on the second, FX on the groups of two), PRESETS opens PICK on its module, the knobs turn its first
 four. EDIT again opens that module's own pages; EDIT past the last brings the CHAIN back. With **SEL held**: SELECT
-moves the module along its stack (its knobs, modulation and scenes go with it), PRESETS copies it into the next empty
-slot, ALGO copies it to the next track. On EDIT and FX, SEL + PRESETS is the module's **DICE** (below).
+moves the module along its stack (its knobs, modulation and scenes go with it), PRESETS is the module's **DICE**
+(below), ALGO right copies it to the next track, ALGO left into the next empty slot of its own stack.
 
 **Every module is drawn as what it does**, live, on its first page: EUCLID's circle of pulses, TURING's register,
 LIFE's and ANT's grids, CELLS' coming generations, MAPS' X/Y map, TOMBOLA's balls; RANDOM's range and dice, CHORDS on
@@ -257,14 +257,16 @@ until you play a new chord. Stopped, the keys play as keys. Sets saved before: 2
 - **Step record**: REC in SEQ. Every key (or MIDI note) writes the selected step and moves on to the next; SEL
   tapped leaves a rest; OCT- / OCT+ move the keys' octave; REC again (or leaving SEQ) is done.
 - **PRESETS in SEQ moves the selected step**, one at a time, the page following (stopped: each heard as it's
-  reached); **SEL + PRESETS** changes the view (on LANES: the lane).
-- **The piano roll** (SEQ's view; SEL + PRESETS for LIST, GRID, BARS): a note name on every row, 16
+  reached); **SEL + PRESETS** rolls the track's notes (as HOME > DICE with only NOTES on; left: back; on LANES: the
+  chosen lane's).
+- **The piano roll** (SEQ's view; its page's knob 1 for LIST, GRID, BARS): a note name on every row, 16
   steps a page (OCT- / OCT+), the written note an outline and what played solid, joined by a line when a module moved
   it; under it the selected step spelled out: "STEP 3: C3 > G3 BY SHIFT".
 - Outside SEQ, **the keys light the chosen track's note** as it plays (the keys that pick something keep their own
   lights).
-- A fresh start (nothing saved) is **a plain set**: track 1 plays exactly what's written, the other tracks empty.
-  GLO's first page: PRESETS chooses a plain set or **the demo** (four tracks that change themselves), SEL loads it.
+- A fresh start (nothing saved) is **a new set**: all of it cleared, track 1 a plain bass line to start from.
+  To start one: GLO's first page, PRESETS chooses **a new set** or **the demo** (four tracks that change themselves),
+  SEL starts it (unsaved changes go).
   The same page shows when the firmware was built.
 
 **If the white keys play notes in SEQ instead of choosing steps**, fm1-dock's **LOCAL** is OFF (SEL + HOME held → OPTIONS
@@ -377,7 +379,7 @@ One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each w
   a bass, a lead, pads, brass), **CHIP** (the Game Boy's), **WEST COAST** (pings, bongos, struck metal, droplets: a
   percussion orchestra), **CZ** (PHASE DISTORTION's plucks, keys, chimes, basses, a pad) and **TAPE** (worn pianos and
   keys, a tape bass and lead, a tape loop). A set on another track moves LANES there (its lanes and
-  all); on LANES, SEL + PRESETS changes the set (the lanes keep their steps), and past the last set the track plays
+  all); on LANES, PRESETS' list (SETS OF 8) changes the set (the lanes keep their steps), and past the last set the track plays
   its own sound and steps again (the lanes are kept for later). The first time, each lane gets its STEPS and a few
   notes, rolled by its sound (as HOME > DICE does for the LANES track).
 - **A lane**: ENV shows the chosen lane's sound, ENGINE first: ANALOG, FM, SWARM, RESONATOR, TEXTURE, WAVETABLE,
@@ -391,7 +393,8 @@ One track of the set can be **LANES**: 8 lanes, each **any synth sound**, each w
   gliding it on to that step's note and swelling or softening to its velocity: a drone. Muted, stopped, HOLD off: let
   go.
 - **SEQ** shows all 8 lanes, a row each, the steps the lane played (written: solid, a module's own: small, dropped: an
-  outline), the playhead in each. **PRESETS** moves the selected step, **SEL + PRESETS** chooses the lane; the
+  outline), the playhead in each. **PRESETS** moves the selected step, **ALGO** chooses the lane (as on HOME > LANES; the black keys still choose
+  the track), **SEL + PRESETS** rolls the chosen lane (left: back); the
 **white keys** are its steps, as on a synth track
   (a tap: on, the chosen one again: off); its pages: NOTE, VELOCITY, ACCENT, CHANCE; LATE, LENGTH, a step's own TONE
   and DECAY; the lane's STEPS, DIVIDER, OUTPUT and HOLD. **SEL + a black key 1-8**
@@ -546,17 +549,17 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 
 | | |
 | --- | --- |
-| HOME | every track; the knobs: the chosen track's main knobs / again: PERFORM, ORACLE, SCENES, SONG, GENERATE, FREE |
+| HOME | every track; the knobs: the chosen track's main knobs / again: (LANES,) PERFORM, ORACLE, SCENES, SONG, GENERATE, DICE, MOVING |
 | SEQ | the chosen track's steps, **on the 16 white keys**: the selected step's pages, the track's, the view |
 | EDIT | the CHAIN: every slot / again: the chosen module's own pages, page by page, then the CHAIN again (on GENERATE: the chosen row's sound, from the list) |
 | FX | its FX chain, then its KEY |
 | LFO | modulation: the ROSTER, every route / again: the chosen route's modulator (STEP: its values after) / again: the ROSTER |
 | ENV | the chosen track's sound, a section a page with a picture / again: its next page |
-| GLO | settings (PRESETS: a plain set or the demo) / again: MIDI, LINK / again: THE KEY / again: the MIXER / again: EFFECTS, DELAY, REVERB, SHIMMER, CHORUS, STUTTER / again: SKIN / again: every control |
+| GLO | settings (PRESETS: a new set or the demo) / again: MIDI, LINK / again: THE KEY / again: the MIXER / again: EFFECTS, DELAY, REVERB, SHIMMER, CHORUS, STUTTER / again: SKIN / again: every control |
 | SEL + GLO | HELP: the screen you're on, in full, on the screen (HOME's and GLO's page, SEQ's, the CHAIN, the KEY; on EDIT and FX the module's whole text, its knobs and their ranges, and what its kind does; on LFO the modulator's, or the ROSTER; on ENV the page's; over PICK, the highlighted one's). PRESETS scrolls; any other knob or a button closes it, and does nothing else |
 | PLAY / REC | run and stop / in SEQ step record, elsewhere every key plays and records where the track plays |
 | SAVE held | save the set (on ENV: the track's sound into one of your 48 slots; on a module's page: the module into one of your 16; on the CHAIN: the chain into one of your 8); in a list (PICK): SAVE stars the highlighted one, a favourite |
-| SEL + PRESETS | on ENV: DICE (right: a new roll, left: back); on EDIT and FX: the chosen module's DICE; in CHAIN a copy into an empty slot; in SEQ the view (on LANES: the lane) |
+| SEL + PRESETS | DICE, on every page that has one (right: a new roll, left: back): on ENV the page's knobs (on LANES the chosen lane's); on the CHAIN, EDIT and FX the chosen module; in SEQ the track's notes (on LANES the chosen lane's) |
 | HOME, SEQ, EDIT, ENV, GLO held | its pages as a list, a white key each: that key goes straight there (let go untouched: you stay where you were); a black key lists another section's pages instead (1 HOME, 2 SEQ, 3 EDIT, 4 FX, 5 LFO, 6 ENV, 7 GLO), and a white key then goes there. While it's open the keys light up to match: a white key for each page (the one you're on bright), black keys 1-7 for the sections (the listed one bright). A tap still goes on a page. A section opens where you left it (ENV: each track's own; EDIT: on the CHAIN). On HOME press the key within 1.5 s: HOME held longer with no key opens fm1-dock's own picker |
 | SELECT | the page (its name under the header, inverted; then the next page's name, and which page of how many) |
 | ALGORITHM | the track |
@@ -566,12 +569,16 @@ The controls do what the FM-1 prints on them ([the map](docs/mockups/fm1-control
 | black keys | what the page has: tracks 1-8 (HOME, SEQ); mutes (PERFORM, ORACLE); scenes (SCENES); slots (CHAIN: rhythm on the first group of three, pitch on the second, FX on the groups of two; EDIT the six; FX: the first four, the fifth the track's KEY); tracks kept (GENERATE); modulators 1-8 (LFO; SEL + one on the ROSTER: only that track's routes). Their lights: bright = chosen, dim = in use |
 | other keys | play (with REC, all of them) |
 | OCT- / OCT+ | in SEQ, the 16-step pages (lit when there are more that way); with steps held, OCT- removes them; in step record and elsewhere the octave |
-| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time (+ STEPS: twice as long, the steps copied after; left: half); + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute (held 1 s: SOLO, the rest muted; again: as they were); on SCENES + a black key, keep the scene; + OCT- held, clear (1 s the steps, 2 s the track); + OCT+, undo the last change to the track; on HOME + ALGO, the whole track copied into the next empty one; in CHAIN, EDIT and FX + SELECT moves the module, + ALGO copies it to the next track; in CHAIN + PRESETS copies it to an empty slot; on EDIT and FX + PRESETS, DICE, + a black key marks that slot for it; on GENERATE, SEL alone builds; on ENV + PRESETS, DICE; on MORPH + ENV, the OTHER is the sound as it is; + GLO, HELP |
+| SEL held | the one shift; the screen lists what it does: + a knob, ten at a time (+ STEPS: twice as long, the steps copied after; left: half); + PLAY, from the top; + ARP, FILL; + REC, capture; + SAVE, back to the saved set; in SEQ + a step, copy then paste; + a track's key, mute (held 1 s: SOLO, the rest muted; again: as they were); on SCENES + a black key, keep the scene; + OCT- held, clear (1 s the steps, 2 s the track); + OCT+, undo the last big change (a clear, a DICE roll, a paste, WRITE, a copy, a move); on HOME + ALGO, the whole track copied into the next empty one; in SEQ + PRESETS, the notes rolled; in CHAIN, EDIT and FX + SELECT moves the module, + PRESETS rolls it (DICE), + ALGO right copies it to the next track, + ALGO left into the next empty slot of its stack; on the ROSTER + a black key, only that track's routes, + EDIT removes the route; on MOVING, SEL alone holds all of it still; on GENERATE, SEL alone builds; on ENV + PRESETS, DICE; on MORPH + ENV, the OTHER is the sound as it is; + GLO, HELP |
 | ARP | the chosen track's arpeggiator in FX (added if it has none); it glows when the track has one |
 | LFO held + a knob | route the modulator shown to that knob, as deep as you turn (the screen says so while LFO is held) |
 | SEL + HOME held 1.5 s | fm1-dock's picker (HOME held alone lists HOME's pages) |
 
-The button you're in is lit.
+The button you're in is lit. **Hints**: the first time you open each section after switching on, the line at the bottom
+shows for 4 s one thing that's easy to miss there (HOME: hold SEL for more, hold HOME for its pages; SEQ: SEL + PRESETS
+rolls the notes; EDIT and FX: SEL + PRESETS rolls, SAVE held keeps it; the CHAIN: SEL + ALGO copies, SAVE held keeps the
+chain; LFO: hold it and turn a knob to route; ENV: PRESETS lists the sounds, SAVE held keeps one; GLO: SEL + GLO is HELP).
+SEL held always lists what SEL does where you are.
 
 ## The voices
 
@@ -613,9 +620,9 @@ note takes the quietest one let go (its last sound fading in 5 ms, so it doesn't
 **DICE**: SEL + PRESETS on ENV rolls the page's knobs anywhere musical, within limits for each engine (no filter
 shut, a pluck's attack short, crush and lo-fi mostly light): on FILTER only the filter, on SOUND the whole patch
 (the engine, level, pan, pitch and sends stay). Each turn right a new roll; turned left, back through the last 8
-and to where it started.
+and to where it started. On LANES it rolls the chosen lane's page.
 
-**A module's DICE**: SEL + PRESETS on EDIT or FX rolls the chosen module's knobs near where they start, within
+**A module's DICE**: SEL + PRESETS on the CHAIN, EDIT or FX rolls the chosen module's knobs near where they start, within
 musical limits (DENSITY 20-80 %, LOCK 40-100 %, a list anywhere): what it listens to, its notes and its key stay. On
 FX its WHEN (never FILL only), EVERY and CHANCE are rolled too. An empty slot gets a module of its kind at random
 (never STEPS, LISTEN, TWELVE, THRESHOLD, MODULATOR or CC OUT; BREAKS keeps its PART), rolled. Only the chosen one:
