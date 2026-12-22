@@ -315,7 +315,11 @@ ELECTRO, HALF TIME, FOOTWORK, BREAKBEAT, DILLA; the newer styles' below), now an
 keeps to three of the engines and the drums (more at once and the FM-1's flash cache runs out of time). The tracks between are left empty, and the LANES off (unless kept). The
 first **pad is a chord lane**: its steps 4 or 8 chords (CHORDS: WRITTEN; COMPLEX: sevenths or added ninths, and now
 and then a borrowed chord), and the stabs play THE CHORD, all of it (the pad then a note of it at a time, IN TURN:
-the voices are ten). **DENSITY** sets how many notes. **SEL** builds. The black keys **keep** a track as it is
+the voices are ten). **COMPLEX ALL** (one click past 100): each part keeps its written line, the pad its chords, a
+bass its BASSIST or break, the drums their pattern; the style's other modules go, and 2 to 6 of **any module** go on
+each track instead (AMBIENT: on the lanes that play), their knobs rolled as the module DICE rolls them, from a shuffled
+deck of all of them (not LISTEN, CC OUT, THRESHOLD, MODULATOR or TRADE: they need your input or gear) dealt on from
+build to build, so every one comes up before any comes again; ENDLESS deals from it too. **DENSITY** sets how many notes. **SEL** builds. The black keys **keep** a track as it is
 (lit); with none kept, the key, the shared effects, the **tempo** and the swing come from the style too (AMBIENT
 60-90 BPM, IDM 85-160, TECHNO 130-138, ACID 130-142, DUB TECHNO 116-124, BREAKS 128-138 or 170-176 jungle, HOUSE
 120-126 with a little swing, LO-FI 70-90 swung; following USB clock or a LINK, the tempo stays). **ENDLESS** (on
