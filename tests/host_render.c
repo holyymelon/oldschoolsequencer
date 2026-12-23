@@ -1567,6 +1567,54 @@ static void wav_out(const char *path, uint32_t n)      /* what run_cap kept, as 
     fclose(f);
 }
 static int fx_in(uint32_t t, uint32_t type) { uint32_t k; for (k = 0; k < NFX; k++) if (tracks[t].fx[k].type == type) return 1; return 0; }
+static void drumkit_test(void)                          /* the KITs: GENERATE's drums vary, PLAIN as it was, every drum heard and within bounds */
+{
+    static uint8_t ks[24][NS], kt[24][NS];
+    struct oss_set set0 = set;
+    static track_t was[NTRACK];
+    uint32_t b, i, j, nk = 0, nd = 0, k, quiet = 0, loud = 0, apart = 0, n, again = 0;
+    uint8_t q[NS];
+    if (running) btn(HB_BTN_PLAY);
+    memcpy(was, tracks, sizeof was);
+    set.ntracks = 8; gen.lock = 0; gen.style = GS_TECHNO; gen.complexity = 50; gen_beat = 1u;
+    for (b = 0, n = KT_N; b < 24u; b++) {
+        gen_build_all();
+        again += tracks[7].snd[D_KIT] == n; n = tracks[7].snd[D_KIT];
+        for (j = 0; j < nk && memcmp(ks[j], tracks[6].snd, NS); j++) ;
+        if (j == nk) memcpy(ks[nk++], tracks[6].snd, NS);
+        for (j = 0; j < nd && memcmp(kt[j], tracks[7].snd, NS); j++) ;
+        if (j == nd) memcpy(kt[nd++], tracks[7].snd, NS);
+        CHECK(tracks[6].snd[D_DRUM] == DR_KICK && tracks[7].snd[D_DRUM] == DR_KIT, "BEAT: a kick and a kit (%u %u)", tracks[6].snd[D_DRUM], tracks[7].snd[D_DRUM]);
+    }
+    CHECK(nk > 20u && nd > 20u, "24 builds: the kick's and the kit's sounds vary (%u, %u)", nk, nd);
+    CHECK(!again, "and never the same KIT twice in a row (%u)", again);
+    track_dice(7, 8u);
+    CHECK(tracks[7].snd[D_DRUM] == DR_KIT && tracks[7].snd[D_KIT] < KT_N, "DICE's SOUND: a kit stays a kit");
+    track_dice(6, 8u);
+    CHECK(tracks[6].snd[D_DRUM] == DR_KICK, "and a kick a kick");
+    sound_preset(q, sound_preset_of("KIT"));
+    CHECK(q[D_KIT] == KT_PLAIN && q[D_DRUM] == DR_KIT, "KIT: PLAIN, as before");
+    for (k = 0; k < NTRACK; k++) clear_track(k);
+    for (k = 0; k < KT_N; k++) {                        /* each kit's twelve */
+        double lv[12];
+        for (i = 0; i < 12u; i++) {
+            double r;
+            voice_all_off(); run_ms(60, 0);
+            sound_preset(tracks[0].snd, sound_preset_of("KIT")); tracks[0].snd[D_KIT] = (uint8_t)k; tracks[0].dest = DEST_VOICE;
+            voice_note(0, 48u + i, 110, 2000, 0, 0, 0);
+            n = run_cap(60);
+            r = rms(cap_l, 0, n); lv[i] = r;
+            quiet += r < 60.0; loud += r > 14000.0;
+        }
+        apart += fabs(lv[0] - lv[2]) > 0.5;
+    }
+    CHECK(!quiet && !loud, "every kit's twelve drums heard, none too loud (%u quiet, %u loud)", quiet, loud);
+    CHECK(apart == KT_N, "and each kit's kick is not its snare");
+    voice_all_off(); run_ms(300, 0);
+    CHECK(sound_kind(sound_preset_of("909 KIT")) == PK_DRUMS && sound_order(sound_pos(sound_preset_of("909 KIT"))) == sound_preset_of("909 KIT"), "the kits: in PRESETS' list");
+    memcpy(tracks, was, sizeof was); set = set0; gen_defaults(); seq_preview();
+}
+
 static void gen_test(void)                              /* HOME > GENERATE, ENDLESS, FREE; MAPS ALL */
 {
     static track_t was[NTRACK];
@@ -2001,7 +2049,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
                         if (!(kind == KIND_RH && (ty == R_STEPS || ty == R_BREAKS)) && !(kind == KIND_PI && (ty == P_STEPS || ty == P_CHORDS || ty == P_BASSIST))) m++;
                         if (kind == KIND_RH && ty == R_STEPS) steps++;
                     }
-                { uint32_t gen_dealt(uint32_t); few += gen_dealt(t) < 2u || gen_dealt(t) > 6u || m < gen_dealt(t) - 1u; }   /* (a CHORDS dealt: one of the line's kinds) */
+                { uint32_t gen_dealt(uint32_t); few += gen_dealt(t) < 2u || gen_dealt(t) > 6u || m + 3u < gen_dealt(t); }   /* (CHORDS, BASSIST, BREAKS dealt: of the line's kinds) */
                 lost += stack_used(t, KIND_RH) == 0u;
             }
             if (kit_track() < NTRACK)
@@ -8638,6 +8686,7 @@ int main(int argc, char **argv)
     fx_test();
     chain_test();
     gen_test();
+    drumkit_test();
     pics_test();
     audit_test();
     clear_test();

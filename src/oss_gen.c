@@ -557,13 +557,58 @@ static uint32_t beat_pat(uint32_t style)
     if (style == GS_IDM) { if (gpat == 0xFFFFFFFFu || gpat_style != style) { gpat = breaks_find(IDM[rn(5)]); gpat_style = style; } return gpat; }
     return pat_for(style);
 }
+/* its sounds: a KIT for the whole build, one of the style's four, or (one build in four) any; the kick its kit's own, or
+ * (one in three) another of the style's; then each knob nudged. The knobs start where the kits count from */
+static const uint8_t STYLE_KIT[GS_N][4] = {
+    {KT_808, KT_909, KT_MINIMAL, KT_ELECTRO},          /* RANDOM (a style of its own by then) */
+    {KT_808, KT_DEEP, KT_MINIMAL, KT_TRIBAL},           /* AMBIENT (no beat) */
+    {KT_GLITCH, KT_MINIMAL, KT_ELECTRO, KT_606},        /* IDM */
+    {KT_909, KT_INDUSTRIAL, KT_MINIMAL, KT_TRIBAL},     /* TECHNO */
+    {KT_909, KT_606, KT_808, KT_INDUSTRIAL},            /* ACID */
+    {KT_DEEP, KT_MINIMAL, KT_808, KT_TRIBAL},           /* DUB TECHNO */
+    {KT_ACOUSTIC, KT_DUSTY, KT_ELECTRO, KT_INDUSTRIAL}, /* BREAKS */
+    {KT_909, KT_808, KT_TRIBAL, KT_606},                /* HOUSE */
+    {KT_DUSTY, KT_ACOUSTIC, KT_DEEP, KT_808},           /* LO-FI */
+};
+static const char *const KIT_SOUND[KT_N] = {"KIT", "808 KIT", "909 KIT", "606 KIT", "ELECTRO KIT", "ACOUSTIC KIT", "DUSTY KIT",
+                                            "DEEP KIT", "MINIMAL KIT", "INDUSTRY KIT", "GLITCH KIT", "TRIBAL KIT"};
+static const char *const KICK_SOUND[KT_N] = {"KICK 808", "KICK BOOM", "KICK THUMP", "KICK 606", "KICK ELECTRO", "KICK FELT",
+                                             "KICK DUSTY", "KICK DEEP", "KICK MINIMAL", "KICK HARD", "KICK GLITCH", "KICK TRIBAL"};
+static uint32_t gkit = KT_N, gkit_style, gkit_was = KT_N;
+static uint32_t kit_for(uint32_t style)                 /* (never the last build's again) */
+{
+    if (gkit >= KT_N || gkit_style != style) {
+        do gkit = rn(4) ? STYLE_KIT[style % GS_N][rn(4)] : rn(KT_N); while (gkit == gkit_was);
+        gkit_was = gkit; gkit_style = style;
+    }
+    return gkit;
+}
+static void drum_nudge(uint8_t *q)
+{
+    static const uint8_t K[5] = {D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH}, BY[5] = {1, 12, 14, 12, 14};
+    uint32_t k;
+    for (k = 0; k < 5u; k++) {
+        int32_t v = (int32_t)q[K[k]] + (int32_t)rn(2u * BY[k] + 1u) - (int32_t)BY[k];
+        q[K[k]] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+    }
+}
 static uint32_t lvl_vel(uint32_t lv) { return lv >= 3u ? 120u : lv == 2u ? 92u + rn(14) : 40u + rn(16); }
 static void beat_steps(uint32_t pat, int kit, uint32_t style)
 {
     track_t *tr = &tracks[T % NTRACK];
     uint32_t s, two = 0, len, snare = style == GS_TECHNO || style == GS_ACID || style == GS_HOUSE || style == GS_DUBTECHNO ? 51u : 50u;
-    uint32_t perc = style == GS_HOUSE ? 55u : style == GS_TECHNO || style == GS_ACID ? 56u : 57u;
+    uint32_t perc = style == GS_HOUSE ? 55u : style == GS_TECHNO || style == GS_ACID ? 56u : 57u, sw0 = 32u, sw1 = 32u;
     if (!(MASK & B_RH) || !(MASK & B_PI)) return;
+    if (kit && tr->snd[D_KIT]) {                        /* (a KIT: which percussion, and now and then the other snare, or its
+                                                         * rim; a pattern with no percussion but busy hats: two of the
+                                                         * hats' steps a bar play it, the rhythm as written) */
+        uint32_t r = rn(6), hats = 0, any = 0;
+        perc = 55u + rn(3);
+        if (r == 4u) snare = snare == 50u ? 51u : 50u;
+        if (r == 5u) snare = 52u;
+        for (s = 0; s < 32u; s++) { any |= breaks_level(pat, 5, s); if (s < 16u) hats += breaks_level(pat, 3, s) != 0u; }
+        if (!any && hats >= 6u) { sw0 = 2u + 4u * rn(2) + rn(2); sw1 = 10u + rn(2) * 4u + rn(2); }
+    }
     blank_steps(tr);
     for (s = 0; s < 16u; s++) two |= kit ? (breaks_level(pat, 2, s) != breaks_level(pat, 2, s + 16u)) | (breaks_level(pat, 3, s) != breaks_level(pat, 3, s + 16u))
                                          : breaks_level(pat, 1, s) != breaks_level(pat, 1, s + 16u);
@@ -576,7 +621,7 @@ static void beat_steps(uint32_t pat, int kit, uint32_t style)
         }
         if ((lv = breaks_level(pat, 2, s)) != 0u) tr->note[s] = (uint8_t)snare;   /* (the snare's first, the open hat, the hat, a perc) */
         else if ((lv = breaks_level(pat, 4, s)) != 0u) tr->note[s] = 58u;
-        else if ((lv = breaks_level(pat, 3, s)) != 0u) tr->note[s] = 54u;
+        else if ((lv = breaks_level(pat, 3, s)) != 0u) tr->note[s] = (uint8_t)(s % 16u == sw0 || s % 16u == sw1 ? perc : 54u);
         else if ((lv = breaks_level(pat, 5, s)) != 0u) tr->note[s] = (uint8_t)perc;
         if (lv) { tr->vel[s] = (uint8_t)lvl_vel(lv); tr->gate[s] = 4u; }
     }
@@ -595,12 +640,16 @@ static void beat_steps(uint32_t pat, int kit, uint32_t style)
 }
 static void beat_kick(uint32_t style)
 {
-    sound(style == GS_TECHNO || style == GS_ACID || style == GS_HOUSE ? "KICK 909" : "KICK 808", 0, 0);
+    uint32_t kt = kit_for(style);
+    if (kt && rn(3) == 0u) kt = STYLE_KIT[style % GS_N][rn(4)];
+    sound(!kt && (style == GS_TECHNO || style == GS_ACID || style == GS_HOUSE) ? "KICK 909" : KICK_SOUND[kt], 0, 0);
     sends(0, style == GS_DUBTECHNO ? 30 : 6, 0);
     if (MASK & B_SOUND) {
         uint8_t *q = TR(T)->snd;
         if (style == GS_DUBTECHNO) { q[D_DECAY] = 70; q[D_TONE] = 25; }   /* (deep and soft) */
         if (style == GS_LOFI) q[S_LOFI] = 40;
+        if ((style == GS_TECHNO || style == GS_ACID || style == GS_HOUSE) && q[S_DRIVE] < 25u) q[S_DRIVE] = 25;   /* (up front, as the 909's) */
+        drum_nudge(q);
     }
     trk_lock[T % NTRACK] = 0;                           /* (the notes: drums, not the key's) */
     beat_steps(beat_pat(style), 0, style);
@@ -611,13 +660,15 @@ static void beat_kit(uint32_t style)
     slot_t *s;
     static const uint8_t LV[GS_N] = {75, 75, 127, 85, 65, 84, 112, 95, 127};   /* (LEVEL, eight tracks: the kit a little under
                                                          * the kick, the breaks' and boom bap's snares up) */
-    sound("KIT", 0, 0);
+    uint32_t kt = kit_for(style);
+    sound(KIT_SOUND[kt], 0, 0);
     sends(style == GS_DUBTECHNO ? 60 : style == GS_IDM ? 30 : 8, style == GS_DUBTECHNO ? 60 : 20, 0);
     if (MASK & B_SOUND) {
         uint8_t *q = TR(T)->snd;
         q[S_LEVEL] = (uint8_t)(set.ntracks > 4u || LV[style % GS_N] > 101u ? LV[style % GS_N] : LV[style % GS_N] * 5u / 4u);
-        if (style == GS_LOFI) { q[S_LOFI] = 50; q[D_TONE] = 50; }
-        if (style == GS_TECHNO || style == GS_ACID) q[S_DRIVE] = 30;
+        if (style == GS_LOFI) { q[S_LOFI] = 50; if (!kt) q[D_TONE] = 50; }
+        if ((style == GS_TECHNO || style == GS_ACID) && q[S_DRIVE] < 30u) q[S_DRIVE] = 30;
+        drum_nudge(q);
     }
     trk_lock[T % NTRACK] = 0;
     beat_steps(beat_pat(style), 1, style);
@@ -976,7 +1027,11 @@ static void deck_deal(uint32_t t, uint32_t on_lanes)       /* 2 to 6 cards (the 
             tt = NTRACK + l;
         }
         for (look = deck_at; look < deck_n && !has_room(tt, deck[look] >> 8); look++) ;
-        if (look >= deck_n) { if (!on_lanes) break; continue; }
+        if (look >= deck_n) {                           /* (what's left fits nowhere here: a new deck, if it has under two) */
+            if (on_lanes) continue;
+            if (got >= 2u) break;
+            deck_shuffle(); continue;
+        }
         { uint16_t q = deck[look]; deck[look] = deck[deck_at]; deck[deck_at] = q; }
         kind = deck[deck_at] >> 8; ty = deck[deck_at] & 0xFFu; deck_at++;
         if ((i = slot_add(tt, kind)) < 0) continue;      /* (the lanes' modules all in use) */
@@ -1069,7 +1124,10 @@ static void style_world(uint32_t style)                 /* none kept: the key an
         else set.tempo = (uint8_t)rr(BPM[style][0], BPM[style][1]);
     }
     set.swing = (uint8_t)rr(SWING[style][0], SWING[style][1]);
-    gpat = 0xFFFFFFFFu;                                 /* (a new world: a new pattern) */
+    gpat = 0xFFFFFFFFu;                                 /* (a new world: a new pattern, a new KIT) */
+#ifndef RECESS
+    gkit = KT_N;
+#endif
     fx_defaults();
     switch (style) {
     case GS_AMBIENT: fxs[X_RDECAY] = 72; fxs[X_RSIZE] = 90; fxs[X_DTIME] = 7; fxs[X_DFEED] = 55; fxs[X_WASH] = 50; fxs[X_RMOTION] = 70; break;
@@ -1337,6 +1395,7 @@ uint32_t track_dice(uint32_t t, uint32_t what)
     if (what & 8u) {
         uint8_t knobs[NS], was = tracks[t].snd[S_PRESET];
         for (k = 16u; k < NS; k++) knobs[k - 16u] = (uint8_t)k;
+        if (tracks[t].snd[S_ENGINE] == E_DRUMS) knobs[0] = D_KIT;   /* (a drum: still the kick, the snare; another KIT's) */
         if (sound_dice(tracks[t].snd, knobs, NS - 16u, 0u, urnd)) {
             tracks[t].snd[S_PRESET] = 0;                /* (a new sound, from no factory one) */
             did |= 8u;

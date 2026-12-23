@@ -1268,6 +1268,9 @@ static void mut_roll(uint32_t l, uint32_t st)
 #ifdef RECESS
 #include "rcs_drum.inc"                                 /* (RECESS's drum machines and the LAYER) */
 #endif
+#ifndef RECESS
+#include "oss_drums.inc"
+#else
 static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 {
     uint32_t i, k, drum = q[D_DRUM] < DR_N ? q[D_DRUM] : DR_KICK, dk = q[D_DECAY];
@@ -1536,6 +1539,7 @@ static void run_drums(voice_t *v, uint32_t n, const uint8_t *q, float *bus)
 #endif
 }
 #endif
+#endif
 
 #ifdef RECESS
 static float side0[NTRACK][BLK];
@@ -1642,7 +1646,7 @@ static void voice_run(uint32_t vi, uint32_t n, float (*bus)[BLK], float (*side)[
 #else
     switch (engine) {
     case E_FM: run_fm(v, n, q, gate, target, bus[t]); break;
-    case E_DRUMS: run_drums(v, n, q, bus[t]); return;  /* (GENERATE's BEAT: the classic drums) */
+    case E_DRUMS: run_drums(vi, n, q, bus[t]); return;  /* (GENERATE's BEAT) */
     case E_RESON: run_reson(v, n, q, gate, target, bus[t], sd); break;
     case E_TEXTURE: run_texture(v, n, q, gate, target, bus[t], sd); break;
     case E_CHIP: run_chip(v, n, q, gate, target, bus[t]); break;
@@ -2441,10 +2445,10 @@ void voice_note(uint32_t t, uint32_t pitch, uint32_t vel, int32_t gate, uint32_t
 #ifndef RECESS
     if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) {   /* a kit: each drum its own voice; the same drum again (a hat,
                                                          * the hats) in the last one's place, as a kit's: no more voices */
-        uint32_t d = KIT_DRUM[pitch % 12u], j;
+        uint32_t d = kit_cut(snd, pitch % 12u), j;
         flags |= N_POLY;
         for (j = 0; j < NPOOL; j++)
-            if (VO[j].trk == t && (VO[j].astage || VO[j].fresh) && KIT_DRUM[VO[j].note % 12u] == d) { kv = j; steal(&VO[j]); break; }
+            if (VO[j].trk == t && (VO[j].astage || VO[j].fresh) && kit_cut(snd, VO[j].note % 12u) == d) { kv = j; steal(&VO[j]); break; }
     }
 #else
     if (snd[S_ENGINE] == E_DRUMS && snd[D_DRUM] == DR_KIT) flags |= N_POLY;   /* a kit: each drum its own voice */

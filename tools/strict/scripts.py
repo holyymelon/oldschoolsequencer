@@ -45,7 +45,7 @@ KIT_HEAVY, KIT_HEAVY_T = kit_heavy()
 
 def generated(style, complexity=100, density=70, endless=0, tracks=8, beat=1, song=0):
     """the demo playing; GLO: TRACKS 8; HOME > GENERATE in a STYLE (0 RANDOM, 1 AMBIENT, 2 IDM, 3 TECHNO, 4 ACID,
-    5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX and DENSITY as given (BEAT as it is: SYNTH); SEL builds all of
+    5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX (101: ALL) and DENSITY as given (BEAT as it is: SYNTH); SEL builds all of
     them; ENDLESS (0 off, 1: every 4 bars...); SONG ON first: the sections too (INTRO 8 bars, A 16, B 16...); it plays on"""
     s = S(1500)
     s.press(GLO); s.enc(0, -9); s.enc(4, tracks - 4, 600)      # (GLO's first page) TRACKS
@@ -54,8 +54,8 @@ def generated(style, complexity=100, density=70, endless=0, tracks=8, beat=1, so
         s.enc(0, -1, 600); s.enc(5, 1, 600); s.enc(0, 1, 600)
     s.enc(2, -9, 600); s.enc(2, style, 600)
     s.enc(3, 100, 600)
-    if complexity != 100:
-        s.enc(3, complexity - 100, 1500)
+    if complexity != 101:                                        # (turned up all the way it stands at 101: ALL)
+        s.enc(3, complexity - 101, 1500)
     s.enc(4, 100, 1500); s.enc(4, density - 100, 1500)
     if not beat:                                                 # (BEAT NONE)
         s.enc(5, -1, 1500)
@@ -111,3 +111,9 @@ def recess_busy(fx_lanes=0, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
 
 RECESS_BUSY, RECESS_BUSY_T = recess_busy()
 RECESS_FX, RECESS_FX_T = recess_busy(4)
+GEN_ALL_TECHNO, GEN_ALL_TECHNO_T = generated(3, complexity=101)
+GEN_ALL_HOUSE, GEN_ALL_HOUSE_T = generated(7, complexity=101)
+GEN_50_TECHNO, GEN_50_TECHNO_T = generated(3, complexity=50, density=50)
+GEN_50_BREAKS, GEN_50_BREAKS_T = generated(6, complexity=50, density=50)
+GEN_50_IDM, GEN_50_IDM_T = generated(2, complexity=50, density=50)
+GEN_50_HOUSE, GEN_50_HOUSE_T = generated(7, complexity=50, density=50)

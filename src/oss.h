@@ -83,12 +83,18 @@ enum { D_DRUM = 16, D_TUNE, D_DECAY, D_TONE, D_SNAP, D_PUNCH,   /* DRUMS */
        D_M0, D_M1, D_M2, D_M3, D_M4, D_M5,              /* a drum machine's own knobs (recess/rcs_mach.c: each its meaning) */
        D_LKIND, D_LLEVEL, D_LTUNE, D_LDECAY,            /* the LAYER: what, how loud, its pitch or colour, how long */
        D_M6, D_M7, D_M8, D_M9, D_M10,                   /* a machine's pages 3 and 4: its MODEL (most), the knobs that shape it */
+#else
+       D_KIT,                                           /* OLDSCHOOL: whose drums (0 PLAIN: as before; oss_voice.c's KV) */
 #endif
 };
+#ifndef RECESS
+enum { KT_PLAIN, KT_808, KT_909, KT_606, KT_ELECTRO, KT_ACOUSTIC, KT_DUSTY, KT_DEEP, KT_MINIMAL, KT_INDUSTRIAL, KT_GLITCH, KT_TRIBAL, KT_N };
+#endif
 enum { DR_KICK, DR_SNARE, DR_HAT, DR_CLAP, DR_TOM, DR_KIT, DR_OHAT, DR_RIM, DR_COWBELL, DR_CYMBAL, DR_BLIP, DR_METAL,   /* (HAT: closed) */
-#ifdef RECESS                                           /* RECESS: hand percussion, machine classics, acoustic-ish */
+       /* hand percussion, machine classics, acoustic-ish */
        DR_SHAKER, DR_CONGA, DR_BONGO, DR_CLAVE, DR_TAMB, DR_909HAT, DR_909RIDE, DR_BOOM, DR_80SNARE, DR_BRUSH, DR_FELT,
        DR_BELL, DR_SKIN,
+#ifdef RECESS
        DR_MHATS, DR_MSHAKER, DR_MCYMBAL, DR_MSNARE, DR_MKICK, DR_MCLAP, DR_MTOM, DR_MPERC,   /* the drum machines */
        DR_MXHATS, DR_MXPERC,                            /* (MUTANT HATS, MUTANT PERC: each hit a new sound) */
        DR_MBASS,                                        /* (BASS: notes, an octave under the step's) */

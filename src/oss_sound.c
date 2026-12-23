@@ -48,7 +48,10 @@ static const char *const DRUM_NAME[DR_N] = {"CLASSIC KICK", "CLASSIC SNARE", "CL
 static const char *const LAYER_NAME[LK_N] = {"NONE", "BODY", "NOISE", "CLICK", "METAL"};
 #else
 static const char *const DRUM_NAME[DR_N] = {"KICK", "SNARE", "CLOSED HAT", "CLAP", "TOM", "KIT", "OPEN HAT", "RIM", "COWBELL",
-                                            "CYMBAL", "FM BLIP", "METAL"};
+                                            "CYMBAL", "FM BLIP", "METAL", "SHAKER", "CONGA", "BONGO", "CLAVE", "TAMBOURINE", "909 HAT",
+                                            "909 RIDE", "808 BOOM", "80S SNARE", "BRUSH", "FELT KICK", "RIDE BELL", "SKIN TOM"};
+static const char *const KIT_KNOB[KT_N] = {"PLAIN", "808", "909", "606", "ELECTRO", "ACOUSTIC", "DUSTY", "DEEP", "MINIMAL",
+                                           "INDUSTRIAL", "GLITCH", "TRIBAL"};
 #endif
 #ifdef RECESS
 static const char *const LFILT_NAME[3] = {"LOW", "HIGH", "BAND"};
@@ -163,6 +166,8 @@ static const sp_t SP_DRUMS[48] = {
     P("PUMP", SF_PCT), {"MACROS", SF_ONOFF, 1, 0},
     {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0},   /* (the machines' own: rcs_mach.c) */
     L("LAYER", LAYER_NAME, LK_N), P("LEVEL", SF_PCT), P("TUNE", SF_NUM), P("DECAY", SF_NUM),
+#else
+    L("KIT", KIT_KNOB, KT_N),
 #endif
 };
 
@@ -185,7 +190,11 @@ static const uint8_t DICE_LIM[E_N][48][2] = {
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
     },
     {   /* DRUMS */
+#ifdef RECESS
         {0, 11}, {40, 90}, {20, 110}, {20, 110}, {0, 127}, {0, 127}, {255, 0}, {255, 0},
+#else
+        {0, DR_N - 1}, {40, 90}, {20, 110}, {20, 110}, {0, 127}, {0, 127}, {0, KT_N - 1}, {255, 0},
+#endif
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
         {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0}, {255, 0},
@@ -270,6 +279,9 @@ uint32_t sound_dice(uint8_t *snd, const uint8_t *knobs, uint32_t n, uint32_t kee
         lo = i < 16u ? DICE_COM[i][0] : DICE_LIM[e][i - 16u][0];
         hi = i < 16u ? DICE_COM[i][1] : DICE_LIM[e][i - 16u][1];
         if (lo == 255u || (keep && rnd() % 100u < keep)) continue;
+#ifndef RECESS
+        if (e == E_DRUMS && i == D_DRUM && snd[i] == DR_KIT) continue;   /* (a kit stays one: its KIT rolls) */
+#endif
         r = rnd();
         if (lo == 254u) snd[i] = (uint8_t)(64 + DICE_IV[r % 8u]);
         else if (sound_param(e, i)->fmt == SF_TIME || i == S_CRUSH || i == S_LOFI || i == S_DRIFT || i == S_TAPE
@@ -392,9 +404,14 @@ static const spage_t PG_FM[] = {
 };
 static const spage_t PG_DRUMS[] = {
     {"SOUND", TX("SYNTHESIZED DRUMS: ONE DRUM, THE NOTE TUNING IT, OR KIT: THE NOTE PICKS THE DRUM (C KICK, D SNARE, "
-              "D# CLAP, F# HAT, A# OPEN HAT, F G A TOMS)"), {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
+              "D# CLAP, F# HAT, A# OPEN HAT, F G A TOMS OR PERCUSSION)"), {S_ENGINE, S_LEVEL, S_PAN, S_VELO}, PIC_SOUND},
     {"DRUM", TX("TONE: DARKER OR BRIGHTER. DECAY: HOW LONG IT RINGS"), {D_DRUM, D_TUNE, D_DECAY, D_TONE}, PIC_DRUM},
+#ifdef RECESS
     {"HIT", TX("SNAP: THE CLICK OR THE NOISE. PUNCH: THE PITCH DROPPING AT THE START"), {D_SNAP, D_PUNCH, S_TUNE, N_}, PIC_HIT},
+#else
+    {"HIT", TX("SNAP: THE CLICK OR THE NOISE. PUNCH: THE PITCH DROPPING AT THE START. KIT: WHOSE DRUMS; THE "
+               "KNOBS MOVE ALL OF THEM"), {D_SNAP, D_PUNCH, S_TUNE, D_KIT}, PIC_HIT},
+#endif
     {"FX", TX("THE TRACK'S OWN: DRIVE, CRUSH (FEWER BITS), LO-FI (A LOWER RATE), TAPE (WOW, FLUTTER, WARMTH)"), {S_DRIVE, S_CRUSH, S_LOFI, S_TAPE}, PIC_FX},
     {"SENDS", TX("HOW MUCH GOES TO THE SHARED DELAY, REVERB AND CHORUS (GLO > EFFECTS)"), {S_DELAY, S_REVERB, S_CHORUS, N_},
      PIC_SENDS},
@@ -704,6 +721,9 @@ char *sound_line(const uint8_t *snd, char *b)           /* about 120 characters 
         break;
     case E_DRUMS:
         d = sl_val(d, e, D_DRUM, snd);
+#ifndef RECESS
+        if (snd[D_KIT]) d = sl_val(put(d, ", "), e, D_KIT, snd);
+#endif
         d = put(d, snd[D_DECAY] < 40u ? ", SHORT" : snd[D_DECAY] > 90u ? ", LONG" : "");
         env = 0;
         break;
@@ -1184,17 +1204,35 @@ static const preset_t PRESETS[] = {
     {"CHIP PAD", E_CHIP, PK_CHIP, {CP_WAVE, CW_P25, CP_ARP, 0, CP_FADE, 100, CP_VIB, 50, CP_RELEASE, 90, S_CHORUS, 50, S_REVERB, 50, END}},
     {"CHIP PLUCK", E_CHIP, PK_CHIP, {CP_WAVE, CW_P12, CP_ARP, 0, CP_FADE, 10, CP_RELEASE, 20, CP_SWEEP, 70, S_DELAY, 40, END}},
     {"CHIP SAW", E_CHIP, PK_CHIP, {CP_WAVE, CW_SAW, CP_ARP, 0, CP_VIB, 50, CP_FADE, 64, CP_RELEASE, 30, S_DELAY, 30, END}},
+    /* the KITs: a whole one, and its kick alone (GENERATE's BEAT) */
+    {"808 KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_808, END}},
+    {"909 KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_909, END}},
+    {"606 KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_606, END}},
+    {"ELECTRO KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_ELECTRO, END}},
+    {"ACOUSTIC KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_ACOUSTIC, END}},
+    {"DUSTY KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_DUSTY, S_LOFI, 25, S_CRUSH, 20, END}},
+    {"DEEP KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_DEEP, END}},
+    {"MINIMAL KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_MINIMAL, END}},
+    {"INDUSTRY KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_INDUSTRIAL, S_DRIVE, 30, END}},
+    {"GLITCH KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_GLITCH, S_CRUSH, 30, END}},
+    {"TRIBAL KIT", E_DRUMS, PK_DRUMS, {D_DRUM, DR_KIT, D_KIT, KT_TRIBAL, END}},
+    {"KICK BOOM", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_808, END}},
+    {"KICK THUMP", E_DRUMS, PK_DRUMS, {S_LEVEL, 63, D_KIT, KT_909, S_DRIVE, 25, END}},
+    {"KICK 606", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_606, END}},
+    {"KICK ELECTRO", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_ELECTRO, END}},
+    {"KICK FELT", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_ACOUSTIC, END}},
+    {"KICK DUSTY", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_DUSTY, S_LOFI, 25, S_CRUSH, 15, END}},
+    {"KICK DEEP", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_DEEP, END}},
+    {"KICK MINIMAL", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_MINIMAL, END}},
+    {"KICK HARD", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_INDUSTRIAL, S_DRIVE, 45, END}},
+    {"KICK GLITCH", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_GLITCH, S_CRUSH, 25, END}},
+    {"KICK TRIBAL", E_DRUMS, PK_DRUMS, {S_PAN, 64, D_KIT, KT_TRIBAL, END}},
 #endif
 };
 #define NPRESET (sizeof PRESETS / sizeof PRESETS[0])
 typedef char npreset_fits[NPRESET <= NPRESET_MAX ? 1 : -1];   /* (S_PRESET's room: 63 + 16, OLDSCHOOL + 128) */
 uint32_t sound_kind(uint32_t i) { return PRESETS[i % NPRESET].kind; }
-#ifdef RECESS
-#define NO_KIND PK_N
-#else
-#define NO_KIND PK_DRUMS                                /* (OLDSCHOOL: no drums, RECESS plays them; the table keeps them, as a
-                                                         *  sound's PRESET is its place in it) */
-#endif
+#define NO_KIND PK_N                                    /* (every kind: OLDSCHOOL's drums too, on a track; a lane's list has none) */
 uint32_t sound_order(uint32_t pos)                      /* PRESETS' order: kind by kind, each in the table's order */
 {
     uint32_t k, i, n = 0;
@@ -1216,7 +1254,7 @@ uint32_t sound_npresets(void)
     return n;
 }
 uint32_t sound_valid(uint32_t pv) { return preset_idx(pv) < NPRESET && PRESETS[preset_idx(pv)].kind != NO_KIND; }   /* (a PRESET: in
-                                                         * PRESETS' order: OLDSCHOOL's drums not) */
+                                                         * PRESETS' order) */
 const char *sound_preset_name(uint32_t i) { return PRESETS[i % NPRESET].name; }
 
 void sound_preset(uint8_t *snd, uint32_t i)

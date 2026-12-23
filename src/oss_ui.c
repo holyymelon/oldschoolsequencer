@@ -3407,7 +3407,13 @@ static void paint_env(void)
         say(PX, PY + 40, "NOTE", C1);
         say(PX + 30, PY + 40, played[ed()] ? note_name(now_note[ed()], n1) : "--", now_gate[ed()] ? C0 : C1);
         if (e == E_FM) pic_algo(snd[F_ALGO], -1, PX + 116, 30);   /* (smaller, beside the name) */
-        else if (e == E_DRUMS) { char b[12]; glyphs(PX, PY + 62, sound_value(e, D_DRUM, snd[D_DRUM], b), C0, 2); }
+        else if (e == E_DRUMS) {
+            char b[16];
+            glyphs(PX, PY + 62, sound_value(e, D_DRUM, snd[D_DRUM], b), C0, 2);
+#ifndef RECESS
+            if (snd[D_KIT]) { t[0] = 0; cat(cat(t, "KIT: "), sound_value(e, D_KIT, snd[D_KIT], b)); say(PX, PY + 82, t, C1); }
+#endif
+        }
         else {
             const char *const *CH = CHAIN[e < E_N ? e : 0u];
             int32_t x = PX;
