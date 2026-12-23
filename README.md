@@ -7,8 +7,8 @@ song, a performance page, **LANES** (8 lanes on one track, each any synth sound,
 and modules: ambient loops drifting in and out of phase, or eight parts on one track), and a sound for every track on
 seven engines (analog, FM, a Game Boy's chip, and for ambient: a swarm, a resonator, textures, wavetables), with 71
 factory sounds, 48 slots of your own, 4 sets of 8 for LANES and a shared delay, reverb (with a shimmer) and chorus.
-Any track can play out over MIDI too, and send the clock. 32 skins. No drums: RECESS (below) plays them, so the
-FM-1's time and room go to the synths.
+Any track can play out over MIDI too, and send the clock. 32 skins. Drums: a kick and a kit, from eleven kits; the
+drum machine is RECESS (below), so the FM-1's time and room go to the synths.
 
 The plan, step by step: [SPEC.md](SPEC.md).
 
@@ -308,8 +308,11 @@ turned) or by SEQ > WRITE with the style's knobs (a 303's accents and slides, ID
 of the style's, each as loud as the part should be (each build that patch nudged a little: its filter, decay,
 brightness, never its pitch; one build in four any factory sound of its kind instead, on the lighter engines; ACID
 always its 303), its sends and an FX or two. **BEAT** (KNOB 4: SYNTH, or NONE as
-before) puts the drums on the **last two tracks**, the classic drum engine: a kick (909 or 808) and a KIT (a snare or
-a clap, the hats, a perc), from one of the style's drum patterns (TECHNO, ROLLING, FOUR FLOOR, MINIMAL; ACID;
+before) puts the drums on the **last two tracks**, the DRUMS engine: a kick and a KIT (a snare or
+a clap, the hats, a perc). **Whose drums**: each style has four of the eleven kits below (TECHNO 909, INDUSTRIAL, MINIMAL,
+TRIBAL; LO-FI DUSTY, ACOUSTIC, DEEP, 808), one build in four takes any of them, the last build's never comes twice
+running, the kick is from another of the style's one time in three, and each is nudged a little. The perc is chosen each
+build too (a bar of busy hats with none gives two of its steps to one). They play one of the style's drum patterns (TECHNO, ROLLING, FOUR FLOOR, MINIMAL; ACID;
 ELECTRO, HALF TIME, FOOTWORK, BREAKBEAT, DILLA; the newer styles' below), now and then a hat only every other pass
 (TRIG), a drum again cutting its last as a kit's would (a hat the hats); NONE leaves the drums to RECESS. Each style
 keeps to three of the engines and the drums (more at once and the FM-1's flash cache runs out of time). The tracks between are left empty, and the LANES off (unless kept). The
@@ -586,7 +589,7 @@ SEL held always lists what SEL does where you are.
 
 ## The voices
 
-Every track has its own sound (saved with the set), on one of ten **engines** (the drums only as GENERATE's BEAT: a kick and a kit; RECESS plays the rest). Ten voices play the tracks' notes,
+Every track has its own sound (saved with the set), on one of ten **engines** (DRUMS: a kick, a drum or a whole kit on one track; RECESS is the drum machine). Ten voices play the tracks' notes,
 shared between the FM-1's two cores block by block by what each costs, each with its note's track's sound, and one
 more plays the keys. **The load**: each block's sound is timed against the time it has; getting short (70%), the
 quietest tail goes at once (the next step's notes land on fewer); nearly over (95%) in one block, the swarms thin;
@@ -614,6 +617,10 @@ ENV again or SELECT turns the page. ENGINE (the first knob) changes the engine.
 | WEST COAST | a sine whose pitch a MODULATOR moves (its WAVE, RATIO to the note, FINE; FM: how far), a wavefolder (FOLD: folded back on itself again and again; SYMMETRY: one side more; FOLD ENV and FM ENV: how far the gate opens them), and a low pass GATE, a vactrol: PING (struck, it rings out over DECAY, slower as it closes) or HELD (the AMP ENV opens it); LOW PASS: how much it darkens as it closes, not only quieter. LFO 1 to the pitch and the fold |
 | PHASE DISTORTION | (PHASE on the ENGINE knob) Casio's CZ way: each oscillator a sine read through a bent phase, AMOUNT how far: SAW, SQUARE, PULSE, DOUBLE SINE, SAW PULSE, and RESONANT 1-3 (a high sine started each cycle, under a saw, a triangle, a trapezoid); SWEEP: the filter's envelope bends both, the CZ's own sweep; LFO 2 bends them too. Then RING + FM and ANALOG's filter, envelopes and LFOs, as ANALOG |
 | ORGAN | a tonewheel organ: nine DRAWBARS (16', 5 1/3', 8', 4', 2 2/3', 2', 1 3/5', 1 1/3', 1'; 0-8, 3 dB a step); PERCUSSION (the SECOND or THIRD harmonic struck as a note begins, its DECAY and LEVEL) and the keys' CLICK; the scanner's VIBRATO 1-3 and CHORUS 1-3; OVERDRIVE and TONE; a ROTARY speaker (SLOW or FAST, the horn and the drum getting there as slowly as INERTIA; DEPTH, WIDTH: its two microphones left and right); an AMP ENV for swells |
+
+**DRUMS** has a **KIT** knob (ENV > HIT, KNOB 4): PLAIN (the drums as they were), 808, 909, 606, ELECTRO, ACOUSTIC, DUSTY,
+DEEP, MINIMAL, INDUSTRIAL, GLITCH or TRIBAL. It says whose drums the track plays, each made its own way (its tuning,
+decay, tone, snap, punch and level), and the page's other knobs move all of them together; ENV > SOUND names it.
 
 Envelopes run from 1 ms to **30 seconds** (shown as times; up to 1.2 s as they always were, a set saved before keeps
 its times). Every sound also has **DRIFT** (each note a little out of tune and wandering, like an old polysynth) and
@@ -651,6 +658,7 @@ for LANES:
 | PAD | PAD, SUPERSAW, STRINGS, GLASS PAD, TAPE PAD, DUSTY PAD, JUNGLE PAD, PWM STRINGS, CZ STRINGS, CHURCH, SOFT FLUTES, WARM PAD, ENSEMBLE, SQUARE PAD, CHOIR, TAPE STRINGS, VHS PAD, CZ PAD, FM PAD, ORGAN PAD, PHASER PAD, DARK PAD, BRASS PAD, WEST PAD, SLOW SWEEP |
 | AMBIENT | HALO, HOVER, BOWL, BOWED, CHIMES, WIND, OCEAN, RAIN, BREATH, VOX, DRONE, VINYL, WANDER PAD, GLASS RAIN, COMB DRONE, WEST DRONE, DEEP SPACE, BELL FIELD, TEMPLE, RADIO, UNDERWATER, COMB CLOUD, DROPLETS, CZ HAZE, FM DRIFT, NIGHT AIR, GLASS DRONE, TAPE LOOP |
 | CHIP | CHIP LEAD, CHIP BASS, CHIP ARP, WAVE PAD, CHIP KICK, CHIP SNARE, CHIP HAT, NES LEAD, NES BASS, GB WAVE, CHIP CHORD, CHIP BELL, CHIP PAD, CHIP PLUCK, CHIP SAW |
+| DRUMS | the eleven kits (808 KIT, 909 KIT, 606 KIT, ELECTRO KIT, ACOUSTIC KIT, DUSTY KIT, DEEP KIT, MINIMAL KIT, INDUSTRY KIT, GLITCH KIT, TRIBAL KIT) and a kick from each (KICK BOOM, THUMP, 606, ELECTRO, FELT, DUSTY, DEEP, MINIMAL, HARD, GLITCH, TRIBAL), after the eight plain ones (KICK 808, KICK 909, SNARE, CLAP, CLOSED HAT, OPEN HAT, TOM, KIT) |
 
 (The newer ones: the newer GENERATE styles' (DUB CHORD and DUB STAB drowned in echo, REESE, HOUSE PIANO and ORGAN,
 ORGAN BASS, LO-FI KEYS and DUSTY PAD on worn tape, RAVE STAB, HOOVER, JUNGLE PAD, LOG DRUM, VINYL's crackle), the
@@ -749,8 +757,9 @@ MARKOV only moves as the written line does...), the third lot (BOUNCE's hits clo
 branch's cost; `tools/strict/` runs the built firmware in fm1-emu's strict mode (as the FM-1 is timed) and shows the
 worst block, the misses, and where each core spends its cycles. The two cores share the voices block by block by what
 each cost last time (the effects and the modulators counted on the second); a voice that's silent isn't run; the
-render's own loops, the sharing and the effects run from RAM (`RAMCODE`, fm1-dock's 16 KiB .ram_text), off the cache
-the rest shares. A heavy drum machine (before the drums went to RECESS: 4 lanes, each RATCHET, ECHO, GRACE and GHOSTS, with the demo) went from
+render's own loops, the sharing and the effects run from RAM (`RAMCODE`, fm1-dock's 16 KiB .ram_text), off the rest shares. Its flash routines about fill that cache by themselves, so module.cfg's `first =` links them side by
+side at the image's front, in an order found by replaying recorded busy songs (it was 10 % of the render, more or less, by
+where an edit happened to move them). A heavy drum machine (before the drums went to RECESS: 4 lanes, each RATCHET, ECHO, GRACE and GHOSTS, with the demo) went from
 172-185 % of a block at worst to 86-91 %.
 
 `src/` is exactly what goes into fm1-dock's `modules/oldschool/`. The chip's rules are in fm1-dock's
