@@ -2249,6 +2249,9 @@ RAMCODE void voice_block(int32_t *out, uint32_t n)
 #ifdef RECESS
     FAR(bus_block)(mixl, mixr, n);                      /* the drum bus: the lanes' sum, before the effects come back */
 #endif
+#ifndef RECESS
+    if (se_hush | song_gated) FAR(song_gate)(mixl, mixr, snd_d, snd_r, snd_c, n);   /* (the song: SILENCE) */
+#endif
     for (i = 0; i < n && i < fx_n; i++) { mixl[i] += fxo_l[i]; mixr[i] += fxo_r[i]; }   /* the shared effects (oss_fx.c) */
     for (i = 0; i < n; i++) { fxi_d[i] = snd_d[i]; fxi_r[i] = snd_r[i]; fxi_c[i] = snd_c[i]; }
     fx_n = n;

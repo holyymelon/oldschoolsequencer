@@ -818,6 +818,9 @@ typedef struct { uint8_t mute[NLANE], snd[NLANE][KSND], p[NKIT][8]; } kscene_t; 
 extern kscene_t kscenes[NSCENE];
 void kscene_init(void);
 extern song_t song[NSONG];
+enum { SE_CUT, SE_FILL, SE_RISER, SE_NOKICK, SE_SILENCE, SE_STUTTER, SE_FADE, SE_SURPRISE, SE_N };   /* how an entry ends */
+extern uint8_t song_end[NSONG];
+extern const char *const SONG_END_NAME[SE_N];
 extern uint8_t song_at;                                 /* the song's entry playing */
 void scene_store(uint32_t i);
 void scene_recall(uint32_t i);
@@ -825,6 +828,15 @@ void scene_take(uint32_t t, uint32_t with_snd);         /* (ENDLESS, DICE: the s
 void song_restart(void);
 void scene_sound(uint32_t t, uint32_t was);             /* (OLDSCHOOL, a sound picked, the song on) into every scene that had the old one */
 uint32_t song_pos(void);
+extern uint8_t scene_live;                              /* the scene the set is now (NSCENE: none) */
+void scene_before(void);                                /* (OLDSCHOOL, the song on) around what's done on the panel: */
+uint32_t scene_stick(void);                             /*  what it changed, kept in that scene (0: nothing) */
+void song_cue(void);                                    /* (OLDSCHOOL) PLAY: the first entry's scene in */
+void song_tick(uint32_t tk);                            /* render, as a 16th begins: the entry's ENDING */
+extern uint8_t se_now;
+extern volatile uint8_t se_hush, se_stut;
+extern uint8_t song_gated;
+void song_gate(float *l, float *r, float *d, float *rv, float *c, uint32_t n);
 extern uint8_t scene_named;                             /* the scenes GENERATE wrote (SONG ON), a bit each: INTRO, A, B, BREAK */
 extern uint8_t gen_built;                               /* (OLDSCHOOL) the style GENERATE last built (RANDOM's pick; GS_N: none yet) */
 extern uint8_t gen_mine;                                /* (OLDSCHOOL) the tracks whose sound you picked, a bit each */

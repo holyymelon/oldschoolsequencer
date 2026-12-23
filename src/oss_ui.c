@@ -958,55 +958,100 @@ static const int16_t SEC_X[4] = {150, 174, 189, 216};   /* (GENERATE: the sectio
 #endif
 static const char *const NN4[4] = {"1", "2", "3", "4"};
 static uint32_t sl(const char *s) { uint32_t n = 0; while (s[n]) n++; return n; }
-static void paint_song(void)
+const char *const SONG_END_NAME[SE_N] = {"CUT", "FILL", "RISER", "NO KICK", "SILENCE", "STUTTER", "FADE", "SURPRISE"};
+static const char *const ENDING_TEXT[SE_N] = {          /* (what the chosen entry's ending does, under the strip) */
+    TX("CUT: STRAIGHT INTO THE NEXT ONE."),
+    TX("FILL: THE DRUMS ROLL OVER ITS LAST HALF BAR."),
+    TX("RISER: ITS LAST 4 BARS BUILD, FASTER AND BRIGHTER, THEN A BEAT OF NOTHING."),
+    TX("NO KICK: THE KICK AND THE BASS DROP OUT FOR ITS LAST BAR."),
+    TX("SILENCE: EVERYTHING STOPS FOR ITS LAST BEAT; THE ECHOES RING."),
+    TX("STUTTER: ITS LAST BEAT REPEATS, SHORTER AND SHORTER."),
+    TX("FADE: EVERY KNOB SLIDES INTO THE NEXT ONE OVER ITS LAST 4 BARS."),
+    TX("SURPRISE: ONE OF THE OTHERS, A NEW ONE EACH TIME ROUND."),
+};
+static void end_icon(int32_t x, int32_t y, uint32_t e, uint16_t c)      /* 9 x 7 */
 {
-    static const char *const F[] = {"HOME", "NEXT PAGE", "KNOB 1", "AN ENTRY"};
-    static const char *const N[4] = {"ENTRY", "SCENE", "BARS", "SONG"};
-    static const char *const SN[4] = {"INTRO", "A", "B", "BREAK"};   /* (the scenes GENERATE wrote: its sections' names) */
-    char vals[4][8];
+    int32_t k;
+    switch (e % SE_N) {
+    case SE_FILL: for (k = 0; k < 5; k++) box(x + k * 2, y + (k & 1 ? 0 : 3), 1, k & 1 ? 7 : 4, c); break;
+    case SE_RISER: for (k = 0; k < 9; k++) box(x + k, y + 6 - k * 6 / 8, 1, 1 + k * 6 / 8, c); break;
+    case SE_NOKICK: frame(x + 1, y, 7, 7, c); for (k = 0; k < 7; k++) box(x + 1 + k, y + 6 - k, 1, 1, c); break;
+    case SE_SILENCE: box(x + 1, y, 2, 7, c); box(x + 6, y, 2, 7, c); break;
+    case SE_STUTTER: box(x, y, 3, 7, c); box(x + 4, y, 2, 7, c); box(x + 7, y, 1, 7, c); box(x + 9, y, 1, 7, c); break;
+    case SE_FADE: for (k = 0; k < 9; k++) box(x + k, y + k * 6 / 8, 1, 7 - k * 6 / 8, c); break;
+    case SE_SURPRISE: say(x + 2, y, "?", c); break;
+    default: break;
+    }
+}
+static char *scene_nm(char *p, uint32_t sc)              /* a scene's name: its section's (GENERATE's), or its number */
+{
+    static const char *const SN[4] = {"INTRO", "A", "B", "BREAK"};
+    return cat(p, sc >= NSCENE ? "END" : scene_named >> sc & 1u ? SN[sc] : NN4[sc]);
+}
+static uint32_t song_len(uint32_t *bars)                /* its entries, up to the END; its bars */
+{
+    uint32_t n = 0;
+    *bars = 0;
+    while (n < NSONG && song[n].scene < NSCENE) *bars += song[n++].bars;
+    return n;
+}
+static void track_nm(uint32_t t, char *b)               /* six letters: its part (GENERATE's), or its sound */
+{
+    b[0] = 0;
+    if (t == kit_track()) cat(b, "LANES");
+    else if (!stack_used(t, KIND_RH)) cat(b, "-");
+    else if (gen_built < GS_N && gen.part[t] < PART_N) cat(b, PART_NAME[gen.part[t]]);
+    else if (tracks[t].snd[S_PRESET]) { char q[32]; q[0] = 0; preset_label(tracks[t].snd[S_PRESET], q); q[6] = 0; cat(b, q); }
+    else num(cat(b, "TRK "), t + 1u, 0);
+}
+static void paint_song(void)                            /* the arrangement: a row a track, a column an entry, as wide as its bars */
+{
+    static const char *const F[] = {"HOME", "NEXT PAGE", "ALGORITHM", "AN ENTRY"};
+    static const char *const N[4] = {"SCENE", "BARS", "ENDING", "SONG"};
+    const int32_t X0 = 42, W = 195, RH = 11;
+    char vals[4][10], b[48], *p = b;
     const char *values[4] = {vals[0], vals[1], vals[2], vals[3]};
-    uint32_t i, end = 0, tot = 0, at = 0;
+    uint32_t i, t, tot, n = song_len(&tot), acc = 0, sec, nt = ntr(), e = song_end[song_cur] % SE_N;
+    int play = running && set.song_on, have = song_cur < n && scenes[song[song_cur].scene].used;
     header("HOME");
     pagestrip();
-    for (i = 0; i < NSONG; i++) {
-        int32_t x = 4 + (int32_t)(i / 8u) * 118, y = 28 + (int32_t)(i % 8u) * 16;
-        char b[24], *p = b;
-        uint32_t sc = song[i].scene;
-        uint16_t c = end ? C2 : C0;
-        if (i == song_cur) { box(x - 2, y - 3, 114, 14, C0); c = C3; }
-        p = num(p, i + 1u, 0); p = cat(p, i + 1u < 10u ? "  " : " ");
-        if (sc >= NSCENE) { cat(p, "END"); end = 1u; }
-        else {
-            p = scene_named >> sc & 1u ? cat(p, SN[sc]) : num(cat(p, "SCENE "), sc + 1u, 0);
-            num(cat(p, " X "), song[i].bars, 0);
-            if (!end) tot += song[i].bars;
+    if (scene_named && gen_built < GS_N) p = cat(cat(p, STYLE_NAME[gen_built]), "  ");
+    p = cat(num(p, tot, 0), tot == 1u ? " BAR  " : " BARS  ");
+    sec = tot * 240u / (set.tempo ? set.tempo : 120u);  /* (how long it lasts, at the set's tempo) */
+    p = cat(num(p, sec / 60u, 0), sec % 60u < 10u ? ":0" : ":"); num(p, sec % 60u, 0);
+    say(4, 26, b, C1);
+    for (t = 0; t < nt; t++) { track_nm(t, b); say(4, 53 + (int32_t)t * RH, b, C1); }
+    for (i = 0; i < n; i++) {
+        uint32_t sc = song[i].scene, bars = song[i].bars ? song[i].bars : 1u;
+        int32_t x = X0 + (int32_t)(acc * (uint32_t)W / tot), w = X0 + (int32_t)((acc + bars) * (uint32_t)W / tot) - x - 1, wn;
+        int cur = i == song_cur;
+        if (w < 1) w = 1;
+        b[0] = 0; scene_nm(b, sc); wn = width(b);
+        if (cur) { box(x, 38, w, 11, C0); box(x, 50, w, (int32_t)nt * RH + 1, C2); }
+        if (wn <= w) say(x + (w - wn + 1) / 2, 40, b, cur ? C3 : C0);
+        for (t = 0; t < nt; t++)
+            if (!scenes[sc].used) box(x, 55 + (int32_t)t * RH, w, 1, C2);   /* (nothing kept there yet) */
+            else if (!scenes[sc].mute[t] && stack_used(t, KIND_RH)) box(x, 52 + (int32_t)t * RH, w, 9, cur ? C0 : C1);
+        if (w >= 9) end_icon(x + w - 9, 143, song_end[i], cur ? C0 : C1);
+        if (play && i == song_at) {                     /* the playhead */
+            int32_t px = x + (int32_t)(song_pos() * (uint32_t)w / bars), h = (int32_t)nt * RH;
+            box(px, 50, 1, h + 2, C3); box(px - 2, 49, 5, 2, C0); box(px - 2, 51 + h, 5, 2, C0);
         }
-        say(x, y, b, c);
-        if (running && set.song_on && i == song_at) say(x + 100, y, "<", c);
+        acc += bars;
     }
-    if (tot) {                                          /* the song as a strip: each entry as long as its bars, where it is */
-        int32_t x = 4, w;
-        for (i = 0; i < NSONG && song[i].scene < NSCENE; i++) {
-            uint32_t sc = song[i].scene;
-            const char *nm = scene_named >> sc & 1u ? SN[sc] : NN4[sc];
-            w = (int32_t)(song[i].bars * 232u / tot);
-            if (w < 3) w = 3;
-            if (running && set.song_on && i == song_at) {
-                box(x, 160, w - 1, 11, C0);
-                at = (uint32_t)x + song_pos() * (uint32_t)(w - 1) / (song[i].bars ? song[i].bars : 1u);
-            } else frame(x, 160, w - 1, 11, C1);
-            if ((int32_t)sl(nm) * 6 + 2 < w) say(x + 2, 162, nm, running && set.song_on && i == song_at ? C3 : C1);
-            x += w;
-        }
-        if (at) box((int32_t)at, 160, 1, 11, C3);       /* (the playhead, light in the dark entry) */
+    box(X0, 141, W, 1, C2);
+    p = cat(num(b, song_cur + 1u, 0), "  "); p = cat(scene_nm(p, song[song_cur].scene), "  ");
+    if (song_cur < n) {
+        if (play && song_at == song_cur) { p = cat(num(cat(p, "BAR "), song_pos() + 1u, 0), "/"); num(p, song[song_cur].bars, 0); }
+        else cat(num(p, song[song_cur].bars, 0), song[song_cur].bars == 1u ? " BAR" : " BARS");
     }
-    say_wrap(4, 176, TX("SONG ON: PLAY GOES THROUGH THEM, AND ROUND AGAIN; GENERATE WRITES ONE."), C1, 38);
-    num(vals[0], song_cur + 1u, 0);
-    vals[1][0] = 0;
-    if (song[song_cur].scene >= NSCENE) cat(vals[1], "END");
-    else if (scene_named >> song[song_cur].scene & 1u) cat(vals[1], SN[song[song_cur].scene]);
-    else num(vals[1], song[song_cur].scene + 1u, 0);
-    num(vals[2], song[song_cur].bars, 0);
+    say(4, 155, b, C0);
+    say_wrap(4, 167, song_cur >= n ? TX("ROUND AGAIN FROM HERE. KNOB 1 LEFT: ANOTHER ENTRY.")
+                   : !have ? TX("NOTHING KEPT IN THIS SCENE YET: SCENES, SEL + A BLACK KEY. OR LET GENERATE WRITE THE SONG.")
+                   : ENDING_TEXT[e], C1, 38);
+    vals[0][0] = 0; scene_nm(vals[0], song[song_cur].scene);
+    num(vals[1], song[song_cur].bars, 0);
+    vals[2][0] = 0; cat(vals[2], SONG_END_NAME[e]);
     vals[3][0] = 0; cat(vals[3], set.song_on ? "ON" : "OFF");
     knob_row(KNOB_Y, N, values);
     footer(F, 4);
@@ -5370,9 +5415,9 @@ static void knob(uint32_t k, int32_t arg)
         }
         if (page == HP_SONG) {
             song_t *e = &song[song_cur];
-            if (k == 0u) song_cur = (uint32_t)clampi((int32_t)song_cur + arg, 0, NSONG - 1);
-            else if (k == 1u) e->scene = (uint8_t)clampi((int32_t)e->scene + arg, 0, SONG_END);
-            else if (k == 2u) e->bars = (uint8_t)clampi((int32_t)e->bars + arg, 1, 16);
+            if (k == 0u) e->scene = (uint8_t)clampi((int32_t)e->scene + arg, 0, SONG_END);
+            else if (k == 1u) e->bars = (uint8_t)clampi((int32_t)e->bars + arg, 1, 64);
+            else if (k == 2u) song_end[song_cur] = (uint8_t)clampi((int32_t)(song_end[song_cur] % SE_N) + arg, 0, SE_N - 1);
             else set.song_on = arg > 0;
             break;
         }
@@ -6064,6 +6109,10 @@ static void encoder(uint32_t id, int32_t arg)
         page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
     }
 #ifndef RECESS
+    else if (id == HB_ENC_ALGORITHM && sec == S_HOME && page == HP_SONG && !sel_held) {   /* (ALGO: the song's entry, to its END) */
+        uint32_t bars, n = song_len(&bars);
+        song_cur = (uint32_t)clampi((int32_t)song_cur + arg, 0, (int32_t)(n < NSONG ? n : NSONG - 1u));
+    }
     else if (id == HB_ENC_ALGORITHM && sec == S_HOME && page == HP_LANES && kit_track() < NTRACK)
         choose_lane((uint32_t)clampi((int32_t)(lane % NLANE) + arg, 0, NLANE - 1));   /* (ALGO: the lane) */
     else if (id == HB_ENC_PRESETS && sec == S_HOME && page == HP_LANES && kit_track() >= NTRACK) {   /* LANES on this track */
@@ -6190,7 +6239,15 @@ static void button(uint32_t id, int down)
         } else octave = clampi(octave + d, -3, 3);
         break;
     }
-    case HB_BTN_PLAY: if (running && !sel_held) seq_stop(); else seq_play(); break;   /* SEL+PLAY: from the top */
+    case HB_BTN_PLAY:
+        if (running && !sel_held) seq_stop();
+        else {
+#ifndef RECESS
+            song_cue();                                 /* (the song: its first scene, before the first step) */
+#endif
+            seq_play();
+        }
+        break;   /* SEL+PLAY: from the top */
     case HB_BTN_REC:
         if (sel_held) {                                 /* SEL+REC: CAPTURE */
             char b[40], *p;
@@ -6316,7 +6373,7 @@ static int plist_event(uint32_t kind, uint32_t id)
     return kind == HB_EV_ENC;                           /* (the knobs: nothing while it's open) */
 }
 
-void ui_event(uint32_t ev, int32_t arg)
+static void ui_do(uint32_t ev, int32_t arg)
 {
     uint32_t id = HB_EV_ID(ev);
     if (help_event(HB_EV_KIND(ev), id, arg)) return;    /* (HELP open: PRESETS scrolls, the rest closes it) */
@@ -6335,6 +6392,25 @@ void ui_event(uint32_t ev, int32_t arg)
     case HB_EV_KEY_UP: if (id < 27u) { key_up(id); key_pressure = 0; } break;
     default: break;
     }
+}
+
+void ui_event(uint32_t ev, int32_t arg)
+{
+#ifndef RECESS
+    static uint32_t told;
+    uint32_t k;
+    scene_before();                                     /* (the song on: what you change, kept in the scene you hear) */
+    ui_do(ev, arg);
+    k = scene_stick();
+    if (k && k != told && H->ms() >= toast_until) {     /* (said once each time a scene comes in) */
+        char b[24];
+        told = k;
+        scene_nm(cat(b, scene_named >> scene_live & 1u ? "KEPT IN " : "KEPT IN SCENE "), scene_live);
+        toast(b);
+    }
+#else
+    ui_do(ev, arg);
+#endif
 }
 
 void ui_init(void)

@@ -1181,8 +1181,42 @@ uint32_t gen_style_part(uint32_t style, uint32_t t)    /* (PICK) what a build in
 }
 #endif
 #ifndef RECESS
-/* ---- SONG ON: the sections too, scenes 1-4 INTRO, A, B, BREAK, and the song through them: INTRO 8 bars, A 16, B 16,
- * BREAK 8, A 16, B 16, and round again ---- */
+/* ---- SONG ON: the sections too, scenes 1-4 INTRO, A, B, BREAK, and the song through them: one of the style's three forms,
+ * each entry its section (I, A, B, X the BREAK), its bars and its ENDING (. CUT, F FILL, R RISER, K NO KICK, S SILENCE,
+ * T STUTTER, D FADE, ? SURPRISE) ---- */
+static const char *const FORM[GS_N - 1u][3] = {
+    /* AMBIENT */     {"I16D A32D B32D X16D A32D I16D", "X16D I16D A32D B32D X24D", "I24D B32D X16D A32D B16D X16D"},
+    /* IDM */         {"I6T A12? B7? X5R A10T B14? X6S B11? I6D", "X5D A9T B12? A7S X6R B13? I5D", "I7? A11? X4T B9? A13K B8R A10? X6D"},
+    /* TECHNO */      {"I16F A32K X8R B32F A16S X16R B32K I16.", "I16K A32F B16S X16R A16F B32T I8.", "I8F A16F B16K X8R A32F X16R B32F I16."},
+    /* ACID */        {"I8F A16T B16F X8R A16K B32F X8R A32F I8.", "I16F A32F X8R B16T A16F B32K I8.", "I8K A16F B16S X16R B32F A16T B16F I8."},
+    /* DUB TECHNO */  {"I16D A32D X16D B32K A32D I16D", "X16D I16F A32D B32D X16R A32D", "I32D A32K X16D B32D I16D"},
+    /* BREAKS */      {"I8F A16F X8R B16T A16K X16R B32F I8.", "I16F X8R A32T B16F X8R B16S A16F I8.", "I8S A16T B16F A16K X8R B32T I8."},
+    /* HOUSE */       {"I16F A16F B16K X8R A16F B32F I16.", "I8F A32K B16S X16R B32F A16F I8.", "I16F A16K X8F B16F A16S X8R B32F I16."},
+    /* LO-FI */       {"I4. A8. B8F A8. X4. B8F A8. I4D", "A8. B8. X4F A8. B8S X4. A8F I4D", "I8. A8F A8. B8. X8D A8. B8F I8D"},
+};
+static void write_form(uint32_t style)
+{
+    static const char SEC[] = "IABX", END[] = ".FRKSTD?";   /* (as the scenes; as SE_*) */
+    static uint8_t last = 0xFFu;                        /* (never the form before) */
+    static const uint8_t HITS[4] = {SE_FILL, SE_NOKICK, SE_SILENCE, SE_STUTTER};
+    uint32_t i, k, f;
+    const char *q;
+    do f = (style ? style - 1u : GS_TECHNO - 1u) % (GS_N - 1u) * 3u + rn(3); while (f == last);
+    last = (uint8_t)f;
+    q = FORM[f / 3u][f % 3u];
+    for (i = 0; i < NSONG; i++) {
+        uint32_t b = 0, e;
+        while (*q == ' ') q++;
+        if (!*q) { song[i].scene = SONG_END; song[i].bars = 4u; song_end[i] = SE_CUT; continue; }
+        for (k = 0; k < 3u && SEC[k] != *q; k++) {}
+        song[i].scene = (uint8_t)k; q++;
+        while (*q >= '0' && *q <= '9') b = b * 10u + (uint32_t)(*q++ - '0');
+        for (e = 0; e < SE_N - 1u && END[e] != *q; e++) {}
+        q++;
+        if ((e == SE_FILL || e == SE_NOKICK || e == SE_STUTTER) && rn(4) == 0u) e = HITS[rn(4)];   /* (one in four: another) */
+        song[i].bars = (uint8_t)b; song_end[i] = (uint8_t)e;
+    }
+}
 static uint32_t first(uint32_t m) { return m & (0u - m); }   /* (the first track of these) */
 static void sections(uint32_t style, uint32_t n)
 {
@@ -1245,12 +1279,9 @@ static void sections(uint32_t style, uint32_t n)
         for (t = 0; t < n; t++) if (!(gen.lock >> t & 1u)) tracks[t].mute = (uint8_t)!(sm[sc] >> t & 1u);   /* (a kept one as it is) */
         scene_store(sc);
     }
-    for (i = 0; i < NSONG; i++) {
-        k = i < 4u ? i : i - 3u;
-        song[i].scene = (uint8_t)(i < 6u ? k : SONG_END); song[i].bars = (uint8_t)(k == 0u || k == 3u ? 8u : 16u);
-    }
+    write_form(style);
     scene_named = 0x0Fu;
-    scene_recall(0);                                    /* (it starts at the INTRO) */
+    scene_recall(song[0].scene);                        /* (it starts at its first, as a rule the INTRO) */
     song_restart();
 }
 #endif

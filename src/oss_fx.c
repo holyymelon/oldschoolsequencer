@@ -422,10 +422,28 @@ void stutter_rec(void)                                  /* (the second core, bes
     }
     st_pend_n = 0;
 }
+#ifdef RECESS
+#define SONG_STUT 0u
+#else
+#define SONG_STUT ((uint32_t)se_stut)                   /* (an entry's ENDING) */
+uint8_t song_gated;
+void song_gate(float *l, float *r, float *d, float *rv, float *c, uint32_t n)   /* SILENCE, a RISER's last beat: the mix and
+                                                         * what it sends let go, and back; the echoes ring on */
+{
+    static float g = 1.0f;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        if (se_hush) { g -= 0.006f; if (g < 0.0f) g = 0.0f; } else { g += 0.03f; if (g > 1.0f) g = 1.0f; }
+        l[i] *= g; r[i] *= g; d[i] *= g; rv[i] *= g; c[i] *= g;
+    }
+    song_gated = g < 1.0f;
+}
+#endif
 void stutter_block(float *l, float *r, uint32_t n)
 {
-    static const uint8_t S16x2[4] = {8, 4, 2, 1};       /* the slice in 32nds: 1/4, 1/8, 1/16, 1/32 (SHRINK: from 1/4) */
-    uint32_t i, want = perf & (1u << PF_STUTTER | 1u << PF_REVERSE | 1u << PF_HALF), rev = perf >> PF_REVERSE & 1u;
+    static const uint8_t S16x2[6] = {8, 4, 2, 1, 8, 4}; /* the slice in 32nds: 1/4, 1/8, 1/16, 1/32 (SHRINK: from 1/4; a song's
+                                                         * STUTTER: from 1/8) */
+    uint32_t i, sl = SONG_STUT ? 5u : fxs[X_SLICE], want = (perf & (1u << PF_STUTTER | 1u << PF_REVERSE | 1u << PF_HALF)) | SONG_STUT, rev = perf >> PF_REVERSE & 1u;
     float spd = perf >> PF_HALF & 1u ? 0.5f : 1.0f;
     if (!want && !st_on && st_g <= 0.0f) {              /* not held: only kept (the next block, on the other core) */
         if (st_pend_n) stutter_rec();                   /* (one not taken yet: now) */
@@ -435,8 +453,8 @@ void stutter_block(float *l, float *r, uint32_t n)
     }
     if (st_pend_n) stutter_rec();                       /* (what's waiting: kept first, the slice is measured from it) */
     if (want && !st_on) {                               /* the key down: the slice it's in (REVERSE: the one before) */
-        float six = seq_sixteenth(), L = six * 0.25f * (float)S16x2[fxs[X_SLICE] < 4u ? fxs[X_SLICE] : 0u], d;
-        uint32_t s32 = S16x2[fxs[X_SLICE] < 4u ? fxs[X_SLICE] : 0u];
+        float six = seq_sixteenth(), L = six * 0.25f * (float)S16x2[sl % 6u], d;
+        uint32_t s32 = S16x2[sl % 6u];
         for (;;) {                                      /* (too long for what's kept: half) */
             d = ((float)(eng_tick * 2u % s32) * six * 0.5f + seq_since()) * 0.5f;
             while (d >= L) d -= L;
@@ -471,7 +489,7 @@ void stutter_block(float *l, float *r, uint32_t n)
                 if (rev) { st_pos -= spd; if (st_pos < 0.0f) st_pos += (float)st_len; }
                 else if ((st_pos += spd) >= (float)st_len) {
                     st_pos -= (float)st_len;
-                    if (fxs[X_SLICE] >= 4u && st_len / 2u >= st_min) st_len /= 2u;   /* SHRINK: each time half */
+                    if (sl >= 4u && st_len / 2u >= st_min) st_len /= 2u;   /* SHRINK: each time half */
                 }
             }
             y = su[(sup - 10u) & 63u];

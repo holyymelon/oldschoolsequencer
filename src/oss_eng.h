@@ -17,6 +17,7 @@
 
 typedef struct { uint8_t pitch, vel, gate, flags, lockc, lockd; uint16_t at; } note_t;   /* gate, at: 1/48 step */
 typedef struct { uint32_t n; note_t nt[MAXN]; } notes_t;
+uint32_t song_step(uint32_t t, notes_t *n);             /* (OLDSCHOOL) a step's notes in an entry's ENDING (oss_scene.c) */
 typedef struct {                                        /* gate: 1/16 of a step; note: a drum's (MAPS ALL), else REST */
     uint8_t hit, vel, gate, note;
     uint8_t late, nmore, more_at[3], more_vel[3];       /* off the grid: how late (1/48 step); more hits in the step */

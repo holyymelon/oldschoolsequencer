@@ -1308,7 +1308,7 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
                       uint32_t *said)           /* a step of t's that plays now (off: 48ths of a step on), sl samples a step */
 {
     step_out_t *o = &tt_o;
-    uint32_t i, out, kit = kit_track();
+    uint32_t i, out, kit = kit_track(), loud = 0;       /* (loud: a roll, the track muted or not) */
     run_step(t, k % len, hits_of[t], pass, 0, o);
 #ifdef RECESS
     if (t >= NTRACK && o->n.n && lanes[t - NTRACK].cond[o->st % MAXSTEP] && !cond_ok(t, lanes[t - NTRACK].cond[o->st % MAXSTEP], pass)) {
@@ -1318,6 +1318,9 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
     if (t < NTRACK && o->n.n && stx[t].cond[o->st % MAXSTEP] && !cond_ok(t, stx[t].cond[o->st % MAXSTEP], pass)) {
         o->n.n = 0; o->hit = 0; o->d.kind = K_DROPPED;  /* (its condition not met: not this time) */
     }
+#endif
+#ifndef RECESS
+    if (se_now) loud = song_step(t, &o->n);             /* (the song: the entry's ENDING) */
 #endif
     pos[t] = (uint8_t)o->st;                            /* (PATH...: the step that plays, where it is) */
     disp[t][o->st] = o->d;
@@ -1337,7 +1340,7 @@ static void step_play(uint32_t t, uint32_t k, uint32_t len, uint32_t pass, uint3
 #else
     mod_hit(t < NTRACK ? t : kit, o->n.nt[0].vel, o->n.nt[0].pitch);   /* (a lane's hit: the LANES track played) */
 #endif
-    if (!(out = out_of(t)) || live_u(0x2002u | t << 4, TR(t)->mute != 0, 0, 1)) return;   /* (a lane: its machine's OUTPUT too) */
+    if (!(out = out_of(t)) || (!loud && live_u(0x2002u | t << 4, TR(t)->mute != 0, 0, 1))) return;   /* (a lane: its machine's OUTPUT too) */
     if (t >= NTRACK && live_u(0x2002u | kit << 4, tracks[kit % NTRACK].mute != 0, 0, 1)) return;
     sched_pass = pass;
     for (i = 0; i < o->n.n; i++)
@@ -1460,6 +1463,7 @@ static void tick(void)
     if (set.clock) step_n = last;
     eng_tick = tick_n;
 #ifndef RECESS
+    song_tick(tick_n);
     if (tick_n % 16u == 0u && (mq_set ^ mq_seen)) {     /* a bar begins: the lanes' mutes asked for (HOME > LANES) */
         uint8_t m = (uint8_t)(mq_set ^ mq_seen);
         for (t = 0; t < NLANE; t++) if (m >> t & 1u) lanes[t].mute = (uint8_t)!lanes[t].mute;
@@ -1921,6 +1925,7 @@ static uint32_t set_sum(void)
 #ifndef RECESS
     h = fnv(h, lane_drift, sizeof lane_drift); h = fnv(h, wr_raw, sizeof wr_raw); h = fnv(h, stx, sizeof stx);
     h = fnv(h, &gen_beat, 1); h = fnv(h, &scene_named, 1); h = fnv(h, &gen_mine, 1); h = fnv(h, &mv_off, 2);
+    h = fnv(h, song_end, sizeof song_end);
 #endif
     return h;
 }
@@ -1953,6 +1958,8 @@ int seq_save(void)
     head.h.spare[83] = dice_snd;                        /* (HOME > DICE's SOUND) */
     head.h.spare[84] = (uint8_t)((gen_change + 3u) % AUTO_N);   /* (AMBIENT's CHANGE: 0, 16 bars as before) */
     head.h.spare[85] = (uint8_t)mv_off; head.h.spare[86] = (uint8_t)(mv_off >> 8);   /* (HOME > MOVING: the rows held still) */
+    head.h.spare[87] = (uint8_t)(scene_live < NSCENE ? scene_live + 1u : 0u);   /* (the scene it is as saved) */
+    for (i = 0; i < NSONG; i++) head.h.spare[88u + i / 2u] |= (uint8_t)((song_end[i] & 15u) << (i & 1u ? 4 : 0));   /* (each entry's ENDING) */
 #endif
     for (i = 0; i < sizeof head.h.midi; i++) head.h.midi[i] = 0;
     copy(head.h.midi, &midi_cfg, sizeof midi_cfg);
@@ -2165,6 +2172,13 @@ int seq_load(void)
     if (head.h.fx[31] == FX_MARK)                       /* (saved before GRAINS: 19 of them; the rest as new) */
         for (i = 0; i < X_N && i < (head.h.fx[30] ? head.h.fx[30] : 19u); i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
     copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song);
+#ifndef RECESS
+    scene_live = (uint8_t)(ver >= 8 && head.h.spare[87] && head.h.spare[87] <= NSCENE ? head.h.spare[87] - 1u : NSCENE);
+    for (i = 0; i < NSONG; i++) {                       /* (a set from before the ENDINGs, 0s: CUT, as it played) */
+        uint32_t e = ver >= 8 ? head.h.spare[88u + i / 2u] >> (i & 1u ? 4 : 0) & 15u : 0u;
+        song_end[i] = (uint8_t)(e < SE_N ? e : SE_CUT);
+    }
+#endif
     if (ver < 8) kscene_init();
     keys = ver >= 8 && head.h.keys[63] == FX_MARK;      /* each track's KEY: as saved; a set from before it: FREE */
     for (t = 0; t < NTRACK; t++) {
