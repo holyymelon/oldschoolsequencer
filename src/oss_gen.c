@@ -1084,16 +1084,19 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 }
 
 #ifndef RECESS
-static void build_extra(uint32_t t, uint32_t part, uint32_t style)   /* a part past the style's own: a little sparser, and on an engine
-                                                         * the piece already plays (each one more costs the FM-1's flash
-                                                         * cache, whatever it plays: eight parts on five engines crackled) */
+static uint32_t is_extra(uint32_t t)                    /* its part is past the style's own 3, 4 or 5 */
 {
-    uint8_t *q = tracks[t % NTRACK].snd, d = gen.density;
+    uint32_t i, own = 0;
+    for (i = 0; i < t; i++) own += gen.part[i] < PART_N && gen.part[i] != PART_KICK && gen.part[i] != PART_HAT;
+    return own >= 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u) && gen.part[t] < PART_N && gen.part[t] != PART_KICK && gen.part[t] != PART_HAT;
+}
+static void extra_sound(uint32_t t, uint32_t part)      /* its sound on an engine the piece already plays (each one more costs the
+                                                         * FM-1's flash cache, whatever it plays: eight parts on five engines
+                                                         * crackled) */
+{
+    uint8_t *q = tracks[t % NTRACK].snd;
     uint32_t i, n = 0, pick = 0, used = 0, np = sound_npresets(), kind = part == PART_LEAD ? PK_LEAD : PK_KEYS;
-    gen.density = (uint8_t)(d * 3u / 4u);
-    build(t, part, style, B_SOUND | B_RH | B_PI | B_FX);
-    gen.density = d;
-    for (i = 0; i < t; i++) if (gen.part[i] < PART_N && gen.part[i] != PART_KICK && gen.part[i] != PART_HAT) used |= 1u << tracks[i].snd[S_ENGINE] % E_N;
+    for (i = 0; i < NTRACK; i++) if (!is_extra(i) && gen.part[i] < PART_N && gen.part[i] != PART_KICK && gen.part[i] != PART_HAT) used |= 1u << tracks[i].snd[S_ENGINE] % E_N;
     if (used >> q[S_ENGINE] % E_N & 1u) return;
     used &= 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;
     for (i = 0; i < np; i++) if (sound_kind(i) == kind && used >> sound_engine_of(i) & 1u && !rn(++n)) pick = i;
@@ -1103,6 +1106,15 @@ static void build_extra(uint32_t t, uint32_t part, uint32_t style)   /* a part p
         q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 4u / 5u); q[S_DELAY] = dl; q[S_REVERB] = rv; q[S_CHORUS] = ch;
         sound_nudge(q, 8u, urnd);
     }
+}
+static void build_extra(uint32_t t, uint32_t part, uint32_t style)   /* a part past the style's own: a little sparser (IDM's and
+                                                         * BREAKS' own are busy: half) */
+{
+    uint8_t d = gen.density;
+    gen.density = (uint8_t)(style == GS_IDM || style == GS_BREAKS ? d / 2u : d * 3u / 4u);
+    build(t, part, style, B_SOUND | B_RH | B_PI | B_FX);
+    gen.density = d;
+    extra_sound(t, part);
 }
 #endif
 static void style_world(uint32_t style);
@@ -1281,7 +1293,10 @@ static void new_sound(uint32_t t, uint32_t style)       /* another of its part's
     uint8_t was = tracks[t].snd[S_PRESET];
     uint32_t i;
     T = t; MASK = B_SOUND;
-    for (i = 0; i < 8u && tracks[t].snd[S_PRESET] == was; i++) build_style(gen.part[t], style);
+    for (i = 0; i < 8u && tracks[t].snd[S_PRESET] == was; i++) {
+        build_style(gen.part[t], style);
+        if (is_extra(t)) extra_sound(t, gen.part[t]);
+    }
 }
 static void new_chords(uint32_t style)                  /* another of the style's progressions, none of this build's before */
 {
@@ -1526,6 +1541,10 @@ void gen_build(uint32_t t)
     uint8_t keep[NS], *s = tracks[t % NTRACK].snd;
     uint32_t k, mine = gen_mine >> (t % NTRACK) & 1u;    /* (a sound you picked: it stays; never the LANES track's) */
     for (k = 0; k < NS; k++) keep[k] = s[k];
+#endif
+#ifndef RECESS
+    if (gen_built < GS_N && gen_built != GS_AMBIENT && is_extra(t % NTRACK)) build_extra(t % NTRACK, gen_part(t), style_of(t));
+    else
 #endif
     build(t, gen_part(t), style_of(t), B_SOUND | B_RH | B_PI | B_FX);
 #ifndef RECESS

@@ -46,7 +46,7 @@ KIT_HEAVY, KIT_HEAVY_T = kit_heavy()
 def generated(style, complexity=100, density=70, endless=0, tracks=8, song=0):
     """the demo playing; GLO: TRACKS 8; HOME > GENERATE in a STYLE (0 RANDOM, 1 AMBIENT, 2 IDM, 3 TECHNO, 4 ACID,
     5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX (101: ALL) and DENSITY as given (TRACKS as GLO's); SEL builds all of
-    them; ENDLESS (0 off, 1: every 4 bars...); SONG ON first: the sections too (INTRO 8 bars, A 16, B 16...); it plays on"""
+    them; ENDLESS (0 off, 1: every 4 bars...); SONG ON first: the sections too (INTRO, A, B, the DROP...); it plays on"""
     s = S(1500)
     s.press(GLO); s.enc(0, -9); s.enc(4, tracks - 4, 600)      # (GLO's first page) TRACKS
     s.press(HOME, 800); s.enc(0, -9); s.enc(0, 6, 600)          # GENERATE (after LANES)
@@ -117,3 +117,5 @@ GEN_50_IDM, GEN_50_IDM_T = generated(2, complexity=50, density=50)
 GEN_50_HOUSE, GEN_50_HOUSE_T = generated(7, complexity=50, density=50)
 SONG_50_TECHNO, SONG_50_TECHNO_T = generated(3, complexity=50, density=50, song=1)   # (the song, as it comes)
 SONG_50_HOUSE, SONG_50_HOUSE_T = generated(7, complexity=50, density=50, song=1)
+SONG_50_BREAKS, SONG_50_BREAKS_T = generated(6, complexity=50, density=50, song=1)
+SONG_50_IDM, SONG_50_IDM_T = generated(2, complexity=50, density=50, song=1)
