@@ -801,28 +801,54 @@ extern int32_t weather_now;                             /* WEATHER's drift now, 
 
 /* scenes and the song (oss_scene.c, main loop): a scene is every track's knobs, sound and mute; the crossfader goes
  * from scene A to scene B; the song plays scenes, so many bars each */
-#define NSCENE 4u
 #define NSONG 16u
-typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NS]; } scene_t;
-typedef struct { uint8_t scene, bars; } song_t;         /* scene 0..3, SONG_END: the song ends (and starts again) */
-#define SONG_END 4u
-extern scene_t scenes[NSCENE];
+typedef struct { uint8_t scene, bars; } song_t;         /* scene 0.., SONG_END: the song ends (and starts again) */
 #ifdef RECESS
+#define NSCENE 4u
+#define SONG_END 4u
+#define SC_A 0u                                         /* (a new set fades scene 1 to 2) */
+#define SC_B 1u
+typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NRH + NPI + NFX][8], snd[NTRACK][NS]; } scene_t;
+extern scene_t scenes[NSCENE];
 #define KSND 43u                                        /* (RECESS: with its filter, choke, PUMP, MACROS, machine, LAYER, MODEL) */
 #define KSND_OLD 28u                                    /* (sets kept before the machines) */
 #define KSND_M8 38u                                     /* (sets kept before the machines' MODEL and page 4) */
-#else
-#define KSND 24u                                        /* a lane's sound in a scene: its first knobs (the common ones, the drum's) */
-#endif
 typedef struct { uint8_t mute[NLANE], snd[NLANE][KSND], p[NKIT][8]; } kscene_t;   /* the drum machine's part of a scene */
 extern kscene_t kscenes[NSCENE];
 void kscene_init(void);
+#else
+/* OLDSCHOOL: eleven, a section each (a black key each). Most of what one holds is the same as another's, so each track's
+ * part is a block from a pool, one block for every section it's alike in; a change in one gives it a block of its own */
+enum { SC_INTRO, SC_A, SC_A2, SC_B, SC_B2, SC_C, SC_D, SC_BUILD, SC_DROP, SC_BREAK, SC_OUTRO, NSCENE };
+#define SONG_END 11u
+#define KSND 24u                                        /* a lane's sound in a scene: its first knobs (the common ones, the drum's) */
+#define NSCB 36u                                        /* the pool: each track's knobs, sound and KEY */
+#define NKB 4u                                          /* and the LANES' */
+typedef struct { uint8_t lock, p[NSLOT][8], snd[NS]; } scb_t;
+typedef struct { uint8_t snd[NLANE][KSND], p[NKIT][8]; } kscb_t;
+typedef struct { uint8_t used, kit, mute, lmute, b[NTRACK]; } scene_t;   /* the mutes: a bit a track, a bit a lane; the blocks */
+extern scene_t scenes[NSCENE + 1u];                     /* (one more: a section as it was before VARY) */
+extern scb_t scb[NSCB];
+extern kscb_t kscb[NKB];
+extern uint8_t vary_of;                                 /* (the section the last is of; NSCENE: none) */
+extern const char *const SECTION_NAME[NSCENE + 1u];
+#define SCB(sc, t) (&scb[scenes[sc].b[t] % NSCB])       /* (a used scene's) */
+int scene_put(uint32_t sc, uint32_t t, const scb_t *b); /* a track's part of a scene: 0, or -1 no room (as it was) */
+int scene_kput(uint32_t sc, const kscb_t *k);
+void scene_drop(uint32_t i);                            /* nothing kept there */
+void scene_bring(uint32_t i);                           /* as scene_recall, the screens' previews left */
+void scene_free(void);                                  /* none of them kept */
+void vary(uint32_t sc);                                 /* (oss_gen.c) SECTIONS' VARY: another version of one */
+int vary_back(uint32_t sc);
+#endif
+void scene_swap(uint32_t t, uint32_t si, uint32_t sj);  /* (a module moved) two slots' knobs, in every scene */
+void scene_copy(uint32_t t, uint32_t si, uint32_t t2, uint32_t sj);   /* (a module copied) */
 extern song_t song[NSONG];
 enum { SE_CUT, SE_FILL, SE_RISER, SE_NOKICK, SE_SILENCE, SE_STUTTER, SE_FADE, SE_SURPRISE, SE_N };   /* how an entry ends */
 extern uint8_t song_end[NSONG];
 extern const char *const SONG_END_NAME[SE_N];
 extern uint8_t song_at;                                 /* the song's entry playing */
-void scene_store(uint32_t i);
+int scene_store(uint32_t i);                            /* 0; -1: no room (OLDSCHOOL) */
 void scene_recall(uint32_t i);
 void scene_take(uint32_t t, uint32_t with_snd);         /* (ENDLESS, DICE: the song on) a track's knobs (and its sound) into every scene */
 void song_restart(void);
@@ -832,14 +858,13 @@ extern uint8_t scene_live;                              /* the scene the set is 
 void scene_before(void);                                /* (OLDSCHOOL, the song on) around what's done on the panel: */
 uint32_t scene_stick(void);                             /*  what it changed, kept in that scene (0: nothing) */
 uint32_t scene_plays(uint32_t sc, uint32_t t);          /* (OLDSCHOOL, HOME > SECTIONS) track t heard in scene sc */
-void scene_play(uint32_t sc, uint32_t t, uint32_t on);  /*  and made so (a scene with nothing kept: the set as it is, first) */
+int scene_play(uint32_t sc, uint32_t t, uint32_t on);   /*  and made so (a scene with nothing kept: the set as it is, first) */
 void song_cue(void);                                    /* (OLDSCHOOL) PLAY: the first entry's scene in */
 void song_tick(uint32_t tk);                            /* render, as a 16th begins: the entry's ENDING */
 extern uint8_t se_now;
 extern volatile uint8_t se_hush, se_stut;
 extern uint8_t song_gated;
 void song_gate(float *l, float *r, float *d, float *rv, float *c, uint32_t n);
-extern uint8_t scene_named;                             /* the scenes GENERATE wrote (SONG ON), a bit each: INTRO, A, B, BREAK */
 extern uint8_t gen_built;                               /* (OLDSCHOOL) the style GENERATE last built (RANDOM's pick; GS_N: none yet) */
 extern uint8_t gen_mine;                                /* (OLDSCHOOL) the tracks whose sound you picked, a bit each */
 extern uint8_t gen_change, dice_snd;                    /* (OLDSCHOOL) AMBIENT's CHANGE (AUTO_BARS's place); HOME > DICE's SOUND */
@@ -847,7 +872,6 @@ uint32_t track_dice(uint32_t t, uint32_t what);         /* (OLDSCHOOL) HOME > DI
 void scene_fade(void);                                  /* set.scene_a to set.scene_b, by set.fade */
 void scene_poll(void);                                  /* main loop: the song moves on */
 void scene_init(void);
-uint8_t *scene_knobs(uint32_t sc, uint32_t t, uint32_t si);   /* a scene's 8 knobs of slot si of t (a lane's: by its pool slot) */
 uint32_t capture(uint32_t from);
 void seq_reroll(uint32_t t);
 void shadow_add(uint32_t note);                         /* main loop: a key played, for SHADOW */                            /* RE-ROLL: the track's random modules roll their dice again */
@@ -867,7 +891,10 @@ enum { WD_FIFTHS, WD_FOURTHS, WD_UP, WD_DOWN, WD_RANDOM, WD_RELATIVE, WD_PARALLE
 enum { KY_FREE, KY_KEY, KY_CHORD, KY_BRIGHTER, KY_DARKER, KY_PARALLEL, KY_PENT, KY_N };
 extern const char *const KY_NAME[KY_N], *const WD_NAME[WD_N];
 extern uint8_t trk_lock[NTRACK], trk_spice[NTRACK], trk_live[NTRACK];
-extern uint8_t scene_lock[NSCENE][NTRACK];              /* each scene's KEYs */   /* KEY, SPICE (%), LIVE KEYS (0 locked, 1 free) */
+#ifdef RECESS
+extern uint8_t scene_lock[NSCENE][NTRACK];              /* each scene's KEYs */
+#endif
+                                                          /* KEY, SPICE (%), LIVE KEYS (0 locked, 1 free) */
 extern uint8_t mood_now;                                /* the key's mood now (a walk may change it) */
 extern uint16_t chord_mask;                             /* the chord now: bit pc */
 extern uint8_t chord_root;                              /* its root (pc) */

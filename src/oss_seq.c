@@ -463,7 +463,7 @@ static void slot_bytes(slot_t *d, const slot_t *s)      /* all but its type */
 typedef char type_comes_first[offsetof(slot_t, type) == 0 ? 1 : -1];
 int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir)
 {
-    uint32_t n = stack_size(kind), j, si, sj, k, sc;
+    uint32_t n = stack_size(kind), j, si, sj, k;
     slot_t *a, *b, tmp;
     uint8_t ta, tb;
     if (t >= NSEQ || i >= n || !dir || (dir < 0 && i == 0u) || (dir > 0 && i + 1u >= n)) return -1;
@@ -484,8 +484,7 @@ int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir)
     } else {
         a->type = 0; b->type = 0;
         slot_bytes(&tmp, a); slot_bytes(a, b); slot_bytes(b, &tmp);
-        for (sc = 0; sc < NSCENE; sc++)
-            for (k = 0; k < 8u; k++) { uint8_t q = scenes[sc].p[t][si][k]; scenes[sc].p[t][si][k] = scenes[sc].p[t][sj][k]; scenes[sc].p[t][sj][k] = q; }
+        scene_swap(t, si, sj);
     }
     for (k = 0; k < 4u; k++) { uint8_t q = TR(t)->xtra[si][k]; TR(t)->xtra[si][k] = TR(t)->xtra[sj][k]; TR(t)->xtra[sj][k] = q; }
     for (k = 0; k < NROUTE; k++) {                      /* its modulation goes with it */
@@ -501,7 +500,7 @@ int slot_move(uint32_t t, uint32_t kind, uint32_t i, int32_t dir)
 }
 int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2)
 {
-    uint32_t n = stack_size(kind), j, si, sj, k, sc;
+    uint32_t n = stack_size(kind), j, si, sj, k;
     slot_t *a, *b;
     if (t >= NSEQ || t2 >= NSEQ || i >= n) return -1;
     a = slot_of(t, kind, i);
@@ -514,7 +513,7 @@ int slot_copy(uint32_t t, uint32_t kind, uint32_t i, uint32_t t2)
     b->type = 0;
     slot_bytes(b, a);
     for (k = 0; k < 4u; k++) TR(t2)->xtra[sj][k] = TR(t)->xtra[si][k];
-    for (sc = 0; sc < NSCENE; sc++) { const uint8_t *from = scene_knobs(sc, t, si); uint8_t *to = scene_knobs(sc, t2, sj); for (k = 0; k < 8u; k++) to[k] = from[k]; }
+    scene_copy(t, si, t2, sj);
     if (kind == KIND_FX) fx_pass_on[t2][j] = fx_pass_on[t][i];
     b->type = a->type;
     seq_preview();
@@ -1802,18 +1801,35 @@ const char *fmt_value(const mod_info_t *mi, uint32_t i, int32_t v, char *b)
  * what it lacks starts as new. (OSQ4-6, the first versions', no longer: any set saved since is OSQ7 or OSQ8.) */
 #define SET_MAGIC 0x3851534Fu                           /* "OSQ8": the drum machine */
 #define OSQ7 0x3751534Fu
+#ifndef RECESS
+#undef SET_MAGIC
+#define SET_MAGIC 0x3951534Fu                           /* "OSQ9": eleven sections */
+#define OSQ8 0x3851534Fu
+#endif
+#define HEAD_TAIL song_t song[NSONG]; \
+    uint8_t fx[32], gen[32], midi[16], sver[16], keys[64], spare[96]
+/* fx: the shared effects' settings; fx[30] how many; fx[31] FX_MARK: there. gen: GENERATE and FREE; gen[31] FX_MARK: there.
+ * midi: GLO > MIDI: the channels, the drums', CLOCK OUT; [15] FX_MARK: there. sver: the sounds' format: [15] FX_MARK, envelopes
+ * to 30 s (else: to 8). keys: each track's KEY [0-7], SPICE [8-15], LIVE KEYS [16-23], (to OSQ8) each scene's KEYs [24-55]; [63]
+ * FX_MARK: there (and 14 moods: SCALE's THE KEY and THE CHORD after them). spare: room to grow without another version */
+#ifdef RECESS
 typedef struct {
     uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
-    scene_t scenes[NSCENE]; song_t song[NSONG];
-    uint8_t fx[32];                                     /* the shared effects' settings; fx[30] how many; fx[31] FX_MARK: there */
-    uint8_t gen[32];                                    /* GENERATE and FREE; gen[31] FX_MARK: there */
-    uint8_t midi[16];                                   /* GLO > MIDI: the channels, the drums', CLOCK OUT; [15] FX_MARK: there */
-    uint8_t sver[16];                                   /* the sounds' format: [15] FX_MARK, envelopes to 30 s (else: to 8) */
-    uint8_t keys[64];                                   /* each track's KEY [0-7], SPICE [8-15], LIVE KEYS [16-23], each
-                                                         * scene's KEYs [24-55]; [63] FX_MARK: there (and 14 moods: SCALE's
-                                                         * THE KEY and THE CHORD after them) */
-    uint8_t spare[96];                                  /* (room to grow without another version) */
+    scene_t scenes[NSCENE]; HEAD_TAIL;
 } head_t;
+#else                                                   /* (OSQ9: the eleven sections and their pool; OSQ7, OSQ8: four scenes, whole) */
+typedef struct { uint8_t used, mute[NTRACK], p[NTRACK][NSLOT][8], snd[NTRACK][NS]; } scene8_t;
+typedef struct {
+    uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
+    scene8_t scenes[4]; HEAD_TAIL;
+} head8_t;
+typedef struct {
+    uint32_t magic; struct oss_set set; modl_t mods[NMOD]; route_t routes[NROUTE];
+    scene_t scenes[NSCENE]; scb_t scb[NSCB]; HEAD_TAIL;
+} head_t;
+typedef char head_fits[sizeof(head_t) <= HB_BANK_MAX && offsetof(head_t, song) >= sizeof(head8_t) ? 1 : -1];   /* (an old one's
+                                                         * tail moves past its scenes) */
+#endif
 #define FX_MARK 0xF1u
 #define LANES_MARK 0xA5u
 typedef char gen_fits[sizeof(gen_t) <= 31u ? 1 : -1];
@@ -1829,7 +1845,7 @@ typedef struct {                                        /* lane t, its places, p
     lane_t lane;
     uint8_t map[NSLOT];
     slot_t slot[KPER];
-    uint8_t smute[NSCENE], ssnd[NSCENE][KSND], sp[NSCENE][KPER][8];
+    uint8_t smute[4], ssnd[4][KSND], sp[4][KPER][8];    /* (OLDSCHOOL, from OSQ9: the pool's four, its mutes in the head) */
 } kitpart_t;
 typedef struct { track_t tr; kitpart_t kp; } bank8_t;
 /* your own sounds: 48 slots, 6 kept after each track (with the set, but not part of it: a set's save keeps them) */
@@ -1918,13 +1934,17 @@ static uint32_t set_sum(void)
     for (k = 0; k < NKIT; k++) h = fnv(h, &kit_slot[k], (uint32_t)offsetof(slot_t, bits));
     h = fnv(h, lanes, sizeof lanes); h = fnv(h, lane_slot, sizeof lane_slot);
     h = fnv(h, &set, sizeof set); h = fnv(h, mods, sizeof mods); h = fnv(h, routes, sizeof routes);
-    h = fnv(h, scenes, sizeof scenes); h = fnv(h, kscenes, sizeof kscenes); h = fnv(h, song, sizeof song);
+#ifdef RECESS
+    h = fnv(h, scenes, sizeof scenes); h = fnv(h, kscenes, sizeof kscenes); h = fnv(h, scene_lock, sizeof scene_lock);
+#else
+    h = fnv(h, scenes, NSCENE * sizeof scenes[0]); h = fnv(h, scb, sizeof scb); h = fnv(h, kscb, sizeof kscb);
+#endif
+    h = fnv(h, song, sizeof song);
     h = fnv(h, &gen, sizeof gen); h = fnv(h, fxs, sizeof fxs); h = fnv(h, &midi_cfg, sizeof midi_cfg);
     h = fnv(h, trk_lock, sizeof trk_lock); h = fnv(h, trk_spice, sizeof trk_spice); h = fnv(h, trk_live, sizeof trk_live);
-    h = fnv(h, scene_lock, sizeof scene_lock);
 #ifndef RECESS
     h = fnv(h, lane_drift, sizeof lane_drift); h = fnv(h, wr_raw, sizeof wr_raw); h = fnv(h, stx, sizeof stx);
-    h = fnv(h, &gen_tracks, 1); h = fnv(h, &scene_named, 1); h = fnv(h, &gen_mine, 1); h = fnv(h, &mv_off, 2);
+    h = fnv(h, &gen_tracks, 1); h = fnv(h, &gen_mine, 1); h = fnv(h, &mv_off, 2);
     h = fnv(h, song_end, sizeof song_end);
 #endif
     return h;
@@ -1945,7 +1965,10 @@ int seq_save(void)
     head.h.set = set;
     copy(head.h.mods, mods, sizeof mods);
     copy(head.h.routes, routes, sizeof routes);
-    copy(head.h.scenes, scenes, sizeof scenes);
+    copy(head.h.scenes, scenes, sizeof head.h.scenes);
+#ifndef RECESS
+    copy(head.h.scb, scb, sizeof scb);
+#endif
     copy(head.h.song, song, sizeof song);
     for (i = 0; i < sizeof head.h.spare; i++) head.h.spare[i] = 0;
 #ifndef RECESS
@@ -1953,7 +1976,7 @@ int seq_save(void)
     _Static_assert(sizeof head.h.spare >= 8u + 9u * NTRACK, "SEQ > WRITE's settings need the room");
     wr_pack(head.h.spare + 8);                          /* (SEQ > WRITE's, 72 bytes: a set from before it, 0s) */
     head.h.spare[80] = (uint8_t)(16u + gen_tracks);     /* (GENERATE's TRACKS; 0 and 1: its BEAT, in a set from before) */
-    head.h.spare[81] = scene_named;                     /* (the scenes GENERATE wrote: their names) */
+    head.h.spare[81] = (uint8_t)(gen_built < GS_N ? gen_built + 1u : 0u);   /* (the style that built it) */
     head.h.spare[82] = gen_mine;                        /* (the sounds you picked: ENDLESS keeps them) */
     head.h.spare[83] = dice_snd;                        /* (HOME > DICE's SOUND) */
     head.h.spare[84] = (uint8_t)((gen_change + 3u) % AUTO_N);   /* (AMBIENT's CHANGE: 0, 16 bars as before) */
@@ -1969,7 +1992,9 @@ int seq_save(void)
     for (i = 0; i < sizeof head.h.keys; i++) head.h.keys[i] = 0;
     for (t = 0; t < NTRACK; t++) {
         head.h.keys[t] = trk_lock[t]; head.h.keys[8u + t] = trk_spice[t]; head.h.keys[16u + t] = trk_live[t];
+#ifdef RECESS
         for (sc = 0; sc < NSCENE; sc++) head.h.keys[24u + sc * NTRACK + t] = scene_lock[sc][t];
+#endif
     }
     head.h.keys[63] = FX_MARK;
     head.h.keys[62] = LANES_MARK;                       /* (LANES: each lane's engine and HOLD, as kept) */
@@ -1996,10 +2021,16 @@ int seq_save(void)
             copy(&kp->slot[k], &kit_slot[t * KPER + k], sizeof(slot_t));
             if (kit_own[t * KPER + k] == 0xFFu) kp->slot[k].type = 0;
         }
-        for (sc = 0; sc < NSCENE; sc++) {
-            kp->smute[sc] = kscenes[sc].mute[t];
-            copy(kp->ssnd[sc], kscenes[sc].snd[t], KSND);
-            for (k = 0; k < KPER; k++) copy(kp->sp[sc][k], kscenes[sc].p[t * KPER + k], 8);
+        for (sc = 0; sc < 4u; sc++) {
+#ifdef RECESS
+            const kscene_t *ks = &kscenes[sc];
+            kp->smute[sc] = ks->mute[t];
+#else
+            const kscb_t *ks = &kscb[sc];
+            kp->smute[sc] = 0;
+#endif
+            copy(kp->ssnd[sc], ks->snd[t], KSND);
+            for (k = 0; k < KPER; k++) copy(kp->sp[sc][k], ks->p[t * KPER + k], 8);
         }
 #ifndef RECESS
         {                                               /* its steps' extras, after it */
@@ -2014,6 +2045,35 @@ int seq_save(void)
     sum_take();
     return 0;
 }
+
+#if defined OSS_TEST && !defined RECESS
+uint32_t seq_old_head(uint8_t *bank, uint32_t magic, const uint8_t *from, uint32_t gens)   /* (the tests) a saved first bank as OSQ8 or OSQ7
+                                                         * had it, its four scenes from these sections; its size */
+{
+    static head_t h;
+    static head8_t o;
+    uint32_t i, t, k;
+    copy(&h, bank, sizeof h);
+    copy(&o, &h, offsetof(head8_t, scenes));
+    copy(o.song, h.song, sizeof h - offsetof(head_t, song));
+    o.magic = magic;
+    for (i = 0; i < 4u; i++) {
+        const scene_t *c = &h.scenes[from[i]];
+        o.scenes[i].used = c->used;
+        for (t = 0; t < NTRACK && c->used; t++) {
+            const scb_t *b = &h.scb[c->b[t]];
+            o.scenes[i].mute[t] = c->mute >> t & 1u;
+            copy(o.scenes[i].p[t], b->p, sizeof b->p); copy(o.scenes[i].snd[t], b->snd, NS);
+            o.keys[24u + i * NTRACK + t] = b->lock;
+        }
+    }
+    for (i = 0; i < NSONG; i++) { for (k = 0; k < 4u && from[k] != o.song[i].scene; k++) {} o.song[i].scene = (uint8_t)k; }
+    o.set.scene_a = 0; o.set.scene_b = 1;
+    o.spare[81] = (uint8_t)gens; o.spare[87] = 0;
+    copy(bank, &o, sizeof o);
+    return sizeof o;
+}
+#endif
 
 static int snd_bytes_ok(const uint8_t *snd)            /* every knob 0-127; PRESET to 255 (the factory's 80th sound on: 128-255) */
 {
@@ -2073,7 +2133,7 @@ static void set_defaults(struct oss_set *s)
     s->tempo = 120u; s->clock = 0; s->view = VIEW_ROLL; s->swing = 0; s->ntracks = 4u;
     s->key_root = 0; s->mood = 2; s->walk = 0; s->walk_dir = 0; s->energy = 0; s->steer = 0;
     s->weather = 0; s->heartbeat = 0; s->transpose = 64u; s->keys_mode = 0;
-    s->oracle_every = 0; s->oracle_deck = 0; s->scene_a = 0; s->scene_b = 1; s->fade = 0; s->song_on = 0;
+    s->oracle_every = 0; s->oracle_deck = 0; s->scene_a = SC_A; s->scene_b = SC_B; s->fade = 0; s->song_on = 0;
     s->spare[0] = s->spare[1] = s->spare[2] = s->spare[3] = 0;
 }
 
@@ -2116,21 +2176,46 @@ static void scale_convert(void)                         /* a set from before the
         for (k = 0; k < NFX; k++) {
             if (tracks[t].fx[k].type != F_SCALE) continue;
             if (tracks[t].fx[k].p[1] >= 10u) tracks[t].fx[k].p[1] = (uint8_t)(tracks[t].fx[k].p[1] + 4u);
+#ifdef RECESS
             for (sc = 0; sc < NSCENE; sc++) { uint8_t *q = &scenes[sc].p[t][NRH + NPI + k][1]; if (*q >= 10u && *q < 12u) *q = (uint8_t)(*q + 4u); }
+#else                                                   /* (just loaded: each scene's blocks still its own, or alike) */
+            for (sc = 0; sc < NSCB; sc++) {
+                uint32_t i, on = 0;
+                uint8_t *q = &scb[sc].p[NRH + NPI + k][1];
+                for (i = 0; i < NSCENE; i++) on |= scenes[i].used && scenes[i].b[t] == sc;
+                if (on && *q >= 10u && *q < 12u) *q = (uint8_t)(*q + 4u);
+            }
+#endif
         }
     for (k = 0; k < NKIT; k++) {
         if (kit_slot[k].type != F_SCALE || kit_own[k] == 0xFFu || (kit_own[k] & 15u) < NRH + NPI) continue;
         if (kit_slot[k].p[1] >= 10u) kit_slot[k].p[1] = (uint8_t)(kit_slot[k].p[1] + 4u);
+#ifdef RECESS
         for (sc = 0; sc < NSCENE; sc++) { uint8_t *q = &kscenes[sc].p[k][1]; if (*q >= 10u && *q < 12u) *q = (uint8_t)(*q + 4u); }
+#else
+        for (sc = 0; sc < NKB; sc++) { uint8_t *q = &kscb[sc].p[k][1]; if (*q >= 10u && *q < 12u) *q = (uint8_t)(*q + 4u); }
+#endif
     }
 }
 
+#ifndef RECESS
+static const uint8_t OLD_SC[2][4] = {{SC_INTRO, SC_A, SC_B, SC_BREAK}, {SC_A, SC_B, SC_C, SC_D}};   /* (a set with four scenes) */
+#endif
 int seq_load(void)
 {
     uint32_t t, i, ver, conv, keys;
     if (!HB_HOST_HAS(H, bank_load_n)) return -1;
+#ifdef RECESS
     if (H->bank_load(&head.h, sizeof head.h) == 0 && (head.h.magic == SET_MAGIC || head.h.magic == OSQ7)) ver = head.h.magic == SET_MAGIC ? 8 : 7;
     else return -1;
+#else
+    if (H->bank_load(&head.h, sizeof head.h) == 0 && head.h.magic == SET_MAGIC) ver = 9;
+    else if (H->bank_load(&head.h, sizeof(head8_t)) == 0 && (head.h.magic == OSQ8 || head.h.magic == OSQ7)) {
+        ver = head.h.magic == OSQ8 ? 8 : 7;             /* (four scenes, whole: what's after them to where it is now; they stay
+                                                         *  where they are till they're taken, below) */
+        copy((uint8_t *)&head.h + offsetof(head_t, song), (const uint8_t *)&head.h + offsetof(head8_t, song), sizeof(head8_t) - offsetof(head8_t, song));
+    } else return -1;
+#endif
     set_defaults(&lset);
     lset = head.h.set; copy(lmods, head.h.mods, sizeof lmods); copy(lroutes, head.h.routes, sizeof lroutes);
     if (ver < 8) lset.spare[0] = lset.spare[1] = 0;     /* (no drum machine then) */
@@ -2153,16 +2238,16 @@ int seq_load(void)
 #ifndef RECESS
     if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
     gen_tracks = (uint8_t)(ver >= 8 && head.h.spare[80] > 16u && head.h.spare[80] <= 16u + NTRACK ? head.h.spare[80] - 16u : set.ntracks);
-    if (ver >= 8) { scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82];
+    if (ver >= 8) { gen_mine = head.h.spare[82];
                   dice_snd = (uint8_t)(head.h.spare[83] & 1u); gen_change = (uint8_t)((head.h.spare[84] % AUTO_N + 3u) % AUTO_N);
                   mv_off = (uint16_t)((head.h.spare[85] | head.h.spare[86] << 8) & ((1u << MV_N) - 1u)); }
-    gen_built = GS_N;                                   /* (which style built it: known by its sections; the style as saved, below) */
+    gen_built = (uint8_t)(ver >= 9 && head.h.spare[81] && head.h.spare[81] <= GS_N ? head.h.spare[81] - 1u : GS_N);   /* (which style built it) */
 #endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
         if (gen.style >= GS_N) gen.style = 0;
 #ifndef RECESS
-        if (scene_named && gen.style != GS_RANDOM) gen_built = gen.style;
+        if (ver == 8 && head.h.spare[81] & 15u && gen.style != GS_RANDOM) gen_built = gen.style;   /* (its scenes GENERATE's) */
 #endif
         for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] > PART_N) gen.part[i] = 0; }
     }
@@ -2176,24 +2261,69 @@ int seq_load(void)
     fx_defaults();                                      /* the effects: as saved, else as new */
     if (head.h.fx[31] == FX_MARK)                       /* (saved before GRAINS: 19 of them; the rest as new) */
         for (i = 0; i < X_N && i < (head.h.fx[30] ? head.h.fx[30] : 19u); i++) fxs[i] = (uint8_t)(head.h.fx[i] > fx_hi(i) ? fx_hi(i) : head.h.fx[i]);
-    copy(scenes, head.h.scenes, sizeof scenes); copy(song, head.h.song, sizeof song);
-#ifndef RECESS
-    scene_live = (uint8_t)(ver >= 8 && head.h.spare[87] && head.h.spare[87] <= NSCENE ? head.h.spare[87] - 1u : NSCENE);
+    copy(song, head.h.song, sizeof song);
+#ifdef RECESS
+    copy(scenes, head.h.scenes, sizeof scenes);
+#else
+    scene_free();
+    if (ver >= 9) {
+        copy(scenes, head.h.scenes, sizeof head.h.scenes); copy(scb, head.h.scb, sizeof scb);
+        for (i = 0; i < NSCENE; i++) {
+            for (t = 0; t < NTRACK; t++) if (scenes[i].b[t] >= NSCB) scenes[i].used = 0;
+            if (scenes[i].kit >= NKB) scenes[i].used = 0;
+        }
+        scene_live = (uint8_t)(head.h.spare[87] && head.h.spare[87] <= NSCENE ? head.h.spare[87] - 1u : NSCENE);
+    } else {                                            /* four scenes: GENERATE's INTRO, A, B and BREAK as they were, or yours, 1-4,
+                                                         * as A, B, C and D */
+        const head8_t *h8 = (const head8_t *)(const void *)&head.h;
+        const uint8_t *to = OLD_SC[ver == 8 && head.h.spare[81] & 15u ? 0 : 1];
+        uint32_t k, ky = ver == 8 && head.h.keys[63] == FX_MARK, cv = head.h.sver[15] != FX_MARK;
+        for (i = 0; i < 4u; i++) {
+            scene_t *sc = &scenes[to[i]];
+            const scene8_t *o = &h8->scenes[i];
+            if (!o->used) continue;
+            sc->mute = sc->lmute = 0; sc->kit = (uint8_t)i;
+            for (t = 0; t < NTRACK; t++) sc->b[t] = NSCB;
+            sc->used = 1u;
+            for (t = 0; t < NTRACK; t++) {
+                scb_t b;
+                b.lock = ky ? (uint8_t)(head.h.keys[24u + i * NTRACK + t] % KY_N) : KY_FREE;
+                for (k = 0; k < NSLOT; k++) copy(b.p[k], o->p[t][k], 8);
+                copy(b.snd, o->snd[t], NS);
+                if (cv) env_convert(b.snd);
+                scene_put(to[i], t, &b);
+                sc->mute |= (uint8_t)((o->mute[t] != 0) << t);
+            }
+        }
+        for (i = 0; i < NSONG; i++) song[i].scene = song[i].scene < 4u ? to[song[i].scene] : SONG_END;
+        set.scene_a = to[set.scene_a % 4u]; set.scene_b = to[set.scene_b % 4u];
+        scene_live = (uint8_t)(ver == 8 && head.h.spare[87] && head.h.spare[87] <= 4u ? to[head.h.spare[87] - 1u] : NSCENE);
+        if (ver < 8) for (i = 0; i < NKB; i++) {        /* (no LANES then: as a plain kit's) */
+            for (t = 0; t < NLANE; t++) { uint8_t q[NS]; kit_sound(0, t, q); copy(kscb[i].snd[t], q, KSND); }
+            for (t = 0; t < NKIT; t++) for (k = 0; k < 8u; k++) kscb[i].p[t][k] = 0;
+        }
+    }
     for (i = 0; i < NSONG; i++) {                       /* (a set from before the ENDINGs, 0s: CUT, as it played) */
         uint32_t e = ver >= 8 ? head.h.spare[88u + i / 2u] >> (i & 1u ? 4 : 0) & 15u : 0u;
         song_end[i] = (uint8_t)(e < SE_N ? e : SE_CUT);
     }
 #endif
+#ifdef RECESS
     if (ver < 8) kscene_init();
+#endif
     keys = ver >= 8 && head.h.keys[63] == FX_MARK;      /* each track's KEY: as saved; a set from before it: FREE */
     for (t = 0; t < NTRACK; t++) {
         trk_lock[t] = keys ? (uint8_t)(head.h.keys[t] % KY_N) : KY_FREE;
         trk_spice[t] = keys ? (uint8_t)(head.h.keys[8u + t] > 100u ? 100u : head.h.keys[8u + t]) : 0u;
         trk_live[t] = keys ? (uint8_t)(head.h.keys[16u + t] != 0u) : 0u;
+#ifdef RECESS
         for (i = 0; i < NSCENE; i++) scene_lock[i][t] = keys ? (uint8_t)(head.h.keys[24u + i * NTRACK + t] % KY_N) : KY_FREE;
+#endif
     }
     conv = head.h.sver[15] != FX_MARK;       /* a set from before 30 s envelopes: each as long as it was */
+#ifdef RECESS
     if (conv) for (i = 0; i < NSCENE; i++) for (t = 0; t < NTRACK; t++) env_convert(scenes[i].snd[t]);
+#endif
     for (t = 0; t < NTRACK; t++) {
         uint32_t k, sc;
         load_track(t, ver);
@@ -2218,10 +2348,16 @@ int seq_load(void)
             if (head.h.midi[15] != FX_MARK && lanes[t].dest == DEST_VOICE) lanes[t].dest = DEST_BOTH;   /* (before MIDI out: as new) */
             for (k = 0; k < KPER; k++) { copy(&kit_slot[t * KPER + k], &kp->slot[k], sizeof(slot_t)); kit_slot[t * KPER + k].type = 0; }
             for (k = 0; k < NSLOT; k++) lane_slot[t][k] = kp->map[k];
-            for (sc = 0; sc < NSCENE; sc++) {
-                kscenes[sc].mute[t] = kp->smute[sc];
-                copy(kscenes[sc].snd[t], kp->ssnd[sc], KSND);
-                for (k = 0; k < KPER; k++) copy(kscenes[sc].p[t * KPER + k], kp->sp[sc][k], 8);
+            for (sc = 0; sc < 4u; sc++) {
+#ifdef RECESS
+                kscene_t *ks = &kscenes[sc];
+                ks->mute[t] = kp->smute[sc];
+#else
+                kscb_t *ks = &kscb[sc];
+                if (ver == 8 && kp->smute[sc]) scenes[OLD_SC[head.h.spare[81] & 15u ? 0 : 1][sc]].lmute |= (uint8_t)(1u << t);
+#endif
+                copy(ks->snd[t], kp->ssnd[sc], KSND);
+                for (k = 0; k < KPER; k++) copy(ks->p[t * KPER + k], kp->sp[sc][k], 8);
             }
         }
     }
@@ -2242,7 +2378,7 @@ int seq_load(void)
                                                          *  steps kept. A track's drums: GENERATE's BEAT) */
         if (lanes[t].snd[S_ENGINE] == E_DRUMS) {
             sound_engine(lanes[t].snd, E_ANALOG); lanes[t].snd[S_PRESET] = 0; lanes[t].mute = 1; lanes[t].dest &= 3u;
-            for (i = 0; i < NSCENE; i++) kscenes[i].mute[t] = 1;
+            for (i = 0; i < NSCENE; i++) scenes[i].lmute |= (uint8_t)(1u << t);
         }
 #endif
     if (!keys) scale_convert();
@@ -2323,10 +2459,16 @@ static int bank_ready(uint32_t b)                       /* track b's bank into t
             copy(&tb.n.kp.lane, &lanes[b], sizeof(lane_t));
             copy(tb.n.kp.map, lane_slot[b], NSLOT);
             for (k = 0; k < KPER; k++) { copy(&tb.n.kp.slot[k], &kit_slot[b * KPER + k], sizeof(slot_t)); if (kit_own[b * KPER + k] == 0xFFu) tb.n.kp.slot[k].type = 0; }
-            for (k = 0; k < NSCENE; k++) {
-                tb.n.kp.smute[k] = kscenes[k].mute[b];
-                copy(tb.n.kp.ssnd[k], kscenes[k].snd[b], KSND);
-                for (i = 0; i < KPER; i++) copy(tb.n.kp.sp[k][i], kscenes[k].p[b * KPER + i], 8);
+            for (k = 0; k < 4u; k++) {
+#ifdef RECESS
+                const kscene_t *ks = &kscenes[k];
+                tb.n.kp.smute[k] = ks->mute[b];
+#else
+                const kscb_t *ks = &kscb[k];
+                tb.n.kp.smute[k] = 0;
+#endif
+                copy(tb.n.kp.ssnd[k], ks->snd[b], KSND);
+                for (i = 0; i < KPER; i++) copy(tb.n.kp.sp[k][i], ks->p[b * KPER + i], 8);
             }
         }
     }
@@ -2479,7 +2621,9 @@ static void set_clear(void)                             /* every track empty, th
 {
     uint32_t t, s;
     kit_blank();
+#ifdef RECESS
     kscene_init();
+#endif
     for (t = 0; t < NTRACK; t++) {
         track_t *tr = &tracks[t];
         uint32_t k;
@@ -2489,7 +2633,9 @@ static void set_clear(void)                             /* every track empty, th
         tr->len = 16u; tr->div = 1u; tr->dest = DEST_VOICE; tr->mute = 0;   /* every track sounds */
         other_how[t] = OH_NONE;                         /* (no OTHER to morph toward) */
         trk_lock[t] = KY_KEY; trk_spice[t] = 0; trk_live[t] = 0;   /* (a new track: in the key) */
+#ifdef RECESS
         for (k = 0; k < NSCENE; k++) scene_lock[k][t] = KY_KEY;
+#endif
         if (t == 0u) { fx_defaults(); gen_defaults(); midi_defaults(); }
         sound_preset(tr->snd, sound_preset_of(FIRST_SOUND[t]));
         for (s = 0; s < MAXSTEP; s++) {

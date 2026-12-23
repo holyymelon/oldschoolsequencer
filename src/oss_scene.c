@@ -11,16 +11,17 @@
  * it starts again. With the song on, what you turn is kept in the scene you hear (scene_stick). */
 #include "oss_eng.h"
 
+#ifdef RECESS
 scene_t scenes[NSCENE];
 uint8_t scene_lock[NSCENE][NTRACK];                     /* each track's KEY, in each scene */
 kscene_t kscenes[NSCENE];                               /* the drum machine's: its lanes' mutes and sounds, its pool's knobs */
+#endif
 char oracle_said[96];
 volatile uint32_t oracle_n;
 static uint32_t oracle_bar = 0xFFFFFFFFu;
 song_t song[NSONG];
 uint8_t song_end[NSONG];                                /* how each entry ends (SE_*) */
-uint8_t song_at, scene_named;                           /* (scene_named: the scenes GENERATE wrote, a bit each, named INTRO, A,
-                                                         * B, BREAK; one kept by hand: its number again) */
+uint8_t song_at;
 static uint32_t song_bar, last_bar = 0xFFFFFFFFu, was_running;
 
 static slot_t *slot_n(uint32_t t, uint32_t i)           /* slots in order: rhythm, pitch, FX */
@@ -37,6 +38,7 @@ static int is_choice(uint32_t kind, const slot_t *s, uint32_t k)   /* a knob tha
            f == F_CCSRC || f == F_CHAN;
 }
 
+#ifdef RECESS
 uint8_t *scene_knobs(uint32_t sc, uint32_t t, uint32_t si)
 {
     static uint8_t none[8];
@@ -45,8 +47,6 @@ uint8_t *scene_knobs(uint32_t sc, uint32_t t, uint32_t si)
     if (t < NSEQ && lane_slot[t - NTRACK][si] >= 1u && lane_slot[t - NTRACK][si] <= NKIT) return kscenes[sc].p[lane_slot[t - NTRACK][si] - 1u];
     return none;
 }
-uint8_t scene_live = NSCENE;                            /* the scene the set is now, as last brought back or kept (NSCENE: none) */
-static uint32_t scene_ops;                              /* (counts what sets the knobs by itself: not yours to keep) */
 static void take(scene_t *sc, kscene_t *ks, uint8_t *lock)   /* the set as it is now */
 {
     uint32_t t, j, k;
@@ -59,48 +59,18 @@ static void take(scene_t *sc, kscene_t *ks, uint8_t *lock)   /* the set as it is
     for (t = 0; t < NLANE; t++) { ks->mute[t] = lanes[t].mute; for (k = 0; k < KSND; k++) ks->snd[t][k] = lanes[t].snd[k]; }
     for (j = 0; j < NKIT; j++) for (k = 0; k < 8u; k++) ks->p[j][k] = kit_slot[j].p[k];
 }
-void scene_store(uint32_t i)
+int scene_store(uint32_t i)
 {
     i %= NSCENE;
     take(&scenes[i], &kscenes[i], scene_lock[i]);
-    scenes[i].used = 1u; scene_live = (uint8_t)i; scene_ops++;
+    scenes[i].used = 1u;
+    return 0;
 }
 
-#ifndef RECESS
-/* the song on: a knob turned (a sound picked, a page rolled) is kept in the scene you hear, so it's still there when its
- * section comes round. Around each thing you do on the panel: the set before it, and what's different after, into that
- * scene. Not the mutes (they're for playing: a section brings its own back) */
-static struct { scene_t s; kscene_t k; uint8_t lock[NTRACK]; } was;
-static uint32_t was_ops, was_on;
-void scene_before(void)
-{
-    was_on = set.song_on && scene_live < NSCENE && scenes[scene_live].used;
-    if (!was_on) return;
-    was_ops = scene_ops;
-    take(&was.s, &was.k, was.lock);
-}
-uint32_t scene_stick(void)                              /* (not 0: something was kept; another number each time a scene comes in) */
-{
-    scene_t *sc = &scenes[scene_live % NSCENE];
-    kscene_t *ks = &kscenes[scene_live % NSCENE];
-    uint32_t t, j, k, any = 0;
-    if (!was_on || !set.song_on || was_ops != scene_ops) return 0;   /* (a scene came in, a build: nothing of yours) */
-#define KEEP(is, had, to) do { if ((is) != (had)) { (to) = (is); any = 1u; } } while (0)
-    for (t = 0; t < NTRACK; t++) {
-        for (j = 0; j < NRH + NPI + NFX; j++) for (k = 0; k < 8u; k++) KEEP(slot_n(t, j)->p[k], was.s.p[t][j][k], sc->p[t][j][k]);
-        for (k = 0; k < NS; k++) KEEP(tracks[t].snd[k], was.s.snd[t][k], sc->snd[t][k]);
-        KEEP(trk_lock[t], was.lock[t], scene_lock[scene_live % NSCENE][t]);
-    }
-    for (t = 0; t < NLANE; t++) for (k = 0; k < KSND; k++) KEEP(lanes[t].snd[k], was.k.snd[t][k], ks->snd[t][k]);
-    for (j = 0; j < NKIT; j++) for (k = 0; k < 8u; k++) KEEP(kit_slot[j].p[k], was.k.p[j][k], ks->p[j][k]);
-    return any ? scene_ops : 0u;
-}
-#endif
 
 static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100: a to b */
 {
     uint32_t t, j, k;
-    scene_live = (uint8_t)(a == b ? (uint32_t)(a - scenes) : NSCENE); scene_ops++;
     for (t = 0; t < NTRACK; t++) {
         tracks[t].mute = f <= 50u ? a->mute[t] : b->mute[t];
         trk_lock[t] = (uint8_t)(scene_lock[(f <= 50u ? a : b) - scenes][t] % KY_N);   /* (the KEY: a choice, halfway) */
@@ -119,25 +89,9 @@ static void blend(const scene_t *a, const scene_t *b, uint32_t f)   /* f 0..100:
         const kscene_t *ka = &kscenes[a - scenes], *kb = &kscenes[b - scenes];
         for (t = 0; t < NLANE; t++) {
             lanes[t].mute = f <= 50u ? ka->mute[t] : kb->mute[t];
-#ifndef RECESS
-            {                                           /* (a lane's sound: its own engine's lists; a scene kept with another
-                                                         *  engine leaves it as it is) */
-                uint32_t e = lanes[t].snd[S_ENGINE] % E_N;
-                if (ka->snd[t][S_ENGINE] != e || kb->snd[t][S_ENGINE] != e) continue;
-                for (k = 1; k < KSND; k++)
-                    lanes[t].snd[k] = k == S_PRESET || sound_param(e, k)->fmt == SF_LIST || sound_param(e, k)->fmt == SF_ONOFF
-                                    ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])
-                                    : (uint8_t)((ka->snd[t][k] * (100u - f) + kb->snd[t][k] * f + 50u) / 100u);
-                continue;
-            }
-#endif
             for (k = 1; k < KSND; k++)                  /* (the engine stays DRUMS) */
-#ifdef RECESS
                 lanes[t].snd[k] = k == D_DRUM || k == S_PRESET || drum_param(f <= 50u ? ka->snd[t][D_DRUM] : kb->snd[t][D_DRUM], k)->fmt == SF_LIST
                                 ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])   /* (a machine's lists by its own knobs) */
-#else
-                lanes[t].snd[k] = k == D_DRUM || sound_param(E_DRUMS, k)->fmt == SF_LIST ? (f <= 50u ? ka->snd[t][k] : kb->snd[t][k])
-#endif
                                 : (uint8_t)((ka->snd[t][k] * (100u - f) + kb->snd[t][k] * f + 50u) / 100u);
         }
         for (j = 0; j < NKIT; j++) {
@@ -162,9 +116,6 @@ void scene_take(uint32_t t, uint32_t with_snd)                             /* (E
         if (t < NTRACK) {
             for (j = 0; j < NRH + NPI + NFX; j++)
                 for (k = 0; k < 8u; k++) if (k > 1u || slot_n(t, j)->type != P_CHORDS || j < NRH || j >= NRH + NPI) scenes[i].p[t][j][k] = slot_n(t, j)->p[k];
-#ifndef RECESS
-            if (with_snd && !(gen_mine >> t & 1u))      /* (a sound you picked: each scene keeps its own) */
-#endif
             for (k = 0; k < NS && with_snd; k++) scenes[i].snd[t][k] = tracks[t].snd[k];
         }
         if (t == kit_track()) {
@@ -173,17 +124,6 @@ void scene_take(uint32_t t, uint32_t with_snd)                             /* (E
         }
     }
 }
-#ifndef RECESS
-void scene_sound(uint32_t t, uint32_t was)              /* (a sound picked, the song on) into every scene that had the old one */
-{
-    scene_t *s;
-    uint32_t k;
-    for (s = scenes; s < scenes + NSCENE; s++)
-        if (s->used && s->snd[t][S_PRESET] == was) for (k = 0; k < NS; k++) s->snd[t][k] = tracks[t].snd[k];
-}
-#endif
-void song_restart(void) { last_bar = 0xFFFFFFFFu; }
-uint32_t song_pos(void) { return song_bar; }            /* (the SONG page's strip) the bars into the entry playing */   /* (GENERATE's song: from its first entry, at the next bar) */
 void scene_recall(uint32_t i)
 {
     const scene_t *sc = &scenes[i % NSCENE];
@@ -200,6 +140,22 @@ void scene_fade(void)
     seq_preview();
 }
 
+void scene_swap(uint32_t t, uint32_t si, uint32_t sj)
+{
+    uint32_t sc, k;
+    for (sc = 0; sc < NSCENE; sc++)
+        for (k = 0; k < 8u; k++) { uint8_t q = scenes[sc].p[t][si][k]; scenes[sc].p[t][si][k] = scenes[sc].p[t][sj][k]; scenes[sc].p[t][sj][k] = q; }
+}
+void scene_copy(uint32_t t, uint32_t si, uint32_t t2, uint32_t sj)
+{
+    uint32_t sc, k;
+    for (sc = 0; sc < NSCENE; sc++) { const uint8_t *from = scene_knobs(sc, t, si); uint8_t *to = scene_knobs(sc, t2, sj); for (k = 0; k < 8u; k++) to[k] = from[k]; }
+}
+#else
+#include "oss_sect.inc"
+#endif
+void song_restart(void) { last_bar = 0xFFFFFFFFu; }
+uint32_t song_pos(void) { return song_bar; }            /* (the SONG page's strip) the bars into the entry playing */   /* (GENERATE's song: from its first entry, at the next bar) */
 /* the ORACLE: every few bars, a card: a knob nudged (GENTLE), further, or a track muted (BOLD), or an FX changed (WILD) */
 static uint32_t ornd(void) { return urnd(); }
 static char *put(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
@@ -368,14 +324,6 @@ static void who_plays(void)                             /* (for render) the kit'
     }
     song_kit = (uint8_t)kit; song_low = (uint8_t)low; song_kicks = (uint8_t)ki;
 }
-uint32_t scene_plays(uint32_t sc, uint32_t t) { return scenes[sc % NSCENE].used && !scenes[sc % NSCENE].mute[t % NTRACK]; }
-void scene_play(uint32_t sc, uint32_t t, uint32_t on)   /* HOME > SECTIONS: a track in or out of a scene, heard at once if it's the one */
-{
-    sc %= NSCENE; t %= NTRACK;
-    if (!scenes[sc].used) scene_store(sc);              /* (nothing kept there: the set as it is now) */
-    scenes[sc].mute[t] = (uint8_t)!on;
-    if (scene_live == sc) tracks[t].mute = (uint8_t)!on;
-}
 void song_cue(void)                                     /* PLAY: the first entry's scene before the first step, not after it */
 {
     if (!set.song_on || song[0].scene >= NSCENE) return;
@@ -418,7 +366,7 @@ void scene_poll(void)
     if (left <= 68u && !cued) who_plays();
     if (song_fx == SE_FADE && !cued && left <= 16u * song_rl && a < NSCENE && b < NSCENE) {
         uint32_t len = 16u * song_rl, f = (len - left) * 100u / len;
-        if (f && f != faded) { faded = f; blend(&scenes[a], &scenes[b], f); }
+        if (f && f != faded) { faded = f; blend(a, b, f); }
     }
     if (left == 1u && !cued && b < NSCENE && seq_since() * 4.0f > seq_sixteenth()) {   /* the last 16th: the next scene in,
                                                          * so its first beat is its own (it came in a moment after it) */
@@ -428,6 +376,7 @@ void scene_poll(void)
 #endif
 }
 
+#ifdef RECESS
 void kscene_init(void)                                  /* (a set from before the drum machine: its scenes keep lanes as new) */
 {
     uint32_t i, t, k;
@@ -436,13 +385,18 @@ void kscene_init(void)                                  /* (a set from before th
         for (t = 0; t < NKIT; t++) for (k = 0; k < 8u; k++) kscenes[i].p[t][k] = 0;
     }
 }
+#endif
 void scene_init(void)
 {
     uint32_t i;
+#ifdef RECESS
     for (i = 0; i < NSCENE; i++) scenes[i].used = 0;
-    scene_named = 0;
     for (i = 0; i < NSONG; i++) { song[i].scene = i < 2u ? (uint8_t)i : SONG_END; song[i].bars = 4u; song_end[i] = SE_CUT; }
-    song_at = 0; scene_live = NSCENE; scene_ops++;
+#else
+    scene_free();
+    for (i = 0; i < NSONG; i++) { song[i].scene = i < 2u ? (uint8_t)(SC_A + 2u * i) : SONG_END; song[i].bars = 4u; song_end[i] = SE_CUT; }   /* (A, B) */
+#endif
+    song_at = 0;
 }
 
 /* CAPTURE: what a track played on its last pass, written into the next empty track (STEPS and STEPS) */
