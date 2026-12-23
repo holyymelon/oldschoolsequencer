@@ -102,7 +102,7 @@ SHOTS = [
     ("HOME, SONG", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME)),
     ("HOME, GENERATE, BUILT", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME)
      + press(1700, HOME) + press(1900, SEL)),
-    ("HOME, FREE", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
+    ("HOME, SECTIONS", RUN + press(900, HOME) + press(1100, HOME) + press(1300, HOME) + press(1500, HOME) + press(1700, HOME)
      + press(1900, HOME)),
     ("ARP", RUN + press(900, ARP)),
     ("LANES, SEQ", RUN + LANES_ON + press(1500, SEQ)),

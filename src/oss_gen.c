@@ -43,7 +43,7 @@ void gen_defaults(void)
 {
     uint32_t t;
 #ifndef RECESS
-    gen_beat = 1u; gen_mine = 0; gen_change = 3u; dice_snd = 0; mv_off = 0;   /* (BEAT: SYNTH, as new; CHANGE 16 bars; DICE's
+    gen_tracks = NTRACK; gen_mine = 0; gen_change = 3u; dice_snd = 0; mv_off = 0;   /* (TRACKS: all 8; CHANGE 16 bars; DICE's
                                                          * SOUND off; MOVING: nothing held still) */
 #endif
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; gen.endless = 0; gen.lock = 0; gen.next = 0;
@@ -299,7 +299,7 @@ static int build_new(uint32_t part, uint32_t style)
 /* ---- OLDSCHOOL's styles: each a few parts of its own (RECIPE: 3, one more at COMPLEX 50, two at 80), written as the
  * style's lines (an offbeat bass, a 303's, house's stabs...) with the modules on top for the movement; and BEAT (SYNTH):
  * the drum engine on the last two tracks, a kick and a kit, from one of the style's drum patterns. The rest: empty ---- */
-uint8_t gen_beat = 1u, gen_built = GS_N, gen_mine;   /* BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH; gen_mine: the tracks
+uint8_t gen_tracks = NTRACK, gen_built = GS_N, gen_mine;   /* TRACKS: how many a build fills; gen_mine: the tracks
                                                          * whose sound you picked (ENDLESS keeps it), a bit each */
 uint8_t gen_change = 3u, dice_snd;                      /* AMBIENT's CHANGE (AUTO_BARS's place: a lane's notes new so often; 16
                                                          * bars, as before it had a knob); HOME > DICE's SOUND (0 OFF, as before) */
@@ -1083,6 +1083,28 @@ static void build(uint32_t t, uint32_t part, uint32_t style, uint32_t mask)
 #endif
 }
 
+#ifndef RECESS
+static void build_extra(uint32_t t, uint32_t part, uint32_t style)   /* a part past the style's own: a little sparser, and on an engine
+                                                         * the piece already plays (each one more costs the FM-1's flash
+                                                         * cache, whatever it plays: eight parts on five engines crackled) */
+{
+    uint8_t *q = tracks[t % NTRACK].snd, d = gen.density;
+    uint32_t i, n = 0, pick = 0, used = 0, np = sound_npresets(), kind = part == PART_LEAD ? PK_LEAD : PK_KEYS;
+    gen.density = (uint8_t)(d * 3u / 4u);
+    build(t, part, style, B_SOUND | B_RH | B_PI | B_FX);
+    gen.density = d;
+    for (i = 0; i < t; i++) if (gen.part[i] < PART_N && gen.part[i] != PART_KICK && gen.part[i] != PART_HAT) used |= 1u << tracks[i].snd[S_ENGINE] % E_N;
+    if (used >> q[S_ENGINE] % E_N & 1u) return;
+    used &= 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;
+    for (i = 0; i < np; i++) if (sound_kind(i) == kind && used >> sound_engine_of(i) & 1u && !rn(++n)) pick = i;
+    if (n) {
+        uint8_t dl = q[S_DELAY], rv = q[S_REVERB], ch = q[S_CHORUS];
+        sound_preset(q, pick);
+        q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 4u / 5u); q[S_DELAY] = dl; q[S_REVERB] = rv; q[S_CHORUS] = ch;
+        sound_nudge(q, 8u, urnd);
+    }
+}
+#endif
 static void style_world(uint32_t style);
 #if !defined RECESS && defined OSS_TEST
 uint32_t gen_rec_n(void) { return sizeof REC / sizeof REC[0]; }
@@ -1160,22 +1182,34 @@ static void empty_track(uint32_t t)                     /* (nothing on it: no mo
     tracks[t].dest = DEST_VOICE;
     gen.part[t] = PART_N;
 }
-uint32_t gen_plan(uint32_t t, uint32_t style)           /* what a build in this style puts on track t (PART_N: nothing) */
+static uint32_t extra_part(uint32_t style, uint32_t np, uint32_t j)   /* the j-th part past the style's np: the style's others, then
+                                                         * leads and bells by turns, none twice in a row (no second pad or bass) */
 {
-    uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, nb = gen_beat && n >= 3u ? 2u : 0u;
+    uint32_t k = np, p = PART_N, was;
+    for (;; j--) {
+        was = p;
+        do p = k < 5u ? RECIPE[style % GS_N][k] : k & 1u ? PART_LEAD : PART_BELL; while (k++ < 9u && (p == PART_PAD || p == PART_BASS || p == was));
+        if (!j) return p;
+    }
+}
+static uint32_t plan(uint32_t t, uint32_t style, uint32_t n, uint32_t all)   /* what a build in this style puts on track t of n
+                                                         * (PART_N: nothing; not all: B's own to come) */
+{
+    uint32_t nb = n >= 3u ? 2u : 0u;
     uint32_t np = 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u), k, i = 0;
     t %= NTRACK;
     if (t >= n) return PART_N;
     if (t >= n - nb) return t == n - 2u ? PART_KICK : PART_HAT;
     for (k = 0; k < t; k++) if (!(gen.lock >> k & 1u)) i++;
-    return i < np ? RECIPE[style % GS_N][i] : PART_N;
+    return i < np ? RECIPE[style % GS_N][i] : all ? extra_part(style, np, i - np) : PART_N;
 }
+uint32_t gen_plan(uint32_t t, uint32_t style) { return plan(t, style, set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, !set.song_on); }
 uint32_t gen_style_part(uint32_t style, uint32_t t)    /* (PICK) what a build in this style puts on track t, as the tracks are now */
 {
     uint32_t n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, lt, pt;
     t %= NTRACK;
     if (gen.lock >> t & 1u) return gen.part[t];
-    if (style % GS_N != GS_AMBIENT) return gen_plan(t, style);
+    if (style % GS_N != GS_AMBIENT) return plan(t, style, gen_tracks, 1u);   /* (as TRACKS will have it) */
     amb_tracks(n, &lt, &pt);
     return t == lt ? PART_KIT : t == pt ? PART_PAD : PART_N;
 }
@@ -1225,13 +1259,10 @@ static void sections(uint32_t style, uint32_t n)
     uint32_t sm[4];
     for (i = 0; i < sizeof REC / sizeof REC[0]; i++)    /* B's chords: one of the style's progressions (its stabs') */
         if (REC[i].style == style && REC[i].how == HW_CHORDS) { pr = REC[i].x1; npr = REC[i].x2; }
-    for (t = 0, k = 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u), i = PART_N; t < n && !amb; t++) {
-        uint32_t p;                                     /* B's own parts on the free tracks: the style's others, then leads and
-                                                         * bells by turns, none twice in a row */
+    for (t = 0, k = 0; t < n && !amb; t++) {            /* B's own parts on the free tracks */
         if (gen.lock >> t & 1u || gen.part[t] != PART_N) continue;
-        do p = k < 5u ? RECIPE[style][k] : k & 1u ? PART_LEAD : PART_BELL; while (k++ < 9u && (p == PART_PAD || p == PART_BASS || p == i));
-        build(t, p, style, B_SOUND | B_RH | B_PI | B_FX);
-        bo |= 1u << t; i = p;
+        build_extra(t, extra_part(style, 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u), k++), style);
+        bo |= 1u << t;
     }
     follow_written(bo);
     for (t = 0; t < n; t++) {
@@ -1285,11 +1316,19 @@ static void sections(uint32_t style, uint32_t n)
     song_restart();
 }
 #endif
+#ifndef RECESS
+void gen_take_tracks(void)                              /* (SEL, before the build) as many tracks as TRACKS says (AMBIENT: as it is) */
+{
+    if (gen.style % GS_N != GS_AMBIENT) set.ntracks = (uint8_t)(gen_tracks < 1u ? 1u : gen_tracks > NTRACK ? NTRACK : gen_tracks);
+}
+#endif
 void gen_build_all(void)
 {
     uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, style = gen.style % GS_N;
 #ifdef RECESS
     uint8_t parts[NTRACK];
+#else
+    uint32_t own = 0;                                   /* (the parts so far) */
 #endif
 #ifndef RECESS
     if (style == GS_RANDOM) style = 1u + rn(GS_N - 1u);  /* (RANDOM: one style picked, for all of it) */
@@ -1302,7 +1341,9 @@ void gen_build_all(void)
             uint32_t p;
             if (gen.lock >> t & 1u) continue;
             p = gen_plan(t, style);
-            if (p < PART_N) build(t, p, style, B_SOUND | B_RH | B_PI | B_FX); else empty_track(t);
+            if (p < PART_N && own++ >= 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u) && p != PART_KICK && p != PART_HAT) build_extra(t, p, style);
+            else if (p < PART_N) build(t, p, style, B_SOUND | B_RH | B_PI | B_FX);
+            else empty_track(t);
         }
         follow_written(~(uint32_t)gen.lock);
         if (set.song_on) sections(style, n);

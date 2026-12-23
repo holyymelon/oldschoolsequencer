@@ -1347,10 +1347,10 @@ static void fx_test(void)                               /* the shared effects: t
         CHECK(ui_where() == (6u << 8 | 6u), "ENV held, black key 7 (GLO), white key 7: GLO > DELAY, from ENV (%04X)", ui_where());
         M.ui(HB_EV_BTN_DOWN | HB_BTN_GLO, 0); run_ms(500, 0);
         key(BK[0], 1); run_ms(10, 0); key(BK[0], 0); run_ms(10, 0);
-        {                                               /* HOME's list from GLO: 9 white keys, none bright (not there) */
+        {                                               /* HOME's list from GLO: 10 white keys, none bright (not there) */
             uint32_t i, np = 0, br = 0;
             for (i = 0; i < 16u; i++) { np += LK(WK[i]) != 0; br += LK(WK[i]) == 1u; }
-            CHECK(np == 9u && !br && LK(BK[0]) == 1u && LK(BK[6]) == 2u, "black key 1: HOME's 9 pages lit, none bright; HOME bright (%u, %u)", np, br);
+            CHECK(np == 10u && !br && LK(BK[0]) == 1u && LK(BK[6]) == 2u, "black key 1: HOME's 10 pages lit, none bright; HOME bright (%u, %u)", np, br);
         }
         key(WK[4], 1); run_ms(10, 0); key(WK[4], 0); run_ms(10, 0);
         M.ui(HB_EV_BTN_UP | HB_BTN_GLO, 0); run_ms(20, 0);
@@ -1576,7 +1576,7 @@ static void drumkit_test(void)                          /* the KITs: GENERATE's 
     uint8_t q[NS];
     if (running) btn(HB_BTN_PLAY);
     memcpy(was, tracks, sizeof was);
-    set.ntracks = 8; gen.lock = 0; gen.style = GS_TECHNO; gen.complexity = 50; gen_beat = 1u;
+    set.ntracks = 8; gen.lock = 0; gen.style = GS_TECHNO; gen.complexity = 50;
     for (b = 0, n = KT_N; b < 24u; b++) {
         gen_build_all();
         again += tracks[7].snd[D_KIT] == n; n = tracks[7].snd[D_KIT];
@@ -1642,7 +1642,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     clear_track(7);
 
     /* GENERATE: TECHNO, track 2 kept */
-    set.ntracks = 4;
+    set.ntracks = 4; gen_tracks = 4;
     home(); for (k = 0; k < 6; k++) btn(HB_BTN_HOME);
     CHECK(ui_where() == (0u << 8 | 6u), "HOME, six more: GENERATE (%04X)", ui_where());
     enc(HB_ENC_KNOB1, -9); enc(HB_ENC_KNOB1, 3);
@@ -1660,7 +1660,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     {                                                   /* (saved and loaded: the drums as they were, heard) */
         uint8_t m0 = tracks[2].mute, m1 = tracks[3].mute, e2 = tracks[2].snd[S_PRESET];
         CHECK(seq_save() == 0 && seq_load() == 0 && tracks[2].snd[S_ENGINE] == E_DRUMS && tracks[3].snd[S_ENGINE] == E_DRUMS
-              && tracks[2].mute == m0 && tracks[3].mute == m1 && tracks[2].snd[S_PRESET] == e2 && gen_beat,
+              && tracks[2].mute == m0 && tracks[3].mute == m1 && tracks[2].snd[S_PRESET] == e2,
               "saved, loaded: the beat's drums kept, as they were");
     }
     CHECK(!memcmp(&keep, &tracks[1], sizeof keep), "track 2, kept: as it was");
@@ -1672,13 +1672,14 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
     CHECK(voice_count[0] > 8 && voice_count[2] > 2 && voice_count[3] > 1, "they play (%u %u %u)", voice_count[0], voice_count[2], voice_count[3]);
     btn(HB_BTN_PLAY);
     voice_all_off(); run_ms(200, 0);
-    enc(HB_ENC_KNOB4, -1);
-    CHECK(!gen_beat, "BEAT NONE");
+    enc(HB_ENC_KNOB4, 9);
+    CHECK(gen_tracks == 8u && set.ntracks == 4u, "TRACKS 8: asked for (%u), not before the build", gen_tracks);
     down(HB_BTN_SEL); up(HB_BTN_SEL);
-    for (t = 0, k = 0; t < 4u; t++) k += gen.part[t] == PART_KICK || gen.part[t] == PART_HAT || tracks[t].snd[S_ENGINE] == E_DRUMS;
-    CHECK(!k && gen.part[2] < PART_N && gen.part[2] >= PART_BASS, "BEAT NONE: no drums, track 3 the style's (%u)", gen.part[2]);
-    enc(HB_ENC_KNOB4, 1);
-    CHECK(gen_beat, "BEAT SYNTH again");
+    for (t = 0, k = 0; t < 8u; t++) k += stack_used(t, KIND_RH) != 0;
+    CHECK(set.ntracks == 8u && k == 8u && gen.part[6] == PART_KICK && gen.part[7] == PART_HAT, "TRACKS 8: all of them filled (%u), the beat on the last two", k);
+    enc(HB_ENC_KNOB4, -4);
+    down(HB_BTN_SEL); up(HB_BTN_SEL);
+    CHECK(set.ntracks == 4u && gen.part[2] == PART_KICK && gen.part[3] == PART_HAT, "TRACKS 4 again");
     tap(BK[1]);
 
     /* every style, eight tracks, three complexities: each plays */
@@ -1728,7 +1729,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             continue;
         }
         {
-            uint32_t np = 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u), e = 0;
+            uint32_t np = 6u, e = 0;                    /* (its 3, 4 or 5 by COMPLEX, then more) */
             for (t = 0, total = 0; t < 8; t++) { total += stack_used(t, KIND_RH) > 0; e += gen.part[t] >= PART_N && !stack_used(t, KIND_RH); }
             if ((total != np + 2u || e != 6u - np || gen.part[6] != PART_KICK || gen.part[7] != PART_HAT || kit_track() < NTRACK)
                 && !(gen.style == GS_RANDOM && kit_track() == 0u && gen.part[1] == PART_PAD)) {   /* (RANDOM: AMBIENT, now and then) */
@@ -1749,7 +1750,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         if (n + 1u < total) { quiet++; printf("  %s, COMPLEX %u: %u of %u heard\n", STYLE_NAME[gen.style], gen.complexity, n, total); }
         voice_all_off(); run_ms(200, 0);
     }
-    CHECK(!quiet, "every style, simple to strange: its 3, 4 or 5 parts and the beat, the rest empty, heard; AMBIENT: LANES' loops, a pad (%u not)", quiet);
+    CHECK(!quiet, "every style, simple to strange: six parts and the beat, heard; AMBIENT: LANES' loops, a pad (%u not)", quiet);
     {   /* the newer styles' world: their tempo and swing (not while following a clock); LO-FI's worn feel; DUB TECHNO's echoes */
         uint32_t w = 0, e = 0, bk = 0, tempo0;
         gen.complexity = 50; gen.density = 50; gen.lock = 0;
@@ -1788,7 +1789,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         uint8_t lk0[NSCENE][NTRACK];
         memcpy(sk, scenes, sizeof sk); memcpy(kk, kscenes, sizeof kk); memcpy(sg, song, sizeof sg); memcpy(lk0, scene_lock, sizeof lk0);
         set.ntracks = 8; set.song_on = 0;
-        gen.style = GS_TECHNO; gen.complexity = 60; gen.density = 50; gen.lock = 0; gen_beat = 1;
+        gen.style = GS_TECHNO; gen.complexity = 60; gen.density = 50; gen.lock = 0;
         gen_build_all();
         CHECK(!memcmp(sk, scenes, sizeof sk) && !memcmp(sg, song, sizeof sg), "SONG OFF: GENERATE leaves the scenes and the song as they were");
         set.song_on = 1;
@@ -1823,7 +1824,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         CHECK(!k && song_at == 1u, "the INTRO's bars on: the second entry (%u, entry %u)", k, song_at + 1u);
         run_ms(3.0 * 240000.0 / set.tempo, 0);
         run_ms(10, 0); shot("home-generate-playing");
-        for (k = 0; k < 8u; k++) btn(HB_BTN_HOME);     /* (round to SONG, and back to GENERATE) */
+        for (k = 0; k < 9u; k++) btn(HB_BTN_HOME);     /* (round to SONG, and back to GENERATE) */
         run_ms(100, 0); shot("home-song-playing");
         btn(HB_BTN_HOME);
         {                                               /* GENERATE, EDIT: the chosen row's sound from the list; SONG ON, into
@@ -1868,10 +1869,10 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             uint32_t td = 0, kn = 0, sk_ok = 1, j;
             if (!stack_used(td, KIND_FX)) slot_type(td, KIND_FX, 0, F_ECHO);   /* (something for MODULES and FX to roll) */
             memcpy(&before, &tracks[td], sizeof before);
-            home(); for (k = 0; k < 12u && ui_where() != 7u; k++) btn(HB_BTN_HOME);
+            home(); for (k = 0; k < 12u && ui_where() != 8u; k++) btn(HB_BTN_HOME);
             DICE_WHAT = 0; dice_snd = 0;
             enc(HB_ENC_KNOB4, 1);
-            CHECK(ui_where() == 7u && dice_snd == 1u, "DICE: knob 4, SOUND on");
+            CHECK(ui_where() == 8u && dice_snd == 1u, "DICE: knob 4, SOUND on");
             tap(BK[td]);
             for (j = 0; j < NRH; j++) kn += memcmp(before.rh[j].p, tracks[td].rh[j].p, 8) != 0;
             for (j = 0; j < NPI; j++) kn += memcmp(before.pi[j].p, tracks[td].pi[j].p, 8) != 0;
@@ -1926,7 +1927,7 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
         uint8_t first[NS] = {0};
         uint32_t b, other = 0, nudged = 0, pitch_bad = 0, same = 0, i, fm = sound_preset_of("FM BASS"), boom = sound_preset_of("BOOM BASS");
         gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; set.ntracks = 4; gen.lock = 0;
-        for (b = 0; b < 24u; b++) {
+        for (b = 0; b < 96u; b++) {
             uint8_t ref[NS];
             gen_build_all();
             if (preset_idx(tracks[0].snd[S_PRESET]) != fm && preset_idx(tracks[0].snd[S_PRESET]) != boom) { other++; continue; }
@@ -1938,15 +1939,15 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             }
             if (preset_idx(tracks[0].snd[S_PRESET]) == fm) { if (!first[S_PRESET]) memcpy(first, tracks[0].snd, NS); else same += !memcmp(first, tracks[0].snd, NS); }
         }
-        CHECK(other >= 2u && other <= 14u && nudged > 0u && !pitch_bad && !same,
-              "TECHNO's bass, 24 builds: %u another BASS of its kind, its picks nudged (%u knobs, none past 8; %u the same twice)", other, nudged, same);
+        CHECK(other >= 6u && other <= 45u && nudged > 0u && !pitch_bad && !same,
+              "TECHNO's bass, 96 builds: %u another BASS of its kind, its picks nudged (%u knobs, none past 8; %u the same twice)", other, nudged, same);
     }
 
     /* ENDLESS: every 4 bars, one track again */
     gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 50; set.ntracks = 4;
     gen_build_all();
-    btn(HB_BTN_HOME); btn(HB_BTN_HOME);
-    CHECK(ui_where() == (0u << 8 | 8u), "HOME again, twice (DICE): MOVING");
+    btn(HB_BTN_HOME); btn(HB_BTN_HOME); btn(HB_BTN_HOME);
+    CHECK(ui_where() == (0u << 8 | 9u), "HOME again, three times (SECTIONS, DICE): MOVING");
     enc(HB_ENC_KNOB3, 1);
     CHECK(gen.endless == 1, "FREE's ENDLESS: every 4 bars");
     memcpy(before, tracks[2].note, sizeof before);
@@ -3866,8 +3867,8 @@ static void lanes_test(void)                            /* LANES: a lane any eng
     CHECK(!lanes[2].mute, "stopped: at once");
 
     /* HOME > DICE: the LANES' track's black key rolls every lane that plays, in the key (the muted ones stay); no way back */
-    for (k = 0; k < 6u; k++) btn(HB_BTN_HOME);
-    CHECK(ui_where() == 7u, "HOME, six more: DICE (%04X)", ui_where());
+    for (k = 0; k < 7u; k++) btn(HB_BTN_HOME);
+    CHECK(ui_where() == 8u, "HOME, seven more: DICE (%04X)", ui_where());
     {
         uint8_t was1[MAXSTEP], was2[MAXSTEP];
         uint32_t rolls = 0;
@@ -5757,7 +5758,7 @@ static void ambient_shots(void)
     shot("amb-1-generate");
     choose(lt); run_ms(3000, 0); shot("amb-2-tracks");
     btn(HB_BTN_HOME); run_ms(8000, 0); shot("amb-3-lanes");
-    home(); for (i = 0; i < 12u && ui_where() != 7u; i++) btn(HB_BTN_HOME);
+    home(); for (i = 0; i < 12u && ui_where() != 8u; i++) btn(HB_BTN_HOME);
     run_ms(500, 0); shot("amb-4-dice");
     CHECK(AUTO_DICE == 3u && gen_change == 3u, "AMBIENT: CHANGE, a lane's notes new every 16 bars");
     home(); for (i = 0; i < 12u && ui_where() != 6u; i++) btn(HB_BTN_HOME);
@@ -8291,7 +8292,7 @@ static void ctx_levels(uint32_t builds)                /* (OSS_CTX_LEVELS: each 
         for (b = 0; b < builds; b++) {
             if (running) btn(HB_BTN_PLAY);
             voice_all_off(); run_ms(300, 0);
-            gen.style = ST[i]; gen.complexity = getenv("OSS_CX") ? (uint8_t)atoi(getenv("OSS_CX")) : 85u; gen.density = 50; gen.lock = 0; gen_beat = 1;
+            gen.style = ST[i]; gen.complexity = getenv("OSS_CX") ? (uint8_t)atoi(getenv("OSS_CX")) : 85u; gen.density = 50; gen.lock = 0;
             gen_build_all();
             for (t = 0; t < 8u; t++) {
                 if (gen.part[t] >= PART_N) continue;
@@ -8351,7 +8352,7 @@ static void rec_levels(void)                            /* (OSS_REC_LEVELS: each
     for (k = 0; k < 4u; k++) {                          /* (the beat: a TECHNO and a HOUSE build, the kick and the kit) */
         if (running) btn(HB_BTN_PLAY);
         voice_all_off(); run_ms(300, 0);
-        gen.style = k & 1u ? GS_HOUSE : GS_TECHNO; gen.complexity = 50; gen.lock = 0; gen_beat = 1;
+        gen.style = k & 1u ? GS_HOUSE : GS_TECHNO; gen.complexity = 50; gen.lock = 0;
         gen_build_all();
         for (j = 6; j < 8u; j++) {
             for (t = 0; t < NTRACK; t++) tracks[t].mute = t != j;
@@ -8374,7 +8375,7 @@ static void genre_wavs(const char *dir)                 /* (OSS_GENRE_WAV: each 
         if (one && strcmp(one, STYLE_NAME[ST[i]])) continue;
         if (running) btn(HB_BTN_PLAY);
         voice_all_off(); run_ms(300, 0);
-        gen.style = ST[i]; gen.complexity = getenv("OSS_CX") ? (uint8_t)atoi(getenv("OSS_CX")) : 50u; gen.density = 50; gen.lock = 0; gen_beat = 1;
+        gen.style = ST[i]; gen.complexity = getenv("OSS_CX") ? (uint8_t)atoi(getenv("OSS_CX")) : 50u; gen.density = 50; gen.lock = 0;
         set.song_on = getenv("OSS_SONG") != 0;
         gen_build_all();
         printf("%s: %u BPM, swing %u, key %u mood %u\n", STYLE_NAME[ST[i]], set.tempo, set.swing, set.key_root, set.mood);
@@ -8556,7 +8557,7 @@ static void song_test(void)
     uint32_t e, k, t, kit = 0, kick = 0, bass = 0, st;
     double bar, six;
     set.ntracks = 8; set.song_on = 1; set.swing = 50; set.weather = 0;
-    gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 60; gen.lock = 0; gen_beat = 1;
+    gen.style = GS_TECHNO; gen.complexity = 50; gen.density = 60; gen.lock = 0;
     gen_build_all();
     for (t = 0; t < 8u; t++) { if (gen.part[t] == PART_KICK) kick = t; if (gen.part[t] == PART_HAT) kit = t; if (gen.part[t] == PART_BASS) bass = t; }
     CHECK(kick && kit, "a kick (%u) and a kit (%u)", kick + 1u, kit + 1u);
@@ -8692,6 +8693,55 @@ static void song_test(void)
     set.song_on = 0;
 }
 
+/* ---- HOME > SECTIONS: which tracks play in which scene ---- */
+static void sections_test(void)
+{
+    uint32_t t, k, sc, bad = 0;
+    seq_plain(); free_keys();
+    CHECK(gen_tracks == 8u, "a new set: GENERATE fills 8 (%u)", gen_tracks);
+    home(); for (k = 0; k < 12u && ui_where() != 7u; k++) btn(HB_BTN_HOME);
+    run_ms(4500, 0); shot("home-sections-none");
+    enc(HB_ENC_KNOB2, -1);
+    CHECK(scenes[1].used && scenes[1].mute[0] && !scenes[0].used && scene_live == 1u && tracks[0].mute, "nothing kept: a knob keeps the set there, the track out of it");
+    enc(HB_ENC_KNOB2, 1);
+    CHECK(!scenes[1].mute[0] && !tracks[0].mute, "and in again");
+    set.song_on = 1; gen.style = GS_HOUSE; gen.complexity = 50; gen.lock = 0;
+    home(); for (k = 0; k < 12u && ui_where() != 6u; k++) btn(HB_BTN_HOME);
+    down(HB_BTN_SEL); up(HB_BTN_SEL);
+    CHECK(set.ntracks == 8u, "SEL: built on 8 tracks (%u)", set.ntracks);
+    btn(HB_BTN_HOME); CHECK(ui_where() == 7u, "HOME again: SECTIONS");
+    enc(HB_ENC_ALGORITHM, -9); enc(HB_ENC_ALGORITHM, 1);
+    for (sc = 0; sc < NSCENE; sc++) {                   /* each knob, both ways: its scene's, no other */
+        uint8_t was[NSCENE];
+        for (k = 0; k < NSCENE; k++) was[k] = scenes[k].mute[1];
+        enc(HB_ENC_KNOB1 + sc, -1); bad += !scenes[sc].mute[1];
+        enc(HB_ENC_KNOB1 + sc, 1); bad += scenes[sc].mute[1];
+        for (k = 0; k < NSCENE; k++) bad += k != sc && was[k] != scenes[k].mute[1];
+    }
+    CHECK(!bad, "ALGO a track, a knob a scene: in and out (%u wrong)", bad);
+    tap(BK[1]);
+    CHECK(scene_live == 1u, "black key 2: A heard (%u)", scene_live + 1u);
+    for (t = 0, bad = 0; t < 8u; t++) {
+        uint8_t m = scenes[1].mute[t];
+        tap(WK[t]); bad += scenes[1].mute[t] == m || tracks[t].mute == m;
+        if (!m) { bad += LK(WK[t]) != 2; } else bad += LK(WK[t]) != 1;
+        if (!scenes[1].mute[t]) continue;
+        tap(WK[t]); bad += scenes[1].mute[t] != m;
+    }
+    CHECK(!bad, "white keys 1-8: a track in or out of A, heard and lit (%u wrong)", bad);
+    for (t = 0; t < 8u; t++) if (scenes[1].mute[t]) scene_play(1, t, 1);
+    btn(HB_BTN_PLAY); run_ms(9000, 0); enc(HB_ENC_ALGORITHM, 2); run_ms(1600, 0); shot("home-sections");
+    btn(HB_BTN_PLAY);
+    for (k = 1; k < GS_N; k++) {                        /* SONG OFF: every track filled too (AMBIENT its two) */
+        uint32_t f = 0;
+        set.song_on = 0; set.ntracks = 8; gen.style = (uint8_t)k; gen_build_all();
+        for (t = 0; t < 8u; t++) f += gen.part[t] < PART_N && (t == kit_track() || stack_used(t, KIND_RH));
+        CHECK(k == GS_AMBIENT ? f == 2u : f == 8u, "%s, SONG OFF: %u tracks filled", STYLE_NAME[k], f);
+    }
+    CHECK(seq_save() == 0, "saved"); gen_tracks = 3; 
+    CHECK(seq_load() == 0 && gen_tracks == 8u, "TRACKS saved (%u)", gen_tracks);
+}
+
 int main(int argc, char **argv)
 {
     char wavpath[512];
@@ -8718,7 +8768,7 @@ int main(int argc, char **argv)
     if (getenv("OSS_NOISE")) { noise_probe(); return 0; }
     if (getenv("OSS_BENCH")) { bench(); return 0; }   /* (a look at the noise floor, then out) */
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
-    if (getenv("OSS_SONGT")) { seq_demo(); free_keys(); song_test(); printf(fails ? "FAILED\n" : "song: all good\n"); return 0; }
+    if (getenv("OSS_SONGT")) { seq_demo(); free_keys(); song_test(); sections_test(); printf(fails ? "FAILED\n" : "song: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_LOUD2")) { seq_demo(); free_keys(); loud_probe(); return 0; }   /* (how loud the sounds can get) */
@@ -9375,6 +9425,7 @@ int main(int argc, char **argv)
         btn(HB_BTN_HOME); run_ms(50, 0); shot("hint-home");
     }
     song_test();
+    sections_test();
     printf(fails ? "%d FAILED\n" : "all good\n", fails);
     return fails != 0;
 }

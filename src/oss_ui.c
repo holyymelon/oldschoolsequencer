@@ -38,7 +38,7 @@ enum { GP_SETTINGS, GP_MIDI, GP_LINK, GP_KEY, GP_MIXER, GP_EFFECTS, GP_DELAY, GP
 #ifdef RECESS
 enum { HP_TRACKS, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_DICE, HP_FREE, HP_N };   /* HOME's pages (RECESS: DICE) */
 #else
-enum { HP_TRACKS, HP_LANES, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_DICE, HP_FREE, HP_N };   /* HOME's pages */
+enum { HP_TRACKS, HP_LANES, HP_PERFORM, HP_ORACLE, HP_SCENES, HP_SONG, HP_GENERATE, HP_SECTIONS, HP_DICE, HP_FREE, HP_N };   /* HOME's pages */
 #endif
 #ifdef RECESS
 enum { SP_STEP, SP_MORE, SP_LOCKS, SP_TRACK, SP_VIEW, SP_N };            /* SEQ's pages: the selected step's, the track's, the view */
@@ -675,7 +675,7 @@ static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "BUS", "MIX
                                          "THROWS", "KEY", "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "TRIG", "LANE"};
 #else
-static const char *const HOME_PG[HP_N] = {"TRACKS", "LANES", "PERFORM", "ORACLE", "SCENES", "SONG", "GENERATE", "DICE", "MOVING"};
+static const char *const HOME_PG[HP_N] = {"TRACKS", "LANES", "PERFORM", "ORACLE", "SCENES", "SONG", "GENERATE", "SECTIONS", "DICE", "MOVING"};
 static const char *const GLO_PG[GP_N] = {"SETTINGS", "MIDI", "LINK", "THE KEY", "MIXER", "EFFECTS", "DELAY", "REVERB", "SHIMMER", "CHORUS",
                                          "STUTTER", "SKIN", "CONTROLS"};
 static const char *const KIT_PG[KP_N] = {"STEP", "STEP MORE", "LANE"};
@@ -1065,7 +1065,7 @@ static void paint_generate(void)
     static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "ENDLESS"};
 #else
     static const char *const F[] = {"SEL", "BUILD", "EDIT", "SOUND", "BLACK KEYS", "KEEP"};
-    static const char *const NB[4] = {"STYLE", "COMPLEX", "DENSITY", "BEAT"}, *const NA[4] = {"STYLE", "COMPLEX", "DENSITY", "CHANGE"};
+    static const char *const NB[4] = {"STYLE", "COMPLEX", "DENSITY", "TRACKS"}, *const NA[4] = {"STYLE", "COMPLEX", "DENSITY", "CHANGE"};
     const char *const *N = gen.style % GS_N == GS_AMBIENT ? NA : NB;   /* (AMBIENT: no drums; knob 4 its lanes' CHANGE) */
 #endif
     char vals[4][12];
@@ -1133,7 +1133,7 @@ static void paint_generate(void)
 #ifdef RECESS
     if (gen.endless % ENDLESS_N) cat(num(vals[3], ENDLESS_BARS[gen.endless % ENDLESS_N], 0), " BARS"); else cat(vals[3], "OFF");
 #else
-    if (N == NB) cat(vals[3], gen_beat ? "SYNTH" : "NONE");
+    if (N == NB) num(vals[3], gen_tracks, 0);
     else if (gen_change % AUTO_N) cat(num(vals[3], AUTO_BARS[gen_change % AUTO_N], 0), " BARS");
     else cat(vals[3], "OFF");
 #endif
@@ -1141,6 +1141,65 @@ static void paint_generate(void)
     footer(F, sizeof F / sizeof F[0]);
 }
 #ifndef RECESS
+/* ---- HOME > SECTIONS: which tracks play in which scene (GENERATE's INTRO, A, B, BREAK) ---- */
+static void paint_sections(void)
+{
+    static const char *const F[] = {"ALGORITHM", "TRACK", "BLACK KEYS", "HEAR ONE"}, *const F0[] = {"A KNOB", "KEEP THE SET AS IT IS THERE"};
+    static const int16_t X[4] = {116, 147, 178, 209};
+    char vals[4][4], b[48], *p = b;
+    const char *N[4], *values[4];
+    static char nm[4][12];
+    uint32_t t, sc, n = ntr(), none = 1;
+    header("HOME");
+    pagestrip();
+    if (gen_built < GS_N) p = cat(cat(p, STYLE_NAME[gen_built]), "  ");
+    cat(num(p, set.tempo, 0), " BPM");
+    say(4, 26, b, C1);
+    cat(num(cat(b, "LOAD "), load_pct, 0), "%");
+    say_r(236, 26, b, load_pct >= 95u ? C0 : C1);       /* (how full the FM-1 is: more tracks at once, more of it) */
+    for (sc = 0; sc < NSCENE; sc++) {
+        int32_t w;
+        nm[sc][0] = 0; scene_nm(scene_named >> sc & 1u ? nm[sc] : cat(nm[sc], "SCENE "), sc);
+        N[sc] = nm[sc];
+        b[0] = 0; scene_nm(b, sc); w = width(b);
+        if (scenes[sc].used) none = 0;
+        if (scene_live == sc) box(X[sc] - 2, 38, 32, 12, C0);   /* (the one you hear) */
+        say(X[sc] + 14 - w / 2, 41, b, scene_live == sc ? C3 : scenes[sc].used ? C0 : C2);
+    }
+    for (t = 0; t < n; t++) {
+        int32_t y = 53 + (int32_t)t * 16;
+        int cur = t == sel;
+        if (cur) box(2, y - 1, 110, 14, C0);
+        num(b, t + 1u, 0); say(5, y + 2, b, cur ? C3 : C1);
+        if (gen_built < GS_N && gen.part[t] < PART_N && stack_used(t, KIND_RH)) say(16, y + 2, PART_NAME[gen.part[t]], cur ? C3 : C0);
+        b[0] = 0;
+        if (t == kit_track()) cat(b, "8 LANES");
+        else if (!stack_used(t, KIND_RH)) cat(b, "EMPTY");
+        else if (tracks[t].snd[S_PRESET]) preset_label(tracks[t].snd[S_PRESET], b);
+        b[10] = 0;
+        say(52, y + 2, b, cur ? C3 : C1);
+        for (sc = 0; sc < NSCENE; sc++) {               /* filled: it plays there; a frame: it rests */
+            if (!scenes[sc].used) box(X[sc], y + 6, 28, 1, C2);
+            else if (scene_plays(sc, t)) box(X[sc], y, 28, 12, cur ? C0 : C1);
+            else frame(X[sc], y, 28, 12, cur ? C1 : C2);
+        }
+    }
+    if (none && n < 7u) say_wrap(4, 56 + (int32_t)n * 16, TX("NOTHING KEPT YET. SONG ON, THEN GENERATE WRITES ALL FOUR. OR TURN A KNOB: THE SET AS IT IS, KEPT THERE."), C1, 38);
+    for (sc = 0; sc < NSCENE; sc++) { vals[sc][0] = 0; cat(vals[sc], !scenes[sc].used ? "-" : scene_plays(sc, sel) ? "ON" : "OFF"); values[sc] = vals[sc]; }
+    knob_row(KNOB_Y, N, values);
+    if (none) footer(F0, 2); else footer(F, 4);
+}
+static void sections_put(uint32_t sc, uint32_t t, uint32_t on)
+{
+    char b[48], *p;
+    int fresh = !scenes[sc].used;
+    scene_play(sc, t, on);
+    if (fresh) { scene_nm(cat(b, "THE SET AS IT IS, KEPT IN SCENE "), sc); toast(b); return; }
+    p = cat(num(cat(b, "TRACK "), t + 1u, 0), on ? " PLAYS IN " : " RESTS IN ");
+    scene_nm(scene_named >> sc & 1u ? p : cat(p, "SCENE "), sc);
+    toast(b);
+}
+
 /* ---- HOME > MOVING: everything that changes by itself, a row each, a white key holding it still (its settings kept) ---- */
 static const char *const MV_NAME[MV_N] = {"ORACLE", "WEATHER", "HEARTBEAT", "KEY WALK", "ENDLESS", "WRITE", "CHANGE", "DRIFT", "MUTATE",
                                           "MODULES"};
@@ -1552,6 +1611,9 @@ static void paint_home(void)
     else if (page == HP_SCENES) paint_scenes();
     else if (page == HP_SONG) paint_song();
     else if (page == HP_GENERATE) paint_generate();
+#ifndef RECESS
+    else if (page == HP_SECTIONS) paint_sections();
+#endif
 #ifdef RECESS
     else if (page == HP_FREE) paint_free();
 #else
@@ -4357,6 +4419,9 @@ static int key_has_role(uint32_t k)                     /* the key does somethin
     case S_HOME:
         if (page == HP_PERFORM || page == HP_ORACLE) return (w >= 0 && w < PF_N) || (b >= 0 && b < 8);
         if (page == HP_SCENES) return b >= 0 && b < (int)NSCENE;
+#ifndef RECESS
+        if (page == HP_SECTIONS) return (b >= 0 && b < (int)NSCENE) || (w >= 0 && w < (int)NTRACK);
+#endif
         return b >= 0 && b < 8;
     case S_SEQ: return 1;
     case S_EDIT: for (i = 0; i < 6u; i++) if (EDIT_BLACK[i] == (uint8_t)b && b >= 0) return 1; return 0;
@@ -4430,6 +4495,10 @@ static void lights(void)
 #endif
             else if (sec == S_HOME && page == HP_SCENES && b >= 0) on = b < (int)NSCENE && scenes[b].used ? ((uint32_t)b == set.scene_a || (uint32_t)b == set.scene_b ? 1u : 2u) : 0u;
 #ifndef RECESS
+            else if (sec == S_HOME && page == HP_SECTIONS && (b >= 0 || w >= 0))   /* (black: the scenes, the one you hear bright;
+                                                         * white: the tracks, bright where they play in it) */
+                on = b >= 0 ? (b < (int)NSCENE && scenes[b].used ? (scene_live == (uint32_t)b ? 1u : 2u) : 0u)
+                            : w < (int)ntr() && scene_live < NSCENE ? (scene_plays(scene_live, (uint32_t)w) ? 1u : 2u) : 0u;
             else if (sec == S_HOME && page == HP_FREE && w >= 0) on = (uint32_t)w < MV_N && mva >> w & 1u ? (MV_STILL(w) ? 2u : 1u) : 0u;   /* (MOVING:
                                                          * bright, moving; dim, held still) */
 #endif
@@ -5033,6 +5102,20 @@ static void key_down(uint32_t k, uint32_t vel)
         }
 #endif
 #ifndef RECESS
+        if (sec == S_HOME && page == HP_SECTIONS && (b >= 0 || w >= 0)) {   /* SECTIONS: a black key: hear that scene; a white
+                                                         * key: that track in or out of the one you hear */
+            role = KR_PICK;
+            if (b >= 0 && b < (int)NSCENE) {
+                char t[24];
+                scene_nm(scene_named >> b & 1u ? t : cat(t, "SCENE "), (uint32_t)b);
+                if (scenes[b].used) scene_recall((uint32_t)b); else { char *q = t; while (*q) q++; cat(q, " IS EMPTY"); }
+                toast(t);
+            } else if (w >= 0 && w < (int)ntr()) {
+                if (scene_live < NSCENE) { sel = (uint32_t)w; sections_put(scene_live, sel, !scene_plays(scene_live, sel)); }
+                else toast("A BLACK KEY FIRST: WHICH ONE YOU HEAR");
+            }
+            break;
+        }
         if (sec == S_HOME && page == HP_FREE && w >= 0) {   /* MOVING: white keys 1-10 hold a row still (again: moving) */
             if ((uint32_t)w < MV_N) mv_toggle((uint32_t)w);
             role = KR_PICK;
@@ -5401,10 +5484,13 @@ static void knob(uint32_t k, int32_t arg)
                 gen_change = (uint8_t)clampi((int32_t)(gen_change % AUTO_N) + arg, 0, AUTO_N - 1u);
                 AUTO_DICE = gen_change;
             }
-            else gen_beat = (uint8_t)(arg > 0);         /* BEAT: NONE, SYNTH */
+            else gen_tracks = (uint8_t)clampi((int32_t)gen_tracks + arg, 1, NTRACK);   /* TRACKS: the next build fills them */
 #endif
             break;
         }
+#ifndef RECESS
+        if (page == HP_SECTIONS) { if (!scenes[k].used || scene_plays(k, sel) != (arg > 0)) sections_put(k, sel, arg > 0); break; }
+#endif
         if (page == HP_FREE) {
             if (k == 0u) { int32_t m = clampi((int32_t)gen.free[sel] + arg, 0, FREE_N - 1); if ((uint32_t)m != gen.free[sel]) gen_free(sel, (uint32_t)m); }
             else if (k == 1u) gen.every[sel] = (uint8_t)clampi((int32_t)gen.every[sel] + arg, 0, EVERY_N - 1);
@@ -5580,7 +5666,11 @@ static void knob(uint32_t k, int32_t arg)
             if ((k == 0u || k == 1u) && link_following()) { toast("LINKED: THE LEADER SETS THE TEMPO"); break; }
             if (k == 0u) set.tempo = (uint8_t)clampi((int32_t)set.tempo + arg, 40, 240);
             else if (k == 1u) set.clock = midi_cfg.link == 2u ? 0 : arg > 0;
-            else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u; }
+            else if (k == 2u) { set.ntracks = (uint8_t)clampi((int32_t)ntr() + arg, 1, NTRACK); if (sel >= ntr()) sel = ntr() - 1u;
+#ifndef RECESS
+                gen_tracks = (uint8_t)ntr();            /* (GENERATE's too) */
+#endif
+            }
             else set.swing = (uint8_t)clampi((int32_t)set.swing + arg, 0, 50);
         } else if (page == GP_SKIN) {
             if (k == 0u) ui_skin_set(skin_at((uint32_t)wrap((int32_t)skin_pos(skin) + arg, NSKIN)), pulse);   /* (by kind, as PICK lists them) */
@@ -6166,6 +6256,10 @@ static void button(uint32_t id, int down)
             if (sec == S_HOME && page == HP_GENERATE && !sel_used) {   /* GENERATE: SEL alone builds */
 #endif
                 char b[32];
+#ifndef RECESS
+                gen_take_tracks();
+                if (sel >= ntr()) sel = ntr() - 1u;
+#endif
                 gen_build_all();
                 cat(cat(b, "BUILT: "), STYLE_NAME[gen.style % GS_N]);
                 toast(b);

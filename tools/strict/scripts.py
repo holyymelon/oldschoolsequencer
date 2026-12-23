@@ -43,9 +43,9 @@ def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
 KIT_HEAVY, KIT_HEAVY_T = kit_heavy()
 
 
-def generated(style, complexity=100, density=70, endless=0, tracks=8, beat=1, song=0):
+def generated(style, complexity=100, density=70, endless=0, tracks=8, song=0):
     """the demo playing; GLO: TRACKS 8; HOME > GENERATE in a STYLE (0 RANDOM, 1 AMBIENT, 2 IDM, 3 TECHNO, 4 ACID,
-    5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX (101: ALL) and DENSITY as given (BEAT as it is: SYNTH); SEL builds all of
+    5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX (101: ALL) and DENSITY as given (TRACKS as GLO's); SEL builds all of
     them; ENDLESS (0 off, 1: every 4 bars...); SONG ON first: the sections too (INTRO 8 bars, A 16, B 16...); it plays on"""
     s = S(1500)
     s.press(GLO); s.enc(0, -9); s.enc(4, tracks - 4, 600)      # (GLO's first page) TRACKS
@@ -57,11 +57,9 @@ def generated(style, complexity=100, density=70, endless=0, tracks=8, beat=1, so
     if complexity != 101:                                        # (turned up all the way it stands at 101: ALL)
         s.enc(3, complexity - 101, 1500)
     s.enc(4, 100, 1500); s.enc(4, density - 100, 1500)
-    if not beat:                                                 # (BEAT NONE)
-        s.enc(5, -1, 1500)
     s.press(SEL, 1500)
-    if endless:                                                  # (ENDLESS: HOME > FREE's KNOB 3, after DICE)
-        s.press(HOME, 800); s.press(HOME, 800)
+    if endless:                                                  # (ENDLESS: HOME > FREE's KNOB 3, after SECTIONS and DICE)
+        s.press(HOME, 800); s.press(HOME, 800); s.press(HOME, 800)
         s.enc(4, endless, 1500)
     return RUN + s.k, s.t
 

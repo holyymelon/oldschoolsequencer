@@ -1924,7 +1924,7 @@ static uint32_t set_sum(void)
     h = fnv(h, scene_lock, sizeof scene_lock);
 #ifndef RECESS
     h = fnv(h, lane_drift, sizeof lane_drift); h = fnv(h, wr_raw, sizeof wr_raw); h = fnv(h, stx, sizeof stx);
-    h = fnv(h, &gen_beat, 1); h = fnv(h, &scene_named, 1); h = fnv(h, &gen_mine, 1); h = fnv(h, &mv_off, 2);
+    h = fnv(h, &gen_tracks, 1); h = fnv(h, &scene_named, 1); h = fnv(h, &gen_mine, 1); h = fnv(h, &mv_off, 2);
     h = fnv(h, song_end, sizeof song_end);
 #endif
     return h;
@@ -1952,7 +1952,7 @@ int seq_save(void)
     for (i = 0; i < NLANE; i++) head.h.spare[i] = (uint8_t)lane_drift[i];   /* (DRIFT: a set from before it, 0s) */
     _Static_assert(sizeof head.h.spare >= 8u + 9u * NTRACK, "SEQ > WRITE's settings need the room");
     wr_pack(head.h.spare + 8);                          /* (SEQ > WRITE's, 72 bytes: a set from before it, 0s) */
-    head.h.spare[80] = (uint8_t)(gen_beat ? 0u : 1u);   /* (GENERATE's BEAT: 0 SYNTH, as new; 1 NONE) */
+    head.h.spare[80] = (uint8_t)(16u + gen_tracks);     /* (GENERATE's TRACKS; 0 and 1: its BEAT, in a set from before) */
     head.h.spare[81] = scene_named;                     /* (the scenes GENERATE wrote: their names) */
     head.h.spare[82] = gen_mine;                        /* (the sounds you picked: ENDLESS keeps them) */
     head.h.spare[83] = dice_snd;                        /* (HOME > DICE's SOUND) */
@@ -2152,13 +2152,18 @@ int seq_load(void)
     gen_defaults();                                     /* GENERATE and FREE: as saved, else as new */
 #ifndef RECESS
     if (ver >= 8) wr_unpack(head.h.spare + 8);          /* SEQ > WRITE's (0s: as new) */
-    if (ver >= 8) { gen_beat = (uint8_t)(head.h.spare[80] != 1u); scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82];
+    gen_tracks = (uint8_t)(ver >= 8 && head.h.spare[80] > 16u && head.h.spare[80] <= 16u + NTRACK ? head.h.spare[80] - 16u : set.ntracks);
+    if (ver >= 8) { scene_named = (uint8_t)(head.h.spare[81] & 15u); gen_mine = head.h.spare[82];
                   dice_snd = (uint8_t)(head.h.spare[83] & 1u); gen_change = (uint8_t)((head.h.spare[84] % AUTO_N + 3u) % AUTO_N);
                   mv_off = (uint16_t)((head.h.spare[85] | head.h.spare[86] << 8) & ((1u << MV_N) - 1u)); }
+    gen_built = GS_N;                                   /* (which style built it: known by its sections; the style as saved, below) */
 #endif
     if (head.h.gen[31] == FX_MARK) {
         copy(&gen, head.h.gen, sizeof gen);
         if (gen.style >= GS_N) gen.style = 0;
+#ifndef RECESS
+        if (scene_named && gen.style != GS_RANDOM) gen_built = gen.style;
+#endif
         for (i = 0; i < NTRACK; i++) { gen.free[i] %= FREE_N; gen.every[i] %= EVERY_N; if (gen.part[i] > PART_N) gen.part[i] = 0; }
     }
     midi_defaults();                                    /* MIDI: as saved, else as new */
@@ -2498,6 +2503,9 @@ static void set_clear(void)                             /* every track empty, th
     }
     set_defaults(&set);
     scene_init();
+#ifndef RECESS
+    gen_built = GS_N;                                   /* (nothing built) */
+#endif
     for (t = 0; t < NROUTE; t++) routes[t].src = 0;
     for (t = 0; t < NMOD; t++) mods[t].type = 0;
 }

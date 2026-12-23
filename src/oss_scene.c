@@ -368,6 +368,14 @@ static void who_plays(void)                             /* (for render) the kit'
     }
     song_kit = (uint8_t)kit; song_low = (uint8_t)low; song_kicks = (uint8_t)ki;
 }
+uint32_t scene_plays(uint32_t sc, uint32_t t) { return scenes[sc % NSCENE].used && !scenes[sc % NSCENE].mute[t % NTRACK]; }
+void scene_play(uint32_t sc, uint32_t t, uint32_t on)   /* HOME > SECTIONS: a track in or out of a scene, heard at once if it's the one */
+{
+    sc %= NSCENE; t %= NTRACK;
+    if (!scenes[sc].used) scene_store(sc);              /* (nothing kept there: the set as it is now) */
+    scenes[sc].mute[t] = (uint8_t)!on;
+    if (scene_live == sc) tracks[t].mute = (uint8_t)!on;
+}
 void song_cue(void)                                     /* PLAY: the first entry's scene before the first step, not after it */
 {
     if (!set.song_on || song[0].scene >= NSCENE) return;

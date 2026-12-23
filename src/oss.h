@@ -831,6 +831,8 @@ uint32_t song_pos(void);
 extern uint8_t scene_live;                              /* the scene the set is now (NSCENE: none) */
 void scene_before(void);                                /* (OLDSCHOOL, the song on) around what's done on the panel: */
 uint32_t scene_stick(void);                             /*  what it changed, kept in that scene (0: nothing) */
+uint32_t scene_plays(uint32_t sc, uint32_t t);          /* (OLDSCHOOL, HOME > SECTIONS) track t heard in scene sc */
+void scene_play(uint32_t sc, uint32_t t, uint32_t on);  /*  and made so (a scene with nothing kept: the set as it is, first) */
 void song_cue(void);                                    /* (OLDSCHOOL) PLAY: the first entry's scene in */
 void song_tick(uint32_t tk);                            /* render, as a 16th begins: the entry's ENDING */
 extern uint8_t se_now;
@@ -962,7 +964,8 @@ void gen_build(uint32_t t);
 void gen_free(uint32_t t, uint32_t mode);               /* FREE: OFF, SKIP (its stacks filled), WRITE (steps written now) */
 void gen_write(uint32_t t);
 #ifndef RECESS
-extern uint8_t gen_beat;                                /* GENERATE's BEAT: 0 NONE (RECESS plays the drums), 1 SYNTH (the last two tracks) */
+extern uint8_t gen_tracks;                              /* GENERATE's TRACKS: how many its next build fills (1-8) */
+void gen_take_tracks(void);
 #endif
 void gen_poll(void);                                    /* main loop: every bar */
 #ifndef RECESS
