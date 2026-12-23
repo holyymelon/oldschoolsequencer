@@ -820,7 +820,7 @@ static void paint_pick(void)
         }
     }
     if (top) say_r(236, 15, "MORE", C2);
-    if (g1 - g0 > top + 8u) say_r(236, 99, "MORE", C2);
+    if (g1 - g0 > top + 8u && at - top != 7u) say_r(236, 99, "MORE", C2);   /* (the chosen one there says ON) */
     box(0, 113, 240, 1, C1);
     pk_pic(4, 117, 232, 46);
     box(0, 166, 240, 1, C2);
