@@ -301,6 +301,9 @@ enum { R_NONE, R_STEPS, R_EUCLID, R_RANDOM, R_TURING, R_FOLLOW, R_CANON, R_REPLY
 #endif
        R_THRESHOLD, R_QUASI, R_CLAVE, R_BREAKS,         /* (after RECESS's own: each firmware's sets keep their numbers) */
        R_SNAKE, R_BLOCKS, R_RALLY, R_MORSE, R_PLANETS,
+#ifndef RECESS
+       R_GAPS,
+#endif
        R_NTYPES };
 enum { P_NONE, P_STEPS, P_RANDOM, P_TURING, P_DRUNK, P_FOLLOW, P_CANON, P_REPLY, P_CHORDS, P_TONNETZ,
        P_MARKOV, P_SHADOW, P_ENDLESS, P_GROW, P_CHAOS, P_BYTES, P_EVOLVE, P_LISTEN, P_VOICE, P_BASSIST, P_COUNTER, P_MOTIF,
@@ -314,6 +317,9 @@ enum { F_NONE, F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS,
 #endif
        F_PEDAL, F_CCOUT,
        F_BUILD, F_BIRDS, F_ORNAMENT, F_TRADE, F_JACKPOT,
+#ifndef RECESS
+       F_TINTIN, F_WORN,
+#endif
        F_NTYPES };
 enum { KIND_RH, KIND_PI, KIND_FX };
 /* links: between a stack's module and the one before it */
@@ -441,6 +447,9 @@ uint32_t seq_hits(uint32_t t);                          /* (the screens) the hit
 uint32_t build_phase(const struct ctx_s *c, const slot_t *s, uint32_t q, uint32_t *in, uint32_t *gap);   /* BUILD at step q: 0-99 */
 uint32_t trade_now(const struct ctx_s *c, const slot_t *s, uint32_t q);   /* TRADE at step q: 1, taking */
 uint32_t jackpot_block(const struct ctx_s *c, const slot_t *s, uint32_t q);   /* JACKPOT: the spin step q is in */
+int gaps_counts(const slot_t *s, uint32_t t, uint32_t k);   /* GAPS on t: track k is one it leaves room for */
+uint32_t tintin_of(const struct ctx_s *c, const slot_t *s, uint32_t p, uint32_t h);   /* TINTIN: p's bell, the h-th note (REST: none) */
+uint32_t worn_at(const struct ctx_s *c, const slot_t *s, uint32_t t, uint32_t st, uint32_t pass);   /* WORN: a step's wear, 0-100; 255: a hole */
 uint32_t seq_where(uint32_t t);                         /* (the screens) steps since PLAY, on a track */
 enum { CT_TRIADS, CT_SEVENTHS, CT_SUS2, CT_SUS4, CT_ADD9, CT_N };   /* CHORDS' TYPE */
 int chords_four(const slot_t *s);                       /* CHORDS: a fourth note in its chord (SEVENTHS, ADD 9, TONES SEVENTHS) */
@@ -981,7 +990,11 @@ float seq_clock(void);
 float seq_sixteenth(void);                              /* samples in a 16th at the tempo (no swing) */
 
 /* GENERATE and FREE (oss_gen.c, HOME): tracks built in a style; a track free of its steps. Saved with the set */
-enum { GS_RANDOM, GS_AMBIENT, GS_IDM, GS_TECHNO, GS_ACID, GS_DUBTECHNO, GS_BREAKS, GS_HOUSE, GS_LOFI, GS_N };
+enum { GS_RANDOM, GS_AMBIENT, GS_IDM, GS_TECHNO, GS_ACID, GS_DUBTECHNO, GS_BREAKS, GS_HOUSE, GS_LOFI,
+#ifndef RECESS
+       GS_GARAGE, GS_DOWNTEMPO, GS_ARCADE,
+#endif
+       GS_N };
 enum { PART_KICK, PART_HAT, PART_SNARE, PART_PERC, PART_KIT, PART_BASS, PART_ACID, PART_LEAD, PART_PAD, PART_BELL, PART_STAB, PART_N };
 enum { FREE_OFF, FREE_SKIP, FREE_WRITE, FREE_N };
 #define ENDLESS_N 5u                                    /* ENDLESS: off, every 4, 8, 16, 32 bars */
@@ -1006,7 +1019,9 @@ void gen_write(uint32_t t);
 #ifndef RECESS
 /* the last builds, from their dice: the same seed and knobs, the same song (oss_gen.c). SAVE stars one: it isn't pushed out,
  * and is kept in the FM-1's settings (oss_ui.c) as long as GENERATE writes the same: change what it does, raise GEN_VER */
-#define GEN_VER 1u                                      /* (1-15; the test knows each style's songs from a seed) */
+#define GEN_VER 2u                                      /* (1-15; the test knows each style's songs from a seed) */
+#define GEN_SAME(b) ((b).style >> 4 == GEN_VER || ((b).style >> 4 == 1u && (b).style & 15u && (b).cx <= 100u))   /* (it still makes b's song:
+                                                         * 1's all but RANDOM, fewer styles to pick from, and COMPLEX ALL, fewer modules) */
 #define NBUILD 8u
 typedef struct { uint32_t seed; uint8_t style, cx, dens, how, form, kit, deck, card; } build_t;   /* style: + GEN_VER << 4; how: its
                                                          * tracks, + 16 the song on, + 32 starred; what it must not repeat (the

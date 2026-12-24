@@ -48,7 +48,8 @@ static const char *const STYLE_TEXT[NSTYLE] = {
 };
 #else
 #define NSTYLE GS_N
-static const uint8_t STYLE_ORDER[NSTYLE] = {GS_RANDOM, GS_AMBIENT, GS_DUBTECHNO, GS_LOFI, GS_TECHNO, GS_HOUSE, GS_ACID, GS_IDM, GS_BREAKS};
+static const uint8_t STYLE_ORDER[NSTYLE] = {GS_RANDOM, GS_AMBIENT, GS_DUBTECHNO, GS_DOWNTEMPO, GS_LOFI, GS_TECHNO, GS_HOUSE, GS_GARAGE, GS_ACID,
+    GS_ARCADE, GS_IDM, GS_BREAKS};
 static const char *const STYLE_TEXT[NSTYLE] = {   /* (in STYLE_NAME's order) */
     TX("ONE OF THE STYLES, PICKED AT EACH BUILD."),
     TX("60-90 BPM, NO BEAT: SLOW LOOPS, A DRONE."),
@@ -59,6 +60,9 @@ static const char *const STYLE_TEXT[NSTYLE] = {   /* (in STYLE_NAME's order) */
     TX("128-138 BPM, OR 170-176 AS JUNGLE."),
     TX("120-126 BPM, SWUNG: PIANO, STRINGS."),
     TX("70-90 BPM, LAZY: WORN KEYS, A FLUTE."),
+    TX("130-136 BPM, SWUNG: SKIPPING ORGANS."),
+    TX("84-98 BPM: DARK KEYS, A SUB, BELLS."),
+    TX("140-168 BPM: CHIPS, A TUNE, ARPEGGIOS."),
 };
 #endif
 static const char *const STYLE_GROUP_NAME[4] = {"ANY", "CALM", "DANCE", "BROKEN"};
@@ -191,8 +195,8 @@ static const char *u_group(uint32_t i, uint32_t *g0, uint32_t *g1)
         *g0 = 0; *g1 = n; return "STYLES";
 #else
         if (!i) { *g0 = 0; *g1 = 1; return STYLE_GROUP_NAME[0]; }
-        g = i < 4u ? 1u : i < 7u ? 2u : 3u;
-        *g0 = g == 1u ? 1u : g == 2u ? 4u : 7u; *g1 = g == 1u ? 4u : g == 2u ? 7u : n;
+        g = i < 5u ? 1u : i < 10u ? 2u : 3u;
+        *g0 = g == 1u ? 1u : g == 2u ? 5u : 10u; *g1 = g == 1u ? 5u : g == 2u ? 10u : n;
         return STYLE_GROUP_NAME[g];
 #endif
     default: {
@@ -396,7 +400,7 @@ static int32_t u_fav_bit(uint32_t i)                    /* item i's star (-1: no
         lim = pk_kind == KIND_RH ? 64u : 48u;
         break;
     case PK_LFO: v = LFO_ORDER[i % M_NTYPES]; if (v == M_OFF) return -1; b = FB_LFO + (int32_t)v; lim = 24u; break;
-    case PK_STYLE: v = STYLE_ORDER[i % NSTYLE]; b = FB_STYLE + (int32_t)v; lim = 8u; break;
+    case PK_STYLE: v = STYLE_ORDER[i % NSTYLE]; b = FB_STYLE + (int32_t)v; lim = NSTYLE > 8u ? 16u : 8u; break;
     case PK_SKIN: v = SKIN_ORDER[i % NSKIN]; b = FB_SKIN + (int32_t)v; lim = 64u; break;
     case PK_VALUE: {
         v = vl_order()[i % vl_n()];

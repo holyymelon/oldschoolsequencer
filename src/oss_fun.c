@@ -946,6 +946,105 @@ static void jackpot(ctx_t *c, slot_t *s, notes_t *n)
     }
 }
 
+#ifndef RECESS                                          /* (OLDSCHOOL's own: GAPS, TINTIN, WORN) */
+/* ---- GAPS: hits on the steps where the others start no note (they've played this 16th: it listens, so it runs after; of
+ * two that listen the later hears the earlier) ---- */
+int gaps_counts(const slot_t *s, uint32_t t, uint32_t k)
+{
+    uint32_t what = (uint32_t)slot_live(s, KIND_RH, 0) % 3u;
+    uint32_t dr = tracks[k % NTRACK].snd[S_ENGINE] == E_DRUMS;
+    return k != t && k < set.ntracks && !tracks[k % NTRACK].mute && (what == 2u || dr == what);
+}
+static int gaps(ctx_t *c, slot_t *s, rh_out_t *o)
+{
+    uint32_t room = (uint32_t)KN(c, s, KIND_RH, 1), wait = (uint32_t)KN(c, s, KIND_RH, 2), most = (uint32_t)KN(c, s, KIND_RH, 3), soft = (uint32_t)KN(c, s, KIND_RH, 5);
+    uint32_t who = 0, k, b, quiet = 0, need = wait + (most ? most : soft ? 4u : 0u);
+    for (k = 0; k < NTRACK; k++) if (gaps_counts(s, c->t, k)) who |= 1u << k;
+    for (b = 0; b <= need; b++) {                       /* (this step, then back: how long it has been quiet) */
+        uint32_t busy = 0;
+        for (k = 0; who >> k; k++) if (who >> k & 1u) busy += mod_heard(c, k, b) <= 127u;
+        if (busy > room) break;
+        quiet++;
+    }
+    if (!quiet || quiet <= wait) return 1;              /* (not now; or not long enough) */
+    quiet -= wait + 1u;                                 /* which hit of the gap this is */
+    if (most && quiet >= most) return 1;
+    if (!c->preview && !chance((uint32_t)KN(c, s, KIND_RH, 4))) return 1;
+    o->hit = 1; o->vel = (uint8_t)(1u + 99u * (100u - soft * (quiet > 4u ? 4u : quiet) / 5u) / 100u);
+    return 1;
+}
+
+/* ---- TINTIN: Part's two voices: the melody, and with each of its notes one of the triad's, never the same one ---- */
+static uint32_t triad(uint32_t chord)                   /* its notes: a bit a pitch class */
+{
+    uint32_t m = key_mask(), r = key_now % 12u, t, f;
+    if (chord && chord_mask) return chord_mask;
+    t = m >> 4 & 1u ? 4u : m >> 3 & 1u ? 3u : m >> 5 & 1u ? 5u : 2u;   /* (the key's third, the nearest it has) */
+    f = m >> 7 & 1u ? 7u : m >> 6 & 1u ? 6u : 8u;
+    return 1u << r | 1u << (r + t) % 12u | 1u << (r + f) % 12u;
+}
+uint32_t tintin_of(const struct ctx_s *c, const slot_t *s, uint32_t p, uint32_t h)
+{
+    uint32_t pl = (uint32_t)(c ? KN(c, s, KIND_FX, 0) : slot_live(s, KIND_FX, 0)), m = triad((uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1)));
+    int32_t q = (int32_t)p, dir, left;
+    if (pl == 4u) pl = h % 2u ? 2u : 0u;
+    dir = pl < 2u ? 1 : -1; left = pl % 2u ? 2 : 1;
+    while (left) { q += dir; if (q < 0 || q > 127) return REST; if (m >> (q % 12) & 1u) left--; }
+    q += 12 * (c ? KN(c, s, KIND_FX, 4) : slot_live(s, KIND_FX, 4));
+    return q < 0 || q > 127 ? REST : (uint32_t)q;
+}
+static void tintin(ctx_t *c, slot_t *s, notes_t *n)
+{
+    uint32_t i, m = n->n, on = (uint32_t)KN(c, s, KIND_FX, 5), h;
+    if (!m || (on == 2u && c->st % 4u) || (on == 3u && !(c->st % 4u))) return;
+    h = c->preview ? c->h : s->notes[0]++;
+    for (i = 0; i < m && n->n < MAXN; i++) {
+        note_t nt = n->nt[i];
+        uint32_t q;
+        if (on == 1u && !(nt.flags & N_ACCENT)) continue;
+        if ((q = tintin_of(c, s, nt.pitch, h)) > 127u) continue;
+        nt.pitch = (uint8_t)q;
+        nt.vel = (uint8_t)(1u + nt.vel * (uint32_t)KN(c, s, KIND_FX, 2) / 100u);
+        nt.at = (uint16_t)(nt.at + (uint32_t)KN(c, s, KIND_FX, 3));
+        nt.flags = (uint8_t)((nt.flags & ~N_SLIDE) | N_POLY);
+        n->nt[n->n++] = nt;
+    }
+}
+
+/* ---- WORN: a loop on a tape that sheds: each pass each step a little darker, quieter, later, at its own pace, till some
+ * are holes; NEW TAPE: from the start again. Nothing is kept: the wear is worked out from the pass ---- */
+uint32_t worn_at(const struct ctx_s *c, const slot_t *s, uint32_t t, uint32_t st, uint32_t pass)
+{
+    uint32_t rate = (uint32_t)(c ? KN(c, s, KIND_FX, 0) : slot_live(s, KIND_FX, 0)), tape = (uint32_t)(c ? KN(c, s, KIND_FX, 1) : slot_live(s, KIND_FX, 1));
+    uint32_t holes = (uint32_t)(c ? KN(c, s, KIND_FX, 4) : slot_live(s, KIND_FX, 4)), keep = (uint32_t)(c ? KN(c, s, KIND_FX, 6) : slot_live(s, KIND_FX, 6));
+    uint32_t h = mk_hash(st, t, 0x57u), w;
+    if (tape) pass %= tape;
+    if (pass > 1000u) pass = 1000u;
+    w = pass * rate * (40u + h % 61u) / 260u;
+    if (w > 100u) w = 100u;
+    if ((h >> 8) % 100u < holes && w >= 50u + (h >> 16) % 50u && !(keep && (keep == 1u ? st == 0u : st % 4u == 0u))) return 255u;
+    return w;
+}
+static void worn(ctx_t *c, slot_t *s, notes_t *n)
+{
+    static const uint8_t TONE[E_N] = {[E_ANALOG] = A_CUTOFF, [E_FM] = F_BRIGHT, [E_DRUMS] = D_TONE, [E_SWARM] = A_CUTOFF, [E_RESON] = R_BRIGHT,
+        [E_TEXTURE] = TX_TONE, [E_WAVE] = A_CUTOFF, [E_PHASE] = A_CUTOFF, [E_WEST] = WC_FOLD, [E_ORGAN] = OR_TONE};   /* (a chip has none) */
+    uint32_t w, i, tone, d = (uint32_t)KN(c, s, KIND_FX, 2), qu = (uint32_t)KN(c, s, KIND_FX, 3), sag = (uint32_t)KN(c, s, KIND_FX, 5);
+    if (!n->n || !(w = worn_at(c, s, c->t, c->st, c->pass))) return;
+    if (w == 255u) { n->n = 0; return; }
+    tone = TONE[c->t < NSEQ ? TR(c->t)->snd[S_ENGINE] % E_N : 0u];
+    for (i = 0; i < n->n; i++) {
+        note_t *nt = &n->nt[i];
+        nt->vel = (uint8_t)(1u + nt->vel * (100u - qu * w / 100u) / 100u);
+        nt->at = (uint16_t)(nt->at + sag * w * (mk_hash(c->st, 7u, i) % 25u) / 10000u);
+        if (tone && d) {                                /* (from the step's own CUTOFF, or the sound's) */
+            uint32_t v = nt->lockc ? nt->lockc - 1u : TR(c->t)->snd[tone];
+            nt->lockc = (uint8_t)(1u + v * (100u - d * w * 4u / 500u) / 100u);
+        }
+    }
+}
+#endif
+
 void fx_fun(ctx_t *c, slot_t *s, notes_t *n)
 {
     switch (s->type) {
@@ -954,6 +1053,10 @@ void fx_fun(ctx_t *c, slot_t *s, notes_t *n)
     case F_ORNAMENT: ornament(c, s, n); break;
     case F_TRADE: trade(c, s, n); break;
     case F_JACKPOT: jackpot(c, s, n); break;
+#ifndef RECESS
+    case F_TINTIN: tintin(c, s, n); break;
+    case F_WORN: worn(c, s, n); break;
+#endif
     default: break;
     }
 }
@@ -966,6 +1069,9 @@ int rh_fun(ctx_t *c, slot_t *s, rh_out_t *o)            /* 0: not one of these *
     case R_RALLY: return rally(c, s, o);
     case R_MORSE: return morse(c, s, o);
     case R_PLANETS: return planets(c, s, o);
+#ifndef RECESS
+    case R_GAPS: return gaps(c, s, o);
+#endif
     default: return 0;
     }
 }

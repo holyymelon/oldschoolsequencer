@@ -302,21 +302,21 @@ static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN
 #else
 static const uint8_t RH_ORDER[R_NTYPES] = {R_NONE, R_STEPS,
     R_EUCLID, R_CLAVE, R_TUPLET, R_SIEVE, R_QUASI, R_FRACTAL, R_MAPS, R_BREAKS, R_MORSE,  R_RANDOM, R_TURING, R_BYTES,
-    R_FOLLOW, R_CANON, R_REPLY, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA, R_PLANETS,
+    R_FOLLOW, R_CANON, R_REPLY, R_GAPS, R_SHADOW, R_THRESHOLD,  R_LIFE, R_CELLS, R_ANT, R_EVOLVE,  R_BOUNCE, R_TOMBOLA, R_PLANETS,
     R_SNAKE, R_BLOCKS, R_RALLY};
 static const uint8_t PI_ORDER[P_NTYPES] = {P_NONE, P_STEPS,
     P_RANDOM, P_TURING, P_DRUNK, P_CHAOS, P_BYTES, P_MODULATOR,  P_FOLLOW, P_CANON, P_REPLY, P_SHADOW, P_LISTEN, P_COUNTER,
     P_CHORDS, P_TONNETZ, P_VOICE, P_BASSIST,  P_MARKOV, P_GROW, P_EVOLVE, P_MOTIF, P_ENDLESS,  P_TUNES, P_CHANGES, P_DIGITS,
     P_SHEPARD, P_TENSION, P_GRAVITY, P_OVERTONE, P_TWELVE};
 static const uint8_t FX_ORDER[F_NTYPES] = {F_NONE,
-    F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_KEYED, F_PEDAL,  F_RULES, F_ERODE, F_FORM,
+    F_CHANCE, F_SHIFT, F_SCALE, F_MUTATE, F_WEIGHTS, F_CLIMB, F_MIRROR, F_HARMONY, F_TINTIN, F_KEYED, F_PEDAL,  F_RULES, F_ERODE, F_FORM,
     F_BUILD, F_JACKPOT,  F_PATH, F_ROTATE, F_SHUFFLE, F_XY, F_SPEED,
     F_RATCHET, F_ECHO, F_ARP, F_GRACE, F_ORNAMENT, F_STRUM, F_CONNECT, F_GHOSTS, F_MERGE, F_REPEAT, F_HOCKET, F_TRADE, F_BIRDS,
-    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_ACCENTS,  F_CCOUT};
+    F_HUMAN, F_DYNAMIC, F_TIDES, F_DUCK, F_GROOVE, F_PHASE, F_WARP, F_WORN, F_ACCENTS,  F_CCOUT};
 static const struct { uint8_t at; const char *name; } RH_GROUP[] = {{1, "WRITTEN"}, {2, "PATTERNS"}, {11, "CHANCE"},
-    {14, "FOLLOWING"}, {19, "GROWING"}, {23, "BOUNCING"}, {26, "GAMES"}},
+    {14, "FOLLOWING"}, {20, "GROWING"}, {24, "BOUNCING"}, {27, "GAMES"}},
   PI_GROUP[] = {{1, "WRITTEN"}, {2, "CHANCE"}, {8, "FOLLOWING"}, {14, "CHORDS"}, {18, "GROWING"}, {23, "FOUND"}, {26, "SHAPES"}},
-  FX_GROUP[] = {{1, "NOTES"}, {11, "RULES"}, {16, "ORDER"}, {21, "MORE NOTES"}, {34, "FEEL"}, {42, "MIDI"}};
+  FX_GROUP[] = {{1, "NOTES"}, {12, "RULES"}, {17, "ORDER"}, {22, "MORE NOTES"}, {35, "FEEL"}, {44, "MIDI"}};
 _Static_assert(sizeof RH_ORDER == R_NTYPES && sizeof PI_ORDER == P_NTYPES && sizeof FX_ORDER == F_NTYPES, "a picker misses a type");
 #define NGROUP(kind) ((kind) == KIND_RH ? 7u : (kind) == KIND_PI ? 7u : 6u)
 #endif
@@ -409,6 +409,11 @@ static const char *const MNOTES_NAME[3] = {"THE KEY", "THE CHORD", "ALL 12"};
 static const char *const ORDER_NAME[5] = {"UP", "DOWN", "UP DOWN", "RANDOM", "WALK"};
 static const char *const OROOT_NAME[14] = {"THE KEY", "THE CHORD", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const PSTYLE_NAME[3] = {"REPLACE", "BETWEEN", "UNDER"};
+#ifndef RECESS
+static const char *const GHEAR_NAME[3] = {"MELODIES", "DRUMS", "ALL"};
+static const char *const TPLACE_NAME[5] = {"1ST ABOVE", "2ND ABOVE", "1ST BELOW", "2ND BELOW", "TURNS"};
+static const char *const TRIAD_NAME[2] = {"THE KEY", "THE CHORD"};
+#endif
 static const char *const PEDAL_NAME[4] = {"THE KEY", "THE CHORD", "LOWEST", "ITS NOTE"};
 static const char *const HISTORY_NAME[9] = {"NOW", "1 PASS AGO", "2 PASSES", "3 PASSES", "4 PASSES", "5 PASSES", "6 PASSES",
                                             "7 PASSES", "8 PASSES"};
@@ -577,6 +582,13 @@ const mod_info_t RH_INFO[R_NTYPES] = {
      KP(KL("SYSTEM", 6, 0, SYSTEM_NAME), K("BODIES", 1, 4, 4, F_NUM), K("SPEED", 1, 32, 4, F_NUM), K("ECCENTRIC", 0, 90, 0, F_PCT),
       KL("MARKS", 2, 0, MARKS_NAME), K("ORBIT 1", 1, 64, 3, F_NUM), K("ORBIT 2", 1, 64, 4, F_NUM), K("ORBIT 3", 1, 64, 5, F_NUM),
       K("ORBIT 4", 1, 64, 7, F_NUM))},
+#ifndef RECESS
+    {"GAPS", TX("PLAYS WHERE THE OTHER TRACKS LEAVE ROOM: ON THE STEPS NONE OF THEM STARTS A NOTE. HEARS: THE MELODIES, THE DRUMS OR "
+             "ALL (A MUTED TRACK LEAVES ROOM); ROOM: SO MANY MAY PLAY WITH IT; WAIT: SO MANY QUIET STEPS FIRST; MOST: HITS IN A "
+             "GAP; SOFTER: EACH AFTER A GAP'S FIRST"), 6,
+     KP(KL("HEARS", 2, 0, GHEAR_NAME), K("ROOM", 0, 7, 0, F_NUM), K("WAIT", 0, 8, 0, F_NUM), K("MOST", 0, 8, 0, F_ALL0),
+        KR("DENSITY", 0, 100, 100, F_PCT, ROLE_DENSITY), K("SOFTER", 0, 100, 0, F_PCT))},
+#endif
 };
 const mod_info_t PI_INFO[P_NTYPES] = {
     {"EMPTY", TX(""), 0, KP(K(0, 0, 0, 0, 0))},
@@ -919,6 +931,18 @@ const mod_info_t FX_INFO[F_NTYPES] = {
                 "HELD BLANK; LUCK: A REEL COPIES THE ONE BEFORE; NO BREAK; PRIZE: RISING, A ROLL OR AN OCTAVE"), 6,
      KP(KL("EVERY", 3, 1, TEVERY_NAME), K("ODDS", 0, 100, 50, F_PCT), KL("REELS", 3, 0, REELS_NAME), K("LUCK", 0, 100, 0, F_PCT),
         K("NO BREAK", 0, 1, 0, F_OFFON), KL("PRIZE", 2, 0, PRIZE_NAME))},
+#ifndef RECESS
+    {"TINTIN", TX("ARVO PART'S BELLS: WITH EACH NOTE, ONE OF A TRIAD'S THREE, NEVER ITS OWN. PLACE: THE NEAREST ABOVE OR BELOW IT, THE "
+               "ONE PAST THAT, OR ABOVE AND BELOW BY TURNS; TRIAD: THE KEY'S (IT NEVER CHANGES) OR THE CHORD NOW'S; LATER: THE "
+               "BELL AFTER ITS NOTE; ON: ALL, THE ACCENTS, THE BEATS OR THE OFFBEATS"), 6,
+     KP(KL("PLACE", 4, 0, TPLACE_NAME), KL("TRIAD", 1, 0, TRIAD_NAME), K("LEVEL", 10, 100, 70, F_PCT), K("LATER", 0, 48, 0, F_STEP48),
+        K("OCTAVE", -2, 2, 0, F_SIGNED), KL("ON", 3, 0, GON_NAME))},
+    {"WORN", TX("A TAPE LOOP FALLING APART: EACH TIME ROUND EVERY STEP IS A LITTLE MORE WORN, DARKER, QUIETER, LATER, THEN A HOLE, "
+             "EACH AT ITS OWN PACE. NEW TAPE: AS IT WAS, EVERY SO MANY PASSES; DULL, QUIET, HOLES, SAG: HOW FAR EACH GOES; KEEP: "
+             "THE ONE OR THE BEATS NEVER A HOLE"), 7,
+     KP(K("RATE", 1, 100, 25, F_PCT), K("NEW TAPE", 0, 64, 16, F_NEVER0), K("DULL", 0, 100, 70, F_PCT), K("QUIET", 0, 100, 50, F_PCT),
+        K("HOLES", 0, 100, 50, F_PCT), K("SAG", 0, 100, 30, F_PCT), KL("KEEP", 2, 0, SKEEP_NAME))},
+#endif
 };
 
 uint32_t quantize(uint32_t p, uint32_t root, uint32_t scale) { return quantize_mask(p, root, SCALE_MASK[scale < NSCALE ? scale : 0]); }
@@ -1051,7 +1075,11 @@ static void put16b(slot_t *s, uint32_t v) { s->bits[2] = (uint8_t)v; s->bits[3] 
 /* ---- other tracks ---- */
 int mod_hears(uint32_t kind, uint32_t type)
 {
-    if (kind == KIND_RH) return type == R_FOLLOW || type == R_CANON || type == R_REPLY;
+    if (kind == KIND_RH) return type == R_FOLLOW || type == R_CANON || type == R_REPLY
+#ifndef RECESS
+        || type == R_GAPS
+#endif
+        ;
     if (kind == KIND_PI) return type == P_FOLLOW || type == P_CANON || type == P_REPLY || type == P_COUNTER;
     return type == F_MERGE || type == F_TIDES || type == F_KEYED || type == F_DUCK || type == F_HOCKET;
 }

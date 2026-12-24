@@ -158,6 +158,28 @@ static void pic_turing(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_
     }
 }
 
+#ifndef RECESS
+static void pic_gaps(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)   /* GAPS: how many of the
+                                                         * others start a note on each step, stacked from above; its hits rising
+                                                         * into the room they leave */
+{
+    uint32_t w0 = win_start(t, 16), i, j, n = 0, room = (uint32_t)slot_live(s, KIND_RH, 1);
+    int32_t cw = (w - 40) / 16, lx = x + 40, u, hh = h - 4;
+    for (j = 0; j < 8u; j++) n += gaps_counts(s, t, j) != 0;
+    u = n ? (hh * 2 / 3) / (int32_t)n : 1; if (u > 10) u = 10; if (u < 3) u = 3;
+    say(x, y + 2, "OTHERS", ink(0, C1)); say(x, y + h - 10, "IT", C1);
+    for (i = 0; i < 16u; i++) {
+        uint32_t st = w0 + i, busy = 0;
+        int32_t bx = lx + (int32_t)i * cw;
+        for (j = 0; j < 8u; j++) if (gaps_counts(s, t, j) && played_at(j, st % (track_len(j) ? track_len(j) : 1u))) {
+            box(bx + 1, y + (int32_t)busy * u, cw - 2, u - 1, busy < room ? C2 : C1); busy++;
+        }
+        if (own_of(t, k, st)) box(bx + 1, y + (int32_t)busy * u + 3, cw - 2, hh - (int32_t)busy * u - 3, C0);
+        else box(bx + cw / 2, y + hh - 2, 1, 2, C2);
+        if (now_at(t, st)) frame(bx - 1, y - 2, cw + 2, h, C0);
+    }
+}
+#endif
 static void pic_lanes(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)   /* FOLLOW, CANON, REPLY */
 {
     static const uint8_t BACK[4] = {4, 8, 16, 32};
@@ -484,6 +506,9 @@ static void pic_rhythm(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32
     case R_RALLY: pic_rally(t, s, x, y, w, h); break;
     case R_MORSE: pic_morse(t, s, x, y, w, h); break;
     case R_PLANETS: pic_planets(t, s, x, y, w, h); break;
+#ifndef RECESS
+    case R_GAPS: pic_gaps(t, k, s, x, y, w, h); break;
+#endif
     default: {
         uint8_t hit[16];
         rhythm_preview(t, k, hit, 16);
@@ -1026,6 +1051,60 @@ static void pic_jackpot(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32
     if (jack && !spin) label(x + w / 2 - 24, y + h - 12, "JACKPOT!", (H->ms() / 250u) % 2u ? C0 : C1);
 }
 
+#ifndef RECESS
+static void pic_tintin(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)   /* each note, its bell a ring,
+                                                         * the triad's notes the lines they hang from */
+{
+    uint32_t w0 = win_start(t, 16), len = track_len(t), j, lo = 127u, hi = 0u, cnt = 0, p, q;
+    int32_t cw = w / 16;
+    for (j = 0; j < 16u && w0 + j < len; j++) {
+        p = fx_from[PR(t)][k][w0 + j];
+        if (!fx_did[PR(t)][k][w0 + j] || p > 127u) continue;
+        q = tintin_of(0, s, p, cnt++);
+        if (p < lo) lo = p;
+        if (p > hi) hi = p;
+        if (q <= 127u) { if (q < lo) lo = q; if (q > hi) hi = q; }
+    }
+    if (lo > hi) { label(x + 8, y + h / 2 - 3, "NOTHING THROUGH IT YET", C1); return; }
+    wide(&lo, &hi, 12u);
+    for (p = lo; p <= hi; p++) if (tintin_of(0, s, p ? p - 1u : 0u, 0) == p && !slot_live(s, KIND_FX, 4) && slot_live(s, KIND_FX, 0) % 4 == 0) hline(x, ny(p, lo, hi, y, h), w, C2);
+    for (j = 0, cnt = 0; j < 16u && w0 + j < len; j++) {
+        int32_t bx = x + (int32_t)j * cw, py, by;
+        p = fx_from[PR(t)][k][w0 + j];
+        if (!fx_did[PR(t)][k][w0 + j] || p > 127u) continue;
+        q = tintin_of(0, s, p, cnt++);
+        py = ny(p, lo, hi, y, h);
+        if (q <= 127u) {
+            by = ny(q, lo, hi, y, h);
+            box(bx + cw / 2, by < py ? by + 3 : py + 2, 1, (by < py ? py - by : by - py) - 4 > 0 ? (by < py ? py - by : by - py) - 4 : 0, C1);
+            frame(bx + cw / 2 - 3, by - 3, 7, 7, ink(0, C0));
+        }
+        box(bx + 2, py - 1, cw - 4, 3, C0);
+        if (now_at(t, w0 + j)) frame(bx - 1, py - 4, cw + 2, 9, C0);
+    }
+}
+static void pic_worn(uint32_t t, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)   /* the loop's steps: what's left of each, now
+                                                         * (a hole: an outline); and how far through its tape */
+{
+    uint32_t w0 = win_start(t, 16), len = track_len(t), j, i, pass = seq_pass(t), tape = (uint32_t)slot_live(s, KIND_FX, 1);
+    int32_t cw = w / 16, hh = h - 12;
+    for (j = 0; j < 16u && w0 + j < len; j++) {
+        uint32_t st = w0 + j, wr = worn_at(0, s, t, st, pass);
+        int32_t bx = x + (int32_t)j * cw, bh = wr == 255u ? hh : hh - (int32_t)wr * (hh - 4) / 125;
+        if (wr == 255u) { for (i = 0; i < (uint32_t)hh; i += 4u) { box(bx + 2, y + (int32_t)i, 1, 2, C2); box(bx + cw - 3, y + (int32_t)i, 1, 2, C2); } }
+        else {
+            box(bx + 2, y + hh - bh, cw - 4, bh, TR(t)->note[st] <= 127u ? ink(0, C0) : C2);
+            for (i = 0; i < wr / 6u; i++) {              /* (flakes gone) */
+                uint32_t q = (st * 7919u + i * 104729u) >> 2;
+                box(bx + 2 + (int32_t)(q % (uint32_t)(cw - 5)), y + hh - 1 - (int32_t)((q >> 4) % (uint32_t)(bh > 1 ? bh : 1)), 2, 1, C3);
+            }
+        }
+        if (now_at(t, st)) mark(bx + cw / 2, y - 2);
+    }
+    box(x, y + h - 4, w, 1, C2);
+    if (tape) box(x, y + h - 5, (int32_t)(((pass % tape) + 1u) * (uint32_t)w / tape), 3, ink(1, C1));
+}
+#endif
 static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_t y, int32_t w, int32_t h)
 {
     char b[64];
@@ -1229,6 +1308,10 @@ static void pic_fxmod(uint32_t t, uint32_t k, const slot_t *s, int32_t x, int32_
     case F_BUILD: pic_build(t, s, x, ry, w, rh); break;
     case F_TRADE: pic_trade(t, s, x, ry, w, rh); break;
     case F_JACKPOT: pic_jackpot(t, s, x, ry, w, rh); break;
+#ifndef RECESS
+    case F_TINTIN: pic_tintin(t, k, s, x, ry, w, rh); break;
+    case F_WORN: pic_worn(t, s, x, ry, w, rh); break;
+#endif
     default: fx_roll(t, k, x, ry, w, rh); break;
     }
 }

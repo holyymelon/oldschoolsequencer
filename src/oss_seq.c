@@ -1582,6 +1582,9 @@ static void tick(void)
     chords_tick(tick_n);
     if (chord_mask != chord_last) { chord_was = chord_last; chord_last = chord_mask; }
     for (t = 0; t < n; t++) l[t] = (uint32_t)listens(t);
+#ifndef RECESS
+    for (t = 0; t < n; t++) if (l[t]) heard[t][tick_n % NHEARD] = REST;   /* (a listener not yet played: quiet, to another) */
+#endif
     for (t = 0; t < n; t++) if (!l[t] && t != kit) track_tick(t, last);   /* those that only speak first, */
     for (t = 0; t < n; t++) if (l[t] && t != kit) track_tick(t, last);    /* then those that listen: they hear this 16th */
     if (kit < n) for (t = NTRACK; t < NSEQ; t++) track_tick(t, last);       /* the drum machine: its lanes, not its own stacks */

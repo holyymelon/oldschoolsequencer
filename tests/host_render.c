@@ -59,7 +59,7 @@ static uint32_t banks_n[10];
 static int h_bank_load_n(uint32_t i, void *p, uint32_t n) { if (i >= 10 || !banks_n[i]) return -1; if (n > banks_n[i]) n = banks_n[i]; memcpy(p, banks[i], n); return (int)n; }
 static int h_bank_save_n(uint32_t i, const void *p, uint32_t n) { if (i >= 10 || n > HB_BANK_MAX) return -1; memcpy(banks[i], p, n); banks_n[i] = n; return 0; }
 typedef struct { uint8_t st, d1, d2, main; uint32_t at; } mrec_t;   /* MIDI out, as sent: main 1 from the main loop */
-#define NMREC 16384u
+#define NMREC 65536u
 static mrec_t mrec[NMREC];
 static uint32_t mrec_n;
 static void mrec_put(uint32_t st, uint32_t d1, uint32_t d2, uint8_t main_)
@@ -4196,9 +4196,9 @@ static void sound_test(void)                            /* the engines: every fa
         el = sqrt(el / (44100.0 * 1.0));
         if (el < worst) worst = el;
         if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(ix), el);
-        if (el < (tracks[7].snd[A_AA] >= 100u ? 60.0 : 200.0) || el > 8000.0) {   /* (TAPE PAD: a little quieter or louder by
+        if (el < (tracks[7].snd[S_ENGINE] == E_SWARM && tracks[7].snd[A_AA] < 100u ? 150.0 : tracks[7].snd[A_AA] >= 100u ? 60.0 : 200.0) || el > 8000.0) {   /* (TAPE PAD: a little quieter or louder by
                                                          * where its wow is; HALO's attack, SWARM 4 dB down: a second in,
-                                                         * by its dice, 65-150. None past -12 dB) */
+                                                         * by its dice, 65-150; REESE by its saws' phases, 179 on. None past -12 dB) */
             bad++; snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(ix), el);
         }
     }
@@ -6605,6 +6605,42 @@ static void four_test(void)
     CHECK(hs[2].p[0] == 40u && hs[4].p[0] == 64u, "PEDAL ITS NOTE: E2 (%u)", hs[2].p[0]);
     btn(HB_BTN_PLAY);
 
+    /* TINTIN: C D E ... over C's triad (the key's third and fifth): never its own note, the nearest above or below, turns */
+    f = fx8(F_TINTIN); tracks[7].mute = 0;
+    {
+        uint32_t third = 60u + (key_mask() >> 4 & 1u ? 4u : 3u);
+        total = listen(7);
+        CHECK(total == 16u && hs[0].n == 2u && hs[0].p[0] == 60u && hs[0].p[1] == third && hs[2].p[1] == third, "TINTIN 1ST ABOVE: C with E(b), D with it too (%u: %u %u, %u)", total, hs[0].p[0], hs[0].p[1], hs[2].p[1]);
+        slot_set(f, KIND_FX, 0, 1); listen(7);
+        CHECK(hs[0].p[1] == 67u, "2ND ABOVE: C with G (%u)", hs[0].p[1]);
+        slot_set(f, KIND_FX, 0, 2); listen(7);
+        CHECK(hs[0].p[1] == 55u && hs[2].p[1] == 60u, "1ST BELOW: C with the G under it, D with C (%u %u)", hs[0].p[1], hs[2].p[1]);
+        slot_set(f, KIND_FX, 0, 4); listen(7);
+        CHECK(hs[0].n == 2u && hs[2].n == 2u && (hs[0].p[1] > hs[0].p[0]) != (hs[2].p[1] > hs[2].p[0]), "TURNS: above, then below (%u %u)", hs[0].p[1], hs[2].p[1]);
+        slot_set(f, KIND_FX, 0, 0); slot_set(f, KIND_FX, 4, 1); slot_set(f, KIND_FX, 5, 2); listen(7);
+        CHECK(hs[0].n == 2u && hs[0].p[1] == third + 12u && hs[2].n == 1u, "OCTAVE 1, ON THE BEATS (%u, %u)", hs[0].p[1], hs[2].n);
+    }
+    btn(HB_BTN_PLAY);
+
+    /* WORN: a pass on a new tape as written; later quieter, holes, a step's own CUTOFF down; NEW TAPE: as it was; KEEP */
+    f = fx8(F_WORN); tracks[7].mute = 0;
+    {
+        uint32_t st, holes = 0, up = 0, p, prev;
+        slot_set(f, KIND_FX, 4, 100);
+        for (st = 0; st < 16u; st++) for (p = 0, prev = 0; p < 16u; p++) { uint32_t w = worn_at(0, f, 7, st, p); up += w < prev; prev = w; }
+        for (st = 0; st < 16u; st++) { up += worn_at(0, f, 7, st, 0) != 0u || worn_at(0, f, 7, st, 16) != 0u; holes += worn_at(0, f, 7, st, 15) == 255u; }
+        CHECK(!up && holes > 4u, "WORN: more each pass, a new tape after 16; at the end holes (%u)", holes);
+        slot_set(f, KIND_FX, 6, 2);
+        for (st = 0, holes = 0; st < 16u; st += 4u) holes += worn_at(0, f, 7, st, 15) == 255u;
+        CHECK(!holes, "KEEP THE BEATS: no hole there");
+        slot_set(f, KIND_FX, 1, 0); CHECK(worn_at(0, f, 7, 0, 5000) == 100u, "NEW TAPE NEVER: worn out, and stays so");
+        slot_set(f, KIND_FX, 1, 0); slot_set(f, KIND_FX, 0, 100); slot_set(f, KIND_FX, 3, 100); slot_set(f, KIND_FX, 4, 100); slot_set(f, KIND_FX, 6, 1);
+        listen(7);
+        { uint32_t v0 = hs[0].v[0], n0 = 0, n1 = 0; for (p = 0; p < 7u; p++) { for (st = 0, n1 = 0; st < 16u; st++) n1 += hs[st].n; if (!p) n0 = n1; if (p < 6u) listen(7); }
+          CHECK(n1 < n0 && hs[0].n && hs[0].v[0] < v0, "played: %u notes, then %u; the one quieter (%u, %u)", n0, n1, v0, hs[0].v[0]); }
+    }
+    btn(HB_BTN_PLAY);
+
     /* CC OUT: CC 74 on track 8's channel with each note, its velocity; VALUES: its own; CHANNEL 3; OUTPUT VOICE or not */
     f = fx8(F_CCOUT); tracks[7].mute = 0;
     m0 = mrec_n; listen(7);
@@ -6803,6 +6839,40 @@ static void fun_rhythm_test(void)
     total = listen(7);
     CHECK(total >= 4u && (hits_mask() & 0x1111u) == 0x1111u, "PLANETS INNER: Mercury every 4, the others between (%u)", total);
     btn(HB_BTN_PLAY);
+
+    /* GAPS: the steps track 1 (0 3 6 9 12) and track 2 (its drums: 4 8) leave; ROOM; WAIT; MOST; a muted track leaves room */
+    {
+        static const uint8_t ONE[5] = {0, 3, 6, 9, 12};
+        static track_t tw[2];
+        uint32_t m1;
+        memcpy(tw, tracks, sizeof tw);
+        t8(R_STEPS, P_STEPS, 0);
+        clear_track(0); clear_track(1);
+        for (i = 0; i < 2u; i++) {
+            slot_type(i, KIND_RH, 0, R_STEPS); slot_type(i, KIND_PI, 0, P_STEPS); tracks[i].len = 16; tracks[i].div = 1; tracks[i].mute = 0;
+            for (st = 0; st < 16u; st++) tracks[i].note[st] = REST;
+        }
+        for (i = 0; i < 5u; i++) tracks[0].note[ONE[i]] = 60;
+        tracks[0].snd[S_ENGINE] = E_ANALOG; tracks[1].snd[S_ENGINE] = E_DRUMS;
+        tracks[1].note[4] = tracks[1].note[8] = 48;
+        m1 = 0x1249u;
+        fun_t8(R_GAPS); f = &tracks[7].rh[0];
+        for (i = 2; i < 7u; i++) tracks[i].mute = 1;
+        listen(7); CHECK(hits_mask() == (0xFFFFu & ~m1), "GAPS: every step track 1's melody leaves (%04x)", hits_mask());
+        slot_set(f, KIND_RH, 0, 1); listen(7); CHECK(hits_mask() == (0xFFFFu & ~0x0110u), "HEARS DRUMS: every step the drums leave (%04x)", hits_mask());
+        slot_set(f, KIND_RH, 0, 2); listen(7); CHECK(hits_mask() == (0xFFFFu & ~(m1 | 0x0110u)), "HEARS ALL: both (%04x)", hits_mask());
+        slot_set(f, KIND_RH, 1, 1); listen(7); CHECK(hits_mask() == 0xFFFFu, "ROOM 1: one may play too (%04x)", hits_mask());
+        slot_set(f, KIND_RH, 1, 0); slot_set(f, KIND_RH, 0, 0); slot_set(f, KIND_RH, 2, 1); listen(7);
+        CHECK(hits_mask() == 0xC924u, "WAIT 1: a quiet step first (%04x)", hits_mask());
+        slot_set(f, KIND_RH, 2, 0); slot_set(f, KIND_RH, 3, 1); listen(7);
+        CHECK(hits_mask() == 0x2492u, "MOST 1: the first of each gap (%04x)", hits_mask());
+        slot_set(f, KIND_RH, 3, 0); slot_set(f, KIND_RH, 5, 100); listen(7);
+        CHECK(hs[13].n && hs[15].n && hs[13].v[0] > hs[14].v[0] && hs[14].v[0] > hs[15].v[0], "SOFTER: each of a gap softer (%u %u %u)", hs[13].v[0], hs[14].v[0], hs[15].v[0]);
+        slot_set(f, KIND_RH, 5, 0); tracks[0].mute = 1; listen(7); CHECK(hits_mask() == 0xFFFFu, "track 1 muted: all the room there is (%04x)", hits_mask());
+        tracks[0].mute = 0;
+        choose(7); btn(HB_BTN_EDIT); btn(HB_BTN_EDIT); run_ms(1000, 0); shot("edit-gaps"); btn(HB_BTN_PLAY); home();
+        memcpy(tracks, tw, sizeof tw); seq_preview();
+    }
 
     /* their screens */
     {
@@ -8885,14 +8955,20 @@ static void builds_test(void)
     build_n = 0; build_at = NBUILD;
     /* GEN_VER: what a seed gives. If this fails, GENERATE writes otherwise than before: raise GEN_VER, put the new sums here */
     {
-        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xEBCB71AFu, 0x86A56247u, 0x9B150795u, 0x756391A9u, 0x99AAD21Fu, 0x09EF2143u, 0x8D321DF5u};
+        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xEBCB71AFu, 0x86A56247u, 0x9B150795u, 0x756391A9u, 0x99AAD21Fu, 0x09EF2143u, 0x8D321DF5u,
+                                                    0x9432BCD9u, 0xB7FB86D5u, 0x60DE56BDu};
         uint32_t off = 0;
         for (i = 1; i < GS_N; i++) {
             build_t b = {12345u + i, (uint8_t)(i | GEN_VER << 4), 50, 50, 8u | 16u, 255, 12, 0, 0};
             gen.lock = 0; build_n = 1; builds[0] = b; build_at = NBUILD; gen_step(-1);
             if (song_sum() != WANT[i - 1u]) { off++; printf("  0x%08Xu,\n", song_sum()); }
         }
-        CHECK(!off && GEN_VER == 1u, "a seed's song: as at GEN_VER 1 (%u not)", off);
+        CHECK(!off && GEN_VER == 2u, "a seed's song: as at GEN_VER 2, the first eight styles' as at 1 (%u not)", off);
+        {
+            build_t v1 = {1, GS_HOUSE | 1u << 4, 50, 50, 8, 0, 0, 0, 0}, v1r = v1, v1a = v1, v2 = v1;
+            v1r.style = GS_RANDOM | 1u << 4; v1a.cx = 101; v2.style = GS_RANDOM | GEN_VER << 4;
+            CHECK(GEN_SAME(v1) && !GEN_SAME(v1r) && !GEN_SAME(v1a) && GEN_SAME(v2), "GEN_VER 1's stars: kept, but RANDOM's and COMPLEX ALL's");
+        }
     }
     build_n = 0; build_at = NBUILD; set.song_on = 0;
 }

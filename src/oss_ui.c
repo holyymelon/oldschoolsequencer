@@ -6712,7 +6712,7 @@ void ui_init(void)
         if (H->load(&r4, sizeof r4) == 0 && r4.p.magic == PREFS3_MAGIC) {   /* (and the starred builds: this GENERATE's) */
             skin = (uint8_t)(r4.p.skin % NSKIN); pulse = (uint8_t)(r4.p.pulse < PULSE_N ? r4.p.pulse : 0u);
             for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = r4.p.fav[i];
-            for (i = 0; i < NBUILD; i++) if (r4.star[i].how & 32u && r4.star[i].style >> 4 == GEN_VER && (r4.star[i].style & 15u) < GS_N) builds[build_n++] = r4.star[i];
+            for (i = 0; i < NBUILD; i++) if (r4.star[i].how & 32u && GEN_SAME(r4.star[i]) && (r4.star[i].style & 15u) < GS_N) builds[build_n++] = r4.star[i];
         } else
 #endif
         if (H->load(&r3, sizeof r3) == 0 && r3.magic == PREFS3_MAGIC) {   /* (and the FAVOURITES) */

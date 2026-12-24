@@ -12,7 +12,11 @@
 #include "oss_eng.h"
 
 gen_t gen;
-const char *const STYLE_NAME[GS_N] = {"RANDOM", "AMBIENT", "IDM", "TECHNO", "ACID", "DUB TECHNO", "BREAKS", "HOUSE", "LO-FI"};
+const char *const STYLE_NAME[GS_N] = {"RANDOM", "AMBIENT", "IDM", "TECHNO", "ACID", "DUB TECHNO", "BREAKS", "HOUSE", "LO-FI",
+#ifndef RECESS
+    "GARAGE", "DOWNTEMPO", "ARCADE",
+#endif
+};
 #ifdef RECESS
 const char *const PART_NAME[PART_N] = {"KICK", "HAT", "SNARE", "PERC", "KIT", "BASS", "ACID", "LEAD", "PAD", "BELL", "STAB"};
 #else
@@ -117,7 +121,7 @@ static void other_sound(uint32_t part, uint32_t style)
     uint8_t *q = TR(T)->snd;
     uint32_t kind = part == PART_BASS ? PK_BASS : part == PART_LEAD ? PK_LEAD : part == PART_PAD ? (style == GS_AMBIENT ? PK_AMBIENT : PK_PAD) : PK_KEYS;
     uint32_t i, n = 0, pick = 0, np = sound_npresets();
-    if (part != PART_ACID && rn(4) == 0u) {
+    if (part != PART_ACID && style < GS_ARCADE && rn(4) == 0u) {   /* (nor ARCADE its chips) */
         uint32_t may = 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;
         if (set.ntracks > 4u) {                         /* (many tracks: from two engines on, one that plays already or ANALOG:
                                                          * more than about three in all and the flash cache thrashes) */
@@ -172,12 +176,22 @@ static uint32_t pat_for(uint32_t style)
     static const char *const JUN[6] = {"AMEN", "JUNGLE", "TWO STEP", "ROLLER", "TECHSTEP", "FUNKY DRUM"};
     static const char *const BEAT[6] = {"BREAKBEAT", "BIG BEAT", "FUNKY DRUM", "APACHE", "LEVEE", "AMEN"};
     static const char *const LOFI[5] = {"BOOM BAP", "BOOM BAP 2", "DILLA", "LO-FI", "IMPEACH"};
+#ifndef RECESS
+    static const char *const GAR[5] = {"2-STEP", "UK GARAGE", "2-STEP", "SPEED GARAGE", "BASSLINE"};
+    static const char *const DOWN[5] = {"LEVEE", "IMPEACH", "G-FUNK", "FUNK", "BOOM BAP"};
+    static const char *const ARC[5] = {"MOTORIK", "DISCO", "ELECTRO", "ROCK", "POLKA"};
+#endif
     if (gpat == 0xFFFFFFFFu || gpat_style != style) {
         const char *n;
         switch (style) {
         case GS_DUBTECHNO: n = DUB[rn(4)]; break;
         case GS_HOUSE: n = HOU[rn(6)]; break;
         case GS_BREAKS: n = set.tempo >= 150u ? JUN[rn(6)] : BEAT[rn(6)]; break;
+#ifndef RECESS
+        case GS_GARAGE: n = GAR[rn(5)]; break;
+        case GS_DOWNTEMPO: n = DOWN[rn(5)]; break;
+        case GS_ARCADE: n = ARC[rn(5)]; break;
+#endif
         default: n = LOFI[rn(5)]; break;
         }
         gpat = breaks_find(n); gpat_style = style;
@@ -322,6 +336,9 @@ static const uint8_t RECIPE[GS_N][5] = {
     {PART_BASS, PART_PAD, PART_STAB, PART_LEAD, PART_BELL},   /* BREAKS */
     {PART_STAB, PART_BASS, PART_PAD, PART_LEAD, PART_BELL},   /* HOUSE: the chords, the bass, strings; a vox, keys */
     {PART_STAB, PART_BASS, PART_LEAD, PART_PAD, PART_BELL},   /* LO-FI: the keys, the bass, a flute; tape, vibes */
+    {PART_STAB, PART_BASS, PART_LEAD, PART_PAD, PART_BELL},   /* GARAGE: the organ skipping, the bass, a chopped lead; a pad, keys */
+    {PART_STAB, PART_BASS, PART_PAD, PART_LEAD, PART_BELL},   /* DOWNTEMPO: the keys, the sub, a dark pad; a slow lead, bells */
+    {PART_LEAD, PART_BASS, PART_STAB, PART_BELL, PART_PAD},   /* ARCADE: the tune, the bass, arpeggios; a second tune, a pad */
 };
 static uint32_t gstyle = GS_TECHNO;                     /* (the style being built: RANDOM's pick) */
 static uint32_t nth_acid;                               /* (ACID's second 303: higher, its own) */
@@ -420,11 +437,20 @@ static const char *const TPL[] = {
     /* 26 BREAKS' stabs */ "x.....x.....x...", "x.......x.x.....", "...x......x.....",
     /* 29 LO-FI's keys */ "x.......x..x....", "x......x..x.....", "..x.....x...x...", "x.....x.......x.",
     /* 33 AMBIENT's */ "x...............", "........x.......",
+    /* 35 GARAGE's chords */ "..x..x....x..x..", "x..x..x....x..x.", ".x..x.....x..x..", "...x..x..x....x.",
+    /* 39 its bass */ "1.....1..1....1.", "1..1......1..1..", "..1...1.1.....1.", "1.....1...1..1..",
+    /* 43 DOWNTEMPO's keys */ "x.........x.....", "x.....x.........", "..x.......x.....", "x......x........",
+    /* 47 its bass */ "1.......1.1.....", "1.....1...1.....", "1..1......1...1.", "1.........1.1...",
+    /* 51 ARCADE's arpeggios */ "x.x.x.x.x.x.x.x.", "x..x..x.x..x..x.", "x...x...x...x...", "..x...x...x...x.",
+    /* 55 its bass */ "1.1.1.1.1.1.1.1.", "1..11..11..11.1.", "1..1..1.1..1..1.", "1.111.111.111.11",
 };
-enum { TP_TB = 0, TP_TS = 6, TP_HS = 10, TP_HB = 15, TP_DS = 19, TP_DB = 23, TP_BS = 26, TP_LS = 29, TP_AM = 33 };
+enum { TP_TB = 0, TP_TS = 6, TP_HS = 10, TP_HB = 15, TP_DS = 19, TP_DB = 23, TP_BS = 26, TP_LS = 29, TP_AM = 33, TP_GS = 35, TP_GB = 39, TP_NS = 43, TP_NB = 47,
+       TP_CS = 51, TP_CB = 55 };
 static const char *const PROG_S[] = {"I VII", "I VI", "I II", "I IV", "I VI", "I VII", "I II", "II V", "I VI", "VI V IV V",
-    "I IV VI V", "I VI II V", "I VI III VII", "I VII VI VII", "ANDALUSIA", "I VI", "II V I VI", "IV III VI", "I VI II V", "II V I I"};
-enum { PR_TEK = 0, PR_DUB = 3, PR_HOU = 7, PR_BRK = 12, PR_LOF = 16 };   /* (where each style's are, how many: 3 4 5 4 4) */
+    "I IV VI V", "I VI II V", "I VI III VII", "I VII VI VII", "ANDALUSIA", "I VI", "II V I VI", "IV III VI", "I VI II V", "II V I I",
+    "I VI", "II V", "I VI II V", "I VII", "I VII", "I IV", "I VI VII I", "ANDALUSIA", "I V VI IV", "VI IV I V", "I VI IV V", "ROYAL ROAD", "MARIO"};
+enum { PR_TEK = 0, PR_DUB = 3, PR_HOU = 7, PR_BRK = 12, PR_LOF = 16, PR_GAR = 20, PR_DWN = 24, PR_ARC = 28 };   /* (where each
+                                                         * style's are, how many: 3 4 5 4 4, 4 4 5) */
 typedef struct {
     uint8_t style, part, nth, how, d, r, c;             /* sends */
     const char *s1, *s2, *s3;
@@ -492,6 +518,27 @@ static const rec_t REC[] = {
      16, 30, 4, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 0, 0, 50, 20, 0, 2, {F_ECHO, 0, 2, 3, 30}},
     {GS_IDM, PART_STAB, 0, HW_WRITE, 70, 70, 0, "METAL", "FM BLIP", 0, 64, 127, 0, 0, 0, 72, 0, 0, 0, 0, 0,
      3, 35, 2, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 30, 0, 1, NOFX},
+    {GS_GARAGE, PART_STAB, 0, HW_CHORDS, 35, 50, 20, "HOUSE ORGAN", "ORGAN", "TINE KEYS", 127, 127, 60, TP_GS, 4, 48, 3, PR_GAR, 4, CT_SEVENTHS, CT_ADD9, W0, {F_HUMAN, 0, 15, 255, 255}},
+    {GS_GARAGE, PART_BASS, 0, HW_LINE, 5, 10, 0, "WARM BASS", "FM BASS", "SUB", 103, 122, 127, TP_GB, 4, 31, 6, 2, 0, 0, 0, W0, {F_DYNAMIC, 60, 5, 255, 255}},
+    {GS_GARAGE, PART_LEAD, 0, HW_WRITE, 55, 50, 15, "SQUARE LEAD", "FM LEAD", 0, 71, 56, 0, 0, 0, 60, 0, 0, 0, 0, 0,
+     16, 32, 2, RY_OFF, RY_SYNC, SH_LEAPS, SH_CHORD, 8, 8, 25, 20, 0, 1, {F_ECHO, 40, 3, 3, 30}},
+    {GS_GARAGE, PART_PAD, 0, HW_PAD, 25, 80, 40, "WARM PAD", "PAD", 0, 72, 64, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, NOFX},
+    {GS_GARAGE, PART_BELL, 0, HW_WRITE, 45, 60, 20, "CELESTE", "TINE KEYS", 0, 107, 100, 0, 0, 0, 67, 0, 0, 0, 0, 0,
+     16, 20, 3, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_HUMAN, 0, 20, 255, 255}},
+    {GS_DOWNTEMPO, PART_STAB, 0, HW_CHORDS, 45, 70, 30, "TINE KEYS", "DRIFT KEYS", "E.PIANO", 59, 48, 67, TP_NS, 4, 48, 12, PR_DWN, 4, CT_SEVENTHS, CT_ADD9, W0, {F_WORN, 40, 12, 16, 60}},
+    {GS_DOWNTEMPO, PART_BASS, 0, HW_LINE, 5, 15, 0, "SUB", "TAPE BASS", 0, 127, 108, 0, TP_NB, 4, 31, 10, 2, 0, 0, 0, W0, {F_HUMAN, 0, 20, 255, 255}},
+    {GS_DOWNTEMPO, PART_PAD, 0, HW_PAD, 30, 100, 40, "DARK PAD", "CZ STRINGS", 0, 70, 36, 0, 0, 0, 13, 0, 0, 0, CT_ADD9, CT_SUS2, W0, NOFX},
+    {GS_DOWNTEMPO, PART_LEAD, 0, HW_WRITE, 70, 80, 20, "TAPE LEAD", "FM LEAD", 0, 59, 35, 0, 0, 0, 60, 0, 0, 0, 0, 0,
+     32, 18, 12, RY_SYNC, RY_FREE, SH_ARCH, SH_WALK, 16, 16, 30, 0, 25, 1, {F_ECHO, 50, 3, 6, 30}},
+    {GS_DOWNTEMPO, PART_BELL, 0, HW_WRITE, 60, 80, 20, "CELESTE", "MARIMBA", 0, 115, 115, 0, 0, 0, 67, 0, 0, 0, 0, 0,
+     32, 14, 6, RY_FREE, RY_SYNC, SH_WALK, SH_WALK, 16, 0, 30, 0, 0, 1, {F_TINTIN, 0, 4, 0, 60}},
+    {GS_ARCADE, PART_LEAD, 0, HW_WRITE, 35, 15, 0, "CHIP LEAD", "CHIP SAW", "CHIP PLUCK", 55, 91, 63, 0, 0, 67, 0, 0, 0, 0, 0,
+     32, 48, 6, RY_SYNC, RY_EVEN, SH_ARCH, SH_WALK, 16, 8, 25, 15, 10, 1, {F_ECHO, 60, 3, 2, 35}},
+    {GS_ARCADE, PART_BASS, 0, HW_LINE, 0, 0, 0, "CHIP BASS", 0, 0, 127, 0, 0, TP_CB, 4, 36, 5, 3, 0, 0, 0, W0, NOFX},
+    {GS_ARCADE, PART_STAB, 0, HW_CHORDS, 30, 15, 0, "CHIP CHORD", "CHIP ARP", 0, 51, 50, 0, TP_CS, 4, 48, 6, PR_ARC, 5, CT_TRIADS, CT_TRIADS, W0, NOFX},
+    {GS_ARCADE, PART_BELL, 0, HW_WRITE, 40, 20, 0, "CHIP PLUCK", "CHIP BELL", 0, 74, 75, 0, 0, 0, 72, 0, 0, 0, 0, 0,
+     16, 35, 2, RY_EVEN, RY_OFF, SH_CHORD, SH_RISE, 8, 8, 20, 10, 0, 1, NOFX},
+    {GS_ARCADE, PART_PAD, 0, HW_PAD, 20, 50, 30, "CHIP PAD", "WAVE PAD", 0, 14, 54, 0, 0, 0, 13, 0, 0, 0, CT_TRIADS, CT_SUS2, W0, NOFX},
     /* AMBIENT's (a part picked on its PARTS: a build has the LANES and the pad) */
     {GS_AMBIENT, PART_PAD, 0, HW_PAD, 30, 110, 60, "WANDER PAD", "HOVER", "DEEP SPACE", 44, 30, 29, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_ADD9, W0, {F_TIDES, 0, 255, 255, 255}},
     {GS_AMBIENT, PART_BASS, 0, HW_WRITE, 20, 50, 0, "SUB", "WARM BASS", 0, 127, 110, 0, 0, 0, 31, 0, 0, 0, 0, 0,
@@ -578,6 +625,9 @@ static const uint8_t STYLE_KIT[GS_N][4] = {
     {KT_ACOUSTIC, KT_DUSTY, KT_ELECTRO, KT_INDUSTRIAL}, /* BREAKS */
     {KT_909, KT_808, KT_TRIBAL, KT_606},                /* HOUSE */
     {KT_DUSTY, KT_ACOUSTIC, KT_DEEP, KT_808},           /* LO-FI */
+    {KT_909, KT_808, KT_606, KT_MINIMAL},               /* GARAGE */
+    {KT_DUSTY, KT_DEEP, KT_ACOUSTIC, KT_808},           /* DOWNTEMPO */
+    {KT_606, KT_ELECTRO, KT_GLITCH, KT_808},            /* ARCADE (the kit's bits crushed) */
 };
 static const char *const KIT_SOUND[KT_N] = {"KIT", "808 KIT", "909 KIT", "606 KIT", "ELECTRO KIT", "ACOUSTIC KIT", "DUSTY KIT",
                                             "DEEP KIT", "MINIMAL KIT", "INDUSTRY KIT", "GLITCH KIT", "TRIBAL KIT"};
@@ -657,17 +707,18 @@ static void beat_kick(uint32_t style)
         uint8_t *q = TR(T)->snd;
         if (style == GS_DUBTECHNO) { q[D_DECAY] = 70; q[D_TONE] = 25; }   /* (deep and soft) */
         if (style == GS_LOFI) q[S_LOFI] = 40;
+        if (style == GS_ARCADE) { q[S_CRUSH] = 45; q[S_LOFI] = 30; }   /* (a console's drums) */
         if ((style == GS_TECHNO || style == GS_ACID || style == GS_HOUSE) && q[S_DRIVE] < 25u) q[S_DRIVE] = 25;   /* (up front, as the 909's) */
         drum_nudge(q);
     }
     trk_lock[T % NTRACK] = 0;                           /* (the notes: drums, not the key's) */
     beat_steps(beat_pat(style), 0, style);
-    if (style == GS_LOFI || style == GS_BREAKS) human(25);
+    if (style == GS_LOFI || style == GS_BREAKS || style == GS_DOWNTEMPO) human(25);
 }
 static void beat_kit(uint32_t style)
 {
     slot_t *s;
-    static const uint8_t LV[GS_N] = {75, 75, 127, 85, 65, 84, 112, 95, 127};   /* (LEVEL, eight tracks: the kit a little under
+    static const uint8_t LV[GS_N] = {75, 75, 127, 85, 65, 84, 112, 95, 127, 95, 120, 95};   /* (LEVEL, eight tracks: the kit a little under
                                                          * the kick, the breaks' and boom bap's snares up) */
     uint32_t kt = kit_for(style);
     sound(KIT_SOUND[kt], 0, 0);
@@ -676,6 +727,8 @@ static void beat_kit(uint32_t style)
         uint8_t *q = TR(T)->snd;
         q[S_LEVEL] = (uint8_t)(set.ntracks > 4u || LV[style % GS_N] > 101u ? LV[style % GS_N] : LV[style % GS_N] * 5u / 4u);
         if (style == GS_LOFI) { q[S_LOFI] = 50; if (!kt) q[D_TONE] = 50; }
+        if (style == GS_DOWNTEMPO) q[S_LOFI] = 25;
+        if (style == GS_ARCADE) { q[S_CRUSH] = 60; q[S_LOFI] = 45; }
         if ((style == GS_TECHNO || style == GS_ACID) && q[S_DRIVE] < 30u) q[S_DRIVE] = 30;
         drum_nudge(q);
     }
@@ -684,7 +737,7 @@ static void beat_kit(uint32_t style)
     if (style == GS_IDM && cx(70)) {                   /* (rolls: IDM's only, the FM-1's time) */
         s = put(KIND_FX, F_RATCHET); kn(s, KIND_FX, 0, rr(2, 3)); kn(s, KIND_FX, 1, 8 + (int32_t)gen.complexity / 6);
     }
-    if (style == GS_HOUSE || style == GS_LOFI || style == GS_BREAKS || cx(70)) human(style == GS_LOFI ? 45 : 25);
+    if (style == GS_HOUSE || style == GS_LOFI || style == GS_BREAKS || style == GS_GARAGE || style == GS_DOWNTEMPO || (cx(70) && style != GS_ARCADE)) human(style == GS_LOFI ? 45 : 25);
 }
 #endif
 
@@ -1150,15 +1203,23 @@ const char *gen_rec_build(uint32_t i, uint32_t j, uint32_t t)   /* (the tests: R
 static void style_world(uint32_t style)                 /* none kept: the key and the shared effects, in the style */
 {
     static const uint8_t MOODS[GS_N][4] = {{1, 2, 3, 5}, {5, 7, 3, 1}, {3, 5, 8, 1}, {2, 3, 4, 2}, {2, 4, 2, 4},
-                                           {2, 3, 2, 3}, {2, 3, 4, 2}, {3, 2, 1, 6}, {1, 3, 2, 5}};
+                                           {2, 3, 2, 3}, {2, 3, 4, 2}, {3, 2, 1, 6}, {1, 3, 2, 5},
+#ifndef RECESS
+                                           {2, 3, 2, 3}, {2, 3, 10, 2}, {1, 2, 1, 3},
+#endif
+                                           };
 #ifdef RECESS
     static const uint8_t BPM[GS_N][2] = {{90, 130}, {60, 85}, {90, 140}, {126, 134}, {124, 132},
                                          {118, 124}, {125, 135}, {120, 126}, {72, 88}};   /* (BREAKS: or 165-175, jungle) */
 #else
     static const uint8_t BPM[GS_N][2] = {{90, 130}, {60, 90}, {85, 160}, {130, 138}, {130, 142},
-                                         {116, 124}, {128, 138}, {120, 126}, {70, 90}};   /* (BREAKS: or 170-176, jungle) */
+                                         {116, 124}, {128, 138}, {120, 126}, {70, 90}, {130, 136}, {84, 98}, {140, 168}};   /* (BREAKS: or 170-176, jungle) */
 #endif
-    static const uint8_t SWING[GS_N][2] = {{0, 0}, {0, 0}, {0, 12}, {0, 0}, {0, 8}, {0, 6}, {0, 10}, {6, 16}, {22, 34}};
+    static const uint8_t SWING[GS_N][2] = {{0, 0}, {0, 0}, {0, 12}, {0, 0}, {0, 8}, {0, 6}, {0, 10}, {6, 16}, {22, 34},
+#ifndef RECESS
+                                           {20, 30}, {8, 18}, {0, 0},
+#endif
+                                           };
     set.key_root = (uint8_t)rn(12);
     set.mood = MOODS[style][rn(4)];
     if (!set.clock && midi_cfg.link != 2u) {            /* (following a clock or a LINK: its tempo stays) */
@@ -1185,6 +1246,11 @@ static void style_world(uint32_t style)                 /* none kept: the key an
     case GS_BREAKS: fxs[X_RDECAY] = 45; fxs[X_DTIME] = 7; fxs[X_DFEED] = 35; fxs[X_WASH] = 20; break;
     case GS_HOUSE: fxs[X_RDECAY] = 45; fxs[X_DTIME] = 7; fxs[X_DFEED] = 30; fxs[X_WASH] = 10; break;
     case GS_LOFI: fxs[X_RDECAY] = 55; fxs[X_RSIZE] = 50; fxs[X_DTIME] = 5; fxs[X_DFEED] = 25; break;
+#ifndef RECESS
+    case GS_GARAGE: fxs[X_RDECAY] = 45; fxs[X_DTIME] = 7; fxs[X_DFEED] = 35; fxs[X_WASH] = 15; break;
+    case GS_DOWNTEMPO: fxs[X_RDECAY] = 62; fxs[X_RSIZE] = 75; fxs[X_DTIME] = 7; fxs[X_DFEED] = 45; fxs[X_WASH] = 30; break;
+    case GS_ARCADE: fxs[X_RDECAY] = 25; fxs[X_RSIZE] = 30; fxs[X_DTIME] = 5; fxs[X_DFEED] = 30; break;
+#endif
     default: fxs[X_DTIME] = (uint8_t)rr(2, 10); fxs[X_RDECAY] = (uint8_t)rr(30, 75); break;
     }
 }
@@ -1251,6 +1317,9 @@ static const char *const FORM[GS_N - 1u][3] = {
     /* BREAKS */      {"I8F A16F U4R P16T a16K X16R P16F B16F D16F O8.", "I16F U8R P16T A16F B16S X8R P16S b16F C16F U4R P16F O8.", "I8S A16T a16F X8. U8R P16K C16F B16T P16T O8."},
     /* HOUSE */       {"I16F A16F a16K U8R P16F B16F b16F X8. U8R P16F O16.", "I8F A16F B16K C16S X16R P16F D16F a16F P16F O8.", "I16F A16K a16F X8F U8R P16F B16S D16F U8R P16F O16."},
     /* LO-FI */       {"I4. A8. a8F B8. b8F X4. C8F A8. a8F O4D", "A8. a8. X4F B8. C8S D8F X4. A8F O4D", "I8. A8F B8F b8. X8D C8. D8F A8. O8D"},
+    /* GARAGE */      {"I8F A16F a16K B16F X8S U4R P16F b16F D16F O8.", "I16F A16K a16F U8R P16T C16F B16S X8R P16F O8.", "A8F a16F B16S b16F X8R P16K D16F a16F O8."},
+    /* DOWNTEMPO */   {"I8D A16F a16. B16F X8D C16F B16D D16F A16. O8D", "X8D A16. a16F B16K b16F C8D U8R P16F O8D", "I8. A16F B16F a16S X8D D16F b16F A16D O8D"},
+    /* ARCADE */      {"I4F A8F a8F B8R P8F C8F B8F U4R P8T D8F O4.", "A8F B8F a8T C8S X4R P8F b8F D8F U4R P8F O4S", "I4T A8F a8K B8F b8T X8R P16F C8F D8F P8F O4."},
 };
 static uint8_t form_was = 0xFFu;                        /* (never the form before) */
 static void write_form(uint32_t style)
