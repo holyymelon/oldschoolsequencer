@@ -1100,8 +1100,8 @@ static void extra_sound(uint32_t t, uint32_t part)      /* its sound on an engin
     uint8_t *q = tracks[t % NTRACK].snd;
     uint32_t i, n = 0, pick = 0, used = 0, np = sound_npresets(), kind = part == PART_LEAD ? PK_LEAD : PK_KEYS;
     for (i = 0; i < NTRACK; i++) if (!is_extra(i) && gen.part[i] < PART_N && gen.part[i] != PART_KICK && gen.part[i] != PART_HAT) used |= 1u << tracks[i].snd[S_ENGINE] % E_N;
+    used &= 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;   /* (never one more swarm) */
     if (used >> q[S_ENGINE] % E_N & 1u) return;
-    used &= 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;
     for (i = 0; i < np; i++) if (sound_kind(i) == kind && used >> sound_engine_of(i) & 1u && !rn(++n)) pick = i;
     if (n) {
         uint8_t dl = q[S_DELAY], rv = q[S_REVERB], ch = q[S_CHORUS];

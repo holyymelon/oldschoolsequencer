@@ -8885,7 +8885,7 @@ static void builds_test(void)
     build_n = 0; build_at = NBUILD;
     /* GEN_VER: what a seed gives. If this fails, GENERATE writes otherwise than before: raise GEN_VER, put the new sums here */
     {
-        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xD5F974C1u, 0x849BA587u, 0x55CB9BEFu, 0x0477FEF0u, 0x7AE65B9Du, 0xD8A567D2u, 0x73DA9059u};
+        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xD5F974C1u, 0x849BA587u, 0x55CB9BEFu, 0x0477FEF0u, 0x308E898Bu, 0xD8A567D2u, 0x73DA9059u};
         uint32_t off = 0;
         for (i = 1; i < GS_N; i++) {
             build_t b = {12345u + i, (uint8_t)(i | GEN_VER << 4), 50, 50, 8u | 16u, 255, 12, 0, 0};
@@ -8980,11 +8980,15 @@ static void sections_test(void)
     }
     /* every style: the sections what their names say; they fit, with room for your own */
     for (k = 1; k < GS_N; k++) {
-        uint32_t r, a2 = 0, b2 = 0, dr = 0, beat = 0, c = 0, d = 0, n, pad = 0, empty = 0, more = 0;
+        uint32_t r, a2 = 0, b2 = 0, dr = 0, beat = 0, c = 0, d = 0, n, pad = 0, empty = 0, more = 0, swarms = 0;
         for (r = 0; r < 24u; r++) {
             uint32_t on[NSCENE];
             set.song_on = 1; set.ntracks = 8; gen.style = (uint8_t)k; gen.complexity = r % 3u == 0u ? 50u : r % 3u == 1u ? 100u : 101u; gen_build_all();
             if ((n = pool_used()) > most) most = n;
+            if (k != GS_AMBIENT && gen.complexity == 50u) {  /* (4 parts of the style's own, then the extras) */
+                uint32_t own = 0, sw = 0;
+                for (t = 0; t < 8u; t++) if (gen.part[t] < PART_N && gen.part[t] != PART_KICK && gen.part[t] != PART_HAT) { if (own++ >= 4u) swarms += sw && SND(SC_DROP, t)[S_ENGINE] == E_SWARM; else sw |= SND(SC_DROP, t)[S_ENGINE] == E_SWARM; }
+            }
             for (sc = 0; sc < NSCENE; sc++) for (t = 0, on[sc] = 0; t < 8u; t++) on[sc] += !MUT(sc, t) && (t == kit_track() || stack_used(t, KIND_RH));
             for (sc = 0; sc < NSCENE; sc++) empty += !scenes[sc].used || !on[sc];
             if (k == GS_AMBIENT) continue;
@@ -8997,6 +9001,7 @@ static void sections_test(void)
                 pad += gen.part[t] == PART_PAD && MUT(SC_BREAK, t);
             }
         }
+        CHECK(!swarms, "%s: no extra part on SWARM beside another (%u)", STYLE_NAME[k], swarms);
         CHECK(!empty && !a2 && !b2 && !dr && !beat && !pad && !more && !c && !d, "%s: 24 builds, its sections as named (%u %u %u %u %u %u %u %u %u)", STYLE_NAME[k], empty, a2, b2, dr, beat, pad, more, c, d);
     }
     CHECK(most <= NSCB - 6u, "at most %u of the pool's %u blocks", most, NSCB);
