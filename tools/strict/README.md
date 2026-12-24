@@ -87,3 +87,17 @@ not worth trading for more sums.
 
 The blocks that go over are the ones where most voices sound at once (a step's new notes over the last ones'
 tails): the voices (`voice_run`) are about half of all the work, the effects most of the rest.
+
+## Layout: which routines share the flash cache
+
+`first =` in src/module.cfg puts the render's hot routines side by side at the image's front, in an order that keeps them off
+each other's cache lines. The order fits one build: 256 bytes more in the voices (24 December, the mirrored wavetables) cost
+the same demo 8 points, and the search below more than won them back. After a change that makes the render heavier for no
+reason of its own:
+
+1. Take a CI build's files into a folder; build ossbench with the cache's trace by 16 bytes: in fm1-soc/src/lib.rs,
+   `XipCache::access` pushes `(addr >> 4) as u16` to a list when it is neither of the last two, and ossbench writes it out.
+2. Run busy scripts with it (SONG_50_TECHNO, _HOUSE, _BREAKS, _IDM, GEN_ACID, GEN_LOFI, GEN_TECHNO, RUN), 1.2 s of each from
+   18 s in; keep every fifth of 827 equal parts as Q<script>.bin in the folder.
+3. `gcc -O3 tools/strict/layout_sim.c -o FOLDER/layout_sim; LIM=2700 python3 tools/strict/layout.py FOLDER`: the last order
+   is TOP. The module's code must be the same as in the build traced.
