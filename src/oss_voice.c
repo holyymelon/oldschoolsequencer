@@ -398,7 +398,7 @@ float pd_sample(uint32_t w, float d, float t)           /* (the drawings) */
 static inline __attribute__((always_inline)) float wrap1(float t) { t -= (float)(int32_t)t; return t < 0.0f ? t + 1.0f : t; }
 
 /* WAVETABLE: a table's position, between two of its frames; above ~600 Hz its 8-harmonic copy takes over */
-typedef struct { const int16_t *a, *b, *ha, *hb; float ff, mb; } wtsel_t;
+typedef struct { const int16_t *a, *b, *ha, *hb; float ff, mb, mir; } wtsel_t;   /* (mir: not 0, only the first half is kept) */
 static void wt_pick(wtsel_t *w, uint32_t tab, float pos, float inc)
 {
     float fp = (pos < 0.0f ? 0.0f : pos > 1.0f ? 1.0f : pos) * 3.0f, hi = inc * 32.0f;
@@ -406,18 +406,22 @@ static void wt_pick(wtsel_t *w, uint32_t tab, float pos, float inc)
     if (f > 2u) f = 2u;
     tab %= NWT;
     w->ff = fp - (float)f;
-    w->a = OSS_WT[tab][f]; w->b = OSS_WT[tab][f + 1u];
+    w->mir = (float)OSS_WT_AT[tab].mirror;
+    { const int16_t *p = OSS_WT_AT[tab].mirror ? OSS_WT2[OSS_WT_AT[tab].at][f] : OSS_WT1[OSS_WT_AT[tab].at][f];
+      w->a = p; w->b = p + (OSS_WT_AT[tab].mirror ? 130 : 256); }
     w->ha = OSS_WTH[tab][f]; w->hb = OSS_WTH[tab][f + 1u];
     w->mb = hi < 0.32f ? 0.0f : hi > 0.45f ? 1.0f : (hi - 0.32f) * (1.0f / 0.13f);   /* (32 harmonics past 14-20 kHz) */
 }
 static float wt_osc(const wtsel_t *w, float ph)
 {
-    float x = ph * 256.0f, fr, y0, y1 = 0.0f;
-    uint32_t i = (uint32_t)x & 255u, j = (i + 1u) & 255u;
+    float x = ph * 256.0f, fr, y0, y1 = 0.0f, sg = 1.0f;
+    uint32_t i, j;
+    if (w->mir != 0.0f && x > 128.0f) { x = 256.0f - x; if (x < 0.0f) x = 0.0f; sg = w->mir; }   /* (the second half: read back) */
+    i = (uint32_t)x & 255u; j = (i + 1u) & 255u;
     fr = x - (float)(uint32_t)x;
     if (w->mb < 1.0f) {
         float a = (float)w->a[i] + (float)(w->a[j] - w->a[i]) * fr, b = (float)w->b[i] + (float)(w->b[j] - w->b[i]) * fr;
-        y0 = a + (b - a) * w->ff;
+        y0 = (a + (b - a) * w->ff) * sg;
     } else y0 = 0.0f;
     if (w->mb > 0.0f) {
         float xh = ph * 64.0f, fh = xh - (float)(uint32_t)xh;

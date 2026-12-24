@@ -8707,6 +8707,7 @@ static uint32_t scene_sum(uint32_t sc)                  /* all it holds */
     uint32_t h = 2166136261u, t, i;
     const uint8_t *p;
     h = (h ^ scenes[sc].mute) * 16777619u; h = (h ^ scenes[sc].lmute) * 16777619u;
+    h = (h ^ scenes[sc].line) * 16777619u; h = (h ^ scenes[sc].half) * 16777619u; h = (h ^ (uint8_t)scenes[sc].key) * 16777619u;
     for (t = 0; t < NTRACK; t++) for (p = (const uint8_t *)SCB(sc, t), i = 0; i < sizeof(scb_t); i++) h = (h ^ p[i]) * 16777619u;
     for (p = (const uint8_t *)&kscb[scenes[sc].kit], i = 0; i < sizeof(kscb_t); i++) h = (h ^ p[i]) * 16777619u;
     return h;
@@ -8717,10 +8718,190 @@ static uint32_t scene_differ(uint32_t a, uint32_t b)    /* tracks heard in one a
     for (t = 0; t < NTRACK; t++) n += MUT(a, t) != MUT(b, t) || (!MUT(a, t) && memcmp(SCB(a, t), SCB(b, t), sizeof(scb_t)));
     return n;
 }
+/* a track's notes over some bars of a section, by 16ths (0: none) */
+static void line_heard(uint32_t t, uint32_t from, uint8_t *o, uint32_t n)
+{
+    uint32_t i, at0 = 0xFFFFFFFFu;
+    double six = 44100.0 * 60.0 / set.tempo / 4.0;
+    memset(o, 0, n);
+    for (i = from; i < heard_n; i++) { uint32_t a = (uint32_t)heard_log[i % NHEARD_LOG].at; if (a < at0) at0 = a; }
+    for (i = from; i < heard_n; i++) {
+        const heard_t *g = &heard_log[i % NHEARD_LOG];
+        double p = ((double)(uint32_t)g->at - at0) / six + 0.3;
+        if (g->t == t && p >= 0 && p < n) o[(uint32_t)p] = g->pitch ? g->pitch : 1u;
+    }
+}
+static void play_section(uint32_t line, int32_t key, uint32_t half, uint8_t (*o)[64])
+{
+    uint32_t t, from;
+    if (running) btn(HB_BTN_PLAY);
+    sect_set(line, key, half); run_ms(300, 0);
+    from = heard_n; btn(HB_BTN_PLAY); run_ms(4.0 * 240000.0 / set.tempo + 60.0, 0); btn(HB_BTN_PLAY);
+    for (t = 0; t < 4u; t++) line_heard(t, from, o[t], 64);
+}
+/* the sections' LINES, KEY and SPEED, on lines written by hand; and GENERATE's: one piece, never the same notes throughout */
+static void lines_test(void)
+{
+    static const uint8_t A[16] = {60, 0, 0, 62, 0, 64, 0, 0, 65, 0, 67, 0, 0, 0, 69, 0};
+    static uint8_t w[4][64], q[4][64];
+    uint32_t t, i, bad, k, r;
+    seq_plain(); free_keys();
+    set.ntracks = 4; set.song_on = 0; set.tempo = 120; set.key_root = 0; set.mood = 1;
+    for (t = 0; t < 4u; t++) {                          /* 1 a lead, 2 a bass, 3 drums, 4 a chord lane */
+        seq_clear_track(t);
+        tracks[t].len = 16; tracks[t].div = 1; tracks[t].mute = 0;
+        for (i = 0; i < 16u; i++) { tracks[t].note[i] = A[i] ? (uint8_t)(A[i] - (t == 1u ? 24u : 0u)) : 0xFFu; tracks[t].vel[i] = 100; tracks[t].gate[i] = 4; }
+        sound_preset(tracks[t].snd, sound_preset_of(t == 1u ? "SUB" : t == 2u ? "KICK 808" : t == 3u ? "PAD" : "LEAD"));
+    }
+    slot_type(3, KIND_PI, 0, P_CHORDS);
+    for (i = 0; i < 64u && slot_get(&tracks[3].pi[0], KIND_PI, 0) != PG_WRITTEN; i++) slot_set(&tracks[3].pi[0], KIND_PI, 0, (int32_t)i);
+    for (t = 0; t < 4u; t++) trk_lock[t] = KY_FREE;
+    seq_preview();
+    play_section(LI_WRITTEN, 0, 0, w);
+    for (i = 0, bad = 0; i < 64u; i++) bad += w[0][i] != A[i % 16u];
+    CHECK(!bad && (sect_who & 15u) == 1u && sect_low == 2u, "WRITTEN: the steps (%u wrong; %u, %u)", bad, sect_who, sect_low);
+    play_section(LI_VARIED, 0, 0, q);
+    for (i = 0, bad = 0; i < 64u; i++) {                /* (odd bars: the last beat the second's, the lead's a third up) */
+        uint32_t odd = i / 16u & 1u && i % 16u >= 12u, a = A[odd ? i % 16u - 8u : i % 16u];
+        bad += q[0][i] != (a && odd ? key_steps(a, 2) : a); bad += q[1][i] != (a ? a - 24u : 0u);
+        bad += q[2][i] != w[2][i]; bad += (q[3][i] != 0) != (w[3][i] != 0);
+    }
+    CHECK(!bad, "VARIED: every other bar another ending, the bass too; the drums, the chords as written (%u wrong)", bad);
+    play_section(LI_ANSWER, 0, 0, q);
+    for (i = 0, bad = 0; i < 64u; i++) {
+        uint32_t a = A[(i + 8u) % 16u];
+        bad += q[0][i] != (a && i % 16u < 8u ? key_steps(a, 2) : a); bad += q[1][i] != w[1][i]; bad += q[2][i] != w[2][i];
+    }
+    CHECK(!bad, "ANSWER: the second half first, a third up; the bass as written (%u wrong)", bad);
+    play_section(LI_SPARSE, 0, 0, q);
+    for (i = 0, bad = 0, k = 0; i < 64u; i++) { bad += q[0][i] && q[0][i] != w[0][i]; k += q[0][i] != 0; bad += q[1][i] != w[1][i]; }
+    CHECK(!bad && k == 12u, "SPARSE: every other note (%u of 24), none new (%u wrong)", k, bad);
+    play_section(LI_WRITTEN, 3, 0, q);
+    for (i = 0, bad = 0; i < 64u; i++) { bad += q[0][i] != (w[0][i] ? w[0][i] + 3u : 0u); bad += q[1][i] != (w[1][i] ? w[1][i] + 3u : 0u); bad += q[2][i] != w[2][i]; }
+    CHECK(!bad, "KEY +3: all but the drums (%u wrong)", bad);
+    play_section(LI_WRITTEN, 0, 1, q);
+    for (i = 0, bad = 0; i < 64u; i++) for (t = 0; t < 3u; t++) bad += q[t][i] != (i & 1u ? 0u : w[t][i / 2u]);
+    CHECK(!bad, "HALF: every step two (%u wrong)", bad);
+    set.transpose = 64 + 5; play_section(LI_WRITTEN, 0, 0, q); set.transpose = 64;
+    for (i = 0, bad = 0; i < 64u; i++) { bad += q[0][i] != (w[0][i] ? w[0][i] + 5u : 0u); bad += q[2][i] != w[2][i]; }
+    CHECK(!bad, "the set's TRANSPOSE: all but the drums (%u wrong)", bad);
+    /* the screen's second view */
+    for (t = 0; t < 2u; t++) { sect_set(0, 0, 0); scene_store(t ? SC_B : SC_A); }
+    home(); for (k = 0; k < 12u && ui_where() != 7u; k++) btn(HB_BTN_HOME);
+    { extern uint32_t sec_view; sec_view = 0; }
+    enc(HB_ENC_SELECT, 1); CHECK(ui_where() == 7u, "SELECT: SECTIONS' lines, still SECTIONS");
+    enc(HB_ENC_KNOB1, -20); enc(HB_ENC_KNOB1, 3);
+    enc(HB_ENC_KNOB2, 2); enc(HB_ENC_KNOB3, -5); enc(HB_ENC_KNOB4, 1);
+    CHECK(scenes[SC_B].line == LI_ANSWER && scenes[SC_B].key == -5 && scenes[SC_B].half == 1 && sect_line == LI_ANSWER && sect_key == -5 && sect_half, "the knobs: B's, and heard");
+    CHECK(scenes[SC_A].line == 0 && scenes[SC_A].key == 0 && !scenes[SC_A].half, "A's as they were");
+    tap(BK[SC_A]); CHECK(sect_line == 0 && sect_key == 0 && !sect_half, "black key 2: A's again");
+    enc(HB_ENC_SELECT, 1); CHECK(ui_where() == 8u, "SELECT again: DICE");
+    enc(HB_ENC_SELECT, -1); enc(HB_ENC_SELECT, -1); CHECK(ui_where() == 7u, "and back over both");
+    for (i = 0; i < 13u; i++) { scenes[SC_B].key = (int8_t)(i - 12); scenes[SC_A].key = (int8_t)i; scenes[SC_B].line = (uint8_t)(i % 4u); CHECK(seq_save() == 0, "saved"); scenes[SC_B].key = scenes[SC_A].key = 1; scenes[SC_B].line = 0; scenes[SC_B].half = 0;
+        CHECK(seq_load() == 0 && scenes[SC_B].key == (int8_t)(i - 12) && scenes[SC_A].key == (int8_t)i && scenes[SC_B].line == i % 4u && scenes[SC_B].half == 1 && !scenes[SC_A].half, "saved with the set (%u)", i); }
+    /* GENERATE's songs: A's chords in C, B's in D; A and the DROP as written; all home but D */
+    for (k = 1; k < GS_N; k++) {
+        uint32_t same = 0, tot = 0, up = 0, hf = 0;
+        for (r = 0; r < 30u; r++) {
+            uint32_t sc;
+            set.song_on = 1; set.ntracks = 8; gen.style = (uint8_t)k; gen.complexity = 50; gen.lock = 0; gen_build_all();
+            bad = scenes[SC_A].line != LI_WRITTEN || scenes[SC_DROP].line != LI_WRITTEN;
+            for (sc = 0; sc < NSCENE; sc++) { bad += sc != SC_D && scenes[sc].key; bad += sc != SC_BREAK && scenes[sc].half; }
+            up += scenes[SC_D].key != 0; hf += scenes[SC_BREAK].half; tot += bad;
+            for (t = 0; t < 8u; t++) for (i = 0; i < NPI; i++) if (tracks[t].pi[i].type == P_CHORDS)
+                same += SCB(SC_C, t)->p[NRH + i][0] != SCB(SC_A, t)->p[NRH + i][0] || SCB(SC_D, t)->p[NRH + i][0] != SCB(SC_B, t)->p[NRH + i][0];
+        }
+        CHECK(!tot && !same && (k == GS_AMBIENT || k == GS_DUBTECHNO ? !up && !hf : up > 2u && up < 20u && hf > 5u && hf < 25u), "%s: one piece (%u, %u; D lifted %u, the BREAK at half speed %u of 30)", STYLE_NAME[k], tot, same, up, hf);
+    }
+    set.song_on = 0;
+}
+static uint32_t song_part[6];                           /* (what differs: the tests' own look) */
+static uint32_t song_sum(void)                          /* the piece, all of it that's there to hear */
+{
+    uint32_t h, k, i, j, n = set.ntracks, kit = kit_track() < n;
+#define H(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
+    h = 1; H(set.tempo); H(set.key_root); H(set.mood); H(set.swing); H(n); H(kit); for (i = 0; i < X_N; i++) H(fxs[i]); song_part[0] = h;
+    for (h = 1, i = 0; i < n; i++) if (stack_used(i, KIND_RH)) { H(tracks[i].len); H(tracks[i].div); for (k = 0; k < MAXSTEP; k++) { H(tracks[i].note[k]); H(tracks[i].vel[k]); H(tracks[i].gate[k]); H(tracks[i].flags[k]); } } song_part[1] = h;
+    for (h = 1, i = 0; i < n; i++) for (k = 0; k < NRH + NPI + NFX; k++) {
+        uint32_t kd = k < NRH ? KIND_RH : k < NRH + NPI ? KIND_PI : KIND_FX;
+        const slot_t *q = slot_of(i, kd, k < NRH ? k : k < NRH + NPI ? k - NRH : k - NRH - NPI);
+        H(q->type); if (q->type) { H(q->link); H(q->when); H(q->every); H(q->chance); H(q->amount); for (j = 0; j < slot_info(kd, q->type)->np; j++) H(slot_get(q, kd, j)); for (j = 0; j < 20u; j++) H(tracks[i].xtra[k][j % sizeof tracks[i].xtra[k]]); } } song_part[2] = h;
+    for (h = 1, i = 0; kit && i < NLANE; i++) { const track_t *r = TR(NTRACK + i); H(r->len); for (k = 0; k < r->len; k++) { H(r->note[k]); H(r->gate[k]); } for (k = 0; k < KSND; k++) H(lanes[i].snd[k]); H(lanes[i].mute); } song_part[3] = h;
+    h = 1;
+    if (set.song_on) {
+        for (i = 0; i < NSONG && song[i].scene < NSCENE; i++) { H(song[i].scene); H(song[i].bars); H(song_end[i]); }
+        for (k = 0; k < NSCENE; k++) {
+            H(scenes[k].line); H(scenes[k].half); H(scenes[k].key);
+            for (i = 0; i < n; i++) {
+                if (!stack_used(i, KIND_RH)) continue;
+                H(MUT(k, i)); H(SCB(k, i)->lock);
+                if (i != kit_track()) for (j = 0; j < NS; j++) H(SND(k, i)[j]);
+            }
+        }
+    }
+    song_part[4] = h;
+    for (h = 1, i = 0; i < n; i++) if (stack_used(i, KIND_RH) && i != kit_track()) for (j = 0; j < NS; j++) H(tracks[i].snd[j]);
+    song_part[5] = h;
+    for (h = 1, i = 0; i < 6u; i++) H(song_part[i]);
+    return h;
+#undef H
+}
+static void builds_test(void)
+{
+    uint32_t sum[NBUILD], part[NBUILD][6], i, k, r, bad = 0;
+    seq_plain(); free_keys(); build_n = 0;
+    home(); for (k = 0; k < 12u && ui_where() != 6u; k++) btn(HB_BTN_HOME);
+    btn(HB_BTN_OCT_DOWN); CHECK(build_n == 0, "no builds: OCT- does nothing");
+    for (r = 0; r < 12u; r++) {
+        uint32_t cx[4] = {50, 100, 20, 101};
+        build_n = 0;
+        for (i = 0; i < NBUILD; i++) {
+            set.song_on = i != 2u; gen.style = (uint8_t)((i * 3u + r) % GS_N); gen.complexity = (uint8_t)cx[(i + r) % 4u]; gen.density = (uint8_t)(30u + 7u * i);
+            gen_tracks = 8u - i % 3u;
+            down(HB_BTN_SEL); up(HB_BTN_SEL); sum[i] = song_sum(); memcpy(part[i], song_part, sizeof song_part);
+        }
+        for (i = NBUILD - 1u; i-- > 0;) { btn(HB_BTN_OCT_DOWN); if (build_at != i || song_sum() != sum[i]) { bad++; printf("  build %u of round %u: another song (style %u > %u, complex %u, song %u, parts:", i, r, gen.style, gen_built, gen.complexity, set.song_on); for (k = 0; k < 6u; k++) printf("%c", part[i][k] == song_part[k] ? '.' : 'X'); printf(")\n"); } }
+        for (i = 1; i < NBUILD; i++) { btn(HB_BTN_OCT_UP); bad += build_at != i || song_sum() != sum[i]; }
+    }
+    CHECK(!bad, "OCT- and OCT+: the last 8 builds, each the very same song (%u not)", bad);
+    btn(HB_BTN_OCT_UP); CHECK(build_at == NBUILD - 1u && song_sum() == sum[NBUILD - 1u], "past the last: nothing");
+    btn(HB_BTN_OCT_DOWN); btn(HB_BTN_OCT_DOWN); btn(HB_BTN_SAVE);
+    CHECK(builds[5].how & 32u, "SAVE: starred"); run_ms(2500, 0); shot("home-generate-builds");
+    btn(HB_BTN_HOME); enc(HB_ENC_SELECT, 1); enc(HB_ENC_KNOB1, -20); enc(HB_ENC_KNOB1, 5); run_ms(6500, 0); shot("home-sections-lines"); enc(HB_ENC_SELECT, -1);
+    home(); for (i = 0; i < 12u && ui_where() != 6u; i++) btn(HB_BTN_HOME);
+    k = builds[5].seed;
+    for (i = 0; i < 20u; i++) { down(HB_BTN_SEL); up(HB_BTN_SEL); }
+    CHECK(build_n == NBUILD && builds[0].seed == k, "20 more: it's still there");
+    ui_init();
+    CHECK(build_n == 1u && builds[0].seed == k && build_at == NBUILD, "off and on: the star kept (%u)", build_n);
+    home(); for (i = 0; i < 12u && ui_where() != 6u; i++) btn(HB_BTN_HOME);
+    btn(HB_BTN_OCT_DOWN); CHECK(build_at == 0u && song_sum() == sum[5], "and it's the same song");
+    btn(HB_BTN_SAVE); CHECK(!(builds[0].how & 32u), "SAVE again: no star");
+    for (i = 0; i < 7u; i++) { down(HB_BTN_SEL); up(HB_BTN_SEL); btn(HB_BTN_SAVE); }
+    down(HB_BTN_SEL); up(HB_BTN_SEL); btn(HB_BTN_SAVE);
+    for (i = 0, k = 0; i < build_n; i++) k += builds[i].how >> 5 & 1u;
+    CHECK(k == 7u, "7 stars at most (%u)", k);
+    btn(HB_BTN_PLAY); run_ms(500, 0); btn(HB_BTN_OCT_DOWN); run_ms(3000, 0); btn(HB_BTN_PLAY);
+    build_n = 0; build_at = NBUILD;
+    /* GEN_VER: what a seed gives. If this fails, GENERATE writes otherwise than before: raise GEN_VER, put the new sums here */
+    {
+        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xD5F974C1u, 0x849BA587u, 0x55CB9BEFu, 0x0477FEF0u, 0x7AE65B9Du, 0xD8A567D2u, 0x73DA9059u};
+        uint32_t off = 0;
+        for (i = 1; i < GS_N; i++) {
+            build_t b = {12345u + i, (uint8_t)(i | GEN_VER << 4), 50, 50, 8u | 16u, 255, 12, 0, 0};
+            gen.lock = 0; build_n = 1; builds[0] = b; build_at = NBUILD; gen_step(-1);
+            if (song_sum() != WANT[i - 1u]) { off++; printf("  0x%08Xu,\n", song_sum()); }
+        }
+        CHECK(!off && GEN_VER == 1u, "a seed's song: as at GEN_VER 1 (%u not)", off);
+    }
+    build_n = 0; build_at = NBUILD; set.song_on = 0;
+}
+
 static void sections_test(void)
 {
     uint32_t t, k, sc, bad = 0, sum[NSCENE], most = 0;
     seq_plain(); free_keys();
+    { extern uint32_t sec_view; sec_view = 0; }         /* (the view it was left in) */
     CHECK(gen_tracks == 8u, "a new set: GENERATE fills 8 (%u)", gen_tracks);
     CHECK(song[0].scene == SC_A && song[1].scene == SC_B && song[2].scene == SONG_END, "a new set's song: A, B");
     home(); for (k = 0; k < 12u && ui_where() != 7u; k++) btn(HB_BTN_HOME);
@@ -8896,7 +9077,8 @@ int main(int argc, char **argv)
     if (getenv("OSS_NOISE")) { noise_probe(); return 0; }
     if (getenv("OSS_BENCH")) { bench(); return 0; }   /* (a look at the noise floor, then out) */
     if (getenv("OSS_MOD_TEST")) { seq_demo(); free_keys(); modsrc_test(); printf(fails ? "FAILED\n" : "mods: all good\n"); return 0; }
-    if (getenv("OSS_SONGT")) { seq_demo(); free_keys(); song_test(); sections_test(); printf(fails ? "FAILED\n" : "song: all good\n"); return 0; }
+    if (getenv("OSS_BUILDT")) { seq_demo(); free_keys(); lines_test(); builds_test(); return 0; }
+    if (getenv("OSS_SONGT")) { seq_demo(); free_keys(); song_test(); sections_test(); lines_test(); builds_test(); printf(fails ? "FAILED\n" : "song: all good\n"); return 0; }
     if (getenv("OSS_ROS_SHOTS")) { seq_demo(); free_keys(); roster_shots(); return 0; }   /* (LFO's ROSTER's screens) */
     if (getenv("OSS_AMB_SHOTS")) { seq_demo(); free_keys(); ambient_shots(); return 0; }   /* (the ambient pages' screens) */
     if (getenv("OSS_LOUD2")) { seq_demo(); free_keys(); loud_probe(); return 0; }   /* (how loud the sounds can get) */
@@ -9554,6 +9736,8 @@ int main(int argc, char **argv)
     }
     song_test();
     sections_test();
+    lines_test();
+    builds_test();
     printf(fails ? "%d FAILED\n" : "all good\n", fails);
     return fails != 0;
 }

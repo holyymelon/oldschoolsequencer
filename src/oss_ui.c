@@ -1108,7 +1108,7 @@ static void paint_generate(void)
     static const char *const F[] = {"SEL", "BUILD", "BLACK KEYS", "KEEP"};
     static const char *const N[4] = {"STYLE", "COMPLEX", "DENSITY", "ENDLESS"};
 #else
-    static const char *const F[] = {"SEL", "BUILD", "EDIT", "SOUND", "BLACK KEYS", "KEEP"};
+    static const char *const F[] = {"SEL", "BUILD", "OCT", "BUILDS BEFORE", "SAVE", "STAR"};
     static const char *const NB[4] = {"STYLE", "COMPLEX", "DENSITY", "TRACKS"}, *const NA[4] = {"STYLE", "COMPLEX", "DENSITY", "CHANGE"};
     const char *const *N = gen.style % GS_N == GS_AMBIENT ? NA : NB;   /* (AMBIENT: no drums; knob 4 its lanes' CHANGE) */
 #endif
@@ -1141,6 +1141,13 @@ static void paint_generate(void)
         p = cat(cat(cat(num(p, set.tempo, 0), " BPM  "), ROOT_NAME[set.key_root % 12u]), " ");
         cat(p, SCALE_NAME[set.mood % NSCALE]);
         say(4, 26, b, C1);
+        if (build_n) {                                  /* which of the last builds it is ("*": starred) */
+            int st = build_at < build_n && builds[build_at].how & 32u;
+            p = cat(b, st ? "* BUILD " : "BUILD ");
+            p = build_at < build_n ? num(p, build_at + 1u, 0) : cat(p, "-");
+            num(cat(p, " OF "), build_n, 0);
+            if (st) { box(4, 38, width(b) + 5, 11, C0); say(7, 40, b, C3); } else say(4, 40, b, C0);
+        }
         if (set.song_on)
             { say(136, 42, SECTION_NAME[SC_INTRO], C1); say_r(236, 42, SECTION_NAME[SC_OUTRO], C1); box(170, 46, 32, 1, C2); }   /* (from the
                                                          * first section to the last: SECTIONS names them all) */
@@ -1187,7 +1194,7 @@ static void paint_generate(void)
 static uint32_t sec_cur;                                /* (the one chosen: 0 INTRO .. 10 OUTRO, as the black keys) */
 static void paint_sections(void)
 {
-    static const char *const F[] = {"BLACK KEYS", "HEAR ONE", "WHITE KEYS", "TRACKS"};
+    static const char *const F[] = {"KEYS", "ONE, TRACKS", "SELECT", "ITS LINES"};
     static const char *const F0[] = {"GENERATE", "WRITES THEM", "SEL + BLACK", "KEEP"};
     static const char *const N[4] = {"SECTION", "TRACK", "PLAYS", "VARY"};
     char vals[4][8], b[48], *p;
@@ -1229,6 +1236,57 @@ static void paint_sections(void)
     knob_row(KNOB_Y, N, values);
     for (sc = 0, t = 0; sc < NSCENE; sc++) t += scenes[sc].used;
     footer(t ? F : F0, 4);                              /* (nothing kept yet: how to) */
+}
+/* its second view (SELECT): how each section plays the lines */
+#ifdef OSS_TEST
+extern uint32_t sec_view;
+#else
+static
+#endif
+uint32_t sec_view;
+static char *key_nm(char *p, int32_t k) { if (!k) return cat(p, "0"); return num(cat(p, k < 0 ? "-" : "+"), (uint32_t)(k < 0 ? -k : k), 0); }
+static void paint_lines(void)
+{
+    static const char *const F[] = {"BLACK KEYS", "HEAR ONE", "SELECT", "THE TRACKS"}, *const N[4] = {"SECTION", "LINES", "KEY", "SPEED"};
+    static const char *const SAY[LI_N] = {"AS THE STEPS ARE WRITTEN.", "EVERY OTHER TIME ROUND, ANOTHER ENDING.", "THE SECOND HALF FIRST, THE TOP LINES A THIRD UP.",
+                                          "EVERY OTHER NOTE, HELD LONGER."};
+    char v[4][8], b[8];
+    const char *values[4] = {v[0], v[1], v[2], v[3]};
+    const scene_t *c = &scenes[sec_cur];
+    uint32_t sc;
+    header("HOME");
+    pagestrip();
+    say(62, 26, "LINES", C1); say(134, 26, "KEY", C1); say(182, 26, "SPEED", C1);
+    for (sc = 0; sc < NSCENE; sc++) {
+        const scene_t *q = &scenes[sc];
+        int32_t y = 37 + (int32_t)sc * 12;
+        int cur = sc == sec_cur;
+        if (cur) box(2, y - 2, 236, 12, C0);
+        say(5, y, SECTION_NAME[sc], cur ? C3 : q->used ? C0 : C2);
+        if (scene_live == sc) say(44, y, "<", cur ? C3 : C0);
+        if (!q->used) { say(62, y, "-", cur ? C3 : C2); continue; }
+        b[0] = 0; key_nm(b, q->key);
+        say(62, y, LINE_NAME[q->line % LI_N], cur ? C3 : q->line ? C0 : C2);
+        say(134, y, b, cur ? C3 : q->key ? C0 : C2);
+        say(182, y, q->half ? "HALF" : "FULL", cur ? C3 : q->half ? C0 : C2);
+    }
+    if (c->used) say_wrap(4, 170, SAY[c->line % LI_N], C1, 38);
+    v[0][0] = v[1][0] = v[2][0] = v[3][0] = 0;
+    cat(v[0], SECTION_NAME[sec_cur]);
+    if (c->used) { cat(v[1], LINE_NAME[c->line % LI_N]); key_nm(v[2], c->key); cat(v[3], c->half ? "HALF" : "FULL"); }
+    else { cat(v[1], "-"); cat(v[2], "-"); cat(v[3], "-"); }
+    knob_row(KNOB_Y, N, values);
+    footer(F, 4);
+}
+static void lines_knob(uint32_t k, int32_t arg)         /* (heard at once if it's the one you hear) */
+{
+    scene_t *c = &scenes[sec_cur];
+    if (k == 0u) { sec_cur = (uint32_t)clampi((int32_t)sec_cur + arg, 0, NSCENE - 1); return; }
+    if (!c->used) { char b[32]; cat(cat(b, SECTION_NAME[sec_cur]), " IS EMPTY"); toast(b); return; }
+    if (k == 1u) c->line = (uint8_t)clampi((int32_t)c->line + arg, 0, LI_N - 1);
+    else if (k == 2u) c->key = (int8_t)clampi(c->key + arg, -SECT_KEY, SECT_KEY);
+    else c->half = arg > 0;
+    if (scene_live == sec_cur) { sect_set(c->line, c->key, c->half); seq_preview(); }
 }
 static void no_room(void) { toast("NO ROOM: THE SECTIONS DIFFER TOO MUCH"); }
 static void sections_put(uint32_t sc, uint32_t t, uint32_t on)   /* track t in or out of section sc */
@@ -1661,7 +1719,7 @@ static void paint_home(void)
 #ifndef RECESS
     else if (page == HP_SONG) paint_song();
     else if (page == HP_GENERATE) paint_generate();
-    else if (page == HP_SECTIONS) paint_sections();
+    else if (page == HP_SECTIONS) { if (sec_view) paint_lines(); else paint_sections(); }
 #endif
 #ifdef RECESS
     else if (page == HP_FREE) paint_free();
@@ -4515,6 +4573,9 @@ static void lights(void)
 #else
     if (sec == S_SEQ && !rec_on) { led(HB_BTN_OCT_DOWN, step_page > 0u ? 1u : 0u); led(HB_BTN_OCT_UP, (step_page + 1u) * 16u < len ? 1u : 0u); }
 #endif
+#ifndef RECESS
+    else if (sec == S_HOME && page == HP_GENERATE) { led(HB_BTN_OCT_DOWN, build_n && build_at ? 1u : 0u); led(HB_BTN_OCT_UP, build_at + 1u < build_n ? 1u : 0u); }
+#endif
     else { led(HB_BTN_OCT_DOWN, octave < 0 ? 1u : 0u); led(HB_BTN_OCT_UP, octave > 0 ? 1u : 0u); }
 #ifndef RECESS
     if (pl_on) {                                        /* a section's pages listed (its button held): a white key a page, the
@@ -4605,15 +4666,34 @@ typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; uint8_t fav[FAV
 #define FAV_ROOM 128u                                   /* (FAVOURITES' room from OSK3 on: 1024 stars) */
 typedef struct { uint32_t magic; uint8_t skin, pulse, spare[10]; uint8_t fav[FAV_ROOM]; } prefs3_t;
 #define PREFS3_MAGIC 0x334B534Fu                        /* "OSK3" */
+#ifndef RECESS
+typedef struct { prefs3_t p; build_t star[NBUILD]; } prefs4_t;   /* (OLDSCHOOL) and GENERATE's starred builds after it (an older
+                                                         * version reads the start, as ever) */
+_Static_assert(sizeof(prefs4_t) <= 240u, "the FM-1's settings record holds 240 bytes");
+#endif
 _Static_assert(sizeof(prefs3_t) <= 240u && FAV_BYTES <= FAV_ROOM, "the FM-1's settings record holds 240 bytes");
 static void prefs_put(void)
 {
+#ifdef RECESS
     prefs3_t r;
+#else
+    prefs4_t r4;
+    prefs3_t *const rp = &r4.p;
+#define r (*rp)
+    uint32_t n = 0;
+#endif
     uint32_t i;
     r.magic = PREFS3_MAGIC; r.skin = skin; r.pulse = pulse;
     for (i = 0; i < sizeof r.spare; i++) r.spare[i] = 0;
     for (i = 0; i < FAV_ROOM; i++) r.fav[i] = i < FAV_BYTES ? pk_favs[i] : 0u;
+#ifdef RECESS
     H->save(&r, sizeof r);                              /* (fm1-dock writes it when nothing plays) */
+#else
+    for (i = 0; i < build_n; i++) if (builds[i].how & 32u) r4.star[n++] = builds[i];
+    while (n < NBUILD) { static const build_t none; r4.star[n++] = none; }
+    H->save(&r4, sizeof r4);
+#undef r
+#endif
 }
 void ui_skin_set(uint32_t s, uint32_t p)
 {
@@ -5551,6 +5631,7 @@ static void knob(uint32_t k, int32_t arg)
         }
 #ifndef RECESS
         if (page == HP_SECTIONS) {
+            if (sec_view) { lines_knob(k, arg); break; }
             if (k == 0u) sec_cur = (uint32_t)clampi((int32_t)sec_cur + arg, 0, NSCENE - 1);
             else if (k == 1u) choose_track((uint32_t)clampi((int32_t)sel + arg, 0, (int32_t)ntr() - 1));
             else if (k == 2u) { if (!scenes[sec_cur].used || scene_plays(sec_cur, sel) != (arg > 0)) sections_put(sec_cur, sel, arg > 0); }
@@ -6262,6 +6343,9 @@ static void encoder(uint32_t id, int32_t arg)
         else { num(cat(num(cat(b, "TRACK "), sel + 1u, 0), " COPIED TO TRACK "), t + 1u, 0); toast(b); }
     }
     else if (id == HB_ENC_SELECT && sec == S_CHAIN) chain_pos = (uint32_t)clampi((int32_t)(chain_pos % NSLOT) + arg, 0, NSLOT - 1);
+#ifndef RECESS
+    else if (id == HB_ENC_SELECT && sec == S_HOME && page == HP_SECTIONS && (sec_view != 0u) == (arg < 0)) sec_view = arg > 0;   /* (its two views) */
+#endif
     else if (id == HB_ENC_SELECT) {
         page = (uint32_t)clampi((int32_t)page + arg, 0, (int32_t)npages() - 1);
     }
@@ -6359,7 +6443,17 @@ static void button(uint32_t id, int down)
             if (pl_on) pl_on = 0;
             else if (pl_tap) { if (id == HB_BTN_EDIT) edit_button(); else go(id == HB_BTN_HOME ? S_HOME : id == HB_BTN_SEQ ? S_SEQ : id == HB_BTN_ENV ? S_ENV : S_GLO); }
         }
-        else if (id == HB_BTN_SAVE && save_held) { save_held = 0; if (!save_done) toast("HOLD SAVE TO SAVE THE SET"); }
+        else if (id == HB_BTN_SAVE && save_held) {
+            save_held = 0;
+#ifndef RECESS
+            if (!save_done && sec == S_HOME && page == HP_GENERATE) {   /* GENERATE: a tap stars the build */
+                int r = gen_star();
+                if (r >= 0) prefs_put();
+                toast(r > 0 ? "STARRED: IT STAYS. HOLD SAVE: THE SET" : !r ? "NO STAR ANY MORE" : r == -1 ? "SEL BUILDS ONE FIRST" : "7 STARS AT MOST: TAKE ONE OFF");
+            } else
+#endif
+            if (!save_done) toast("HOLD SAVE TO SAVE THE SET");
+        }
         else if (id == HB_BTN_OCT_DOWN && clr_held) { clr_held = 0; if (!clr_stage) toast("HOLD LONGER: 1 S THE STEPS, 2 S THE TRACK"); }
         else if (id == HB_BTN_ARP && arp_fill) { arp_fill = 0; fill_on = 0; }
         dirty = 1u;
@@ -6392,6 +6486,17 @@ static void button(uint32_t id, int down)
             if (step_page * 16u >= track_len(ed())) step_page = (track_len(ed()) - 1u) / 16u;
             break;
         }
+#ifndef RECESS
+        if (sec == S_HOME && page == HP_GENERATE) {     /* GENERATE: the build before, or after */
+            char b[48], *q;
+            if (gen_step(d)) { toast(!build_n ? "NO BUILDS YET. SEL: BUILD" : d < 0 ? "THE FIRST ONE KEPT" : "THE LAST ONE. SEL: A NEW ONE"); break; }
+            if (sel >= ntr()) sel = ntr() - 1u;
+            q = num(cat(b, "BUILD "), build_at + 1u, 0);
+            cat(cat(cat(q, ": "), STYLE_NAME[gen_built % GS_N]), ", AS IT WAS BUILT");
+            toast(b);
+            break;
+        }
+#endif
         if (sec == S_SEQ && !rec_on) {                  /* the 16-step pages */
             int32_t last = (int32_t)((track_len(ed()) - 1u) / 16u), p = clampi((int32_t)step_page + d, 0, last);
             step_page = (uint32_t)p;
@@ -6601,6 +6706,15 @@ void ui_init(void)
         prefs3_t r3;
         uint32_t i;
         skin = 0; pulse = PULSE_OFF;
+#ifndef RECESS
+        prefs4_t r4;
+        build_n = 0; build_at = NBUILD;
+        if (H->load(&r4, sizeof r4) == 0 && r4.p.magic == PREFS3_MAGIC) {   /* (and the starred builds: this GENERATE's) */
+            skin = (uint8_t)(r4.p.skin % NSKIN); pulse = (uint8_t)(r4.p.pulse < PULSE_N ? r4.p.pulse : 0u);
+            for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = r4.p.fav[i];
+            for (i = 0; i < NBUILD; i++) if (r4.star[i].how & 32u && r4.star[i].style >> 4 == GEN_VER && (r4.star[i].style & 15u) < GS_N) builds[build_n++] = r4.star[i];
+        } else
+#endif
         if (H->load(&r3, sizeof r3) == 0 && r3.magic == PREFS3_MAGIC) {   /* (and the FAVOURITES) */
             skin = (uint8_t)(r3.skin % NSKIN); pulse = (uint8_t)(r3.pulse < PULSE_N ? r3.pulse : 0u);
             for (i = 0; i < FAV_BYTES; i++) pk_favs[i] = r3.fav[i];

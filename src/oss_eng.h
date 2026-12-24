@@ -35,6 +35,10 @@ typedef struct ctx_s {                                     /* what a module sees
 /* dice: the audio interrupt's, and the main loop's */
 uint32_t rnd(void);
 uint32_t urnd(void);
+extern uint8_t dice_own;
+void kit_blank(void);
+void seq_blank_track(uint32_t t);
+uint32_t urnd_at(uint32_t v);                           /* its state as v (0: only read); as it was */
 static inline uint32_t chance(uint32_t pct) { return rnd() % 100u < pct; }
 
 /* a slot's bits (a rhythm's FLIP mask, a random rhythm's dice) */

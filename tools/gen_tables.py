@@ -132,20 +132,32 @@ WT = [
 ]
 out.append("#define WT_N %d" % len(WT))
 out.append("/* " + ", ".join(n for n, _ in WT) + " (their names: oss_sound.c) */")
-for name, size, top in (("OSS_WT", 256, 32), ("OSS_WTH", 64, 8)):
-    out.append(f"static const int16_t {name}[WT_N][4][{size}] = {{")
-    for _, frames in WT:
+def frame(fr, size, top):
+    full = fr(256, 32)
+    y = np.clip(fr(size, top) / max(1e-9, np.max(np.abs(full))) * 0.95, -1, 1)   # (each frame as loud as its full self)
+    return [int(round(v * 32767)) for v in y]
+# a table whose four frames are all symmetric (the second half the first one backwards, or backwards and upside down):
+# only its first half is kept, 130 of 256 (one past the middle, for the interpolation): OSS_WT_AT's sign says how
+FULL = [[frame(fr, 256, 32) for fr in frames] for _, frames in WT]
+def mirrored(f, s): return all(f[i] == s * f[-i % 256] for i in range(256))
+half, whole, at = [], [], []
+for frames in FULL:
+    m = 1 if all(mirrored(f, 1) for f in frames) else -1 if all(mirrored(f, -1) for f in frames) else 0
+    at.append((m, len(half if m else whole)))
+    (half if m else whole).append([f[:130] for f in frames] if m else frames)
+out.append("typedef struct { int8_t mirror; uint8_t at; } wt_at_t;   /* 1: its second half its first backwards; -1: upside down too; 0: whole */")
+out.append("static const wt_at_t OSS_WT_AT[WT_N] = {" + ", ".join("{%d, %d}" % a for a in at) + "};")
+def table(name, size, tables):
+    out.append(f"static const int16_t {name}[{len(tables)}][4][{size}] = {{")
+    for frames in tables:
         out.append("    {")
-        for fr in frames:
-            full = fr(256, 32)
-            y = fr(size, top)
-            y = y / max(1e-9, np.max(np.abs(full))) * 0.95   # (each frame as loud as its full self)
-            y = np.clip(y, -1, 1)
-            vals = [int(round(v * 32767)) for v in y]
-            out.append("        {" + ", ".join(str(v) for v in vals) + "},")
+        for f in frames: out.append("        {" + ", ".join(str(v) for v in f) + "},")
         out.append("    },")
     out.append("};")
     out.append("")
+table("OSS_WT2", 130, half)
+table("OSS_WT1", 256, whole)
+table("OSS_WTH", 64, [[frame(fr, 64, 8) for fr in frames] for _, frames in WT])
 
 out.append("#endif")
 Path(__file__).resolve().parent.parent.joinpath("src", "oss_tables.h").write_text("\n".join(out) + "\n")

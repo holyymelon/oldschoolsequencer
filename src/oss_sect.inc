@@ -8,6 +8,30 @@ scb_t scb[NSCB];
 kscb_t kscb[NKB];
 uint8_t vary_of = NSCENE;
 
+/* how the section now playing plays the lines (oss_seq.c: line_step, track_tick) */
+const char *const LINE_NAME[LI_N] = {"WRITTEN", "VARIED", "ANSWER", "SPARSE"};
+volatile uint8_t sect_line, sect_half, sect_who, sect_low, sect_up;
+volatile int8_t sect_key;
+volatile uint32_t sect_t0;
+void sect_set(uint32_t line, int32_t key, uint32_t half)
+{
+    uint32_t t, i, who = 0, low = 0, up = 0;
+    for (t = 0; t < NTRACK; t++) {
+        const track_t *r = &tracks[t];
+        uint32_t p = r->snd[S_PRESET], ch = 0;
+        if (t == kit_track() || r->snd[S_ENGINE] == E_DRUMS) continue;
+        for (i = 0; i < NPI; i++) if (r->pi[i].type == P_CHORDS) ch |= slot_get(&r->pi[i], KIND_PI, 0) == PG_WRITTEN ? 2u : 1u;
+        if (ch & 2u) continue;                          /* (a chord lane: its steps are the chords) */
+        if (sound_valid(p) ? sound_kind(preset_idx(p)) == PK_BASS : gen.part[t] == PART_BASS || gen.part[t] == PART_ACID) low |= 1u << t;
+        else { who |= 1u << t; if (!ch) up |= 1u << t; }
+    }
+    sect_who = (uint8_t)who; sect_low = (uint8_t)low; sect_up = (uint8_t)up;
+    sect_line = (uint8_t)(line % LI_N);
+    sect_key = (int8_t)(key < -SECT_KEY ? -SECT_KEY : key > SECT_KEY ? SECT_KEY : key);
+    if (half && !sect_half) sect_t0 = (eng_tick + 1u) / 16u * 16u;   /* (brought in on the last 16th: the next bar) */
+    sect_half = half != 0u;
+}
+
 static int same(const void *a, const void *b, uint32_t n)
 {
     const uint8_t *p = a, *q = b;
@@ -70,6 +94,7 @@ int scene_store(uint32_t i)                             /* the set as it is now,
     scb_t b;
     if (new_) { for (t = 0; t < NTRACK; t++) s->b[t] = NSCB; s->kit = NKB; s->used = 1u; }
     s->mute = s->lmute = 0;
+    s->line = sect_line; s->key = sect_key; s->half = sect_half;
     for (t = 0; t < NTRACK; t++) {
         track_now(t, &b);
         if (scene_put(i, t, &b)) { if (new_) s->used = 0; return -1; }
@@ -86,6 +111,7 @@ void scene_free(void)
     uint32_t i;
     for (i = 0; i <= NSCENE; i++) scenes[i].used = 0;
     vary_of = scene_live = NSCENE; scene_ops++;
+    sect_set(LI_WRITTEN, 0, 0);
 }
 
 /* the song on: a knob turned (a sound picked, a page rolled) is kept in the scene you hear, so it's still there when its
@@ -177,6 +203,7 @@ static void blend(uint32_t sa, uint32_t sb, uint32_t f)  /* f 0..100: scene sa t
         kind = kind_n(kit_own[j] & 15u);
         for (k = 0; k < 8u; k++) s->p[k] = is_choice(kind, s, k) ? kh->p[j][k] : (uint8_t)mixed(ka->p[j][k], kb->p[j][k], f);
     }
+    sect_set(hf->line, hf->key, hf->half);
 }
 
 void scene_take(uint32_t t, uint32_t with_snd)          /* (ENDLESS, the song on) a track built again: its knobs and its sound

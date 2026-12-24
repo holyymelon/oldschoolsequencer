@@ -945,7 +945,7 @@ static uint32_t quantize_dir(uint32_t p, uint32_t root, uint32_t mask, int32_t d
     }
     return p;
 }
-static uint32_t key_steps(uint32_t p, int32_t by)       /* p moved by the key's notes (into it first) */
+uint32_t key_steps(uint32_t p, int32_t by)       /* p moved by the key's notes (into it first) */
 {
     uint32_t mask = key_mask(), root = key_now % 12u;
     int32_t q = (int32_t)quantize_mask(p, root, mask), dir = by < 0 ? -1 : 1, k;
@@ -994,17 +994,25 @@ static uint32_t span_hi(int32_t lo, int32_t hi) { return (uint32_t)(lo < hi ? hi
 
 /* ---- what plays only while playing: per track ---- */
 #define NHIST 8u
-#define NLROW 2u                                        /* MUTATE's and FORM's memories for drum lanes: two lanes each */
-#define NROWS (NTRACK + NLROW)
-static uint8_t mut_hist[NROWS][NHIST][MAXSTEP];          /* MUTATE: its pitch offsets, pass by pass (the newest at head) */
-static uint8_t mut_hbits[NROWS][NHIST][MAXSTEP / 8u];
-static uint8_t mut_head[NROWS], mut_n[NROWS], mut_back[NROWS];
+/* MUTATE's past and FORM's kept letters: 1.0 and 1.5 KB each, so not one a track but a pool: OLDSCHOOL's six and four, for
+ * the tracks and lanes that have the module (any more: MUTATE without its HISTORY, FORM as it plays) */
+#ifdef RECESS
+#define NMUT (NTRACK + 2u)
+#define NFORM (NTRACK + 2u)
+#else
+#define NMUT 6u
+#define NFORM 4u
+#endif
+#define NROWS NSEQ                                      /* (row_of: none) */
+static uint8_t mut_hist[NMUT][NHIST][MAXSTEP];           /* MUTATE: its pitch offsets, pass by pass (the newest at head) */
+static uint8_t mut_hbits[NMUT][NHIST][MAXSTEP / 8u];
+static uint8_t mut_head[NMUT], mut_n[NMUT], mut_back[NMUT];
 
 static uint8_t rule_yes[NSEQ];                          /* RULES: what the last rule said (AFTER YES / NO) */
 typedef struct { uint8_t pitch, vel, gate, flags; } kept_t;
-static kept_t form_kept[NROWS][3][MAXSTEP];             /* FORM: each letter's first time (the track's first FORM) */
-static uint8_t form_has[NROWS][3], form_mode[NROWS], form_L[NROWS];   /* mode: 0 as it plays, 1 keeping, 2 again */
-static uint8_t mut_lane[NLROW] = {0xFF, 0xFF}, form_lane[NLROW] = {0xFF, 0xFF};   /* the lanes that have them */
+static kept_t form_kept[NFORM][3][MAXSTEP];             /* FORM: each letter's first time (the track's first FORM) */
+static uint8_t form_has[NFORM][3], form_mode[NFORM], form_L[NFORM];   /* mode: 0 as it plays, 1 keeping, 2 again */
+static uint8_t mut_own[NMUT], form_own[NFORM];          /* whose each is (a track or a lane; 0xFF: free) */
 
 static int fx_in(uint32_t t, uint32_t type)             /* t has an FX of this type */
 {
@@ -1012,19 +1020,18 @@ static int fx_in(uint32_t t, uint32_t type)             /* t has an FX of this t
     for (k = 0; k < NFX; k++) if (slot_of(t, KIND_FX, k)->type == type) return 1;
     return 0;
 }
-static uint32_t row_of(uint8_t *own, uint32_t t, uint32_t type, int claim)   /* t's memory; NROWS: none (all taken) */
+static uint32_t row_of(uint32_t t, uint32_t type, int claim)   /* t's memory; NROWS: none (all taken) */
 {
-    uint32_t i;
-    if (t < NTRACK) return t;
-    for (i = 0; i < NLROW; i++) if (own[i] == t) return NTRACK + i;
+    uint8_t *own = type == F_MUTATE ? mut_own : form_own;
+    uint32_t i, n = type == F_MUTATE ? NMUT : NFORM;
+    for (i = 0; i < n; i++) if (own[i] == t) return i;
     if (!claim) return NROWS;
-    for (i = 0; i < NLROW; i++)
-        if (own[i] >= NSEQ || !fx_in(own[i], type)) {   /* free, or its lane has none now: this lane's, from new */
-            uint32_t r = NTRACK + i;
+    for (i = 0; i < n; i++)
+        if (own[i] >= NSEQ || !fx_in(own[i], type)) {   /* free, or its track has none now: this one's, from new */
             own[i] = (uint8_t)t;
-            mut_n[r] = mut_back[r] = mut_head[r] = 0;
-            form_has[r][0] = form_has[r][1] = form_has[r][2] = 0; form_mode[r] = 0;
-            return r;
+            if (type == F_MUTATE) mut_n[i] = mut_back[i] = mut_head[i] = 0;
+            else form_has[i][0] = form_has[i][1] = form_has[i][2] = form_mode[i] = 0;
+            return i;
         }
     return NROWS;
 }
@@ -1032,9 +1039,9 @@ static uint32_t row_of(uint8_t *own, uint32_t t, uint32_t type, int claim)   /* 
 void mods_reset(void)
 {
     uint32_t t;
-    for (t = 0; t < NROWS; t++) { mut_n[t] = 0; mut_back[t] = 0; form_has[t][0] = form_has[t][1] = form_has[t][2] = 0; form_mode[t] = 0; }
+    for (t = 0; t < NMUT; t++) { mut_n[t] = 0; mut_back[t] = 0; mut_own[t] = 0xFFu; }
+    for (t = 0; t < NFORM; t++) { form_has[t][0] = form_has[t][1] = form_has[t][2] = 0; form_mode[t] = 0; form_own[t] = 0xFFu; }
     for (t = 0; t < NSEQ; t++) rule_yes[t] = 0;
-    for (t = 0; t < NLROW; t++) mut_lane[t] = form_lane[t] = 0xFFu;
     play_reset();
 }
 
@@ -1711,8 +1718,8 @@ static int first_of(uint32_t t, const slot_t *s, uint32_t type)   /* the track's
 
 static void mutate_pass(ctx_t *c, slot_t *s)            /* a pass begins: keep this one, change a few steps */
 {
-    uint32_t t = row_of(mut_lane, c->t, F_MUTATE, 1), i, back = (uint32_t)slot_get(s, KIND_FX, 4);
-    uint32_t hist = t < NROWS && first_of(c->t, s, F_MUTATE);   /* it keeps a history (a lane: if one's free) */
+    uint32_t t = row_of(c->t, F_MUTATE, 1), i, back = (uint32_t)slot_get(s, KIND_FX, 4);
+    uint32_t hist = t < NROWS && first_of(c->t, s, F_MUTATE);   /* it keeps a history (if one's free) */
     if (hist && back == 0u && mut_back[t]) {            /* back to NOW from a pass ago: that one is now, the rest gone */
         uint32_t h = (mut_head[t] + NHIST - mut_back[t]) % NHIST;
         for (i = 0; i < MAXSTEP; i++) s->notes[i] = mut_hist[t][h][i];
@@ -1916,7 +1923,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         break;
     }
     case F_MUTATE: {                                    /* this pass's changes (or a pass ago's) */
-        uint32_t st = c->st, row = row_of(mut_lane, c->t, F_MUTATE, 0), back = row < NROWS && first_of(c->t, s, F_MUTATE) ? mut_back[row] : 0u;
+        uint32_t st = c->st, row = row_of(c->t, F_MUTATE, 0), back = row < NROWS && first_of(c->t, s, F_MUTATE) ? mut_back[row] : 0u;
         uint8_t off, fl;
         if (back) {
             uint32_t h = (mut_head[row] + NHIST - back) % NHIST;
@@ -2219,7 +2226,7 @@ void fx_note(ctx_t *c, slot_t *s, uint32_t k, notes_t *n)
         uint32_t bars = (uint32_t)KN(c, s, KIND_FX, 1), t, pp = (c->pass % bars) * c->len + c->pos;
         kept_t *kp;
         if (c->preview || !first_of(c->t, s, F_FORM)) break;
-        if ((t = row_of(form_lane, c->t, F_FORM, 1)) >= NROWS) break;   /* (a lane: two have FORM's memory at once) */
+        if ((t = row_of(c->t, F_FORM, 1)) >= NROWS) break;   /* (FORM's memories, four at once) */
         if (c->pass % bars == 0u && c->pos == 0u) {     /* a section begins */
             uint32_t sec = (c->pass / bars) % 4u, round = c->pass / (bars * 4u), renew = (uint32_t)KN(c, s, KIND_FX, 2), j, first = 1;
             uint32_t L = (uint32_t)(sh[sec] - 'A') % 3u;

@@ -478,6 +478,7 @@ enum { F_NUM, F_NOTE, F_SIGNED, F_ROOT, F_SCALE_N, F_PCT, F_PMODE, F_LIST, F_TRA
 enum { ROLE_NONE, ROLE_DENSITY, ROLE_LOCK, ROLE_WILD };  /* ENERGY moves DENSITY; STEER moves LOCK down, WILD up */
 
 extern const mod_info_t RH_INFO[R_NTYPES], PI_INFO[P_NTYPES], FX_INFO[F_NTYPES];
+uint32_t key_steps(uint32_t p, int32_t by);
 uint32_t mod_pos(uint32_t kind, uint32_t type);         /* the pickers: in groups */
 uint32_t mod_at(uint32_t kind, uint32_t pos);
 uint32_t npick(uint32_t kind);                          /* the picker's places (RECESS: fewer than the types) */
@@ -826,7 +827,19 @@ enum { SC_INTRO, SC_A, SC_A2, SC_B, SC_B2, SC_C, SC_D, SC_BUILD, SC_DROP, SC_BRE
 #define NKB 4u                                          /* and the LANES' */
 typedef struct { uint8_t lock, p[NSLOT][8], snd[NS]; } scb_t;
 typedef struct { uint8_t snd[NLANE][KSND], p[NKIT][8]; } kscb_t;
-typedef struct { uint8_t used, kit, mute, lmute, b[NTRACK]; } scene_t;   /* the mutes: a bit a track, a bit a lane; the blocks */
+typedef struct { uint8_t used, kit, mute, lmute, b[NTRACK], line, half; int8_t key; } scene_t;   /* the mutes: a bit a track, a bit a
+                                                         * lane; the blocks; its LINES (LI_*), at HALF speed, its KEY (semitones) */
+/* LINES: how a section plays the written steps: always the same lines, so the song stays one piece. VARIED: every other
+ * time round another ending; ANSWER: the second half first (a top line's a third up); SPARSE: every other note, longer.
+ * The top lines and the stabs; VARIED the bass too. Never the drums nor a pad's chords */
+enum { LI_WRITTEN, LI_VARIED, LI_ANSWER, LI_SPARSE, LI_N };
+#define SECT_KEY 12                                     /* (KEY: this far up or down) */
+extern const char *const LINE_NAME[LI_N];
+extern volatile uint8_t sect_line, sect_half, sect_who, sect_low, sect_up;   /* as it plays now; the tracks it's for, the basses,
+                                                         * the ones that may move up (a bit each) */
+extern volatile int8_t sect_key;
+extern volatile uint32_t sect_t0;                       /* (HALF: counted from this 16th, a bar's first) */
+void sect_set(uint32_t line, int32_t key, uint32_t half);
 extern scene_t scenes[NSCENE + 1u];                     /* (one more: a section as it was before VARY) */
 extern scb_t scb[NSCB];
 extern kscb_t kscb[NKB];
@@ -991,6 +1004,17 @@ void gen_build(uint32_t t);
 void gen_free(uint32_t t, uint32_t mode);               /* FREE: OFF, SKIP (its stacks filled), WRITE (steps written now) */
 void gen_write(uint32_t t);
 #ifndef RECESS
+/* the last builds, from their dice: the same seed and knobs, the same song (oss_gen.c). SAVE stars one: it isn't pushed out,
+ * and is kept in the FM-1's settings (oss_ui.c) as long as GENERATE writes the same: change what it does, raise GEN_VER */
+#define GEN_VER 1u                                      /* (1-15; the test knows each style's songs from a seed) */
+#define NBUILD 8u
+typedef struct { uint32_t seed; uint8_t style, cx, dens, how, form, kit, deck, card; } build_t;   /* style: + GEN_VER << 4; how: its
+                                                         * tracks, + 16 the song on, + 32 starred; what it must not repeat (the
+                                                         * form, the kit) and COMPLEX ALL's deck, as they were */
+extern build_t builds[NBUILD];                          /* (the oldest first) */
+extern uint8_t build_n, build_at;                       /* how many; which one the set is (NBUILD: none of them) */
+int gen_step(int32_t by);                               /* that many builds on (back: under 0), built again; -1: no more */
+int gen_star(void);                                     /* 1 starred, 0 no more, -1 no build, -2 one must stay free */
 extern uint8_t gen_tracks;                              /* GENERATE's TRACKS: how many its next build fills (1-8) */
 void gen_take_tracks(void);
 #endif

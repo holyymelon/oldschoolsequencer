@@ -966,6 +966,7 @@ static void follow_written(uint32_t built)
  * on from build to build, so every one comes up before it's shuffled again ---- */
 static uint16_t deck[128];                              /* kind << 8 | type */
 static uint32_t deck_n, deck_at;
+static uint8_t deck_no;                                 /* (which shuffle: from its own dice, so a build can deal the same again) */
 #ifdef OSS_TEST
 static uint8_t deck_got[NTRACK];
 uint32_t gen_dealt(uint32_t t) { return deck_got[t % NTRACK]; }   /* (the tests: how many the last ALL build dealt there) */
@@ -976,18 +977,20 @@ static int deck_ok(uint32_t kind, uint32_t ty)
     if (kind == KIND_PI) return ty != P_STEPS && ty != P_LISTEN && ty != P_MODULATOR;
     return ty != F_CCOUT && ty != F_TRADE;
 }
-static void deck_shuffle(void)
+static void deck_make(uint32_t no, uint32_t at)
 {
-    uint32_t kind, j, n;
-    deck_n = 0;
+    uint32_t kind, j, n, was = urnd_at(0x9E3779B9u * (no + 1u));
+    deck_no = (uint8_t)no; deck_n = 0;
     for (kind = KIND_RH; kind <= KIND_FX; kind++)
         for (j = 1u, n = npick(kind); j < n && deck_n < sizeof deck / sizeof deck[0]; j++) {
             uint32_t ty = mod_at(kind, j);
             if (ty && deck_ok(kind, ty)) deck[deck_n++] = (uint16_t)(kind << 8 | ty);
         }
     for (j = deck_n; j > 1u; j--) { uint32_t i = rn(j); uint16_t q = deck[j - 1u]; deck[j - 1u] = deck[i]; deck[i] = q; }
-    deck_at = 0;
+    deck_at = at;
+    urnd_at(was);
 }
+static void deck_shuffle(void) { deck_make((deck_no + 1u) & 255u, 0); }
 static int has_room(uint32_t t, uint32_t kind)
 {
     uint32_t k, n = stack_size(kind);
@@ -1240,15 +1243,15 @@ static const char *const FORM[GS_N - 1u][3] = {
     /* HOUSE */       {"I16F A16F a16K U8R P16F B16F b16F X8. U8R P16F O16.", "I8F A16F B16K C16S X16R P16F D16F a16F P16F O8.", "I16F A16K a16F X8F U8R P16F B16S D16F U8R P16F O16."},
     /* LO-FI */       {"I4. A8. a8F B8. b8F X4. C8F A8. a8F O4D", "A8. a8. X4F B8. C8S D8F X4. A8F O4D", "I8. A8F B8F b8. X8D C8. D8F A8. O8D"},
 };
+static uint8_t form_was = 0xFFu;                        /* (never the form before) */
 static void write_form(uint32_t style)
 {
     static const char SEC[] = "IAaBbCDUPXO", END[] = ".FRKSTD?";   /* (as the scenes; as SE_*) */
-    static uint8_t last = 0xFFu;                        /* (never the form before) */
     static const uint8_t HITS[4] = {SE_FILL, SE_NOKICK, SE_SILENCE, SE_STUTTER};
     uint32_t i, k, f;
     const char *q;
-    do f = (style ? style - 1u : GS_TECHNO - 1u) % (GS_N - 1u) * 3u + rn(3); while (f == last);
-    last = (uint8_t)f;
+    do f = (style ? style - 1u : GS_TECHNO - 1u) % (GS_N - 1u) * 3u + rn(3); while (f == form_was);
+    form_was = (uint8_t)f;
     q = FORM[f / 3u][f % 3u];
     for (i = 0; i < NSONG; i++) {
         uint32_t b = 0, e;
@@ -1298,7 +1301,7 @@ static void new_sound(uint32_t t, uint32_t style)       /* another of its part's
         if (is_extra(t)) extra_sound(t, gen.part[t]);
     }
 }
-static void new_chords(uint32_t style)                  /* another of the style's progressions, none of this build's before */
+static void new_chords(uint32_t style)                  /* another of the style's progressions than A's */
 {
     static uint8_t used[4], un;
     uint32_t i, k, pr = PR_DUB, npr = 4, v = 0, tries;
@@ -1358,11 +1361,27 @@ static uint32_t twist(uint32_t on, uint32_t from, uint32_t style)   /* a variati
     }
     return on;
 }
+/* how each plays the lines: the same ones all through, a little otherwise in turn, so the song is one piece. A and the DROP as
+ * they're written, A2 and B with another ending every other time, B2 and C answering, D as B; the BREAK sparse or at HALF
+ * speed; one song in three lifts D (its key), home again after it */
+static uint8_t li_of[NSCENE], li_half;
+static int8_t li_key;
+static void plan_lines(uint32_t style)
+{
+    static const uint8_t L[NSCENE] = {LI_WRITTEN, LI_WRITTEN, LI_VARIED, LI_VARIED, LI_ANSWER, LI_ANSWER, LI_VARIED, LI_WRITTEN, LI_WRITTEN, LI_SPARSE, LI_SPARSE};
+    static const int8_t UP[4] = {2, 3, 2, 5};
+    uint32_t i, amb = style == GS_AMBIENT;
+    for (i = 0; i < NSCENE; i++) li_of[i] = amb ? (uint8_t)LI_WRITTEN : L[i];
+    li_half = !amb && style != GS_DUBTECHNO && rn(2);
+    if (li_half) li_of[SC_BREAK] = LI_WRITTEN;
+    li_key = (int8_t)(!amb && style != GS_DUBTECHNO && rn(3) == 0u ? UP[rn(4)] : 0);   /* (long echoes: no) */
+}
 static void keep_as(uint32_t sc, uint32_t on, uint32_t lanes_on)   /* the set as it is now, these tracks playing (a kept one as it is) */
 {
     uint32_t t;
     for (t = 0; t < NTRACK; t++) if (ro.all >> t & 1u) tracks[t].mute = (uint8_t)!(on >> t & 1u);
     if (kit_track() < NTRACK && ro.all >> kit_track() & 1u) for (t = 0; t < NLANE; t++) lanes[t].mute = (uint8_t)!(lanes_on >> t & 1u);
+    sect_set(li_of[sc], sc == SC_D ? li_key : 0, sc == SC_BREAK && li_half);
     scene_store(sc);
 }
 static void sections(uint32_t style, uint32_t n)
@@ -1378,15 +1397,16 @@ static void sections(uint32_t style, uint32_t n)
     roles(n);
     scene_free();
     new_chords(GS_N);
+    plan_lines(style);
     a = ro.all & ~bo;
     if (amb) {                                          /* AMBIENT: its lanes come and go; the pad throughout */
         keep_as(SC_A, a, LN[SC_A]);
         for (k = 0; k < NSCENE; k++) if (k != SC_A && k != SC_B && k != SC_B2 && k != SC_C && k != SC_D) keep_as(k, a, LN[k]);
-        for (k = SC_B; k <= SC_D; k++) {                /* (the bells', the plucks' other sounds, other chords) */
-            if (k == SC_B2) { keep_as(k, a, LN[k]); continue; }
-            scene_bring(SC_A);
-            for (i = 0; i < 2u; i++) amb_sound(i, 1u + rn(2));
-            new_chords(style);
+        for (k = SC_B; k <= SC_D; k++) {                /* (B: other chords, the bells' and the plucks' other sounds; C: A's
+                                                         * chords, other sounds; D: B's again) */
+            if (k == SC_C || k == SC_B) scene_bring(SC_A); else if (k == SC_D) scene_bring(SC_B);
+            if (k == SC_C || k == SC_B) for (i = 0; i < 2u; i++) amb_sound(i, 1u + rn(2));
+            if (k == SC_B) new_chords(style);
             keep_as(k, a, LN[k]);
         }
     } else {
@@ -1403,19 +1423,19 @@ static void sections(uint32_t style, uint32_t n)
         scene_bring(SC_A);
         on = twist(a, bo ? bo : a, style);
         keep_as(SC_A2, on, 0);
-        scene_bring(SC_A);                              /* B: other chords and sounds, its own parts, one of A's resting */
-        other_side(style, (ro.stab | ro.top) & a);
+        scene_bring(SC_A);                              /* B: other chords, another sound on one part, its own parts, one of
+                                                         * A's resting */
+        other_side(style, one_of((ro.stab | ro.top) & a));
         on = (a & ~one_of(a & ~(ro.kit | ro.pad | ro.kick))) | bo;
         keep_as(SC_B, on, 0);
         on = twist(on, ro.all, style);
         keep_as(SC_B2, on, 0);
-        scene_bring(SC_A);                              /* C: another colour, fewer parts */
-        other_side(style, (ro.stab | ro.top) & a);
+        scene_bring(SC_A);                              /* C: A's chords, one part in another sound, fewer parts */
+        if ((on = one_of((ro.stab | ro.top) & a)) != 0u) new_sound(track_in(on), style);
         on = (a & ~(ro.stab && ro.top ? ro.top : 0u)) | one_of(bo);
         if (bo) on &= ~one_of(a & ro.low & ~first(ro.low));
         keep_as(SC_C, on, 0);
-        scene_bring(SC_A);                              /* D: its own mix, busier */
-        other_side(style, ro.top & a);
+        scene_bring(SC_B);                              /* D: B's chords and sounds, busier */
         keep_as(SC_D, (ro.all & ~(ro.top & ~first(ro.top) ? ro.stab : 0u)), 0);
     }
     write_form(style);
@@ -1455,6 +1475,7 @@ void vary(uint32_t sc)
         if (sc == SC_BUILD || sc == SC_BREAK || sc == SC_INTRO || sc == SC_OUTRO) from &= ~ro.low;   /* (never the bass there) */
         on = twist(on, from, style);
         for (t = 0; t < NTRACK; t++) if (ro.all >> t & 1u) tracks[t].mute = (uint8_t)!(on >> t & 1u);
+        if (rn(2)) sect_set((sect_line + 1u + rn(LI_N - 1u)) % LI_N, sect_key, sect_half);   /* (now and then, other LINES) */
     }
     scene_store(sc);
     vary_done(live, sc);
@@ -1474,7 +1495,62 @@ void gen_take_tracks(void)                              /* (SEL, before the buil
     if (gen.style % GS_N != GS_AMBIENT) set.ntracks = (uint8_t)(gen_tracks < 1u ? 1u : gen_tracks > NTRACK ? NTRACK : gen_tracks);
 }
 #endif
+#ifndef RECESS
+static void build_all(void);
+build_t builds[NBUILD];
+uint8_t build_n, build_at = NBUILD;
+static void build_from(const build_t *b)                /* the set that b's dice make (tracks kept: as they are now) */
+{
+    uint32_t t, was;
+    gen.style = b->style & 15u; gen.complexity = b->cx; gen.density = b->dens;
+    set.ntracks = b->how & 15u;
+    set.song_on = b->how >> 4 & 1u;
+    form_was = b->form; gkit_was = b->kit;
+    if (gen.complexity > 100u) deck_make(b->deck, b->card);
+    for (t = 0; t < NTRACK; t++) if (!(gen.lock >> t & 1u)) { gen.part[t] = PART_N; if (t != kit_track()) seq_blank_track(t); }
+    sect_set(LI_WRITTEN, 0, 0);
+    was = urnd_at(b->seed); dice_own = 1u;
+    build_all();
+    urnd_at(was); dice_own = 0;
+    for (t = 0; t < 3u; t++) urnd();                    /* (the next one's dice are its own) */
+}
+void gen_build_all(void)                                /* a new one, kept among the last NBUILD (the oldest without a star goes) */
+{
+    build_t b;
+    uint32_t i;
+    b.seed = urnd() | 1u; b.style = (uint8_t)(gen.style % GS_N | GEN_VER << 4); b.cx = gen.complexity; b.dens = gen.density;
+    b.how = (uint8_t)((set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks) | (set.song_on ? 16u : 0u));
+    b.form = form_was; b.kit = (uint8_t)gkit_was; b.deck = deck_no; b.card = (uint8_t)deck_at;
+    if (build_n >= NBUILD) {
+        for (i = 0; i < NBUILD - 1u && builds[i].how & 32u; i++) {}
+        for (; i < NBUILD - 1u; i++) builds[i] = builds[i + 1u];
+        build_n = NBUILD - 1u;
+    }
+    build_at = build_n; builds[build_n++] = b;
+    build_from(&b);
+}
+int gen_step(int32_t by)
+{
+    int32_t i = build_at < build_n ? (int32_t)build_at + by : by < 0 ? (int32_t)build_n + by : (int32_t)build_n;
+    if (i < 0 || i >= (int32_t)build_n) return -1;
+    build_at = (uint8_t)i;
+    build_from(&builds[i]);
+    if (gen.style != GS_AMBIENT) gen_tracks = set.ntracks;
+    return 0;
+}
+int gen_star(void)
+{
+    uint32_t i, n = 0;
+    if (build_at >= build_n) return -1;
+    for (i = 0; i < build_n; i++) n += builds[i].how >> 5 & 1u;
+    if (!(builds[build_at].how & 32u) && n >= NBUILD - 1u) return -2;   /* (the next build needs a place) */
+    builds[build_at].how ^= 32u;
+    return builds[build_at].how >> 5 & 1u;
+}
+static void build_all(void)
+#else
 void gen_build_all(void)
+#endif
 {
     uint32_t t, n = set.ntracks < 1u ? 1u : set.ntracks > NTRACK ? NTRACK : set.ntracks, style = gen.style % GS_N;
 #ifdef RECESS
@@ -1511,7 +1587,8 @@ void gen_build_all(void)
         amb_tracks(n, &lt, &pt);
         if (lt < NTRACK && !(gen.lock >> lt & 1u)) {
             seq_clear_track(lt);                        /* (its own modules: the pool's, the lanes play their own) */
-            if (kit_track() != lt) kit_load(lt, 0);
+            kit_blank();                                /* (each lane from new: nothing of the ones before) */
+            kit_load(lt, 0);
             build(lt, PART_KIT, style, B_SOUND | B_RH | B_PI | B_FX); }
         if (pt < NTRACK) {
             build(pt, PART_PAD, style, B_SOUND | B_RH | B_PI | B_FX);
@@ -1551,6 +1628,9 @@ void gen_build(uint32_t t)
     if (mine) for (k = 0; k < NS; k++) s[k] = keep[k];
 #endif
     follow_written(1u << (t % NTRACK));
+#ifndef RECESS
+    sect_set(sect_line, sect_key, sect_half);           /* (which tracks its LINES are for) */
+#endif
     seq_preview();
 }
 
