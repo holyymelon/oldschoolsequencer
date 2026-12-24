@@ -4,7 +4,7 @@
 # is 32 KB, and which routines share its lines moves the load by 10 % either way).
 #   DIR     a build's files (oldschool-module_02200000.syms, oldschool.fwsc...) and its traces, Q<script>.bin: which 16-byte
 #           pieces of flash the render and the main loop touch, in order (see tools/strict/README.md: Layout)
-#   SEED, LIM (seconds): the search's. It prints each better order as it comes; TOP is the last.
+#   SEED, LIM (seconds): the search's; START: an order to go on from (it has all that CUR has). It prints each better order as it comes; TOP is the last.
 # Every symbol's new address is worked out to the byte, so the answer holds for this code only: change the code, trace again.
 import re,random,subprocess,numpy as np,os,sys,time
 BASE=0x02015200
@@ -74,7 +74,7 @@ def score(cs):
 if __name__=='__main__':
     print('hot',len(hot),hot)
     s,_=score([CUR]); print('now',s[0],flush=True)
-    r=random.Random(SEED); cur=CUR[:]; best=s[0]; top=(best,cur); t0=time.time(); it=0
+    r=random.Random(SEED); cur=os.environ.get('START','').split() or CUR[:]; best=score([cur])[0][0]; top=(best,cur); t0=time.time(); it=0
     while time.time()-t0<LIM:
         cs=[]
         for _ in range(8):
