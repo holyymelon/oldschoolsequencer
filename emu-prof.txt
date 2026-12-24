@@ -1,0 +1,30 @@
+== the default set
+4000 prof worst % 35.9 seq 3.8 voices 22.0 fx 12.3 job 23.3 mods 3.8 wait 2.1 mix 4.0 (fx here), core 1 on
+4000 prof avg %   21.0 seq 0.3 voices 11.9 fx 10.4 job 12.9 mods 3.7 wait 2.1 mix 3.3
+8000 prof worst % 32.1 seq 0.3 voices 19.0 fx 12.9 job 20.4 mods 4.4 wait 4.8 mix 4.0 (fx here), core 1 on
+8000 prof avg %   23.2 seq 0.3 voices 14.8 fx 12.9 job 15.4 mods 3.7 wait 1.8 mix 3.4
+active module 1; render: last 29827 ticks (21.4 %), worst 50071 (35.9 %), 0 overruns, 1670 blocks
+strikes: none
+== the heavy set
+4000 prof worst % 12.0 seq 0.1 voices 1.1 fx 0.3 job 1.5 mods 4.4 wait 5.7 mix 3.1 (fx here), core 1 on
+4000 prof avg %   10.9 seq 0.1 voices 1.1 fx 0.3 job 1.9 mods 3.6 wait 4.1 mix 3.1
+8000 prof worst % 11.9 seq 0.1 voices 1.1 fx 0.3 job 1.5 mods 4.5 wait 5.8 mix 3.1 (fx here), core 1 on
+8000 prof avg %   11.0 seq 0.1 voices 1.1 fx 0.3 job 1.5 mods 3.7 wait 4.8 mix 3.1
+12017 prof worst % 12.3 seq 0.1 voices 1.2 fx 0.3 job 1.6 mods 4.8 wait 6.1 mix 3.1 (fx here), core 1 on
+12017 prof avg %   11.0 seq 0.1 voices 1.1 fx 0.3 job 1.5 mods 3.7 wait 4.8 mix 3.1
+16017 prof worst % 35.8 seq 3.8 voices 21.4 fx 12.1 job 22.8 mods 3.6 wait 2.5 mix 4.1 (fx here), core 1 on
+16017 prof avg %   18.1 seq 0.2 voices 8.2 fx 5.9 job 8.7 mods 3.8 wait 4.0 mix 3.2
+20017 prof worst % 34.4 seq 2.6 voices 19.9 fx 12.8 job 20.9 mods 4.1 wait 4.5 mix 3.7 (fx here), core 1 on
+20017 prof avg %   27.1 seq 0.3 voices 16.7 fx 12.8 job 17.4 mods 3.8 wait 3.2 mix 3.3
+active module 1; render: last 28253 ticks (20.3 %), worst 49958 (35.9 %), 0 overruns, 3669 blocks
+strikes: none
+== the stress set: every slot a module (BLOCKS, LIFE, VOICE, CHORDS ALL, HARMONY, RATCHET, ECHO 6, WEIGHTS)
+2211 stress: every slot a module, eight tracks
+4001 prof worst % 155.1 seq 101.7 voices 44.0 fx 11.8 job 45.6 mods 3.7 wait 1.7 mix 4.5 (fx here), core 1 on
+4001 prof avg %   31.7 seq 1.0 voices 21.2 fx 7.8 job 22.5 mods 3.6 wait 2.3 mix 3.7
+8001 prof worst % 144.7 seq 87.8 voices 45.2 fx 15.7 job 47.0 mods 3.8 wait 3.0 mix 4.6 (fx here), core 1 on
+8001 prof avg %   53.0 seq 2.1 voices 41.7 fx 15.7 job 43.3 mods 3.8 wait 1.0 mix 4.3
+12004 prof worst % 117.3 seq 57.2 voices 48.2 fx 15.6 job 50.3 mods 3.8 wait 1.8 mix 4.9 (fx here), core 1 on
+12004 prof avg %   53.3 seq 2.0 voices 41.9 fx 15.7 job 43.5 mods 3.7 wait 1.2 mix 4.3
+active module 1; render: last 68355 ticks (49.1 %), worst 216187 (155.2 %), 11 overruns, 2709 blocks
+strikes: none
