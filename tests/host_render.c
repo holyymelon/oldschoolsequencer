@@ -4196,9 +4196,9 @@ static void sound_test(void)                            /* the engines: every fa
         el = sqrt(el / (44100.0 * 1.0));
         if (el < worst) worst = el;
         if (getenv("OSS_LOUD")) printf("loud %-10s %6.0f\n", sound_preset_name(ix), el);
-        if (el < (tracks[7].snd[S_ENGINE] == E_SWARM && tracks[7].snd[A_AA] < 100u ? 150.0 : tracks[7].snd[A_AA] >= 100u ? 60.0 : 200.0) || el > 8000.0) {   /* (TAPE PAD: a little quieter or louder by
+        if (el < (tracks[7].snd[A_AA] >= 100u ? 60.0 : 150.0) || el > 8000.0) {   /* (TAPE PAD: a little quieter or louder by
                                                          * where its wow is; HALO's attack, SWARM 4 dB down: a second in,
-                                                         * by its dice, 65-150; REESE by its saws' phases, 179 on. None past -12 dB) */
+                                                         * by its dice, 65-150; REESE by its saws' phases, SLOW SWEEP by its LFO's, 179 on. None past -12 dB) */
             bad++; snprintf(why, sizeof why, "%s: %.0f", sound_preset_name(ix), el);
         }
     }
@@ -8922,6 +8922,7 @@ static void builds_test(void)
     seq_plain(); free_keys(); build_n = 0;
     home(); for (k = 0; k < 12u && ui_where() != 6u; k++) btn(HB_BTN_HOME);
     btn(HB_BTN_OCT_DOWN); CHECK(build_n == 0, "no builds: OCT- does nothing");
+    { uint32_t was = urnd_at(77u); fun_t8(R_RALLY); urnd_at(77u); for (k = 0; k < 4u; k++) seq_preview(); CHECK(urnd_at(was) == 77u, "a preview (RALLY's too) leaves the builds' dice alone"); }
     for (r = 0; r < 12u; r++) {
         uint32_t cx[4] = {50, 100, 20, 101};
         build_n = 0;

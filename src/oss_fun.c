@@ -317,7 +317,8 @@ static int rally(ctx_t *c, slot_t *s, rh_out_t *o)
     float t;
     if (!c->preview || c->st == 0u) ra_get(s, p);
     if (p->ok != 0xA5u || p->next > 64.0f || p->next < -1.0f) {
-        p->ok = 0xA5u; p->next = 0.0f; p->gap = serve; p->side = 0; p->count = 0; p->seed = mix(urnd() | 1u);
+        p->ok = 0xA5u; p->next = 0.0f; p->gap = serve; p->side = 0; p->count = 0; p->seed = mix((c->preview ? 0x52414C4Cu + c->t : rnd()) | 1u);   /* (never the main loop's
+                                                         * dice: GENERATE's builds are made from those) */
     }
     if (sv && w && w % (16u * sv) == 0u) {              /* SERVE: a fresh one every N bars */
         p->next = 0.0f; p->gap = serve; p->side = 0; p->count = 0; p->seed = mix(p->seed + 0x9E3779B9u);
