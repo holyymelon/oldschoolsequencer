@@ -8,7 +8,7 @@
 # Every symbol's new address is worked out to the byte, so the answer holds for this code only: change the code, trace again.
 import re,random,subprocess,numpy as np,os,sys,time
 BASE=0x02015200
-T=['SONG_50_TECHNO','SONG_50_HOUSE','SONG_50_BREAKS','SONG_50_IDM','GEN_ACID','GEN_LOFI','RUN','SONG_50_TECHNO_1']
+T=['SONG_50_TECHNO','SONG_50_HOUSE','SONG_50_BREAKS','SONG_50_IDM','GEN_ACID','GEN_50_TECHNO','RUN','SONG_50_TECHNO_1']
 def load(d):
     S={}
     for ln in open(f'{d}/oldschool-module_02200000.syms'):
@@ -58,8 +58,7 @@ def sims(maps,traces=T,tag='x'):
         out+=[[list(map(int,l.split())) for l in p.communicate()[0].splitlines()] for p in ps]
     return np.array(out,float)          # trace, map, (misses, p95, worst)
 CUR=re.search(r'^first = (.*)$',open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../src/module.cfg')).read(),re.M)[1].split()
-REST=[i for i in range(N) if OLD[i][2] not in CUR]            # (what CUR pins, out of it: at the end; it nearly always stays pinned)
-REST+=[idx[n] for n in CUR]
+REST=[i for i in range(N) if OLD[i][2] not in CUR]            # (CUR's always stay pinned: their place in the link's own order cannot be read from this build)
 import collections
 SEED=int(os.environ.get('SEED','7')); LIM=float(os.environ.get('LIM','1500'))
 use=collections.Counter()
@@ -87,7 +86,9 @@ if __name__=='__main__':
                 elif m<.85:
                     o=[e for e in hot if e not in c]
                     if o and len(c)<40: c.insert(r.randrange(len(c)+1),r.choice(o))
-                elif len(c)>12: c.pop(r.randrange(len(c)))
+                else:                          # (only what the search added: where the linker puts one of CUR's back is not known)
+                    o=[e for e in c if e not in CUR]
+                    if o: c.remove(r.choice(o))
             cs.append(c)
         s,_=score(cs); i=int(s.argmin()); it+=1; tmp=5*(1-(time.time()-t0)/LIM)
         if s[i]<best+r.random()*tmp:
