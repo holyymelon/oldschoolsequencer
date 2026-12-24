@@ -120,6 +120,9 @@ SONG_50_TECHNO, SONG_50_TECHNO_T = generated(3, complexity=50, density=50, song=
 SONG_50_HOUSE, SONG_50_HOUSE_T = generated(7, complexity=50, density=50, song=1)
 SONG_50_BREAKS, SONG_50_BREAKS_T = generated(6, complexity=50, density=50, song=1)
 SONG_50_IDM, SONG_50_IDM_T = generated(2, complexity=50, density=50, song=1)
+SONG_50_GARAGE, SONG_50_GARAGE_T = generated(9, complexity=50, density=50, song=1)
+SONG_50_DOWNTEMPO, SONG_50_DOWNTEMPO_T = generated(10, complexity=50, density=50, song=1)
+SONG_50_ARCADE, SONG_50_ARCADE_T = generated(11, complexity=50, density=50, song=1)
 for _st, _n in ((3, "TECHNO"), (6, "BREAKS"), (7, "HOUSE"), (2, "IDM")):          # (SONG_50_TECHNO_1...: the next songs)
     for _a in (1, 2, 3):
         globals()[f"SONG_50_{_n}_{_a}"], globals()[f"SONG_50_{_n}_{_a}_T"] = generated(_st, complexity=50, density=50, song=1, again=_a)
