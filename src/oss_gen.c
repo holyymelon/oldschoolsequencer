@@ -118,8 +118,17 @@ static void other_sound(uint32_t part, uint32_t style)
     uint32_t kind = part == PART_BASS ? PK_BASS : part == PART_LEAD ? PK_LEAD : part == PART_PAD ? (style == GS_AMBIENT ? PK_AMBIENT : PK_PAD) : PK_KEYS;
     uint32_t i, n = 0, pick = 0, np = sound_npresets();
     if (part != PART_ACID && rn(4) == 0u) {
+        uint32_t may = 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;
+        if (set.ntracks > 4u) {                         /* (many tracks: from two engines on, one that plays already or ANALOG:
+                                                         * more than about three in all and the flash cache thrashes) */
+            uint32_t in = 1u << q[S_ENGINE] % E_N, k;
+            for (i = 0; i < NTRACK; i++) if (gen.part[i] < PART_N) in |= 1u << tracks[i].snd[S_ENGINE] % E_N;
+            in &= ~(1u << E_DRUMS);
+            for (k = in, i = 0; k; k &= k - 1u) i++;
+            if (i >= 2u) may &= in | 1u << E_ANALOG;
+        }
         for (i = 0; i < np; i++)                        /* (one of them, each as likely: the n-th kept one time in n) */
-            if (sound_kind(i) == kind && (1u << sound_engine_of(i) & (1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN)) && !rn(++n)) pick = i;
+            if (sound_kind(i) == kind && (1u << sound_engine_of(i) & may) && !rn(++n)) pick = i;
         if (n) {
             sound_preset(q, pick);
             if (set.ntracks > 4u) q[S_LEVEL] = (uint8_t)(q[S_LEVEL] * 4u / 5u);

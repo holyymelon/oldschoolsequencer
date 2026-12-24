@@ -8885,7 +8885,7 @@ static void builds_test(void)
     build_n = 0; build_at = NBUILD;
     /* GEN_VER: what a seed gives. If this fails, GENERATE writes otherwise than before: raise GEN_VER, put the new sums here */
     {
-        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xD5F974C1u, 0x849BA587u, 0x55CB9BEFu, 0x0477FEF0u, 0x308E898Bu, 0xD8A567D2u, 0x73DA9059u};
+        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xEBCB71AFu, 0x86A56247u, 0x9B150795u, 0x756391A9u, 0x99AAD21Fu, 0x09EF2143u, 0x8D321DF5u};
         uint32_t off = 0;
         for (i = 1; i < GS_N; i++) {
             build_t b = {12345u + i, (uint8_t)(i | GEN_VER << 4), 50, 50, 8u | 16u, 255, 12, 0, 0};
