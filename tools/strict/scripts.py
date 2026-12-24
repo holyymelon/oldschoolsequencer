@@ -43,7 +43,7 @@ def kit_heavy(nlanes=4, fx=("RATCHET", "ECHO", "GRACE", "GHOSTS")):
 KIT_HEAVY, KIT_HEAVY_T = kit_heavy()
 
 
-def generated(style, complexity=100, density=70, endless=0, tracks=8, song=0):
+def generated(style, complexity=100, density=70, endless=0, tracks=8, song=0, again=0):
     """the demo playing; GLO: TRACKS 8; HOME > GENERATE in a STYLE (0 RANDOM, 1 AMBIENT, 2 IDM, 3 TECHNO, 4 ACID,
     5 DUB TECHNO, 6 BREAKS, 7 HOUSE, 8 LO-FI), COMPLEX (101: ALL) and DENSITY as given (TRACKS as GLO's); SEL builds all of
     them; ENDLESS (0 off, 1: every 4 bars...); SONG ON first: the sections too (INTRO, A, B, the DROP...); it plays on"""
@@ -58,6 +58,7 @@ def generated(style, complexity=100, density=70, endless=0, tracks=8, song=0):
         s.enc(3, complexity - 101, 1500)
     s.enc(4, 100, 1500); s.enc(4, density - 100, 1500)
     s.press(SEL, 1500)
+    for _ in range(again): s.press(SEL, 1500)                    # (another song, the same knobs)
     if endless:                                                  # (ENDLESS: HOME > FREE's KNOB 3, after SECTIONS and DICE)
         s.press(HOME, 800); s.press(HOME, 800); s.press(HOME, 800)
         s.enc(4, endless, 1500)
@@ -119,3 +120,6 @@ SONG_50_TECHNO, SONG_50_TECHNO_T = generated(3, complexity=50, density=50, song=
 SONG_50_HOUSE, SONG_50_HOUSE_T = generated(7, complexity=50, density=50, song=1)
 SONG_50_BREAKS, SONG_50_BREAKS_T = generated(6, complexity=50, density=50, song=1)
 SONG_50_IDM, SONG_50_IDM_T = generated(2, complexity=50, density=50, song=1)
+for _st, _n in ((3, "TECHNO"), (6, "BREAKS"), (7, "HOUSE"), (2, "IDM")):          # (SONG_50_TECHNO_1...: the next songs)
+    for _a in (1, 2, 3):
+        globals()[f"SONG_50_{_n}_{_a}"], globals()[f"SONG_50_{_n}_{_a}_T"] = generated(_st, complexity=50, density=50, song=1, again=_a)
