@@ -1019,9 +1019,8 @@ void gen_write(uint32_t t);
 #ifndef RECESS
 /* the last builds, from their dice: the same seed and knobs, the same song (oss_gen.c). SAVE stars one: it isn't pushed out,
  * and is kept in the FM-1's settings (oss_ui.c) as long as GENERATE writes the same: change what it does, raise GEN_VER */
-#define GEN_VER 2u                                      /* (1-15; the test knows each style's songs from a seed) */
-#define GEN_SAME(b) ((b).style >> 4 == GEN_VER || ((b).style >> 4 == 1u && (b).style & 15u && (b).cx <= 100u))   /* (it still makes b's song:
-                                                         * 1's all but RANDOM, fewer styles to pick from, and COMPLEX ALL, fewer modules) */
+#define GEN_VER 3u                                      /* (1-15; the test knows each style's songs from a seed) */
+#define GEN_SAME(b) ((b).style >> 4 == GEN_VER)          /* (it still makes b's song) */
 #define NBUILD 8u
 typedef struct { uint32_t seed; uint8_t style, cx, dens, how, form, kit, deck, card; } build_t;   /* style: + GEN_VER << 4; how: its
                                                          * tracks, + 16 the song on, + 32 starred; what it must not repeat (the

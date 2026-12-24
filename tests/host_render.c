@@ -1747,9 +1747,9 @@ static void gen_test(void)                              /* HOME > GENERATE, ENDL
             char path[128];
             snprintf(path, sizeof path, "%s/generate-%s.wav", getenv("OSS_STYLE_WAV"), STYLE_NAME[gen.style]);
             wav_out(path, run_cap(6000));
-        } else run_ms(4000, 0);
+        } else run_ms(9000, 0);
         btn(HB_BTN_PLAY);
-        for (t = 0, n = 0; t < 8; t++) n += voice_count[t] > 0;
+        for (t = 0, n = 0; t < 8; t++) n += voice_count[t] > 0 || tracks[t].mute;   /* (SONG OFF: the lines along with the hook wait, muted) */
         if (n + 1u < total) { quiet++; printf("  %s, COMPLEX %u: %u of %u heard\n", STYLE_NAME[gen.style], gen.complexity, n, total); }
         voice_all_off(); run_ms(200, 0);
     }
@@ -8956,19 +8956,19 @@ static void builds_test(void)
     build_n = 0; build_at = NBUILD;
     /* GEN_VER: what a seed gives. If this fails, GENERATE writes otherwise than before: raise GEN_VER, put the new sums here */
     {
-        static const uint32_t WANT[GS_N - 1u] = {0xCB50D8E7u, 0xEBCB71AFu, 0x86A56247u, 0x9B150795u, 0x756391A9u, 0x99AAD21Fu, 0x09EF2143u, 0x8D321DF5u,
-                                                    0x9432BCD9u, 0xB7FB86D5u, 0x60DE56BDu};
+        static const uint32_t WANT[GS_N - 1u] = {0xA0C1C611u, 0xDC2B7F3Bu, 0x06A4CAABu, 0xB6C51D3Au, 0x97F05C35u, 0x63411A60u, 0xFA4FC776u, 0x56E96B2Du,
+                                                    0x23E2E095u, 0x05064A52u, 0x7B910F0Fu};
         uint32_t off = 0;
         for (i = 1; i < GS_N; i++) {
             build_t b = {12345u + i, (uint8_t)(i | GEN_VER << 4), 50, 50, 8u | 16u, 255, 12, 0, 0};
             gen.lock = 0; build_n = 1; builds[0] = b; build_at = NBUILD; gen_step(-1);
             if (song_sum() != WANT[i - 1u]) { off++; printf("  0x%08Xu,\n", song_sum()); }
         }
-        CHECK(!off && GEN_VER == 2u, "a seed's song: as at GEN_VER 2, the first eight styles' as at 1 (%u not)", off);
+        CHECK(!off && GEN_VER == 3u, "a seed's song: as at GEN_VER 3 (%u not)", off);
         {
-            build_t v1 = {1, GS_HOUSE | 1u << 4, 50, 50, 8, 0, 0, 0, 0}, v1r = v1, v1a = v1, v2 = v1;
-            v1r.style = GS_RANDOM | 1u << 4; v1a.cx = 101; v2.style = GS_RANDOM | GEN_VER << 4;
-            CHECK(GEN_SAME(v1) && !GEN_SAME(v1r) && !GEN_SAME(v1a) && GEN_SAME(v2), "GEN_VER 1's stars: kept, but RANDOM's and COMPLEX ALL's");
+            build_t v = {1, GS_HOUSE | (GEN_VER - 1u) << 4, 50, 50, 8, 0, 0, 0, 0};
+            CHECK(!GEN_SAME(v), "an older GENERATE's star: not this one's to make"); v.style = GS_HOUSE | GEN_VER << 4;
+            CHECK(GEN_SAME(v), "this one's: kept");
         }
     }
     build_n = 0; build_at = NBUILD; set.song_on = 0;
@@ -9080,6 +9080,34 @@ static void sections_test(void)
         }
         CHECK(!swarms, "%s: no extra part on SWARM beside another (%u)", STYLE_NAME[k], swarms);
         CHECK(!empty && !a2 && !b2 && !dr && !beat && !pad && !more && !c && !d, "%s: 24 builds, its sections as named (%u %u %u %u %u %u %u %u %u)", STYLE_NAME[k], empty, a2, b2, dr, beat, pad, more, c, d);
+    }
+    /* room to breathe: few parts at a time, one hook and the other lines made from it, B without it */
+    for (k = 2; k < GS_N; k++) {
+        uint32_t r, a = 0, d = 0, hk = 0, un = 0, dr = 0;
+        for (r = 0; r < 24u; r++) {
+            uint32_t h = NTRACK, tops = 0, q, v;
+            set.song_on = 1; set.ntracks = 8; gen.style = (uint8_t)k; gen.complexity = 50; gen_build_all();
+            for (sc = 0; sc < NSCENE; sc++) {
+                for (t = 0, q = 0; t < 8u; t++) q += !MUT(sc, t) && gen.part[t] != PART_KICK && gen.part[t] != PART_HAT;
+                if (sc == SC_A) a += q > (k == GS_ACID ? 4u : 3u);
+                if (sc == SC_DROP) dr += q > 5u;
+                d += q > 5u;
+            }
+            for (t = 0; t < 8u; t++) if (gen.part[t] == PART_LEAD || gen.part[t] == PART_BELL) { if (h == NTRACK) { h = t; hk += !MUT(SC_B, t) || MUT(SC_A, t); } else tops |= 1u << t; }
+            for (t = 0; t < 8u; t++) if (tops >> t & 1u && tracks[t].len == tracks[h].len && tracks[t].div == tracks[h].div)
+                for (q = 0, v = 0; q < 32u && q < tracks[t].len; q++) if (tracks[t].note[q] <= 127u) {
+                    if (stx[t].cond[q]) v += tracks[h].note[q] <= 127u;   /* (the answer: only where the hook rests) */
+                    else v += tracks[h].note[q] > 127u;                   /* (along with it: only where it plays) */
+                    un += v; v = 0;
+                }
+        }
+        if (k == GS_HOUSE) {                            /* ENDLESS builds the hook again: the others from the new one */
+            uint32_t h = 0, q, o = 0;
+            while (h < 7u && gen.part[h] != PART_LEAD && gen.part[h] != PART_BELL) h++;
+            for (r = 0; r < 8u; r++) { gen_build(h); for (t = h + 1u; t < 6u; t++) for (q = 0; q < 32u; q++) if (tracks[t].note[q] <= 127u) o += stx[t].cond[q] ? tracks[h].note[q] <= 127u : tracks[h].note[q] > 127u; }
+            CHECK(!o, "the hook built again: its answer still in its rests, the line along still with it (%u)", o);
+        }
+        CHECK(!a && !d && !dr && !hk && !un, "%s: three parts and the beat in A, five at most anywhere, the hook in A and not in B, the other lines its own (%u %u %u %u %u)", STYLE_NAME[k], a, dr, d, hk, un);
     }
     CHECK(most <= NSCB - 6u, "at most %u of the pool's %u blocks", most, NSCB);
     printf("  (the sections: up to %u of %u blocks)\n", most, NSCB);

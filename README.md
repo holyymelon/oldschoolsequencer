@@ -311,17 +311,17 @@ a tune, the bass, arpeggios, all on the CHIP engine, drums with their bits crush
 style's own (an offbeat bass, house's chord stabs, dub chords drowned in echo; at COMPLEX a second bar, its last beat
 turned) or by SEQ > WRITE with the style's knobs (a 303's accents and slides, IDM's odd lengths), a sound from three
 of the style's, each as loud as the part should be (each build that patch nudged a little: its filter, decay,
-brightness, never its pitch; one build in four any factory sound of its kind instead, on the lighter engines; ACID
+brightness, never its pitch; one time in eight any factory sound of its kind instead, on the lighter engines; GARAGE, DOWNTEMPO and ARCADE only their own; ACID
 always its 303), its sends and an FX or two. **TRACKS** (KNOB 4: 1-8;
 8 in a new set) is how many tracks the next build fills: the parts on the first, more on the rest (the style's others, then
-leads and bells by turns), and the drums always on the **last two**, the DRUMS engine: a kick and a KIT (a snare or
+leads and bells by turns, made from the hook), and the drums always on the **last two**, the DRUMS engine: a kick and a KIT (a snare or
 a clap, the hats, a perc). **Whose drums**: each style has four of the eleven kits below (TECHNO 909, INDUSTRIAL, MINIMAL,
 TRIBAL; LO-FI DUSTY, ACOUSTIC, DEEP, 808; GARAGE 909, 808, 606, MINIMAL; DOWNTEMPO LO-FI's; ARCADE 606, ELECTRO, GLITCH, 808), one build in four takes any of them, the last build's never comes twice
 running, the kick is from another of the style's one time in three, and each is nudged a little. The perc is chosen each
 build too (a bar of busy hats with none gives two of its steps to one). They play one of the style's drum patterns (TECHNO, ROLLING, FOUR FLOOR, MINIMAL; ACID;
 ELECTRO, HALF TIME, FOOTWORK, BREAKBEAT, DILLA; the newer styles' below), now and then a hat only every other pass
 (TRIG), a drum again cutting its last as a kit's would (a hat the hats); to leave the drums to RECESS, put them out of every section on SECTIONS. Each style
-keeps to three of the engines and the drums (more at once and the FM-1's flash cache runs out of time). With SONG ON the tracks past the style's 3, 4 or 5 are B's own. The LANES go off (unless kept). The
+keeps to three of the engines and the drums (more at once and the FM-1's flash cache runs out of time). With SONG OFF the lines along with the hook wait, muted, for you to bring in. The LANES go off (unless kept). The
 first **pad is a chord lane**: its steps 4 or 8 chords (CHORDS: WRITTEN; COMPLEX: sevenths or added ninths, and now
 and then a borrowed chord), and the stabs play THE CHORD, all of it (the pad then a note of it at a time, IN TURN:
 the voices are ten). **COMPLEX ALL** (one click past 100): each part keeps its written line, the pad its chords, a
@@ -349,15 +349,23 @@ they are.
 
 | section | what it is |
 |---|---|
-| INTRO, OUTRO | the kit and the pad (no pad: a top line); the OUTRO with the kick |
-| A | the style's own parts and the beat |
-| A2, B2 | A and B with a twist: a part in, a part resting, a stab or a top line in another of its sounds, a module's amounts moved |
-| B | other chords (another of the style's progressions, the basses pulled to it, KEY: THE CHORD), another sound on one part, one to three parts of its own on the free tracks, one of A's resting |
-| C | A's chords, one part in another sound, fewer parts |
-| D | B's chords and sounds, nearly everything in; one song in three lifts it (its KEY 2, 3 or 5 semitones up), home again after |
-| BUILD | no kick and no bass, the rest |
-| DROP | everything |
-| BREAK | no kick, no kit, no bass: the pad, the lead, B's own parts |
+| INTRO, OUTRO | the kit and the pad; the OUTRO with the kick |
+| A | the beat, the bass, the stabs and the hook |
+| A2 | A and the pad |
+| B | other chords (another of the style's progressions, the basses pulled to it, KEY: THE CHORD), and no hook: the beat, the bass, the stabs, the pad (a busy style: the stabs in another sound) |
+| B2 | the stabs out, the hook's answer and its other lines in |
+| C | A's chords, no kick and no stabs: the kit, the bass, the pad, the hook |
+| D | B's chords and the hook over them, its answer; one song in three lifts it (its KEY 2, 3 or 5 semitones up), home again after |
+| BUILD | the kit, the stabs, the pad: no kick, no bass, no hook |
+| DROP | the beat, the bass, the stabs, the pad, the hook and the line along with it |
+| BREAK | the pad and the hook |
+
+**Room to breathe**: a song has **one hook**, the first top line (a LEAD or a BELL): a phrase of two bars in one of the
+style's rhythms, with rests, the second bar the first again and home at its end (TECHNO's riff and IDM's glitches are SEQ >
+WRITE's; ACID's is its 303). Every other top line is made from it: the second ANSWERS with two or three notes in its longest
+rest, every other time round; the next goes ALONG a third above, softer, or in the calm styles (GARAGE, DOWNTEMPO, LO-FI, DUB
+TECHNO) holds one LONG note a bar; all of them in the chord now. So at most five parts and the beat play at once, three in A.
+ENDLESS building the hook again makes the others from the new one.
 
 AMBIENT's sections are its lanes: INTRO two, A five, B and the DROP all eight (B, C and D with the bells' and the plucks'
 other sounds; B's and D's other chords), BREAK the drone; the pad throughout. What's written in a track's steps is the same in
@@ -396,9 +404,9 @@ HOUSE, DEEP HOUSE, TECH HOUSE, UK GARAGE, DISCO, AFRO HOUSE; BREAKS: AMEN, JUNGL
 BREAKBEAT, BIG BEAT, APACHE, LEVEE...; LO-FI: BOOM BAP, DILLA, IMPEACH...): the beat's, and the bass's in BREAKS and
 LO-FI (BASSIST on the break's kick: the chord's root, LO-FI's walking now and then); chords (DUB TECHNO: I IV, I VI,
 I VII or I II, SUS 2 or sevenths, in a long echo; HOUSE: II V, VI V IV V... sevenths; BREAKS: minor, ANDALUSIA;
-LO-FI: II V I VI, IV III VI... sevenths and ninths, HUMAN and a WARP of worn tape). GARAGE: 2-STEP (twice as often), UK
-GARAGE, SPEED GARAGE, BASSLINE, and I VI, II V, I VI II V or I VII in sevenths and ninths; DOWNTEMPO: LEVEE, IMPEACH,
-G-FUNK, FUNK, BOOM BAP, and I VII, I IV, I VI VII I or ANDALUSIA; ARCADE: MOTORIK, DISCO, ELECTRO, ROCK, POLKA, and I V VI
+LO-FI: II V I VI, IV III VI... sevenths and ninths, HUMAN and a WARP of worn tape). GARAGE: 2-STEP (three times in five), UK
+GARAGE, SPEED GARAGE, and I VI, II V, I VI II V or I VII in sevenths and ninths; DOWNTEMPO: LEVEE, IMPEACH,
+BOOM BAP, DILLA, HALF TIME, and I VII, I IV, I VI VII I or ANDALUSIA; ARCADE: MOTORIK, DISCO, ELECTRO, ROCK, POLKA, and I V VI
 IV, VI IV I V, I VI IV V, ROYAL ROAD or MARIO in triads.
 
 **HOME > MOVING** lists everything that changes by itself, a row each, as it's set: ORACLE, WEATHER, HEARTBEAT, the

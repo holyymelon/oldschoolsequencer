@@ -113,7 +113,7 @@ static uint32_t sound(const char *a, const char *b, const char *c)   /* one of t
     return i;
 }
 #ifndef RECESS
-/* a part's sound, varied: one build in four any factory sound of its kind (BASS, LEAD, KEYS for stabs and bells, PAD, or
+/* a part's sound, varied: one time in eight any factory sound of its kind (BASS, LEAD, KEYS for stabs and bells, PAD, or
  * AMBIENT's), on the engines that cost least (ANALOG, FM, WAVETABLE, PHASE DISTORTION, ORGAN: the heavy ones stay the
  * styles' own picks), at its own level; and every time its tone nudged a little (sound_nudge). ACID keeps its 303 */
 static void other_sound(uint32_t part, uint32_t style)
@@ -121,7 +121,7 @@ static void other_sound(uint32_t part, uint32_t style)
     uint8_t *q = TR(T)->snd;
     uint32_t kind = part == PART_BASS ? PK_BASS : part == PART_LEAD ? PK_LEAD : part == PART_PAD ? (style == GS_AMBIENT ? PK_AMBIENT : PK_PAD) : PK_KEYS;
     uint32_t i, n = 0, pick = 0, np = sound_npresets();
-    if (part != PART_ACID && style < GS_ARCADE && rn(4) == 0u) {   /* (nor ARCADE its chips) */
+    if (part != PART_ACID && style < GS_GARAGE && rn(8) == 0u) {   /* (nor the newest styles theirs) */
         uint32_t may = 1u << E_ANALOG | 1u << E_FM | 1u << E_WAVE | 1u << E_PHASE | 1u << E_ORGAN;
         if (set.ntracks > 4u) {                         /* (many tracks: from two engines on, one that plays already or ANALOG:
                                                          * more than about three in all and the flash cache thrashes) */
@@ -177,8 +177,8 @@ static uint32_t pat_for(uint32_t style)
     static const char *const BEAT[6] = {"BREAKBEAT", "BIG BEAT", "FUNKY DRUM", "APACHE", "LEVEE", "AMEN"};
     static const char *const LOFI[5] = {"BOOM BAP", "BOOM BAP 2", "DILLA", "LO-FI", "IMPEACH"};
 #ifndef RECESS
-    static const char *const GAR[5] = {"2-STEP", "UK GARAGE", "2-STEP", "SPEED GARAGE", "BASSLINE"};
-    static const char *const DOWN[5] = {"LEVEE", "IMPEACH", "G-FUNK", "FUNK", "BOOM BAP"};
+    static const char *const GAR[5] = {"2-STEP", "2-STEP", "2-STEP", "UK GARAGE", "SPEED GARAGE"};
+    static const char *const DOWN[5] = {"LEVEE", "IMPEACH", "BOOM BAP", "DILLA", "HALF TIME"};
     static const char *const ARC[5] = {"MOTORIK", "DISCO", "ELECTRO", "ROCK", "POLKA"};
 #endif
     if (gpat == 0xFFFFFFFFu || gpat_style != style) {
@@ -252,7 +252,7 @@ static void write_prog(uint32_t div)
         tr->note[i] = (uint8_t)(48u + (key_now + dg[d % m]) % 12u);
         tr->vel[i] = (uint8_t)(80u + rn(20));
     }
-    if (cx(55)) {
+    if (cx(75)) {
         static const uint8_t BOR[3] = {10, 8, 3};
         uint32_t k, r0 = rn(3);
         for (k = 0; k < 3u; k++) {
@@ -359,37 +359,134 @@ static void blank_steps(track_t *tr)
     }
     sx_clear(T % NTRACK);
 }
+static int calm(uint32_t style) { return style == GS_GARAGE || style == GS_DOWNTEMPO || style == GS_LOFI || style == GS_DUBTECHNO; }
 /* a line as the style plays it, one bar (a second bar: again, COMPLEX turning its last beat): '.' a rest, '1'-'9' the
  * key's degree from the root (8: an octave up), 'a'-'i' the same accented, '-' the note before held on, 'x' a chord
  * (CHORDS makes it one). Velocities by the beat: the downbeats, the offbeats, the rest; a little uneven */
-static void line(const char *a, uint32_t lo, uint32_t gate, int chords)
+static void line(const char *a, uint32_t lo, uint32_t gate, int chords)   /* (a: 16 steps, or two bars of 32) */
 {
     track_t *tr = &tracks[T % NTRACK];
-    uint32_t s, len = cx(25) ? 32u : 16u;
+    uint32_t s, two, len;
+    for (two = 0; a[two]; two++) {}
+    two = two > 16u;
+    len = two || cx(25) ? 32u : 16u;
     if (!(MASK & B_RH) || !(MASK & B_PI)) return;
     blank_steps(tr);
     for (s = 0; s < len; s++) {
-        char c = a[s % 16u];
-        uint32_t deg = 0, acc = 0, v;
-        if (s >= 28u && cx(40) && rn(3) == 0u) c = c == '.' ? (rn(2) ? '1' : '5') : c == '-' ? '8' : rn(2) ? '.' : '5';   /* (the turn) */
-        if (c == '.') continue;
-        if (c == '-') {
-            if (s && tr->note[s - 1u] <= 127u) { tr->note[s] = tr->note[s - 1u]; tr->vel[s] = tr->vel[s - 1u]; tr->gate[s - 1u] = 16u; tr->gate[s] = (uint8_t)gate; tr->flags[s] = ST_SLIDE; }
-            continue;
-        }
+        char c = a[two ? s : s % 16u];
+        uint32_t deg = 0, acc = 0, v, k;
+        if (!two && !calm(gstyle) && s >= 28u && cx(40) && rn(3) == 0u) c = c == '.' ? (rn(2) ? '1' : '5') : rn(2) ? '.' : '5';   /* (the turn) */
+        if (c == '.' || c == '-') continue;
         if (c >= '1' && c <= '9') deg = (uint32_t)(c - '1');
         else if (c >= 'a' && c <= 'i') { deg = (uint32_t)(c - 'a'); acc = 1; }
+        for (k = 0; k < 4u && a[two ? (s + k + 1u) & 31u : (s + k + 1u) % 16u] == '-'; k++) {}
         tr->note[s] = (uint8_t)knote(lo, chords ? 0u : deg);
         v = (s % 4u == 0u ? 100u : s % 4u == 2u ? 94u : 82u) + rn(12);
         tr->vel[s] = (uint8_t)(acc ? 120u : v);
-        tr->gate[s] = (uint8_t)gate;
+        tr->gate[s] = (uint8_t)(gate + 16u * k);
         tr->flags[s] = (uint8_t)(acc ? ST_ACCENT : 0u);
     }
     tr->len = (uint8_t)len; tr->div = 1u;
     put(KIND_RH, R_STEPS);
     if (!chords) put(KIND_PI, P_STEPS);
 }
-static const char *pick(const char *const *l, uint32_t n) { return l[rn(n)]; }
+/* ---- one HOOK a song: the first top line (LEAD or BELL). A phrase of two bars, its rhythm one of the style's, with rests; the
+ * second bar the first again, ending home. Every other top line is made from it, never a tune of its own: the 2nd ANSWERS in its
+ * longest rest, every other time; the next goes ALONG a third above, softer; a calm style's holds one LONG note a bar ---- */
+static int is_top(uint32_t t) { return gen.part[t] == PART_LEAD || gen.part[t] == PART_BELL; }
+static uint32_t key_up(uint32_t p, uint32_t k)          /* p, k notes of the set's key higher */
+{
+    uint32_t pcs = pcs_of(set.key_root % 12u, set.mood % NSCALE);
+    if (!(pcs & 0xFFFu)) pcs = 0xFFFu;
+    while (k && p < 115u) { p++; if (pcs >> (p % 12u) & 1u) k--; }
+    return p;
+}
+static const uint32_t HOOK[] = {                        /* (bit s: a note at step s of 32) */
+    /* HOUSE */ 0x04490049u, /* x..x..x.........|x..x..x...x..... */
+    0x00900490u, /* ....x..x..x.....|....x..x........ */
+    0x00410441u, /* x.....x...x.....|x.....x......... */
+    /* GARAGE */ 0x00000424u, /* ..x..x....x.....|................ */
+    0x00401240u, /* ......x..x..x...|......x......... */
+    0x00090409u, /* x..x......x.....|x..x............ */
+    0x00042400u, /* ..........x..x..|..x............. */
+    /* DOWNTEMPO */ 0x04110051u, /* x...x.x.........|x...x.....x..... */
+    0x00040114u, /* ..x.x...x.......|..x............. */
+    0x00010501u, /* x.......x.x.....|x............... */
+    0x01100050u, /* ....x.x.........|....x...x....... */
+    /* LOFI */ 0x00140045u, /* x.x...x.........|..x.x........... */
+    0x00100150u, /* ....x.x.x.......|....x........... */
+    0x00410141u, /* x.....x.x.......|x.....x......... */
+    /* BREAKS */ 0x00410101u, /* x.......x.......|x.....x......... */
+    0x00400440u, /* ......x...x.....|......x......... */
+    0x01400001u, /* x...............|......x.x....... */
+    /* ARCADE */ 0x01491149u, /* x..x..x.x...x...|x..x..x.x....... */
+    0x01455145u, /* x.x...x.x...x.x.|x.x...x.x....... */
+    0x05511151u, /* x...x.x.x...x...|x...x.x.x.x..... */
+    /* DUB */ 0x00000040u, /* ......x.........|................ */
+    0x00000048u, /* ...x..x.........|................ */
+    0x00040400u, /* ..........x.....|..x............. */
+    0x00000440u, /* ......x...x.....|................ */
+};
+static void top_put(uint32_t s, uint32_t p, uint32_t v, uint32_t g)
+{
+    track_t *tr = &tracks[T];
+    tr->note[s] = (uint8_t)p; tr->vel[s] = (uint8_t)(v + rn(10)); tr->gate[s] = (uint8_t)(g > 80u ? 80u : g);
+}
+static void hook(uint32_t from, uint32_t n, uint32_t lo, uint32_t hold, uint32_t div)
+{
+    static const int8_t STEP[6] = {-1, 0, 0, 1, 1, 2};
+    uint32_t m = HOOK[from + rn(n)], s, k, c = 0, c1 = 0;
+    int32_t d = 2 * (int32_t)rn(3), bar[16];
+    for (s = 0; s < 32u; s++) {                         /* DENSITY: under 40 the offbeats thin out, over 60 some eighths come in */
+        if (m >> s & 1u && s % 4u && gen.density < 40u && rn(40) >= gen.density) m &= ~(1u << s);
+        if (!(m >> s & 1u) && s % 2u == 0u && gen.density > 60u && rn(100) < gen.density - 60u) m |= 1u << s;
+    }
+    for (s = 0; s < 32u; s++) {
+        if (!(m >> s & 1u)) continue;
+        if (s >= 16u && c - c1 < c1) d = bar[c - c1];   /* (the first bar's again) */
+        else {
+            if (c) d += STEP[rn(6)];
+            if (s % 4u == 0u) d &= ~1;                  /* (on the beats the chord's) */
+            d = d < 0 ? 1 : d > 7 ? 5 : d;
+            if (s < 16u) bar[c1++] = d;
+        }
+        if (!(m >> s >> 1)) d = rn(2) ? 0 : 4;          /* (home) */
+        for (k = 1; k < hold && !(m >> ((s + k) & 31u) & 1u); k++) {}
+        top_put(s, knote(lo, (uint32_t)d), s % 4u == 0u ? 100u : 84u, k * 16u - 4u);
+        c++;
+    }
+    tracks[T].len = 32u; tracks[T].div = (uint8_t)div;
+}
+static void from_hook(uint32_t nth, uint32_t style)     /* the nth top line, from the first */
+{
+    track_t *tr = &tracks[T];
+    const track_t *h;
+    uint32_t t = 0, s, k, len, g, best = 0, at = 0, n, q[4] = {60, 60, 60, 60}, qn = 0;
+    while (t < NTRACK - 1u && (t == T || !is_top(t))) t++;
+    h = &tracks[t]; len = h->len < 1u ? 1u : h->len > 32u ? 32u : h->len;
+    tr->len = (uint8_t)len; tr->div = h->div;
+    if (nth > 1u && (calm(style) || nth > 2u)) {        /* LONG: a note a bar, the chord's */
+        static const uint8_t D[4] = {4, 2, 4, 0};
+        tr->len = 4u; tr->div = (uint8_t)div_code(13u);
+        for (s = 0, k = rn(4); s < 4u; s++) top_put(s, knote(60u, D[(s + k) & 3u]), 76u, 16u);
+    } else if (nth > 1u) {                              /* ALONG */
+        for (s = 0; s < len; s++) if (h->note[s] <= 127u && s % 2u == 0u) top_put(s, key_up(h->note[s], 2u), 64u, h->gate[s]);
+    } else {                                            /* ANSWER */
+        for (s = 0; s < len; s++) {
+            if (h->note[s] <= 127u) { q[qn++ & 3u] = h->note[s]; continue; }
+            for (g = 0; g < len && h->note[(s + g) % len] > 127u; g++) {}
+            if (g > best) { best = g; at = s; }
+        }
+        n = best >= 10u ? 3u : best >= 5u ? 2u : 1u;
+        for (k = 0; k < n; k++) {
+            s = (at + (best > 3u ? 2u : best / 2u) + k * 2u) % len;
+            g = q[(qn - n + k) & 3u];
+            top_put(s, g < 79u ? g + 12u : g, 74u, k + 1u < n ? 20u : 40u);
+            stx[T].cond[s] = CD_AB + 1u;                /* (2:2) */
+        }
+    }
+    trk_lock[T] = KY_CHORD;
+}
 static uint32_t rep_idx(uint32_t n) { uint32_t i; for (i = 0; i < WREP_N; i++) if (WREP[i] == n) return i; return 0; }
 /* a line as SEQ > WRITE writes it: its knobs set (they stay, for SEQ > WRITE to roll again) */
 static void wline(uint32_t len, int32_t d, uint32_t glen, uint32_t rhy, uint32_t low, uint32_t range_, uint32_t shape,
@@ -411,7 +508,6 @@ static slot_t *chords(const char *const *pr, uint32_t n, uint32_t bars, uint32_t
     kn(s, KIND_PI, 5, (int32_t)type);
     return s;
 }
-static void echo(int32_t a, int32_t b, int32_t c) { slot_t *s = put(KIND_FX, F_ECHO); kn(s, KIND_FX, 0, a); kn(s, KIND_FX, 1, b); kn(s, KIND_FX, 2, c); }
 static void human(int32_t a) { slot_t *s = put(KIND_FX, F_HUMAN); kn(s, KIND_FX, 0, a); }
 static void pad_lane(uint32_t div, uint32_t type)       /* a chord lane: the progression its steps (the others' stabs follow it) */
 {
@@ -426,7 +522,7 @@ static void bassist(int32_t style_) { slot_t *s = put(KIND_PI, P_BASSIST); kn(s,
 
 /* each style's parts, as data: how each is written (a line, chords over a rhythm, SEQ > WRITE's knobs, a chord lane, the
  * break's own), its sound (one of three), sends, and an FX or two (some only above a COMPLEX) */
-enum { HW_LINE, HW_CHORDS, HW_WRITE, HW_PAD, HW_BREAKS };
+enum { HW_LINE, HW_CHORDS, HW_WRITE, HW_PAD, HW_BREAKS, HW_HOOK };
 static const char *const TPL[] = {
     /* 0 TECHNO's bass */ "..1...1...1...1.", ".111.111.111.111", "..11..11..11..11", "...1..1....1..1.", "..1..1..1...1.1.", ".1.1.1.1.1.1.18.",
     /* 6 its stabs */ "...x......x.....", "......x.......x.", "..x.....x.....x.", "...x..x....x....",
@@ -437,10 +533,14 @@ static const char *const TPL[] = {
     /* 26 BREAKS' stabs */ "x.....x.....x...", "x.......x.x.....", "...x......x.....",
     /* 29 LO-FI's keys */ "x.......x..x....", "x......x..x.....", "..x.....x...x...", "x.....x.......x.",
     /* 33 AMBIENT's */ "x...............", "........x.......",
-    /* 35 GARAGE's chords */ "..x..x....x..x..", "x..x..x....x..x.", ".x..x.....x..x..", "...x..x..x....x.",
-    /* 39 its bass */ "1.....1..1....1.", "1..1......1..1..", "..1...1.1.....1.", "1.....1...1..1..",
-    /* 43 DOWNTEMPO's keys */ "x.........x.....", "x.....x.........", "..x.......x.....", "x......x........",
-    /* 47 its bass */ "1.......1.1.....", "1.....1...1.....", "1..1......1...1.", "1.........1.1...",
+    /* 35 GARAGE's chords, two bars */ "..x..x............x..x....x.....", "x..x............x..x......x.....", "......x..x............x.........",
+          "..x.......x.......x..x..........",
+    /* 39 its bass */ "1--.......1.....1--......11.....", "1-....1---......1-....1-..1.....", "......1-..1-....1-........1.1...",
+          "1---......1-....1---..1....1....",
+    /* 43 DOWNTEMPO's keys */ "x---......x.....x---............", "x---............x---..x.........", "x---..............x---..........",
+          "x---....x---....x---............",
+    /* 47 its bass */ "1--......1......1-........1.1...", "1---......1.....1---............", "1--.....1-......1.........1.....",
+          "1-....1.........1-......1.......",
     /* 51 ARCADE's arpeggios */ "x.x.x.x.x.x.x.x.", "x..x..x.x..x..x.", "x...x...x...x...", "..x...x...x...x.",
     /* 55 its bass */ "1.1.1.1.1.1.1.1.", "1..11..11..11.1.", "1..1..1.1..1..1.", "1.111.111.111.11",
 };
@@ -457,97 +557,80 @@ typedef struct {
     uint8_t l1, l2, l3;                                 /* each sound's LEVEL, eight tracks (0: as it has it): the parts even */
     uint8_t t, nt, lo, gate, x1, x2, ty1, ty2;          /* LINE, CHORDS: templates (from, how many), low note, length; LINE x1:
                                                          * BASSIST's style + 1; CHORDS x1, x2: progressions (from, how many),
-                                                         * ty1/ty2: the chord (half and half); PAD: lo its DIVIDER */
-    uint8_t len, dens, glen, rhy, rhy2, shape, shape2, rep, rep2, vary, acc, slide, range;   /* WRITE (len 1-3: 13-15, 11-15, 7-11) */
+                                                         * ty1/ty2: the chord (half and half); PAD: lo its DIVIDER; HOOK:
+                                                         * HOOK's (from, how many), low note, gate the longest hold, x1 its DIVIDER */
+    uint8_t w;                                          /* WRITE: its knobs, in WR */
     uint8_t fx[5];                                      /* an FX: type, COMPLEX above (0: always), knobs 0-2 (255: as it is);
                                                          * a second, LO-FI's keys' WARP and IDM's lead's MUTATE, in the code */
 } rec_t;
-#define W0 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 #define NOFX {0}
+static const struct { uint8_t len, dens, glen, rhy, rhy2, shape, shape2, rep, rep2, vary, acc, slide, range; } WR[] = {   /* WRITE's knobs, the
+                                                         * n-th for a w of n (len 1-3: 13-15, 11-15, 7-11) */
+    {16, 55, 3, RY_OFF, RY_SYNC, SH_CHORD, SH_LEAPS, 3, 5, 10, 25, 0, 1},   /* GS_TECHNO PART_LEAD */
+    {16, 75, 7, RY_FREE, RY_FREE, SH_PEDAL, SH_PEDAL, 0, 0, 0, 30, 22, 2},   /* GS_ACID PART_ACID */
+    {16, 45, 6, RY_SYNC, RY_SYNC, SH_PEDAL, SH_PEDAL, 3, 3, 0, 30, 22, 1},   /* GS_ACID PART_ACID */
+    {1, 45, WLEN_MIXED, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 5, 7, 40, 20, 0, 2},   /* GS_IDM PART_BELL */
+    {2, 40, 5, RY_EVEN, RY_EVEN, SH_WALK, SH_WALK, 0, 0, 0, 25, 10, 1},   /* GS_IDM PART_BASS */
+    {3, 35, 2, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 30, 0, 1},   /* GS_IDM PART_STAB */
+    {32, 6, 16, RY_EVEN, RY_EVEN, SH_ONE, SH_ONE, 0, 0, 0, 0, 0, 1},   /* GS_AMBIENT PART_BASS */
+    {32, 10, 12, RY_FREE, RY_FREE, SH_WALK, SH_ARCH, 0, 0, 40, 0, 20, 1},   /* GS_AMBIENT PART_LEAD */
+    {1, 14, 4, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 0, 0, 1},   /* GS_AMBIENT PART_BELL */
+};
 static const rec_t REC[] = {
-    {GS_TECHNO, PART_BASS, 0, HW_LINE, 5, 8, 0, "FM BASS", "BOOM BASS", 0, 127, 50, 0, TP_TB, 6, 31, 5, 0, 0, 0, 0, W0, {F_DYNAMIC, 60, 5, 255, 255}},
-    {GS_TECHNO, PART_LEAD, 0, HW_WRITE, 40, 25, 0, "FM BLIP", "PLUCK", 0, 97, 124, 0, 0, 0, 60, 3, 0, 0, 0, 0,
-     16, 55, 3, RY_OFF, RY_SYNC, SH_CHORD, SH_LEAPS, 3, 5, 10, 25, 0, 1, {F_ECHO, 45, 3, 4, 30}},
-    {GS_TECHNO, PART_STAB, 0, HW_CHORDS, 80, 50, 0, "DUB STAB", "DUB CHORD", 0, 108, 116, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, W0, NOFX},
-    {GS_TECHNO, PART_PAD, 0, HW_PAD, 30, 90, 30, "SLOW SWEEP", "DUSTY PAD", "PAD", 83, 60, 66, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, W0, NOFX},
-    {GS_TECHNO, PART_BELL, 0, HW_WRITE, 70, 60, 0, "METAL", "BELL", 0, 73, 29, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     16, 18, 2, RY_FREE, RY_FREE, SH_ONE, SH_ONE, 7, 5, 20, 0, 0, 1, {F_ECHO, 0, 5, 3, 30}},
-    {GS_ACID, PART_ACID, 0, HW_WRITE, 35, 10, 0, "ACID", 0, 0, 37, 0, 0, 0, 0, 36, 0, 0, 0, 0, 0,
-     16, 75, 7, RY_FREE, RY_FREE, SH_PEDAL, SH_PEDAL, 0, 0, 0, 30, 22, 2, {F_DYNAMIC, 55, 3, 255, 255}},
-    {GS_ACID, PART_ACID, 1, HW_WRITE, 50, 10, 0, "ACID", 0, 0, 54, 0, 0, 0, 0, 48, 0, 0, 0, 0, 0,
-     16, 45, 6, RY_SYNC, RY_SYNC, SH_PEDAL, SH_PEDAL, 3, 3, 0, 30, 22, 1, {F_DYNAMIC, 55, 3, 255, 255}},
-    {GS_ACID, PART_STAB, 0, HW_CHORDS, 45, 40, 0, "HOUSE PIANO", "DUB STAB", 0, 44, 101, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, W0, {F_ECHO, 50, 4, 3, 25}},
-    {GS_ACID, PART_PAD, 0, HW_PAD, 25, 80, 20, "SLOW SWEEP", "PAD", 0, 61, 66, 0, 0, 0, 15, 0, 0, 0, CT_TRIADS, CT_TRIADS, W0, NOFX},
-    {GS_ACID, PART_BELL, 0, HW_WRITE, 50, 30, 0, "FM BLIP", "BITS LEAD", 0, 127, 81, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     16, 20, 2, RY_OFF, RY_OFF, SH_LEAPS, SH_LEAPS, 6, 6, 20, 0, 0, 1, {F_ECHO, 0, 3, 3, 30}},
-    {GS_DUBTECHNO, PART_STAB, 0, HW_CHORDS, 110, 80, 30, "DUB CHORD", "DUB STAB", "DUB CHORD", 120, 127, 127, TP_DS, 4, 48, 4, PR_DUB, 4, CT_SUS2, CT_SEVENTHS, W0, {F_ECHO, 0, 4, 5, 25}},
-    {GS_DUBTECHNO, PART_BASS, 0, HW_LINE, 20, 15, 0, "SUB", "WARM BASS", 0, 127, 84, 0, TP_DB, 3, 31, 8, 0, 0, 0, 0, W0, NOFX},
-    {GS_DUBTECHNO, PART_PAD, 0, HW_PAD, 60, 100, 40, "DUSTY PAD", "HALO", "PAD", 67, 59, 76, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, W0, {F_DYNAMIC, 40, 3, 255, 255}},
-    {GS_DUBTECHNO, PART_BELL, 0, HW_WRITE, 110, 70, 0, "RING BELL", "DUB STAB", "FM BLIP", 36, 127, 127, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 14, 2, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_ECHO, 0, 4, 6, 30}},
-    {GS_DUBTECHNO, PART_LEAD, 0, HW_WRITE, 100, 70, 0, "DUB SIREN", "DUB SIREN", "TAPE LEAD", 36, 35, 42, 0, 0, 60, 0, 0, 0, 0, 0,
-     32, 8, 16, RY_FREE, RY_FREE, SH_RISE, SH_RISE, 0, 0, 0, 0, 40, 1, {F_ECHO, 0, 4, 6, 30}},
-    {GS_HOUSE, PART_STAB, 0, HW_CHORDS, 25, 40, 15, "HOUSE PIANO", "HOUSE ORGAN", "E.PIANO", 58, 127, 60, TP_HS, 5, 48, 4, PR_HOU, 5, CT_SEVENTHS, CT_ADD9, W0, {F_HUMAN, 0, 20, 255, 255}},
-    {GS_HOUSE, PART_BASS, 0, HW_LINE, 5, 10, 0, "WARM BASS", "FM BASS", "FM SLAP", 114, 113, 125, TP_HB, 4, 31, 6, 3, 0, 0, 0, W0, {F_HUMAN, 0, 15, 255, 255}},
-    {GS_HOUSE, PART_PAD, 0, HW_PAD, 30, 90, 50, "STRINGS", "PAD", 0, 43, 66, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, NOFX},
-    {GS_HOUSE, PART_LEAD, 0, HW_WRITE, 45, 60, 20, "ORGAN", "FM LEAD", 0, 127, 55, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 30, 8, RY_SYNC, RY_SYNC, SH_WALK, SH_WALK, 8, 8, 30, 10, 0, 1, {F_HUMAN, 0, 25, 255, 255}},
-    {GS_HOUSE, PART_BELL, 0, HW_WRITE, 40, 60, 20, "TINE KEYS", "CELESTE", "E.PIANO", 103, 114, 108, 0, 0, 67, 0, 0, 0, 0, 0,
-     16, 20, 4, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_HUMAN, 0, 25, 255, 255}},
-    {GS_BREAKS, PART_BASS, 0, HW_BREAKS, 10, 15, 0, "WARM BASS", "FM BASS", 0, 99, 112, 0, 0, 0, 0, 0, 1, 0, 0, 0, W0, NOFX},
-    {GS_BREAKS, PART_PAD, 0, HW_PAD, 30, 100, 60, "STRINGS", "PAD", 0, 42, 62, 0, 0, 0, 13, 0, 0, 0, CT_TRIADS, CT_TRIADS, W0, NOFX},
-    {GS_BREAKS, PART_STAB, 0, HW_CHORDS, 45, 60, 20, "HOUSE PIANO", "ORGAN", 0, 65, 113, 0, TP_BS, 3, 48, 4, PR_BRK, 4, CT_TRIADS, CT_TRIADS, W0, NOFX},
-    {GS_BREAKS, PART_LEAD, 0, HW_WRITE, 50, 50, 0, "HOOVER", "SAW LEAD", 0, 88, 88, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 25, 10, RY_SYNC, RY_SYNC, SH_ARCH, SH_ARCH, 8, 8, 20, 20, 15, 1, NOFX},
-    {GS_BREAKS, PART_BELL, 0, HW_WRITE, 60, 70, 20, "GLASS", "BELL", 0, 87, 46, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     16, 18, 3, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 20, 0, 0, 1, NOFX},
-    {GS_LOFI, PART_STAB, 0, HW_CHORDS, 25, 55, 30, "LO-FI KEYS", "WORN PIANO", "TAPE PIANO", 51, 48, 53, TP_LS, 4, 48, 10, PR_LOF, 4, CT_SEVENTHS, CT_ADD9, W0,
-     {F_HUMAN, 0, 45, 255, 255}},
-    {GS_LOFI, PART_BASS, 0, HW_BREAKS, 5, 20, 0, "TAPE BASS", "WARM BASS", 0, 127, 116, 0, 0, 0, 0, 0, 2, 0, 0, 0, W0, {F_HUMAN, 0, 40, 255, 255}},
-    {GS_LOFI, PART_LEAD, 0, HW_WRITE, 35, 60, 20, "TAPE LEAD", "WHISTLE", 0, 75, 83, 0, 0, 0, 64, 0, 0, 0, 0, 0,
-     32, 28, 10, RY_SYNC, RY_SYNC, SH_WALK, SH_WALK, 16, 16, 30, 0, 10, 1, {F_HUMAN, 0, 45, 255, 255}},
-    {GS_LOFI, PART_PAD, 0, HW_PAD, 30, 90, 50, "TAPE PAD", "DUSTY PAD", 0, 40, 51, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, {F_WARP, 0, 35, 255, 0}},
-    {GS_LOFI, PART_BELL, 0, HW_WRITE, 40, 60, 20, "CELESTE", "MARIMBA", 0, 127, 127, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 18, 6, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_HUMAN, 0, 45, 255, 255}},
-    {GS_IDM, PART_BELL, 0, HW_WRITE, 50, 50, 20, "CZ CHIME", "GLASS", 0, 71, 88, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     1, 45, WLEN_MIXED, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 5, 7, 40, 20, 0, 2, {F_MUTATE, 60, 255, 255, 255}},
-    {GS_IDM, PART_BASS, 0, HW_WRITE, 10, 10, 0, "FM BASS", "CZ BASS", 0, 93, 117, 0, 0, 0, 31, 0, 0, 0, 0, 0,
-     2, 40, 5, RY_EVEN, RY_EVEN, SH_WALK, SH_WALK, 0, 0, 0, 25, 10, 1, {F_RATCHET, 65, 2, 20, 255}},
-    {GS_IDM, PART_PAD, 0, HW_PAD, 40, 100, 40, "FM PAD", "CZ PAD", 0, 26, 28, 0, 0, 0, 13, 0, 0, 0, CT_ADD9, CT_SUS2, W0, NOFX},
-    {GS_IDM, PART_LEAD, 0, HW_WRITE, 55, 50, 20, "CZ SYNC", "FM LEAD", 0, 86, 45, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 30, 4, RY_BURST, RY_BURST, SH_LEAPS, SH_LEAPS, 0, 0, 50, 20, 0, 2, {F_ECHO, 0, 2, 3, 30}},
-    {GS_IDM, PART_STAB, 0, HW_WRITE, 70, 70, 0, "METAL", "FM BLIP", 0, 64, 127, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     3, 35, 2, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 30, 0, 1, NOFX},
-    {GS_GARAGE, PART_STAB, 0, HW_CHORDS, 35, 50, 20, "HOUSE ORGAN", "ORGAN", "TINE KEYS", 127, 127, 60, TP_GS, 4, 48, 3, PR_GAR, 4, CT_SEVENTHS, CT_ADD9, W0, {F_HUMAN, 0, 15, 255, 255}},
-    {GS_GARAGE, PART_BASS, 0, HW_LINE, 5, 10, 0, "WARM BASS", "FM BASS", "SUB", 103, 122, 127, TP_GB, 4, 31, 6, 2, 0, 0, 0, W0, {F_DYNAMIC, 60, 5, 255, 255}},
-    {GS_GARAGE, PART_LEAD, 0, HW_WRITE, 55, 50, 15, "SQUARE LEAD", "FM LEAD", 0, 71, 56, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     16, 32, 2, RY_OFF, RY_SYNC, SH_LEAPS, SH_CHORD, 8, 8, 25, 20, 0, 1, {F_ECHO, 40, 3, 3, 30}},
-    {GS_GARAGE, PART_PAD, 0, HW_PAD, 25, 80, 40, "WARM PAD", "PAD", 0, 72, 64, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, W0, NOFX},
-    {GS_GARAGE, PART_BELL, 0, HW_WRITE, 45, 60, 20, "CELESTE", "TINE KEYS", 0, 107, 100, 0, 0, 0, 67, 0, 0, 0, 0, 0,
-     16, 20, 3, RY_OFF, RY_OFF, SH_CHORD, SH_CHORD, 0, 0, 30, 0, 0, 1, {F_HUMAN, 0, 20, 255, 255}},
-    {GS_DOWNTEMPO, PART_STAB, 0, HW_CHORDS, 45, 70, 30, "TINE KEYS", "DRIFT KEYS", "E.PIANO", 59, 48, 67, TP_NS, 4, 48, 12, PR_DWN, 4, CT_SEVENTHS, CT_ADD9, W0, {F_WORN, 40, 12, 16, 60}},
-    {GS_DOWNTEMPO, PART_BASS, 0, HW_LINE, 5, 15, 0, "SUB", "TAPE BASS", 0, 127, 108, 0, TP_NB, 4, 31, 10, 2, 0, 0, 0, W0, {F_HUMAN, 0, 20, 255, 255}},
-    {GS_DOWNTEMPO, PART_PAD, 0, HW_PAD, 30, 100, 40, "DARK PAD", "WARM PAD", 0, 70, 72, 0, 0, 0, 13, 0, 0, 0, CT_ADD9, CT_SUS2, W0, NOFX},
-    {GS_DOWNTEMPO, PART_LEAD, 0, HW_WRITE, 70, 80, 20, "TAPE LEAD", "FM LEAD", 0, 59, 35, 0, 0, 0, 60, 0, 0, 0, 0, 0,
-     32, 18, 12, RY_SYNC, RY_FREE, SH_ARCH, SH_WALK, 16, 16, 30, 0, 25, 1, {F_ECHO, 50, 3, 6, 30}},
-    {GS_DOWNTEMPO, PART_BELL, 0, HW_WRITE, 60, 80, 20, "CELESTE", "MARIMBA", 0, 115, 115, 0, 0, 0, 67, 0, 0, 0, 0, 0,
-     32, 14, 6, RY_FREE, RY_SYNC, SH_WALK, SH_WALK, 16, 0, 30, 0, 0, 1, {F_TINTIN, 0, 4, 0, 60}},
-    {GS_ARCADE, PART_LEAD, 0, HW_WRITE, 35, 15, 0, "CHIP LEAD", "CHIP SAW", "CHIP PLUCK", 55, 91, 63, 0, 0, 67, 0, 0, 0, 0, 0,
-     32, 48, 6, RY_SYNC, RY_EVEN, SH_ARCH, SH_WALK, 16, 8, 25, 15, 10, 1, {F_ECHO, 60, 3, 2, 35}},
-    {GS_ARCADE, PART_BASS, 0, HW_LINE, 0, 0, 0, "CHIP BASS", 0, 0, 127, 0, 0, TP_CB, 4, 36, 5, 3, 0, 0, 0, W0, NOFX},
-    {GS_ARCADE, PART_STAB, 0, HW_CHORDS, 30, 15, 0, "CHIP CHORD", "CHIP ARP", 0, 51, 50, 0, TP_CS, 4, 48, 6, PR_ARC, 5, CT_TRIADS, CT_TRIADS, W0, NOFX},
-    {GS_ARCADE, PART_BELL, 0, HW_WRITE, 40, 20, 0, "CHIP PLUCK", "CHIP BELL", 0, 74, 75, 0, 0, 0, 72, 0, 0, 0, 0, 0,
-     16, 35, 2, RY_EVEN, RY_OFF, SH_CHORD, SH_RISE, 8, 8, 20, 10, 0, 1, NOFX},
-    {GS_ARCADE, PART_PAD, 0, HW_PAD, 20, 50, 30, "CHIP PAD", "WAVE PAD", 0, 14, 54, 0, 0, 0, 13, 0, 0, 0, CT_TRIADS, CT_SUS2, W0, NOFX},
+    {GS_TECHNO, PART_BASS, 0, HW_LINE, 5, 8, 0, "FM BASS", "BOOM BASS", 0, 127, 50, 0, TP_TB, 6, 31, 5, 0, 0, 0, 0, 0, {F_DYNAMIC, 60, 5, 255, 255}},
+    {GS_TECHNO, PART_LEAD, 0, HW_WRITE, 40, 25, 0, "FM BLIP", "PLUCK", 0, 97, 124, 0, 0, 0, 60, 3, 0, 0, 0, 0, 1, {F_ECHO, 60, 3, 2, 40}},
+    {GS_TECHNO, PART_STAB, 0, HW_CHORDS, 80, 50, 0, "DUB STAB", "DUB CHORD", 0, 108, 116, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, 0, NOFX},
+    {GS_TECHNO, PART_PAD, 0, HW_PAD, 30, 90, 30, "SLOW SWEEP", "DUSTY PAD", "PAD", 83, 60, 66, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, 0, NOFX},
+    {GS_TECHNO, PART_BELL, 0, HW_HOOK, 70, 60, 0, "METAL", "BELL", 0, 73, 29, 0, 20, 4, 72, 2, 1, 0, 0, 0, 0, {F_ECHO, 0, 5, 3, 30}},
+    {GS_ACID, PART_ACID, 0, HW_WRITE, 35, 10, 0, "ACID", 0, 0, 37, 0, 0, 0, 0, 36, 0, 0, 0, 0, 0, 2, {F_DYNAMIC, 55, 3, 255, 255}},
+    {GS_ACID, PART_ACID, 1, HW_WRITE, 50, 10, 0, "ACID", 0, 0, 54, 0, 0, 0, 0, 48, 0, 0, 0, 0, 0, 3, {F_DYNAMIC, 55, 3, 255, 255}},
+    {GS_ACID, PART_STAB, 0, HW_CHORDS, 45, 40, 0, "HOUSE PIANO", "DUB STAB", 0, 44, 101, 0, TP_TS, 4, 48, 3, PR_TEK, 3, CT_TRIADS, CT_TRIADS, 0, {F_ECHO, 50, 4, 3, 25}},
+    {GS_ACID, PART_PAD, 0, HW_PAD, 25, 80, 20, "SLOW SWEEP", "PAD", 0, 61, 66, 0, 0, 0, 15, 0, 0, 0, CT_TRIADS, CT_TRIADS, 0, NOFX},
+    {GS_ACID, PART_BELL, 0, HW_HOOK, 50, 30, 0, "FM BLIP", "BITS LEAD", 0, 127, 81, 0, 20, 4, 72, 1, 1, 0, 0, 0, 0, {F_ECHO, 0, 3, 2, 30}},
+    {GS_DUBTECHNO, PART_STAB, 0, HW_CHORDS, 110, 80, 30, "DUB CHORD", "DUB STAB", "DUB CHORD", 120, 127, 127, TP_DS, 4, 48, 4, PR_DUB, 4, CT_SUS2, CT_SEVENTHS, 0, {F_ECHO, 0, 4, 5, 25}},
+    {GS_DUBTECHNO, PART_BASS, 0, HW_LINE, 20, 15, 0, "SUB", "WARM BASS", 0, 127, 84, 0, TP_DB, 3, 31, 8, 0, 0, 0, 0, 0, NOFX},
+    {GS_DUBTECHNO, PART_PAD, 0, HW_PAD, 60, 100, 40, "DUSTY PAD", "HALO", "PAD", 67, 59, 76, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_SUS2, 0, {F_DYNAMIC, 40, 3, 255, 255}},
+    {GS_DUBTECHNO, PART_BELL, 0, HW_HOOK, 110, 70, 0, "RING BELL", "DUB STAB", "FM BLIP", 36, 127, 127, 20, 4, 60, 1, 1, 0, 0, 0, 0, {F_ECHO, 0, 4, 3, 30}},
+    {GS_DUBTECHNO, PART_LEAD, 0, HW_HOOK, 100, 70, 0, "DUB SIREN", "DUB SIREN", "TAPE LEAD", 36, 35, 42, 20, 4, 60, 2, 1, 0, 0, 0, 0, {F_ECHO, 0, 4, 6, 30}},
+    {GS_HOUSE, PART_STAB, 0, HW_CHORDS, 25, 40, 15, "HOUSE PIANO", "HOUSE ORGAN", "E.PIANO", 58, 127, 60, TP_HS, 5, 48, 4, PR_HOU, 5, CT_SEVENTHS, CT_ADD9, 0, {F_HUMAN, 0, 20, 255, 255}},
+    {GS_HOUSE, PART_BASS, 0, HW_LINE, 5, 10, 0, "WARM BASS", "FM BASS", "FM SLAP", 114, 113, 125, TP_HB, 4, 31, 6, 3, 0, 0, 0, 0, {F_HUMAN, 0, 15, 255, 255}},
+    {GS_HOUSE, PART_PAD, 0, HW_PAD, 30, 90, 50, "STRINGS", "PAD", 0, 43, 66, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, 0, NOFX},
+    {GS_HOUSE, PART_LEAD, 0, HW_HOOK, 45, 60, 20, "ORGAN", "FM LEAD", 0, 105, 42, 0, 0, 3, 60, 2, 1, 0, 0, 0, 0, {F_HUMAN, 0, 25, 255, 255}},
+    {GS_HOUSE, PART_BELL, 0, HW_HOOK, 40, 60, 20, "TINE KEYS", "CELESTE", "E.PIANO", 103, 114, 108, 0, 3, 67, 2, 1, 0, 0, 0, 0, {F_HUMAN, 0, 25, 255, 255}},
+    {GS_BREAKS, PART_BASS, 0, HW_BREAKS, 10, 15, 0, "WARM BASS", "FM BASS", 0, 99, 112, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, NOFX},
+    {GS_BREAKS, PART_PAD, 0, HW_PAD, 30, 100, 60, "STRINGS", "PAD", 0, 42, 62, 0, 0, 0, 13, 0, 0, 0, CT_TRIADS, CT_TRIADS, 0, NOFX},
+    {GS_BREAKS, PART_STAB, 0, HW_CHORDS, 45, 60, 20, "HOUSE PIANO", "ORGAN", 0, 65, 113, 0, TP_BS, 3, 48, 4, PR_BRK, 4, CT_TRIADS, CT_TRIADS, 0, NOFX},
+    {GS_BREAKS, PART_LEAD, 0, HW_HOOK, 50, 50, 0, "HOOVER", "SAW LEAD", 0, 64, 58, 0, 14, 3, 60, 5, 1, 0, 0, 0, 0, NOFX},
+    {GS_LOFI, PART_BASS, 0, HW_BREAKS, 5, 20, 0, "TAPE BASS", "WARM BASS", 0, 127, 116, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, {F_HUMAN, 0, 40, 255, 255}},
+    {GS_LOFI, PART_LEAD, 0, HW_HOOK, 35, 60, 20, "TAPE LEAD", "WHISTLE", 0, 64, 60, 0, 11, 3, 64, 2, 2, 0, 0, 0, 0, {F_HUMAN, 0, 45, 255, 255}},
+    {GS_LOFI, PART_PAD, 0, HW_PAD, 30, 90, 50, "TAPE PAD", "DUSTY PAD", 0, 40, 51, 0, 0, 0, 13, 0, 0, 0, CT_SEVENTHS, CT_ADD9, 0, {F_WARP, 0, 35, 255, 0}},
+    {GS_LOFI, PART_BELL, 0, HW_HOOK, 40, 60, 20, "CELESTE", "MARIMBA", 0, 127, 127, 0, 11, 3, 60, 2, 1, 0, 0, 0, 0, {F_HUMAN, 0, 45, 255, 255}},
+    {GS_IDM, PART_BELL, 0, HW_WRITE, 50, 50, 20, "CZ CHIME", "GLASS", 0, 71, 88, 0, 0, 0, 60, 0, 0, 0, 0, 0, 4, {F_MUTATE, 60, 255, 255, 255}},
+    {GS_IDM, PART_BASS, 0, HW_WRITE, 10, 10, 0, "FM BASS", "CZ BASS", 0, 93, 117, 0, 0, 0, 31, 0, 0, 0, 0, 0, 5, {F_RATCHET, 65, 2, 20, 255}},
+    {GS_IDM, PART_PAD, 0, HW_PAD, 40, 100, 40, "FM PAD", "CZ PAD", 0, 26, 28, 0, 0, 0, 13, 0, 0, 0, CT_ADD9, CT_SUS2, 0, NOFX},
+    {GS_IDM, PART_LEAD, 0, HW_HOOK, 55, 50, 20, "CZ SYNC", "FM LEAD", 0, 86, 45, 0, 20, 4, 60, 2, 1, 0, 0, 0, 0, {F_ECHO, 0, 2, 3, 30}},
+    {GS_IDM, PART_STAB, 0, HW_WRITE, 70, 70, 0, "METAL", "FM BLIP", 0, 64, 127, 0, 0, 0, 72, 0, 0, 0, 0, 0, 6, NOFX},
+    {GS_GARAGE, PART_STAB, 0, HW_CHORDS, 35, 50, 20, "HOUSE ORGAN", "TINE KEYS", "ORGAN", 127, 60, 127, TP_GS, 4, 48, 3, PR_GAR, 4, CT_SEVENTHS, CT_ADD9, 0, {F_HUMAN, 0, 15, 255, 255}},
+    {GS_GARAGE, PART_BASS, 0, HW_LINE, 5, 10, 0, "SUB", "WARM BASS", 0, 127, 103, 0, TP_GB, 4, 31, 6, 2, 0, 0, 0, 0, {F_DYNAMIC, 60, 5, 255, 255}},
+    {GS_GARAGE, PART_LEAD, 0, HW_HOOK, 55, 50, 15, "GLIDE LEAD", "TINE KEYS", 0, 100, 60, 0, 3, 4, 60, 2, 1, 0, 0, 0, 0, {F_ECHO, 40, 4, 2, 35}},
+    {GS_GARAGE, PART_PAD, 0, HW_PAD, 25, 80, 40, "WARM PAD", "PAD", 0, 72, 64, 0, 0, 0, 15, 0, 0, 0, CT_SEVENTHS, CT_SEVENTHS, 0, NOFX},
+    {GS_GARAGE, PART_BELL, 0, HW_HOOK, 45, 60, 20, "CELESTE", "TINE KEYS", 0, 107, 100, 0, 3, 4, 67, 2, 1, 0, 0, 0, 0, {F_HUMAN, 0, 20, 255, 255}},
+    {GS_DOWNTEMPO, PART_STAB, 0, HW_CHORDS, 45, 70, 30, "TINE KEYS", "DRIFT KEYS", "E.PIANO", 59, 48, 67, TP_NS, 4, 48, 14, PR_DWN, 4, CT_SEVENTHS, CT_ADD9, 0, {F_WORN, 40, 12, 16, 60}},
+    {GS_DOWNTEMPO, PART_BASS, 0, HW_LINE, 5, 15, 0, "SUB", "TAPE BASS", 0, 127, 108, 0, TP_NB, 4, 31, 12, 2, 0, 0, 0, 0, {F_HUMAN, 0, 20, 255, 255}},
+    {GS_DOWNTEMPO, PART_PAD, 0, HW_PAD, 30, 100, 40, "DARK PAD", "WARM PAD", 0, 70, 72, 0, 0, 0, 15, 0, 0, 0, CT_SEVENTHS, CT_TRIADS, 0, NOFX},
+    {GS_DOWNTEMPO, PART_LEAD, 0, HW_HOOK, 70, 80, 20, "TAPE LEAD", "FM LEAD", 0, 56, 30, 0, 7, 4, 60, 3, 2, 0, 0, 0, 0, {F_ECHO, 50, 3, 2, 35}},
+    {GS_DOWNTEMPO, PART_BELL, 0, HW_HOOK, 60, 80, 20, "CELESTE", "MARIMBA", 0, 115, 115, 0, 7, 4, 67, 2, 1, 0, 0, 0, 0, {F_TINTIN, 0, 4, 0, 60}},
+    {GS_ARCADE, PART_LEAD, 0, HW_HOOK, 35, 15, 0, "CHIP LEAD", "CHIP SAW", "CHIP PLUCK", 42, 62, 52, 17, 3, 67, 2, 1, 0, 0, 0, 0, NOFX},
+    {GS_ARCADE, PART_BASS, 0, HW_LINE, 0, 0, 0, "CHIP BASS", 0, 0, 127, 0, 0, TP_CB, 4, 36, 5, 3, 0, 0, 0, 0, NOFX},
+    {GS_ARCADE, PART_STAB, 0, HW_CHORDS, 30, 15, 0, "CHIP CHORD", "CHIP ARP", 0, 51, 50, 0, TP_CS, 4, 48, 6, PR_ARC, 5, CT_TRIADS, CT_TRIADS, 0, NOFX},
+    {GS_ARCADE, PART_BELL, 0, HW_HOOK, 40, 20, 0, "CHIP PLUCK", "CHIP BELL", 0, 74, 75, 0, 17, 3, 72, 2, 1, 0, 0, 0, 0, NOFX},
+    {GS_ARCADE, PART_PAD, 0, HW_PAD, 20, 50, 30, "CHIP PAD", "WAVE PAD", 0, 14, 54, 0, 0, 0, 13, 0, 0, 0, CT_TRIADS, CT_SUS2, 0, NOFX},
     /* AMBIENT's (a part picked on its PARTS: a build has the LANES and the pad) */
-    {GS_AMBIENT, PART_PAD, 0, HW_PAD, 30, 110, 60, "WANDER PAD", "HOVER", "DEEP SPACE", 44, 30, 29, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_ADD9, W0, {F_TIDES, 0, 255, 255, 255}},
-    {GS_AMBIENT, PART_BASS, 0, HW_WRITE, 20, 50, 0, "SUB", "WARM BASS", 0, 127, 110, 0, 0, 0, 31, 0, 0, 0, 0, 0,
-     32, 6, 16, RY_EVEN, RY_EVEN, SH_ONE, SH_ONE, 0, 0, 0, 0, 0, 1, NOFX},
-    {GS_AMBIENT, PART_LEAD, 0, HW_WRITE, 60, 100, 40, "BOWED", "TUBE FLUTE", "VOX", 127, 127, 127, 0, 0, 60, 0, 0, 0, 0, 0,
-     32, 10, 12, RY_FREE, RY_FREE, SH_WALK, SH_ARCH, 0, 0, 40, 0, 20, 1, {F_ECHO, 0, 4, 6, 30}},
-    {GS_AMBIENT, PART_BELL, 0, HW_WRITE, 70, 100, 40, "CHIMES", "BELL FIELD", "TEMPLE", 25, 53, 127, 0, 0, 60, 0, 0, 0, 0, 0,
-     1, 14, 4, RY_FREE, RY_FREE, SH_LEAPS, SH_LEAPS, 0, 0, 40, 0, 0, 1, {F_ECHO, 0, 5, 6, 30}},
-    {GS_AMBIENT, PART_STAB, 0, HW_CHORDS, 50, 110, 60, "GLASS PAD", "HALO", "HOVER", 98, 112, 55, TP_AM, 2, 48, 16, PR_DUB, 4, CT_SUS2, CT_ADD9, W0, NOFX},
+    {GS_AMBIENT, PART_PAD, 0, HW_PAD, 30, 110, 60, "WANDER PAD", "HOVER", "DEEP SPACE", 44, 30, 29, 0, 0, 15, 0, 0, 0, CT_SUS2, CT_ADD9, 0, {F_TIDES, 0, 255, 255, 255}},
+    {GS_AMBIENT, PART_BASS, 0, HW_WRITE, 20, 50, 0, "SUB", "WARM BASS", 0, 127, 110, 0, 0, 0, 31, 0, 0, 0, 0, 0, 7, NOFX},
+    {GS_AMBIENT, PART_LEAD, 0, HW_WRITE, 60, 100, 40, "BOWED", "TUBE FLUTE", "VOX", 127, 127, 127, 0, 0, 60, 0, 0, 0, 0, 0, 8, {F_ECHO, 0, 4, 6, 30}},
+    {GS_AMBIENT, PART_BELL, 0, HW_WRITE, 70, 100, 40, "CHIMES", "BELL FIELD", "TEMPLE", 25, 53, 127, 0, 0, 60, 0, 0, 0, 0, 0, 9, {F_ECHO, 0, 5, 6, 30}},
+    {GS_AMBIENT, PART_STAB, 0, HW_CHORDS, 50, 110, 60, "GLASS PAD", "HALO", "HOVER", 98, 112, 55, TP_AM, 2, 48, 16, PR_DUB, 4, CT_SUS2, CT_ADD9, 0, NOFX},
 };
 #ifdef OSS_TEST
 static int gen_force_snd = -1;                          /* (the tests: one of the three sounds) */
@@ -579,15 +662,24 @@ static int build_style(uint32_t part, uint32_t style)   /* 1: built (as REC has 
 #endif
     }
     sends(e->d, e->r, e->c);
-    switch (e->how) {
+    for (k = 0, i = 0; i < T; i++) k += (uint32_t)is_top(i);   /* (the top lines before it) */
+    if (k && (part == PART_LEAD || part == PART_BELL) && style != GS_AMBIENT) {
+        if (MASK & B_RH && MASK & B_PI) { blank_steps(&tracks[T]); from_hook(k, style); }
+        put(KIND_RH, R_STEPS); put(KIND_PI, P_STEPS);
+    } else switch (e->how) {
+    case HW_HOOK:
+        if (MASK & B_RH && MASK & B_PI) { blank_steps(&tracks[T]); hook(e->t, e->nt, e->lo, e->gate, e->x1); trk_lock[T] = calm(style) ? KY_CHORD : KY_KEY; }
+        put(KIND_RH, R_STEPS); put(KIND_PI, P_STEPS);
+        break;
     case HW_LINE: line(TPL[e->t + rn(e->nt)], e->lo, e->gate, e->x1 != 0u); if (e->x1) bassist(e->x1 - 1); break;
-    case HW_CHORDS: line(TPL[e->t + rn(e->nt)], e->lo, e->gate, 1); s = chords(PROG_S + e->x1, e->x2, 1u + (style == GS_TECHNO || style == GS_ACID || style == GS_DUBTECHNO), rn(2) ? e->ty1 : e->ty2); (void)s; break;
+    case HW_CHORDS: line(TPL[e->t + rn(e->nt)], e->lo, e->gate, 1); s = chords(PROG_S + e->x1, e->x2, 1u + (style == GS_TECHNO || style == GS_ACID || style == GS_DUBTECHNO || style == GS_GARAGE || style == GS_DOWNTEMPO), rn(2) ? e->ty1 : e->ty2); (void)s; break;
     case HW_PAD: pad_lane(e->lo, rn(2) ? e->ty1 : e->ty2); break;
     case HW_BREAKS: s = breaks(1, style); if (jungle) feel(s, XR_LENGTH, 7); bassist(e->x1 - 1); break;
     default: {                                          /* HW_WRITE */
-        uint32_t len = e->len == 1u ? (uint32_t)rr(13, 15) : e->len == 2u ? (uint32_t)rr(11, 15) : e->len == 3u ? (uint32_t)rr(7, 11) : e->len;
+        const __typeof__(WR[0]) *w = &WR[(uint32_t)(e->w ? e->w - 1 : 0)];
+        uint32_t len = w->len == 1u ? (uint32_t)rr(13, 15) : w->len == 2u ? (uint32_t)rr(11, 15) : w->len == 3u ? (uint32_t)rr(7, 11) : w->len;
         uint32_t two = rn(2);
-        wline(len, e->dens, e->glen, two ? e->rhy : e->rhy2, e->lo, e->range, rn(2) ? e->shape : e->shape2, two ? e->rep : e->rep2, e->vary, e->acc, e->slide);
+        wline(len, w->dens, w->glen, two ? w->rhy : w->rhy2, e->lo, w->range, rn(2) ? w->shape : w->shape2, two ? w->rep : w->rep2, w->vary, w->acc, w->slide);
         break;
     }
     }
@@ -596,7 +688,6 @@ static int build_style(uint32_t part, uint32_t style)   /* 1: built (as REC has 
         for (k = 0; k < 3u; k++) if (e->fx[2u + k] != 255u) kn(s, KIND_FX, k, (int32_t)e->fx[2u + k]);
     }
     if (e->style == GS_LOFI && part == PART_STAB) { s = put(KIND_FX, F_WARP); kn(s, KIND_FX, 0, 30); kn(s, KIND_FX, 2, 3); }   /* (worn) */
-    if (e->style == GS_IDM && part == PART_LEAD && cx(50)) put(KIND_FX, F_MUTATE);
     if (cx(80) && part != PART_PAD && (style == GS_IDM || style == GS_AMBIENT)) put(KIND_FX, F_MUTATE);   /* (the strange end:
                                                          * it changes itself as it goes) */
     return 1;
@@ -637,7 +728,7 @@ static uint32_t gkit = KT_N, gkit_style, gkit_was = KT_N;
 static uint32_t kit_for(uint32_t style)                 /* (never the last build's again) */
 {
     if (gkit >= KT_N || gkit_style != style) {
-        do gkit = rn(4) ? STYLE_KIT[style % GS_N][rn(4)] : rn(KT_N); while (gkit == gkit_was);
+        do gkit = rn(4) || style >= GS_GARAGE ? STYLE_KIT[style % GS_N][rn(4)] : rn(KT_N); while (gkit == gkit_was);
         gkit_was = gkit; gkit_style = style;
     }
     return gkit;
@@ -1309,17 +1400,17 @@ uint32_t gen_style_part(uint32_t style, uint32_t t)    /* (PICK) what a build in
  * section (I INTRO, A, a A2, B, b B2, C, D, U BUILD, P DROP, X BREAK, O OUTRO), its bars and its ENDING (. CUT, F FILL,
  * R RISER, K NO KICK, S SILENCE, T STUTTER, D FADE, ? SURPRISE) ---- */
 static const char *const FORM[GS_N - 1u][3] = {
-    /* AMBIENT */     {"I16D A32D a16D B32D C32D X16D D32D O16D", "X16D I16D A32D B32D b16D C32D O16D", "I24D B32D C16D A32D a16D X16D D32D O16D"},
-    /* IDM */         {"I6T A12? a7? X5R D10T B14? b6S C11? U4R P9T O6D", "X5D A9T B12? C7S U6R P13? a5T O5D", "I7? A11? C4T B9? b7K U4R D13K X6? P10? O5D"},
-    /* TECHNO */      {"I16F A16. a16K U8R P16F a16F B16S X16. U8R P32K O16.", "I16K A32F B16S C16F U8R P16T D16F X16R P32T O8.", "I8F A16F a16K X8R P16F B16F b16S C16F U8R P32F O16."},
-    /* ACID */        {"I8F A16T a16F U8R P16K B16F C8F U8R P32F O8.", "I16F A16F a16F X8R P16T B16F D16K U8R P16F O8.", "I8K A16F B16S b16F X16R P16T D16T U8R P16F O8."},
-    /* DUB TECHNO */  {"I16D A32D a16D X16D B32K C16D A32D O16D", "X16D I16F A32D B16D b16D C16D U16R P32D O16D", "I32D A32K D16D X16D B32D b16D O16D"},
-    /* BREAKS */      {"I8F A16F U4R P16T a16K X16R P16F B16F D16F O8.", "I16F U8R P16T A16F B16S X8R P16S b16F C16F U4R P16F O8.", "I8S A16T a16F X8. U8R P16K C16F B16T P16T O8."},
-    /* HOUSE */       {"I16F A16F a16K U8R P16F B16F b16F X8. U8R P16F O16.", "I8F A16F B16K C16S X16R P16F D16F a16F P16F O8.", "I16F A16K a16F X8F U8R P16F B16S D16F U8R P16F O16."},
-    /* LO-FI */       {"I4. A8. a8F B8. b8F X4. C8F A8. a8F O4D", "A8. a8. X4F B8. C8S D8F X4. A8F O4D", "I8. A8F B8F b8. X8D C8. D8F A8. O8D"},
-    /* GARAGE */      {"I8F A16F a16K B16F X8S U4R P16F b16F D16F O8.", "I16F A16K a16F U8R P16T C16F B16S X8R P16F O8.", "A8F a16F B16S b16F X8R P16K D16F a16F O8."},
-    /* DOWNTEMPO */   {"I8D A16F a16. B16F X8D C16F B16D D16F A16. O8D", "X8D A16. a16F B16K b16F C8D U8R P16F O8D", "I8. A16F B16F a16S X8D D16F b16F A16D O8D"},
-    /* ARCADE */      {"I4F A8F a8F B8R P8F C8F B8F U4R P8T D8F O4.", "A8F B8F a8T C8S X4R P8F b8F D8F U4R P8F O4S", "I4T A8F a8K B8F b8T X8R P16F C8F D8F P8F O4."},
+    /* AMBIENT */     {"I16DA32Da16DB32DC32DX16DD32DO16D", "X16DI16DA32DB32Db16DC32DO16D", "I24DB32DC16DA32Da16DX16DD32DO16D"},
+    /* IDM */         {"I6TA12?a7?X5RD10TB14?b6SC11?U4RP9TO6D", "X5DA9TB12?C7SU6RP13?a5TO5D", "I7?A11?C4TB9?b7KU4RD13KX6?P10?O5D"},
+    /* TECHNO */      {"I16FA16.a16KU8RP16Fa16FB16SX16.U8RP32KO16.", "I16KA32FB16SC16FU8RP16TD16FX16RP32TO8.", "I8FA16Fa16KX8RP16FB16Fb16SC16FU8RP32FO16."},
+    /* ACID */        {"I8FA16Ta16FU8RP16KB16FC8FU8RP32FO8.", "I16FA16Fa16FX8RP16TB16FD16KU8RP16FO8.", "I8KA16FB16Sb16FX16RP16TD16TU8RP16FO8."},
+    /* DUB TECHNO */  {"I16DA32Da16DX16DB32KC16DA32DO16D", "X16DI16FA32DB16Db16DC16DU16RP32DO16D", "I32DA32KD16DX16DB32Db16DO16D"},
+    /* BREAKS */      {"I8FA16FU4RP16Ta16KX16RP16FB16FD16FO8.", "I16FU8RP16TA16FB16SX8RP16Sb16FC16FU4RP16FO8.", "I8SA16Ta16FX8.U8RP16KC16FB16TP16TO8."},
+    /* HOUSE */       {"I16FA16Fa16KU8RP16FB16Fb16FX8.U8RP16FO16.", "I8FA16FB16KC16SX16RP16FD16Fa16FP16FO8.", "I16FA16Ka16FX8FU8RP16FB16SD16FU8RP16FO16."},
+    /* LO-FI */       {"I4.A8.a8FB8.b8FX4.C8FA8.a8FO4D", "A8.a8.X4FB8.C8SD8FX4.A8FO4D", "I8.A8FB8Fb8.X8DC8.D8FA8.O8D"},
+    /* GARAGE */      {"I8FA16Fa16KB16FX8SU4RP16Fb16FD16FO8.", "I16FA16Ka16FU8RP16TC16FB16SX8RP16FO8.", "A8Fa16FB16Sb16FX8RP16KD16Fa16FO8."},
+    /* DOWNTEMPO */   {"I8DA16Fa16.B16FX8DC16FB16DD16FA16.O8D", "X8DA16.a16FB16Kb16FC8DU8RP16FO8D", "I8.A16FB16Fa16SX8DD16Fb16FA16DO8D"},
+    /* ARCADE */      {"I4FA8Fa8FB8RP8FC8FB8FU4RP8TD8FO4.", "A8FB8Fa8TC8SX4RP8Fb8FD8FU4RP8FO4S", "I4TA8Fa8KB8Fb8TX8RP16FC8FD8FP8FO4."},
 };
 static uint8_t form_was = 0xFFu;                        /* (never the form before) */
 static void write_form(uint32_t style)
@@ -1333,7 +1424,6 @@ static void write_form(uint32_t style)
     q = FORM[f / 3u][f % 3u];
     for (i = 0; i < NSONG; i++) {
         uint32_t b = 0, e;
-        while (*q == ' ') q++;
         if (!*q) { song[i].scene = SONG_END; song[i].bars = 4u; song_end[i] = SE_CUT; continue; }
         for (k = 0; k < NSCENE - 1u && SEC[k] != *q; k++) {}
         song[i].scene = (uint8_t)k; q++;
@@ -1353,18 +1443,18 @@ static uint32_t one_of(uint32_t m)                      /* one of these tracks, 
     return 0;
 }
 static uint32_t track_in(uint32_t bit) { uint32_t t = 0; while (t < NTRACK - 1u && !(bit >> t & 1u)) t++; return t; }
-static struct { uint32_t all, kick, kit, pad, top, stab, low, ch; } ro;   /* who plays what, a bit a track (ch: the one making the
+static struct { uint32_t all, kick, kit, low, stab, pad, hook, answer, more, top, ch; } ro;   /* who plays what, a bit a track (ch: the one making the
                                                          * chords; NTRACK: none) */
 static void roles(uint32_t n)
 {
     uint32_t t, i;
-    ro.all = ro.kick = ro.kit = ro.pad = ro.top = ro.stab = ro.low = 0; ro.ch = NTRACK;
+    ro.all = ro.kick = ro.kit = ro.pad = ro.top = ro.stab = ro.low = ro.hook = ro.answer = ro.more = 0; ro.ch = NTRACK;
     for (t = 0; t < n; t++) {
         uint32_t p = gen.part[t], m = 1u << t;
         if (gen.lock & m || p >= PART_N || !(t == kit_track() || stack_used(t, KIND_RH))) continue;
         ro.all |= m;
         if (p == PART_KICK) ro.kick |= m; else if (p == PART_HAT) ro.kit |= m; else if (p == PART_PAD) ro.pad |= m;
-        else if (p == PART_LEAD || p == PART_BELL) ro.top |= m; else if (p == PART_STAB) ro.stab |= m; else ro.low |= m;   /* (the bass, the 303s) */
+        else if (p == PART_LEAD || p == PART_BELL) { *(!ro.top ? &ro.hook : !ro.answer ? &ro.answer : &ro.more) |= m; ro.top |= m; } else if (p == PART_STAB) ro.stab |= m; else ro.low |= m;   /* (the bass, the 303s) */
         for (i = 0; i < NPI && ro.ch == NTRACK; i++)    /* (the pad, or a stab of its own) */
             if (tracks[t].pi[i].type == P_CHORDS && slot_get(&tracks[t].pi[i], KIND_PI, 0) != PG_THECHORD) ro.ch = t;
     }
@@ -1462,11 +1552,23 @@ static void keep_as(uint32_t sc, uint32_t on, uint32_t lanes_on)   /* the set as
     sect_set(li_of[sc], sc == SC_D ? li_key : 0, sc == SC_BREAK && li_half);
     scene_store(sc);
 }
+/* who plays in which section: few at a time, each section its own lot, the hook out of B so it's missed. (1 the kick, 2 the kit,
+ * 4 the bass, 8 the stabs, 16 the pad, 32 the hook, 64 its answer, 128 the lines along with it) */
+static uint32_t who(uint32_t sc)
+{
+    static const uint8_t WHO[NSCENE] = {2 | 16, 1 | 2 | 4 | 8 | 32, 1 | 2 | 4 | 8 | 16 | 32, 1 | 2 | 4 | 8 | 16, 1 | 2 | 4 | 16 | 64 | 128, 2 | 4 | 16 | 32,
+        1 | 2 | 4 | 8 | 32 | 64, 2 | 8 | 16, 1 | 2 | 4 | 8 | 16 | 32 | 128, 16 | 32, 1 | 2 | 16};
+    const uint32_t *r = &ro.kick;
+    uint32_t k, on = 0;
+    for (k = 0; k < 8u; k++) if (WHO[sc] >> k & 1u) on |= r[k];
+    if (!(on & ~(ro.kick | ro.kit))) on |= first(ro.stab | ro.top);   /* (none of its lot here: a stab, or a line) */
+    return on ? on : ro.all;
+}
 static void sections(uint32_t style, uint32_t n)
 {
     static const uint8_t LN[NSCENE] = {0x03, 0x1F, 0x3D, 0xFF, 0xE7, 0x9A, 0xBD, 0x7F, 0xFF, 0x04, 0x05};   /* (AMBIENT: the lanes heard) */
     uint32_t t, k, i, a, bo = 0, on, amb = style == GS_AMBIENT;
-    for (t = 0, k = 0; t < n && !amb; t++) {            /* the parts of B, C, D and the DROP, on the free tracks */
+    for (t = 0, k = 0; t < n && !amb; t++) {            /* the hook's answer and the rest, on the free tracks */
         if (gen.lock >> t & 1u || gen.part[t] != PART_N) continue;
         build_extra(t, extra_part(style, 3u + (gen.complexity >= 50u) + (gen.complexity >= 80u), k++), style);
         bo |= 1u << t;
@@ -1488,33 +1590,24 @@ static void sections(uint32_t style, uint32_t n)
             keep_as(k, a, LN[k]);
         }
     } else {
-        uint32_t lead = ro.pad ? ro.pad : ro.top | ro.stab;
-        keep_as(SC_A, a, 0);                            /* A: the style's parts and the beat */
-        keep_as(SC_INTRO, ro.kit | first(lead) | (ro.kit ? 0u : first(ro.top)), 0);   /* the kit and the pad (none: a top line; no
-                                                         * kit: both) */
-        keep_as(SC_OUTRO, ro.kick | ro.kit | first(lead), 0);
-        keep_as(SC_DROP, ro.all, 0);                    /* everything */
-        on = ro.all & ~(ro.kick | ro.low);
-        keep_as(SC_BUILD, on & ~(ro.pad ? 0u : first(ro.top)), 0);   /* no kick, no bass */
-        on = ro.pad | ro.top | bo;
-        keep_as(SC_BREAK, on ? on : ro.stab, 0);        /* no beat, no bass: the pad, a lead, B's own (none: the stab) */
+        keep_as(SC_A, a = who(SC_A), 0);
+        keep_as(SC_INTRO, who(SC_INTRO), 0);
+        keep_as(SC_OUTRO, who(SC_OUTRO), 0);
+        keep_as(SC_DROP, who(SC_DROP), 0);
+        keep_as(SC_BUILD, who(SC_BUILD), 0);
+        keep_as(SC_BREAK, who(SC_BREAK), 0);
         scene_bring(SC_A);
-        on = twist(a, bo ? bo : a, style);
-        keep_as(SC_A2, on, 0);
-        scene_bring(SC_A);                              /* B: other chords, another sound on one part, its own parts, one of
-                                                         * A's resting */
-        other_side(style, one_of((ro.stab | ro.top) & a));
-        on = (a & ~one_of(a & ~(ro.kit | ro.pad | ro.kick))) | bo;
-        keep_as(SC_B, on, 0);
-        on = twist(on, ro.all, style);
-        keep_as(SC_B2, on, 0);
-        scene_bring(SC_A);                              /* C: A's chords, one part in another sound, fewer parts */
-        if ((on = one_of((ro.stab | ro.top) & a)) != 0u) new_sound(track_in(on), style);
-        on = (a & ~(ro.stab && ro.top ? ro.top : 0u)) | one_of(bo);
-        if (bo) on &= ~one_of(a & ro.low & ~first(ro.low));
-        keep_as(SC_C, on, 0);
-        scene_bring(SC_B);                              /* D: B's chords and sounds, busier */
-        keep_as(SC_D, (ro.all & ~(ro.top & ~first(ro.top) ? ro.stab : 0u)), 0);
+        on = who(SC_A2);
+        keep_as(SC_A2, on != a ? on : twist(on, ro.all, style), 0);
+        scene_bring(SC_A);                              /* B: other chords (a busy style: the stab in another sound) */
+        other_side(style, calm(style) ? 0u : first(ro.stab));
+        keep_as(SC_B, a = who(SC_B), 0);
+        on = who(SC_B2);
+        keep_as(SC_B2, on != a ? on : twist(on, ro.all, style), 0);
+        scene_bring(SC_A);                              /* C: A's chords again */
+        keep_as(SC_C, who(SC_C), 0);
+        scene_bring(SC_B);                              /* D: B's chords, the hook over them */
+        keep_as(SC_D, who(SC_D), 0);
     }
     write_form(style);
     scene_recall(song[0].scene);                        /* (it starts at its first, as a rule the INTRO) */
@@ -1653,6 +1746,8 @@ void gen_build_all(void)
         }
         follow_written(~(uint32_t)gen.lock);
         if (set.song_on) sections(style, n);
+        else { roles(n); for (t = 0; t < n; t++) if (ro.more >> t & 1u) tracks[t].mute = 1u; }   /* (no song: the lines along with the
+                                                         * hook wait, muted, for you to bring in) */
         seq_preview();
         gen_n = gen_n + 1u;
         return;
@@ -1703,6 +1798,14 @@ void gen_build(uint32_t t)
 #endif
     build(t, gen_part(t), style_of(t), B_SOUND | B_RH | B_PI | B_FX);
 #ifndef RECESS
+    {                                                   /* (the hook anew: the lines made from it too) */
+        uint32_t i, n = 0, f = 0;
+        for (i = 0; i < NTRACK && gen_built != GS_AMBIENT; i++) {
+            if (!is_top(i)) continue;
+            if (n && f == t % NTRACK && !(gen.lock >> i & 1u)) { T = i; blank_steps(&tracks[T]); from_hook(n, style_of(t)); }
+            if (!n++) f = i;
+        }
+    }
     if (mine) for (k = 0; k < NS; k++) s[k] = keep[k];
 #endif
     follow_written(1u << (t % NTRACK));
