@@ -8,7 +8,7 @@
 # Every symbol's new address is worked out to the byte, so the answer holds for this code only: change the code, trace again.
 import re,random,subprocess,numpy as np,os,sys,time
 BASE=0x02015200
-T=['SONG_50_TECHNO','SONG_50_HOUSE','SONG_50_BREAKS','SONG_50_IDM','GEN_ACID','GEN_LOFI','RUN','GEN_TECHNO']
+T=['SONG_50_TECHNO','SONG_50_HOUSE','SONG_50_BREAKS','SONG_50_IDM','GEN_ACID','GEN_LOFI','RUN','SONG_50_TECHNO_1']
 def load(d):
     S={}
     for ln in open(f'{d}/oldschool-module_02200000.syms'):
